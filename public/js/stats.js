@@ -1,0 +1,122 @@
+import { api } from "./api.js";
+import { badge, clear, el, errorText, formatDateTime } from "./ui.js";
+
+let initialized = false;
+let loading = false;
+
+export function initStats() {
+  if (initialized) return;
+  initialized = true;
+  refreshStats();
+}
+
+export async function refreshStats(silent = false) {
+  if (loading) return;
+  loading = true;
+  try {
+    const data = await api.get("/api/admin/stats");
+    renderStats(data);
+  } catch (error) {
+    const node = document.getElementById("statsUpdated");
+    if (node) node.textContent = errorText(error);
+    if (!silent) {
+      const summary = document.getElementById("statsSummary");
+      if (summary && !summary.children.length) {
+        clear(summary);
+        summary.appendChild(el("div", { class: "empty-state", text: errorText(error) }));
+      }
+    }
+  } finally {
+    loading = false;
+  }
+}
+
+function renderStats(data) {
+  const summary = data.summary || {};
+  const grid = document.getElementById("statsSummary");
+  clear(grid);
+  const cards = [
+    ["Total accounts", summary.totalUsers],
+    ["Admins", summary.admins],
+    ["Crew accounts", summary.crew],
+    ["Active accounts", summary.activeUsers],
+    ["Verified crew", summary.verifiedUsers],
+    ["Rosters uploaded", `${summary.usersWithRoster} / ${summary.totalUsers}`],
+    ["No roster yet", summary.usersWithoutRoster],
+    ["New in 30 days", summary.subscribedLast30Days],
+    ["Invitations sent", summary.totalInvites],
+    ["Joined via invite", summary.joinedViaInvite],
+    ["Active invite codes", summary.activeInviteCodes],
+    ["Roster uploads", summary.rosterUploads],
+    ["Active offers", summary.activeOffers],
+    ["Awaiting review", summary.reviewOffers]
+  ];
+  for (const [label, value] of cards) {
+    grid.appendChild(
+      el("div", { class: "stat-card" }, el("strong", { text: String(value ?? 0) }), el("span", { text: label }))
+    );
+  }
+  document.getElementById("statsUpdated").textContent = `Updated ${formatDateTime(data.generatedAt)}`;
+
+  const signup = document.getElementById("signupBars");
+  clear(signup);
+  const rows = data.signupsByMonth || [];
+  const max = Math.max(1, ...rows.map((row) => row.count));
+  if (!rows.length) {
+    signup.appendChild(el("p", { class: "fine-print", text: "No account signups yet." }));
+  } else {
+    for (const row of rows) {
+      const label = new Date(`${row.month}-01T00:00:00Z`);
+      const monthLabel = new Intl.DateTimeFormat("en-GB", { month: "short", year: "2-digit", timeZone: "UTC" }).format(label);
+      signup.appendChild(
+        el(
+          "div",
+          { class: "signup-bar-row" },
+          el("span", { text: monthLabel }),
+          el("div", { class: "signup-bar-track" }, el("div", { class: "signup-bar-fill", style: `width:${(row.count / max) * 100}%` })),
+          el("strong", { text: String(row.count) })
+        )
+      );
+    }
+  }
+
+  const tbody = document.getElementById("crewStatsTable");
+  clear(tbody);
+  for (const user of data.users || []) {
+    const roster = user.hasRoster
+      ? `${user.rosterCount} upload${user.rosterCount === 1 ? "" : "s"}${user.lastRosterAt ? ` · ${formatDateTime(user.lastRosterAt)}` : ""}`
+      : "Not uploaded";
+    const referrer = user.referrerName || user.referrerUsername
+      ? `${user.referrerName || user.referrerUsername}${user.referrerStaffNumber ? ` · ${user.referrerStaffNumber}` : ""}`
+      : "Admin/bootstrap";
+    const tr = el(
+      "tr",
+      { class: user.role === "admin" ? "selected-user" : "" },
+      el(
+        "td",
+        { class: "wrap" },
+        el("strong", { text: user.displayName }),
+        el("br"),
+        el("span", { class: "fine-print", text: `@${user.username}` }),
+        user.referralId ? el("div", { class: "fine-print", text: `Referral ${user.referralId}` }) : null
+      ),
+      el("td", {}, badge(user.role, user.role === "admin" ? "conflict" : "neutral")),
+      el("td", {}, user.staffNumber ? el("code", { text: user.staffNumber }) : el("span", { class: "muted", text: "—" })),
+      el("td", {}, formatDateTime(user.subscribedAt)),
+      el("td", {}, user.lastLoginAt ? formatDateTime(user.lastLoginAt) : "Never"),
+      el(
+        "td",
+        { class: "wrap" },
+        roster === "Not uploaded" ? badge("Not uploaded", "possible") : badge("Uploaded", "fit"),
+        el("div", { class: "fine-print", text: roster })
+      ),
+      el("td", { class: "wrap" }, referrer),
+      el("td", {}, `${user.invitedSent || 0} sent · ${user.invitedJoined || 0} joined`),
+      el("td", {}, user.verified ? badge("Verified", "fit") : badge("Not verified", "possible"))
+    );
+    tbody.appendChild(tr);
+  }
+  if (!data.users?.length) {
+    tbody.appendChild(el("tr", {}, el("td", { colspan: "9", class: "muted", text: "No accounts yet." })));
+  }
+}

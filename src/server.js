@@ -1079,6 +1079,104 @@ app.post("/api/admin/reprocess", requireAdmin, (req, res) => {
   res.json({ ok: true, requeued });
 });
 
+app.get("/api/admin/stats", requireAdmin, (req, res) => {
+  const db = getDb();
+  const users = db
+    .prepare(
+      `SELECT u.id, u.username, u.display_name, u.role, u.active, u.created_at, u.last_login_at,
+              u.staff_number, u.referral_id,
+              ref.username AS referrer_username, ref.display_name AS referrer_name,
+              ref.staff_number AS referrer_staff_number,
+              (SELECT COUNT(*) FROM invites i WHERE i.created_by = u.id) AS invited_sent,
+              (SELECT COUNT(*) FROM invite_redemptions r JOIN invites i ON i.id = r.invite_id
+               WHERE i.created_by = u.id) AS invited_joined,
+              (SELECT COUNT(*) FROM personal_rosters pr WHERE pr.user_id = u.id AND pr.status <> 'deleted') AS roster_count,
+              (SELECT MAX(pr.created_at) FROM personal_rosters pr WHERE pr.user_id = u.id AND pr.status <> 'deleted') AS last_roster_at,
+              (SELECT pr.coverage_start FROM personal_rosters pr
+               WHERE pr.user_id = u.id AND pr.status <> 'deleted' ORDER BY pr.created_at DESC LIMIT 1) AS roster_start,
+              (SELECT pr.coverage_end FROM personal_rosters pr
+               WHERE pr.user_id = u.id AND pr.status <> 'deleted' ORDER BY pr.created_at DESC LIMIT 1) AS roster_end
+       FROM users u LEFT JOIN users ref ON ref.id = u.referred_by_user_id
+       ORDER BY u.created_at ASC, u.id ASC`
+    )
+    .all()
+    .map((row) => ({
+      id: row.id,
+      username: row.username,
+      displayName: row.display_name,
+      role: row.role,
+      active: Boolean(row.active),
+      staffNumber: row.staff_number,
+      referralId: row.referral_id,
+      referrerName: row.referrer_name,
+      referrerUsername: row.referrer_username,
+      referrerStaffNumber: row.referrer_staff_number,
+      subscribedAt: row.created_at,
+      lastLoginAt: row.last_login_at,
+      invitedSent: row.invited_sent,
+      invitedJoined: row.invited_joined,
+      rosterCount: row.roster_count,
+      hasRoster: row.roster_count > 0,
+      lastRosterAt: row.last_roster_at,
+      rosterStart: row.roster_start,
+      rosterEnd: row.roster_end,
+      verified: Boolean(
+        /^\d{6}$/.test(row.staff_number || "") &&
+          row.referral_id &&
+          /^\d{6}$/.test(row.referrer_staff_number || "")
+      )
+    }));
+  const invites = db.prepare("SELECT * FROM invites").all();
+  const timestamp = nowIso();
+  const inviteCounts = { total: invites.length, active: 0, revoked: 0, exhausted: 0, expired: 0 };
+  for (const invite of invites) {
+    if (invite.revoked_at) inviteCounts.revoked += 1;
+    else if (invite.uses >= invite.max_uses) inviteCounts.exhausted += 1;
+    else if (invite.expires_at <= timestamp) inviteCounts.expired += 1;
+    else inviteCounts.active += 1;
+  }
+  const signupRows = db
+    .prepare(
+      `SELECT substr(created_at, 1, 7) AS month, COUNT(*) AS count
+       FROM users GROUP BY month ORDER BY month DESC LIMIT 12`
+    )
+    .all()
+    .reverse();
+  const rosterUploads = db
+    .prepare("SELECT COUNT(*) AS n FROM personal_rosters WHERE status <> 'deleted'")
+    .get().n;
+  const activeOffers = db.prepare("SELECT COUNT(*) AS n FROM offers WHERE status = 'active'").get().n;
+  const reviewOffers = db
+    .prepare("SELECT COUNT(*) AS n FROM offers WHERE status IN ('pending', 'needs_review')")
+    .get().n;
+  res.json({
+    generatedAt: timestamp,
+    summary: {
+      totalUsers: users.length,
+      admins: users.filter((user) => user.role === "admin").length,
+      crew: users.filter((user) => user.role === "crew").length,
+      activeUsers: users.filter((user) => user.active).length,
+      verifiedUsers: users.filter((user) => user.verified).length,
+      usersWithRoster: users.filter((user) => user.hasRoster).length,
+      usersWithoutRoster: users.filter((user) => !user.hasRoster).length,
+      subscribedLast30Days: users.filter(
+        (user) => new Date(user.subscribedAt).getTime() >= Date.now() - 30 * 86_400_000
+      ).length,
+      totalInvites: inviteCounts.total,
+      joinedViaInvite: db.prepare("SELECT COUNT(*) AS n FROM invite_redemptions").get().n,
+      activeInviteCodes: inviteCounts.active,
+      revokedInviteCodes: inviteCounts.revoked,
+      exhaustedInviteCodes: inviteCounts.exhausted,
+      expiredInviteCodes: inviteCounts.expired,
+      rosterUploads,
+      activeOffers,
+      reviewOffers
+    },
+    signupsByMonth: signupRows,
+    users
+  });
+});
+
 app.get("/api/admin/users", requireAdmin, (req, res) => {
   res.json({ users: listUsers() });
 });

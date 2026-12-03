@@ -302,6 +302,39 @@
             <div id="reviewList" class="review-list"></div>
           </section>
 
+          <section class="admin-block" aria-labelledby="statsTitle">
+            <div class="section-heading compact">
+              <div>
+                <p class="eyebrow">Overview</p>
+                <h3 id="statsTitle">Crew statistics <span class="info-dot" tabindex="0" aria-label="Aggregate account, roster, referral, and invitation data." data-tip="Counts are computed from the backend SQLite database. 'Subscribed' is account creation time. Roster status reflects private roster uploads.">i</span></h3>
+              </div>
+              <span class="count-chip" id="statsUpdated">Not loaded</span>
+            </div>
+            <div class="stats-grid" id="statsSummary"></div>
+            <div class="panel">
+              <h4>New accounts by month</h4>
+              <div class="signup-bars" id="signupBars"></div>
+            </div>
+            <div class="table-wrap">
+              <table class="stats-table">
+                <thead>
+                  <tr>
+                    <th>Member</th>
+                    <th>Role</th>
+                    <th>Staff number</th>
+                    <th>Subscribed</th>
+                    <th>Last login</th>
+                    <th>Roster</th>
+                    <th>Referrer</th>
+                    <th>Invited</th>
+                    <th>Verified</th>
+                  </tr>
+                </thead>
+                <tbody id="crewStatsTable"></tbody>
+              </table>
+            </div>
+          </section>
+
           <section class="admin-block" aria-labelledby="runtimeSettingsTitle">
             <div class="section-heading compact">
               <div>
