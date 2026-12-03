@@ -17,6 +17,8 @@ import {
 let initialized = false;
 let loading = false;
 let queueTimer = null;
+let reviewDirty = false;
+let reviewDirtyAt = 0;
 const CATEGORY_OPTIONS = [
   { value: "flight", label: "Flight" },
   { value: "off", label: "Off" },
@@ -30,6 +32,13 @@ export function initReview() {
   if (initialized) return;
   initialized = true;
   document.getElementById("refreshAdmin").addEventListener("click", () => refreshReview(true));
+  const list = document.getElementById("reviewList");
+  const markDirty = () => {
+    reviewDirty = true;
+    reviewDirtyAt = Date.now();
+  };
+  list.addEventListener("input", markDirty, true);
+  list.addEventListener("change", markDirty, true);
   refreshReview();
   queueTimer = setInterval(() => {
     const view = document.getElementById("view-review");
@@ -94,6 +103,7 @@ function isEditingReview() {
 export async function refreshReview(showToast = false) {
   if (loading) return;
   if (isEditingReview()) return;
+  if (reviewDirty && Date.now() - reviewDirtyAt < 120_000) return;
   loading = true;
   try {
     const data = await api.get("/api/admin/review");
@@ -366,6 +376,7 @@ function reviewOfferCard(offer) {
         route: route.value.trim(),
         category: category.value
       });
+      reviewDirty = false;
       toast("Extracted fields corrected.");
       refreshReview();
     } catch (error) {
@@ -553,6 +564,7 @@ async function persistReviewEdits(offer, fields) {
 
 async function approveOffer(offerId) {
   await api.post(`/api/admin/offers/${offerId}/approve`, {});
+  reviewDirty = false;
   toast("Offer approved and published to the market.");
   window.dispatchEvent(new CustomEvent("data-changed", { detail: { reason: "offer-approved" } }));
   refreshReview();
@@ -562,6 +574,7 @@ async function terminalOffer(offerId, action, message) {
   if (!confirmAction(message)) return;
   try {
     await api.post(`/api/admin/offers/${offerId}/${action}`, {});
+    reviewDirty = false;
     toast(`Offer ${action === "withdraw" ? "withdrawn" : "rejected"}.`);
     window.dispatchEvent(new CustomEvent("data-changed", { detail: { reason: `offer-${action}` } }));
     refreshReview();
@@ -573,6 +586,7 @@ async function terminalOffer(offerId, action, message) {
 async function splitSource(sourceId) {
   try {
     await api.post(`/api/admin/sources/${sourceId}/split`, {});
+    reviewDirty = false;
     toast("Parsed duties split into review offers.");
     refreshReview();
   } catch (error) {
@@ -583,6 +597,7 @@ async function splitSource(sourceId) {
 async function promoteDuty(sourceId, dutyId) {
   try {
     await api.post(`/api/admin/sources/${sourceId}/promote`, { dutyId });
+    reviewDirty = false;
     toast("Duty promoted to a review offer.");
     refreshReview();
   } catch (error) {

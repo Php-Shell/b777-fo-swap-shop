@@ -15,6 +15,8 @@ let initialized = false;
 let loading = false;
 let lastRosterData = null;
 let calendarMonthKey = null;
+let rosterDirty = false;
+let rosterDirtyAt = 0;
 
 const CATEGORY_OPTIONS = [
   { value: "flight", label: "Flight" },
@@ -34,6 +36,13 @@ export function initRoster() {
   document.getElementById("staffNumberForm").addEventListener("submit", saveStaffNumber);
   document.getElementById("calendarPrev").addEventListener("click", () => shiftCalendar(-1));
   document.getElementById("calendarNext").addEventListener("click", () => shiftCalendar(1));
+  const rosterList = document.getElementById("rosterList");
+  const markDirty = () => {
+    rosterDirty = true;
+    rosterDirtyAt = Date.now();
+  };
+  rosterList.addEventListener("input", markDirty, true);
+  rosterList.addEventListener("change", markDirty, true);
   api.get("/api/session").then((session) => {
     const node = document.getElementById("accountUsername");
     if (node && session.user) node.textContent = `${session.user.displayName} (@${session.user.username})`;
@@ -126,6 +135,7 @@ function isEditingRoster() {
 export async function refreshRoster(showToast = false) {
   if (loading) return;
   if (isEditingRoster()) return;
+  if (rosterDirty && Date.now() - rosterDirtyAt < 120_000) return;
   loading = true;
   const container = document.getElementById("rosterList");
   try {
@@ -228,6 +238,7 @@ function rosterCard(roster) {
           if (!confirmAction("Delete this private roster and its source image?")) return;
           try {
             await api.del(`/api/my-roster/${roster.sourceId}`);
+            rosterDirty = false;
             toast("Private roster removed.");
             refreshRoster();
           } catch (error) {
@@ -286,6 +297,7 @@ function dutyRow(roster, duty) {
     onchange: async (event) => {
       try {
         await api.post(`/api/my-roster/duties/${duty.id}/select`, { selected: event.target.checked });
+        rosterDirty = false;
         row.classList.toggle("selected", event.target.checked);
         toast(event.target.checked ? "Marked as willing to exchange." : "Outgoing selection removed.");
         window.dispatchEvent(new CustomEvent("roster-selection-changed"));
@@ -360,6 +372,7 @@ function dutyRow(roster, duty) {
         route: route.value.trim(),
         category: category.value
       });
+      rosterDirty = false;
       toast("Roster duty corrected.");
       window.dispatchEvent(new CustomEvent("roster-selection-changed"));
       refreshRoster();
