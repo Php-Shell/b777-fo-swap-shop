@@ -4,6 +4,7 @@ services:
       context: ../..
       dockerfile: Dockerfile
     image: b777-fo-swap-shop:vps
+    command: ["node", "src/server.js"]
     restart: unless-stopped
     env_file:
       - ../../.env
@@ -35,6 +36,7 @@ services:
       context: ../..
       dockerfile: Dockerfile
     image: b777-fo-swap-shop:vps
+    command: ["node", "src/worker.js"]
     restart: unless-stopped
     env_file:
       - ../../.env
