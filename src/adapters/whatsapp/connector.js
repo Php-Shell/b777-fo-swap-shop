@@ -517,12 +517,7 @@ export async function startWhatsAppIfEnabled() {
   settingsWatch.unref?.();
   instance.settingsWatch = settingsWatch;
   const state = getDb().prepare("SELECT * FROM wa_state WHERE id = 1").get();
-  if (
-    config.whatsappEnabled &&
-    state?.authorization_ack &&
-    state?.notice_ack &&
-    state?.selected_group_id
-  ) {
+  if (config.whatsappEnabled && state?.authorization_ack && state?.notice_ack) {
     instance.start().catch((error) => {
       log.warn("whatsapp_autostart_failed", { code: error.code || error.name });
     });
