@@ -612,6 +612,7 @@ function reviewOffer(db, offer) {
     .map((row) => ({ ...row, raw_value: row.raw_value }));
   return {
     offerId: offer.id,
+    sourceId: source?.id || offer.source_id,
     status: offer.status,
     intent: offer.intent,
     confidence: offer.confidence,

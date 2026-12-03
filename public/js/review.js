@@ -154,7 +154,7 @@ function renderReview(data) {
 }
 
 function reviewOfferCard(offer) {
-  const card = el("article", { class: "review-card" });
+  const card = el("article", { class: "review-card", dataset: { sourceId: String(offer.sourceId || offer.source?.id || "") } });
   const grid = el("div", { class: "review-grid" });
   const visual = el("div", { class: "review-visual" });
   const frame = el("div", { class: "image-frame" });
@@ -371,7 +371,7 @@ function reviewOfferCard(offer) {
       {
         class: "button danger small",
         type: "button",
-        onclick: () => deleteSource(offer.source.id)
+        onclick: () => deleteSource(offer.sourceId || offer.source?.id)
       },
       "Delete source"
     )
@@ -428,7 +428,7 @@ function reviewOfferCard(offer) {
 }
 
 function reviewSourceCard(source) {
-  const card = el("article", { class: "review-card" });
+  const card = el("article", { class: "review-card", dataset: { sourceId: String(source.sourceId) } });
   const grid = el("div", { class: "review-grid" });
   const visual = el("div", { class: "review-visual" });
   const frame = el("div", { class: "image-frame" });
@@ -586,10 +586,16 @@ async function terminalOffer(offerId, action, message) {
 }
 
 async function deleteSource(sourceId) {
-  if (!confirmAction("Delete this source and its image?")) return;
+  if (!sourceId) {
+    toast("Source ID is missing; refresh the review queue and try again.", "error");
+    return;
+  }
   try {
     await api.del(`/api/admin/sources/${sourceId}`);
     reviewDirty = false;
+    for (const node of document.querySelectorAll(`.review-card[data-source-id="${CSS.escape(String(sourceId))}"]`)) {
+      node.remove();
+    }
     toast("Source removed.");
     await refreshReview();
   } catch (error) {
