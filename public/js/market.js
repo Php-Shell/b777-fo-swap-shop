@@ -110,8 +110,7 @@ function offerCard(offer) {
     el(
       "div",
       { class: "offer-date" },
-      el("span", { text: formatDateRange(offer.startDate, offer.endDate) }),
-      offer.yearInferred ? el("span", { class: "badge neutral", text: "Year inferred" }) : null
+      el("span", { text: formatDateRange(offer.startDate, offer.endDate) })
     )
   );
   const meta = el("div", { class: "offer-meta" });

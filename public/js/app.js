@@ -8,6 +8,7 @@ import { initAccounts, refreshAccounts } from "./accounts.js";
 import { initSettings, refreshSettings } from "./settings.js";
 import { enhancePasswordFields } from "./passwords.js";
 import { initReferral, setReferralAccount } from "./referral.js";
+import { initInfoBubbles } from "./info.js";
 
 let currentUser = null;
 let currentView = "market";
@@ -35,6 +36,7 @@ boot();
 
 async function boot() {
   enhancePasswordFields();
+  initInfoBubbles();
   bindLogin();
   bindOnboarding();
   document.getElementById("logoutButton").addEventListener("click", logout);
