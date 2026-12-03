@@ -101,7 +101,7 @@ function renderStats(data) {
         user.referralId ? el("div", { class: "fine-print", text: `Referral ${user.referralId}` }) : null
       ),
       el("td", {}, badge(user.role, user.role === "admin" ? "conflict" : "neutral")),
-      el("td", {}, user.staffNumber ? el("code", { text: user.staffNumber }) : el("span", { class: "muted", text: "—" })),
+      el("td", {}, user.staffNumber ? el("code", { text: user.staffNumber }) : el("span", { class: "muted", text: "Not set" })),
       el("td", {}, formatDateTime(user.subscribedAt)),
       el("td", {}, user.lastLoginAt ? formatDateTime(user.lastLoginAt) : "Never"),
       el(

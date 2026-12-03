@@ -79,7 +79,7 @@ function updateQueueStatus(queue = {}) {
     working: "Working",
     done: "Done",
     issues: "Completed with errors",
-    unavailable: "Backend unavailable — retrying"
+    unavailable: "Backend unavailable. Retrying."
   };
   box.dataset.status = status;
   dot.className = `status-dot ${status}`;
@@ -89,7 +89,7 @@ function updateQueueStatus(queue = {}) {
   progress.textContent = `${processed} / ${total}`;
   bar.style.width = `${Math.max(0, Math.min(100, Number(queue.progress || 0)))}%`;
   if (status === "unavailable") {
-    breakdown.textContent = "The backend is restarting or temporarily unavailable. Existing cards are kept.";
+    breakdown.textContent = "The backend is restarting or unavailable. Current cards stay on screen.";
     return;
   }
   if (!total) {
@@ -259,7 +259,7 @@ function reviewOfferCard(offer) {
         class: "warning-line",
         text: [
           offer.duty.uncertain ? "Extracted duty is marked uncertain." : null,
-          offer.duty.yearInferred ? "Year was inferred from message date or document context; verify the date before publishing." : null,
+          offer.duty.yearInferred ? "The year came from the message date or the document. Check the date before publishing." : null,
           !offer.duty.startDate ? "No confirmed date range is visible." : null
         ]
           .filter(Boolean)
@@ -437,7 +437,7 @@ function reviewOfferCard(offer) {
     fields.appendChild(
       el("p", {
         class: "warning-line",
-        text: `${offer.duties.length} parsed duties exist in this source. Use “Split source duties” to make them individually reviewable and correct any unknown labels.`
+        text: `${offer.duties.length} parsed duties exist in this source. Use "Split source duties" to make them individually reviewable and correct any unknown labels.`
       })
     );
   }
@@ -490,7 +490,11 @@ function reviewSourceCard(source) {
   grid.appendChild(visual);
 
   const fields = el("div", { class: "review-fields" });
-  fields.appendChild(el("h4", { text: "No offer was created automatically" }));
+  fields.appendChild(
+    el("h4", {
+      text: source.duties?.length ? "No offer was created." : "No duty fields were read."
+    })
+  );
   if (source.caption) fields.appendChild(el("div", { class: "caption-box", text: source.caption }));
   if (source.warnings?.length) {
     const list = el("ul", { class: "warning-list" });
@@ -500,7 +504,9 @@ function reviewSourceCard(source) {
   fields.appendChild(
     el("p", {
       class: "fine-print",
-      text: "Review the parsed duties below. Select an intended duty and promote it, or split all parsed duties into separate review offers."
+      text: source.duties?.length
+        ? "Select a duty below and promote it, or split all parsed duties into separate review offers."
+        : "Create an editable offer and fill the fields from the image and message."
     })
   );
   if (!source.duties?.length) {

@@ -72,7 +72,7 @@ function renderAccount(account) {
       ),
       el("p", {
         class: "fine-print",
-        text: "A complete staff-number username, referral ID, and referrer staff number unlocks unmasked staff IDs in Market."
+        text: "Verified accounts see staff IDs in Market. You need a six-digit staff number, a referral ID, and a referrer staff number."
       })
     )
   );
@@ -277,7 +277,7 @@ function rosterCard(roster) {
     el("p", {
       class: "fine-print",
       text:
-        "Corrections are saved as overrides and survive OCR reruns. Unknown or unpictured dates remain unknown, not free."
+        "Corrections stay when OCR runs again. Missing dates stay missing; they are not free days."
     })
   );
   return card;

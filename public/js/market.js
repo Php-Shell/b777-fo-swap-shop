@@ -89,7 +89,7 @@ function render() {
         el("strong", { text: "No offers match these filters." }),
         el("p", {
           text:
-            "Offers remain hidden until an operator approves them. Missing information is deliberately shown as uncertain rather than guessed."
+            "Offers stay hidden until an operator approves them. Missing information is marked as uncertain, not guessed."
         })
       )
     );
@@ -167,7 +167,7 @@ function offerCard(offer) {
       el("span", { text: offer.staffIdMasked || "Not shown" }),
       el("span", {
         class: "fine-print",
-        text: offer.staffIdVisible ? "  Visible to referral-verified crew" : "  Masked — referral verification required"
+        text: offer.staffIdVisible ? "  Visible to referral-verified crew" : "  Masked. Referral verification required."
       })
     )
   );
@@ -183,7 +183,7 @@ function offerCard(offer) {
       fitChip("Requested duty", match.reciprocalFit, match.reciprocalFitStatus)
     )
   );
-  matchBox.appendChild(el("div", { class: "reason", text: match.reason || "No match reason available." }));
+  matchBox.appendChild(el("div", { class: "reason", text: match.reason || "No explanation." }));
   matchBox.appendChild(
     el("div", {
       class: "fine-print",

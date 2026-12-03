@@ -29,7 +29,7 @@ export async function sendInvitationEmail({ to, code, referralId, inviterName })
     `Referral ID: ${referralId}`,
     `Invitation code: ${code}`,
     "",
-    "Open the sign-in page, choose “Have an invitation code?”, and register with your six-digit staff number as your username.",
+    "Open the sign-in page, choose Have an invitation code?, and register with your six-digit staff number as your username.",
     signupUrl,
     "",
     "If you did not expect this invitation, ignore this email."
@@ -38,7 +38,7 @@ export async function sendInvitationEmail({ to, code, referralId, inviterName })
     await getTransporter().sendMail({
       from: config.mailFrom,
       to,
-      subject: "B777 FO Swap Market invitation",
+      subject: "Invitation to B777 FO Swap Market",
       text
     });
     return { sent: true };

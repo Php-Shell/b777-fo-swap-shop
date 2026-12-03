@@ -195,9 +195,9 @@ export function relativeTime(iso) {
 }
 
 export function formatDateTime(iso) {
-  if (!iso) return "—";
+  if (!iso) return "Not set";
   const date = new Date(iso);
-  if (!Number.isFinite(date.getTime())) return "—";
+  if (!Number.isFinite(date.getTime())) return "Not set";
   return new Intl.DateTimeFormat("en-GB", {
     dateStyle: "medium",
     timeStyle: "short"

@@ -94,13 +94,13 @@ function renderConnection(state) {
     statusNode.appendChild(
       el("p", {
         class: "warning-line",
-        text: `Connected, but no group matched “${state.groupNameExpected}”. Check the exact group title under Runtime settings, then click Refresh matching groups.`
+        text: `Connected, but no group matched "${state.groupNameExpected}". Check the exact group title under Runtime settings, then click Refresh matching groups.`
       })
     );
   }
   statusNode.appendChild(el("p", { class: "fine-print", text: state.coverage }));
   statusNode.appendChild(
-    el("p", { class: "fine-print", text: `Only the confirmed group named “${state.groupNameExpected}” is processed.` })
+    el("p", { class: "fine-print", text: `Only the confirmed group named "${state.groupNameExpected}" is processed.` })
   );
   document.getElementById("waAuthorization").checked = Boolean(state.authorizationAck);
   document.getElementById("waNotice").checked = Boolean(state.noticeAck);
