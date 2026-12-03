@@ -39,6 +39,43 @@ export function buildInvitationEmailText({ code, referralId, inviterName, staffN
   return lines.join("\n");
 }
 
+export function buildConnectionAlertEmailText({ status, reason, attempts, disconnectedAt }) {
+  const lines = [
+    "The WhatsApp connector for B777 FO Swap Market disconnected and could not reconnect automatically.",
+    "",
+    `Status: ${status || "disconnected"}`,
+    `Reason: ${reason || "unknown"}`
+  ];
+  if (disconnectedAt) lines.push(`Disconnected at: ${disconnectedAt}`);
+  if (attempts) lines.push(`Automatic reconnect attempts: ${attempts}`);
+  lines.push(
+    "",
+    "Open Review & connection and press Generate new QR to link the device again:",
+    `${config.appPublicUrl}/#review`,
+    "",
+    "No messages are being ingested until the session is connected again."
+  );
+  return lines.join("\n");
+}
+
+export async function sendConnectionAlertEmail({ status, reason, attempts, disconnectedAt }) {
+  if (!isMailConfigured() || !config.alertEmail) {
+    return { sent: false, reason: "not_configured" };
+  }
+  const text = buildConnectionAlertEmailText({ status, reason, attempts, disconnectedAt });
+  try {
+    await getTransporter().sendMail({
+      from: config.mailFrom,
+      to: config.alertEmail,
+      subject: "Action needed: WhatsApp connection lost",
+      text
+    });
+    return { sent: true };
+  } catch (error) {
+    return { sent: false, reason: error.code || "send_failed" };
+  }
+}
+
 export async function sendInvitationEmail({ to, code, referralId, inviterName, staffNumber }) {
   if (!isMailConfigured()) return { sent: false, reason: "not_configured" };
   const text = buildInvitationEmailText({ code, referralId, inviterName, staffNumber });

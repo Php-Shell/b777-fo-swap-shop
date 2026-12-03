@@ -78,6 +78,15 @@ const DEFINITIONS = {
     help: "Master switch for the optional connector. Authorization and member notice are still required.",
     default: config.whatsappEnabled
   },
+  alert_email: {
+    configKey: "alertEmail",
+    type: "string",
+    format: "email",
+    max: 254,
+    label: "Alert email",
+    help: "WhatsApp connection alerts go here. Defaults to the SMTP sender address.",
+    default: config.alertEmail
+  },
   whatsapp_group_name: {
     configKey: "whatsappGroupName",
     type: "string",
@@ -133,6 +142,9 @@ function parseValue(definition, raw) {
   if (definition.type === "string") {
     const value = String(raw || "").replace(/\s+/g, " ").trim();
     if (!value || (definition.max && value.length > definition.max)) {
+      throw Object.assign(new Error("invalid_setting_value"), { code: "invalid_setting_value" });
+    }
+    if (definition.format === "email" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
       throw Object.assign(new Error("invalid_setting_value"), { code: "invalid_setting_value" });
     }
     return value;

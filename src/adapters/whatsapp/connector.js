@@ -9,6 +9,7 @@ import { createSource } from "../../ingest.js";
 import { validateAndStoreImage } from "../../media.js";
 import { withdrawOffers } from "../../pipeline/attribution.js";
 import { applySettingsFromDb } from "../../settings.js";
+import { sendConnectionAlertEmail } from "../../mailer.js";
 
 const qrFile = path.join(config.dataDir, "whatsapp-qr.txt");
 let controller = null;
@@ -99,6 +100,32 @@ function clearReconnectTimer() {
   }
 }
 
+function wasPreviouslyConnected() {
+  if (controller?.everConnected) return true;
+  const state = getDb().prepare("SELECT connected_at FROM wa_state WHERE id = 1").get();
+  return Boolean(state?.connected_at);
+}
+
+function notifyConnectionFailure({ status, reason, attempts = null }) {
+  if (!controller || controller.alertSent || !wasPreviouslyConnected()) return;
+  controller.alertSent = true;
+  const state = getDb()
+    .prepare("SELECT connected_at, disconnected_at FROM wa_state WHERE id = 1")
+    .get();
+  sendConnectionAlertEmail({
+    status,
+    reason,
+    attempts,
+    disconnectedAt: state?.disconnected_at || null
+  })
+    .then((result) => {
+      log.info("whatsapp_alert_email", { sent: result.sent, reason: result.reason || null });
+    })
+    .catch((error) => {
+      log.warn("whatsapp_alert_email_failed", { code: error.code || error.name });
+    });
+}
+
 function scheduleWhatsAppReconnect() {
   if (!controller || controller.manualStop || controller.reconnectTimer) return;
   if (!config.whatsappEnabled) return;
@@ -109,6 +136,11 @@ function scheduleWhatsAppReconnect() {
   if (controller.reconnectAttempts >= RECONNECT_MAX_ATTEMPTS) {
     setState({ status: "disconnected", error_code: "reconnect_exhausted" });
     log.warn("whatsapp_reconnect_exhausted", { attempts: controller.reconnectAttempts });
+    notifyConnectionFailure({
+      status: "reconnect_exhausted",
+      reason: "Automatic reconnect attempts were exhausted",
+      attempts: controller.reconnectAttempts
+    });
     return;
   }
   const attempt = controller.reconnectAttempts + 1;
@@ -143,6 +175,8 @@ function createController() {
     manualStop: false,
     reconnectTimer: null,
     reconnectAttempts: 0,
+    everConnected: false,
+    alertSent: false,
     commandTimer: null,
     restart: async () => {
       await controller.stop();
@@ -232,6 +266,10 @@ function createController() {
         writeQrFile(qr);
         setState({ status: "qr", qr_available: 1, error_code: null });
         log.info("whatsapp_qr_ready");
+        notifyConnectionFailure({
+          status: "qr_required",
+          reason: "A QR scan is required to link the device again"
+        });
       });
       client.on("authenticated", () => {
         deleteQrFile();
@@ -244,10 +282,16 @@ function createController() {
           disconnected_at: nowIso(),
           possible_gap: 1
         });
+        notifyConnectionFailure({
+          status: "authentication_failed",
+          reason: "WhatsApp rejected the saved session"
+        });
       });
       client.on("ready", async () => {
         controller.starting = false;
         controller.ready = true;
+        controller.everConnected = true;
+        controller.alertSent = false;
         controller.reconnectAttempts = 0;
         clearReconnectTimer();
         deleteQrFile();

@@ -20,6 +20,7 @@ export function initConnection() {
   document.getElementById("manualMarketForm").addEventListener("submit", uploadManualMarket);
   document.getElementById("waAckForm").addEventListener("submit", saveAcknowledgement);
   document.getElementById("waStartButton").addEventListener("click", () => command("start"));
+  document.getElementById("waRestartButton").addEventListener("click", () => command("restart"));
   document.getElementById("waStopButton").addEventListener("click", () => command("stop"));
   document.getElementById("waRefreshGroupsButton").addEventListener("click", () => command("catchup"));
   document.getElementById("waConfirmGroupButton").addEventListener("click", confirmGroup);
@@ -53,11 +54,13 @@ function renderConnection(state) {
     document.getElementById("waQrWrap").hidden = true;
     document.getElementById("waGroupsWrap").hidden = true;
     document.getElementById("waStartButton").disabled = true;
+    document.getElementById("waRestartButton").disabled = true;
     document.getElementById("waStopButton").disabled = true;
     document.getElementById("waRefreshGroupsButton").disabled = true;
     return;
   }
   document.getElementById("waStartButton").disabled = false;
+  document.getElementById("waRestartButton").disabled = false;
   document.getElementById("waStopButton").disabled = false;
   document.getElementById("waRefreshGroupsButton").disabled = false;
   statusNode.appendChild(
@@ -183,7 +186,13 @@ async function saveAcknowledgement(event) {
 async function command(action) {
   try {
     await api.post("/api/admin/whatsapp/command", { command: action });
-    toast(action === "stop" ? "Connector stop requested." : "Connector start requested.");
+    const messages = {
+      start: "Connector start requested.",
+      stop: "Connector stop requested.",
+      restart: "Connector restarting. A fresh QR appears if re-linking is required.",
+      catchup: "Catch-up requested."
+    };
+    toast(messages[action] || "Connector command queued.");
     refreshConnection();
   } catch (error) {
     toast(errorText(error), "error");

@@ -390,6 +390,11 @@
                   <span><strong>Daily backfill</strong><br /><span class="fine-print">Re-read the previous day while connected. Bounded and deduplicated.</span></span>
                 </label>
                 <label>
+                  Alert email
+                  <input type="email" maxlength="254" data-setting="alert_email" placeholder="you@example.com" />
+                </label>
+                <p class="fine-print">Connection alerts go here if automatic reconnection fails.</p>
+                <label>
                   Expected WhatsApp group name
                   <input type="text" maxlength="120" data-setting="whatsapp_group_name" placeholder="B777 FO swap shop" />
                 </label>
@@ -461,8 +466,13 @@
                 </form>
                 <div class="button-row">
                   <button class="button secondary" id="waStartButton" type="button">Start / show QR</button>
+                  <button class="button secondary" id="waRestartButton" type="button">Generate new QR</button>
                   <button class="button ghost" id="waStopButton" type="button">Stop</button>
                 </div>
+                <p class="fine-print">
+                  Generate new QR restarts the connector. The saved session is tried first; a QR
+                  appears only if WhatsApp requires re-linking.
+                </p>
                 <div id="waQrWrap" class="qr-wrap" hidden>
                   <img id="waQr" alt="Short-lived WhatsApp device-link QR code" />
                   <p class="fine-print">Short-lived QR. Do not share or photograph it.</p>
