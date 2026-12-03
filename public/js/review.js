@@ -503,6 +503,31 @@ function reviewSourceCard(source) {
       text: "Review the parsed duties below. Select an intended duty and promote it, or split all parsed duties into separate review offers."
     })
   );
+  if (!source.duties?.length) {
+    fields.appendChild(
+      el(
+        "button",
+        {
+          class: "button secondary small",
+          type: "button",
+          onclick: async () => {
+            try {
+              const result = await api.post(`/api/admin/sources/${source.sourceId}/create-offer`, {});
+              reviewDirty = false;
+              toast("Editable offer created. Fill in the fields from the image and message.");
+              await refreshReview();
+              const card = document.querySelector(`.review-card[data-source-id="${source.sourceId}"]`);
+              if (card) card.scrollIntoView({ behavior: "smooth", block: "start" });
+              void result;
+            } catch (error) {
+              toast(errorText(error), "error");
+            }
+          }
+        },
+        "Create editable offer"
+      )
+    );
+  }
   if (source.duties?.length) {
     const list = el("div", { class: "stack" });
     for (const duty of source.duties) {

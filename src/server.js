@@ -1102,6 +1102,74 @@ app.post("/api/admin/offers/:id/merge", requireAdmin, (req, res) => {
   res.json({ ok: true });
 });
 
+app.post("/api/admin/sources/:id/create-offer", requireAdmin, (req, res) => {
+  const db = getDb();
+  const source = db.prepare("SELECT * FROM sources WHERE id = ?").get(Number(req.params.id));
+  if (!source) return res.status(404).json({ error: "source_not_found" });
+  if (source.source_kind !== "market") return res.status(403).json({ error: "personal_roster_owner_only" });
+  const parse = db
+    .prepare("SELECT id FROM parses WHERE source_id = ? ORDER BY id DESC LIMIT 1")
+    .get(source.id);
+  const timestamp = nowIso();
+  const groupId = crypto.randomUUID();
+  const stableKey = `manual-${crypto.randomUUID()}`;
+  let offerId;
+  db.transaction(() => {
+    db.prepare("INSERT INTO offer_groups (id, source_id, intent, created_at) VALUES (?, ?, 'offered', ?)").run(
+      groupId,
+      source.id,
+      timestamp
+    );
+    const dutyResult = db
+      .prepare(
+        `INSERT INTO duties
+          (source_id, parse_id, offer_id, owner_user_id, group_key, stable_key, kind,
+           category, duty_code, route, route_codes_json, start_date, end_date,
+           date_precision, year_inferred, weekday, times_json, confidence, uncertain,
+           bbox_json, evidence_json, selected, removed, created_at, updated_at)
+         VALUES (?, ?, NULL, NULL, ?, ?, 'offer_duty',
+           'unknown', NULL, NULL, '[]', NULL, NULL, 'none', 0, NULL, '[]', 0.1, 1,
+           NULL, ?, 0, 0, ?, ?)`
+      )
+      .run(source.id, parse?.id || null, source.group_key, stableKey, JSON.stringify({ manualCreate: true }), timestamp, timestamp);
+    const dutyId = Number(dutyResult.lastInsertRowid);
+    const offerResult = db
+      .prepare(
+        `INSERT INTO offers
+          (source_id, parse_id, duty_id, offer_group_id, sender_key, sender_label,
+           intent, status, attribution_status, attribution_evidence_json,
+           offered_dates_json, wanted_dates_json, wanted_routes_json, wanted_text,
+           conditions_text, confidence, auto_publish_blocked_reason,
+           expires_at, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, 'unclear', 'needs_review', ?, '{}',
+           '[]', '[]', '[]', '', '', 0.1, 'manual_fields_required', ?, ?, ?)`
+      )
+      .run(
+        source.id,
+        parse?.id || null,
+        dutyId,
+        groupId,
+        source.sender_key,
+        source.sender_label,
+        source.adapter === "manual" ? "provisional" : "confirmed",
+        new Date(Date.now() + config.offerExpiryDays * 86_400_000).toISOString(),
+        timestamp,
+        timestamp
+      );
+    offerId = Number(offerResult.lastInsertRowid);
+    db.prepare("UPDATE duties SET offer_id = ? WHERE id = ?").run(offerId, dutyId);
+    db.prepare(
+      "INSERT INTO offer_sources (offer_id, source_id, relation, created_at) VALUES (?, ?, 'original', ?)"
+    ).run(offerId, source.id, timestamp);
+    db.prepare("UPDATE sources SET status = 'needs_review', updated_at = ? WHERE id = ?").run(timestamp, source.id);
+    db.prepare(
+      "INSERT INTO review_actions (actor_user_id, action, entity_type, entity_id, note, created_at) VALUES (?, 'create_offer', 'offer', ?, NULL, ?)"
+    ).run(req.user.id, offerId, timestamp);
+  })();
+  publishEvent("offer_created_manually", "offer", offerId, { sourceId: source.id });
+  res.status(201).json({ ok: true, offerId });
+});
+
 app.post("/api/admin/sources/:id/split", requireAdmin, (req, res) => {
   const db = getDb();
   const source = db.prepare("SELECT * FROM sources WHERE id = ?").get(Number(req.params.id));
