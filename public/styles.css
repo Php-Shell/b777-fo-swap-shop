@@ -1385,3 +1385,17 @@ label > span:first-child {
     justify-content: flex-end;
   }
 }
+
+@media (max-width: 620px) {
+  .user-chip {
+    display: none;
+  }
+
+  .header-actions {
+    gap: 0.4rem;
+  }
+
+  .header-actions .button {
+    min-height: 2.15rem;
+  }
+}
