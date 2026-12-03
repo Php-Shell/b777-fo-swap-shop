@@ -94,7 +94,7 @@ Netlify will then auto-deploy the frontend on every push to `main`. Deploy previ
 
 ### 4. Backend auto-deploy
 
-Netlify does **not** deploy the Docker backend. The repository includes a Render Blueprint (`render.yaml`) and all-in-one start script; see [RENDER.md](RENDER.md). Render can auto-deploy the backend from the same GitHub repo. A VPS with Docker is also supported. If you do not have a backend host, the Netlify site will only host the UI.
+Netlify does **not** deploy the Docker backend. The repository includes an Oracle Always Free Docker/Caddy setup ([ORACLE.md](ORACLE.md)) and a Render Blueprint ([RENDER.md](RENDER.md)). A VPS with Docker is supported; the Oracle path gives you a public HTTPS backend on a free VM. If you do not have a backend host, the Netlify site will only host the UI.
 
 ## Netlify limits to know
 

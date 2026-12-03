@@ -33,11 +33,11 @@ Approximate, and subject to current provider pricing:
 | --- | --- |
 | Netlify static frontend | Free tier is enough for this one-page preview |
 | Docker Desktop on your Mac | Free for personal/small-business use under Docker's current terms; check licensing for larger organizations |
-| Backend on an always-on host | Roughly $5–20/month for a small VPS, or ~$25–30/month on Render’s 1c-2g paid plan plus a persistent disk |
+| Backend on an always-on host | $0 on Oracle Cloud Always Free if eligible and capacity is available; ~$5–20/month for a small VPS; ~$25–30/month on Render’s 1c-2g plan plus disk |
 | Domain | Optional; only if you do not use the `netlify.app` URL |
 | Firebase/remote OCR | $0 — not used |
 
-Free backend tiers that sleep or lack persistent disks are not suitable: the OCR/queue worker must stay alive and SQLite needs durable storage. Running the backend on your own Mac is free but only works while the Mac is online and cannot be reached from Netlify without a tunnel. Render works well if you accept the paid 1c-2g plan; see [RENDER.md](RENDER.md).
+Free backend tiers that sleep or lack persistent disks are not suitable: the OCR/queue worker must stay alive and SQLite needs durable storage. Running the backend on your own Mac is free but only works while the Mac is online and cannot be reached from Netlify without a tunnel. Oracle Cloud Always Free is the $0 hosted path; see [ORACLE.md](ORACLE.md). Render works well if you accept the paid 1c-2g plan; see [RENDER.md](RENDER.md).
 
 ## Netlify deployment
 
@@ -51,7 +51,7 @@ BACKEND_URL=https://your-docker-backend.example.com
 
 Current Netlify site: <https://b777-fo-swap-shop.netlify.app>. GitHub: <https://github.com/Php-Shell/b777-fo-swap-shop> (private).
 
-Every push to `main` then auto-deploys the static frontend to Netlify. The backend can auto-deploy from the same repo on Render using [`render.yaml`](render.yaml); see [RENDER.md](RENDER.md). See [NETLIFY.md](NETLIFY.md) for the full setup and limits.
+Every push to `main` then auto-deploys the static frontend to Netlify. The backend can run on Oracle Always Free with the files in `deploy/oracle/` ([ORACLE.md](ORACLE.md)) or auto-deploy on Render via [`render.yaml`](render.yaml) ([RENDER.md](RENDER.md)). See [NETLIFY.md](NETLIFY.md) for the full setup and limits.
 
 ## Quick start
 
@@ -111,7 +111,8 @@ Node app container  ---- SQLite WAL volume ----  Node worker container
 ```
 .
 ├── Dockerfile, docker-compose.yml, netlify.toml, render.yaml, .env.example
-├── RENDER.md, NETLIFY.md
+├── ORACLE.md, RENDER.md, NETLIFY.md
+├── deploy/oracle/ (Docker Compose, Caddy, update script)
 ├── netlify/edge-functions/api-proxy.js
 ├── src/
 │   ├── server.js, worker.js, migrate.js, db.js, queue.js, sse.js

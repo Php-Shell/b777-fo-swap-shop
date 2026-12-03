@@ -1,0 +1,73 @@
+services:
+  app:
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+    image: b777-fo-swap-shop:vps
+    restart: unless-stopped
+    env_file:
+      - ../../.env
+    environment:
+      NODE_ENV: production
+      DATA_DIR: /data
+      PYTHON_BIN: /opt/venv/bin/python
+      WHATSAPP_SESSION_DIR: /data/whatsapp-session
+      HOME: /models
+    expose:
+      - "3000"
+    volumes:
+      - swap_data:/data
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/api/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  worker:
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+    image: b777-fo-swap-shop:vps
+    restart: unless-stopped
+    env_file:
+      - ../../.env
+    environment:
+      NODE_ENV: production
+      DATA_DIR: /data
+      PYTHON_BIN: /opt/venv/bin/python
+      WHATSAPP_SESSION_DIR: /data/whatsapp-session
+      HOME: /models
+    volumes:
+      - swap_data:/data
+    depends_on:
+      app:
+        condition: service_healthy
+    shm_size: "512m"
+
+  caddy:
+    image: caddy:2.8.4
+    restart: unless-stopped
+    env_file:
+      - ../../.env
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      app:
+        condition: service_healthy
+
+volumes:
+  swap_data:
+  caddy_data:
+  caddy_config:
