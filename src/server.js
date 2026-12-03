@@ -41,7 +41,7 @@ import { evaluateOfferForUser } from "./pipeline/matching.js";
 import { replayDemoEvents } from "./adapters/demo.js";
 import { buildDutyEditFields, parseStaffIdInput } from "./validation.js";
 import { setDutyOverrides } from "./overrides.js";
-import { detectCompensation } from "./pipeline/intent.js";
+import { detectCompensation, extractWantedDetails } from "./pipeline/intent.js";
 import { getWhatsAppAdminState, runWhatsAppCommand } from "./adapters/whatsapp/connector.js";
 
 const app = express();
@@ -786,6 +786,14 @@ app.put("/api/admin/offers/:id", requireAdmin, (req, res, next) => {
         ? String(req.body.conditionsText || "").slice(0, 1200)
         : offer.conditions_text;
     const compensation = detectCompensation(`${wantedText} ${conditionsText}`).offered;
+    let wantedContext = {};
+    if (duty.start_date) {
+      wantedContext = {
+        year: Number(duty.start_date.slice(0, 4)),
+        month: Number(duty.start_date.slice(5, 7))
+      };
+    }
+    const wantedDetails = extractWantedDetails(wantedText, { context: wantedContext });
     let staffIdValue = undefined;
     if (req.body && Object.hasOwn(req.body, "staffId")) {
       staffIdValue = parseStaffIdInput(req.body.staffId);
@@ -793,9 +801,17 @@ app.put("/api/admin/offers/:id", requireAdmin, (req, res, next) => {
     const timestamp = nowIso();
     db.transaction(() => {
       db.prepare(
-        `UPDATE offers SET wanted_text = ?, conditions_text = ?, compensation_flag = ?, updated_at = ?
-         WHERE id = ?`
-      ).run(wantedText, conditionsText, compensation ? 1 : 0, timestamp, offer.id);
+        `UPDATE offers SET wanted_text = ?, wanted_dates_json = ?, wanted_routes_json = ?,
+           conditions_text = ?, compensation_flag = ?, updated_at = ? WHERE id = ?`
+      ).run(
+        wantedText,
+        JSON.stringify(wantedDetails.dates || []),
+        JSON.stringify(wantedDetails.routes || []),
+        conditionsText,
+        compensation ? 1 : 0,
+        timestamp,
+        offer.id
+      );
       if (staffIdValue !== undefined) {
         db.prepare(
           "UPDATE staff_ids SET status = 'rejected' WHERE source_id = ? AND status IN ('candidate', 'conflicting', 'accepted')"

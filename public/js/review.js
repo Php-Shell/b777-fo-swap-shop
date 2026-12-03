@@ -277,6 +277,26 @@ function reviewOfferCard(offer) {
       )
     )
   );
+  const wantedInput = el("textarea", {
+    rows: "2",
+    value: offer.wantedText || "",
+    placeholder: "e.g. Looking for GIG or EZE 19–21 Dec",
+    attrs: { "aria-label": "Wanted text" }
+  });
+  const conditionsInput = el("textarea", {
+    rows: "2",
+    value: offer.conditionsText || "",
+    placeholder: "Optional conditions",
+    attrs: { "aria-label": "Conditions" }
+  });
+  form.appendChild(
+    el(
+      "div",
+      { class: "stack" },
+      el("label", {}, "Wanted / what the poster is looking for", wantedInput),
+      el("label", {}, "Conditions", conditionsInput)
+    )
+  );
   if (offer.staffCandidates?.length) {
     const candidates = offer.staffCandidates
       .map((candidate) => `${candidate.raw_value} (${candidate.origin}, ${candidate.status})`)
@@ -316,7 +336,9 @@ function reviewOfferCard(offer) {
               code,
               route,
               category,
-              staffInput
+              staffInput,
+              wantedInput,
+              conditionsInput
             });
             await approveOffer(offer.offerId);
           } catch (error) {
@@ -380,15 +402,18 @@ function reviewOfferCard(offer) {
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     try {
-      await api.put(`/api/admin/duties/${offer.duty.id}`, {
-        start_date: start.value || null,
-        end_date: end.value || null,
-        duty_code: code.value.trim(),
-        route: route.value.trim(),
-        category: category.value
+      await persistReviewEdits(offer, {
+        start,
+        end,
+        code,
+        route,
+        category,
+        staffInput,
+        wantedInput,
+        conditionsInput
       });
       reviewDirty = false;
-      toast("Extracted fields corrected.");
+      toast("Offer fields and staff number saved.");
       refreshReview();
     } catch (error) {
       toast(errorText(error), "error");
@@ -550,18 +575,16 @@ function reviewSourceCard(source) {
 }
 
 async function persistReviewEdits(offer, fields) {
-  await api.put(`/api/admin/duties/${offer.duty.id}`, {
+  await api.put(`/api/admin/offers/${offer.offerId}`, {
     start_date: fields.start.value || null,
     end_date: fields.end.value || null,
     duty_code: fields.code.value.trim(),
     route: fields.route.value.trim(),
-    category: fields.category.value
+    category: fields.category.value,
+    staffId: fields.staffInput.value.trim(),
+    wantedText: fields.wantedInput.value,
+    conditionsText: fields.conditionsInput.value
   });
-  const nextStaff = fields.staffInput.value.trim();
-  const currentStaff = offer.staff?.value || "";
-  if (nextStaff !== currentStaff) {
-    await api.post(`/api/admin/offers/${offer.offerId}/staff-id`, { value: nextStaff });
-  }
 }
 
 async function approveOffer(offerId) {
