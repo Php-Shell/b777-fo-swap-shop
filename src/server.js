@@ -30,6 +30,7 @@ import {
   revokeInvite
 } from "./accounts.js";
 import { applySettingsFromDb, getSettings, updateSettings } from "./settings.js";
+import { feedbackSignature, recordReviewFeedback } from "./learning.js";
 import { log } from "./logger.js";
 import { publishEvent, sseHandler } from "./sse.js";
 import { createSource, registerPersonalRoster, requeueSource } from "./ingest.js";
@@ -668,6 +669,7 @@ app.post("/api/admin/offers/:id/approve", requireAdmin, (req, res) => {
     db.prepare(
       "UPDATE offers SET status = 'active', intent = 'offered', reviewed_by = ?, reviewed_at = ?, updated_at = ?, auto_publish_blocked_reason = NULL WHERE id = ?"
     ).run(req.user.id, timestamp, timestamp, offer.id);
+    recordOfferFeedback(db, offer, "approve");
     db.prepare(
       "INSERT INTO review_actions (actor_user_id, action, entity_type, entity_id, note, created_at) VALUES (?, 'approve', 'offer', ?, NULL, ?)"
     ).run(req.user.id, offer.id, timestamp);
@@ -699,6 +701,7 @@ function setOfferTerminal(req, res, status, action) {
       timestamp,
       offer.id
     );
+    if (status === "rejected") recordOfferFeedback(db, offer, "reject");
     db.prepare(
       "INSERT INTO review_actions (actor_user_id, action, entity_type, entity_id, note, created_at) VALUES (?, ?, 'offer', ?, NULL, ?)"
     ).run(req.user.id, action, offer.id, timestamp);
@@ -1121,6 +1124,28 @@ app.post("/api/admin/whatsapp/group", requireAdmin, (req, res) => {
   publishEvent("whatsapp_group_confirmed", "system", null, { groupId });
   res.json({ ok: true });
 });
+
+function recordOfferFeedback(db, offer, decision) {
+  if (!config.learnFromReviews) return;
+  const source = db.prepare("SELECT caption FROM sources WHERE id = ?").get(offer.source_id);
+  const parse = db
+    .prepare("SELECT layout_type FROM parses WHERE source_id = ? ORDER BY id DESC LIMIT 1")
+    .get(offer.source_id);
+  const duty = offer.duty_id
+    ? db.prepare("SELECT category, route FROM duties WHERE id = ?").get(offer.duty_id)
+    : { category: offer.category, route: offer.route };
+  const signature = feedbackSignature({
+    layout: parse?.layout_type || "unknown",
+    duty: duty || {},
+    caption: source?.caption || ""
+  });
+  recordReviewFeedback(db, {
+    signature,
+    decision,
+    sourceId: offer.source_id,
+    offerId: offer.id
+  });
+}
 
 function refreshSourceReviewStatus(db, sourceId) {
   const remaining = db

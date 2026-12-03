@@ -16,6 +16,13 @@ const DEFINITIONS = {
     help: "Treat a captionless single-duty crop as an offered duty. Off by default.",
     default: config.implicitSingleCropOffer
   },
+  learn_from_reviews: {
+    configKey: "learnFromReviews",
+    type: "boolean",
+    label: "Learn from reviews",
+    help: "Approvals and corrections build a trusted signature. After two similar approvals with no conflicting rejections, similar ambiguous intent can auto-publish when other checks pass.",
+    default: config.learnFromReviews
+  },
   trim_context_days: {
     configKey: "trimContextDays",
     type: "boolean",

@@ -18,6 +18,7 @@ import {
 import { applyFieldOverridesToDuty } from "../overrides.js";
 import { applyYearInference } from "./yearInference.js";
 import { trimContextDuties } from "./context.js";
+import { feedbackSignature, isTrustedSignature } from "../learning.js";
 
 function json(value) {
   return JSON.stringify(value ?? null);
@@ -238,6 +239,22 @@ function persistMarketSource(source, parsed, parseId, ocrResult) {
     });
   });
   const selected = chooseOfferDuties(source.caption, parsed, intentResult);
+  if (
+    config.learnFromReviews &&
+    intentResult.intent === "unclear" &&
+    selected.length === 1
+  ) {
+    const signature = feedbackSignature({
+      layout: parsed.layoutType,
+      duty: selected[0],
+      caption: source.caption
+    });
+    if (isTrustedSignature(db, signature)) {
+      intentResult.intent = "offered";
+      intentResult.confidence = Math.max(intentResult.confidence, 0.7);
+      intentResult.evidence = "learned_from_approved_similar";
+    }
+  }
   if (intentResult.intent === "wanted") {
     const offerId = createWantedRecord({
       source,
