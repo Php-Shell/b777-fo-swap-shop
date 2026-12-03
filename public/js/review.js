@@ -362,6 +362,14 @@ function reviewOfferCard(offer) {
   });
   fields.appendChild(form);
 
+  if (offer.duties?.length > 1) {
+    fields.appendChild(
+      el("p", {
+        class: "warning-line",
+        text: `${offer.duties.length} parsed duties exist in this source. Use “Split source duties” to make them individually reviewable and correct any unknown labels.`
+      })
+    );
+  }
   if (offer.wantedText || offer.wantedRoutes?.length || offer.conditionsText) {
     fields.appendChild(
       el(

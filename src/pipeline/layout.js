@@ -567,9 +567,6 @@ function parseDutyDetails(rawText, { date = null, endDate = null, context = {}, 
     hasFlightLabel: calendarCell || DUTY_LABELS.flight.test(text)
   });
   if (route && category === "unknown") category = "flight";
-  if (!route && /^[A-Z]{2,4}$/.test(work.trim()) && !DUTY_LABELS.off.test(work)) {
-    category = category === "unknown" ? "other" : category;
-  }
   let confidence = 0.55;
   if (dutyCode) confidence += 0.15;
   if (route) confidence += 0.15;
