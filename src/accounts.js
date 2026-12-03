@@ -35,6 +35,26 @@ function accountError(code) {
   return Object.assign(new Error(code), { code });
 }
 
+function generateReferralId(db) {
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    let value = "";
+    for (let index = 0; index < 8; index += 1) {
+      value += CODE_ALPHABET[crypto.randomInt(0, CODE_ALPHABET.length)];
+    }
+    const existing = db.prepare("SELECT 1 FROM users WHERE referral_id = ? LIMIT 1").get(value);
+    if (!existing) return value;
+  }
+  throw accountError("referral_id_generation_failed");
+}
+
+export function ensureUserReferralId(db, userId) {
+  const user = db.prepare("SELECT referral_id FROM users WHERE id = ?").get(userId);
+  if (user?.referral_id) return user.referral_id;
+  const referralId = generateReferralId(db);
+  db.prepare("UPDATE users SET referral_id = ? WHERE id = ?").run(referralId, userId);
+  return referralId;
+}
+
 function randomCode(prefix, groups) {
   let value = "";
   for (let index = 0; index < groups * 4; index += 1) {
@@ -77,7 +97,7 @@ export function createInvite({ createdBy, label = "", maxUses = 1, expiresInDays
   const timestamp = nowIso();
   const expiresAt = new Date(Date.now() + days * 86_400_000).toISOString();
   const code = randomCode("B777", 2);
-  const referralId = randomCode("REF", 2);
+  const referralId = ensureUserReferralId(db, createdBy);
   const result = db
     .prepare(
       `INSERT INTO invites
@@ -175,9 +195,10 @@ export function registerWithInvite({ inviteCode, username, displayName, password
     if (invite.expires_at <= timestamp) throw accountError("invite_expired");
     if (invite.uses >= invite.max_uses) throw accountError("invite_exhausted");
     const existing = db
-      .prepare("SELECT id FROM users WHERE lower(username) = ?")
-      .get(normalizedUsername);
+      .prepare("SELECT id FROM users WHERE lower(username) = ? OR staff_number = ?")
+      .get(normalizedUsername, normalizedUsername);
     if (existing) throw accountError("username_taken");
+    const userReferralId = generateReferralId(db);
     const userResult = db
       .prepare(
         `INSERT INTO users
@@ -191,7 +212,7 @@ export function registerWithInvite({ inviteCode, username, displayName, password
         hashPassword(validPassword),
         timestamp,
         normalizedUsername,
-        invite.referral_id || null,
+        userReferralId,
         invite.created_by || null,
         timestamp
       );

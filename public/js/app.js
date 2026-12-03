@@ -7,6 +7,7 @@ import { initConnection, refreshConnection } from "./connection.js";
 import { initAccounts, refreshAccounts } from "./accounts.js";
 import { initSettings, refreshSettings } from "./settings.js";
 import { enhancePasswordFields } from "./passwords.js";
+import { initReferral, setReferralAccount } from "./referral.js";
 
 let currentUser = null;
 let currentView = "market";
@@ -185,6 +186,7 @@ function enterApp(session) {
   if (!modulesInitialized) {
     initMarket();
     initRoster();
+    initReferral();
     if (session.user.role === "admin") {
       initReview();
       initAccounts();
@@ -193,6 +195,7 @@ function enterApp(session) {
     }
     modulesInitialized = true;
   }
+  setReferralAccount(session.account || null);
   const requested = location.hash.replace(/^#/, "");
   const initial = allowedViews().has(requested) ? requested : "market";
   setView(initial);

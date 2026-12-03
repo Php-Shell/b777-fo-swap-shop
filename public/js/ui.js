@@ -97,6 +97,7 @@ const ERROR_MESSAGES = {
   username_taken: "That username is already taken.",
   invalid_username: "Usernames must be exactly six digits (your staff number).",
   staff_number_taken: "That staff number is already linked to another account.",
+  staff_number_or_email_required: "Enter a six-digit staff number or a valid email address.",
   invalid_display_name: "Enter a display name up to 80 characters.",
   password_too_short: "Use a password with at least 12 characters.",
   password_too_long: "That password is too long.",

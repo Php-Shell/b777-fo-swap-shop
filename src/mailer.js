@@ -1,0 +1,48 @@
+import nodemailer from "nodemailer";
+import { config } from "./config.js";
+
+let transporter = null;
+
+export function isMailConfigured() {
+  return Boolean(config.smtpUser && config.smtpPass);
+}
+
+function getTransporter() {
+  if (!transporter) {
+    transporter = nodemailer.createTransport({
+      host: config.smtpHost,
+      port: config.smtpPort,
+      secure: config.smtpSecure,
+      auth: { user: config.smtpUser, pass: config.smtpPass }
+    });
+  }
+  return transporter;
+}
+
+export async function sendInvitationEmail({ to, code, referralId, inviterName }) {
+  if (!isMailConfigured()) return { sent: false, reason: "not_configured" };
+  const registrationUrl = config.appPublicUrl;
+  const signupUrl = `${registrationUrl}/`;
+  const text = [
+    `${inviterName || "A B777 FO Swap Shop member"} invited you to B777 FO Swap Shop.`,
+    "",
+    `Referral ID: ${referralId}`,
+    `Invitation code: ${code}`,
+    "",
+    "Open the sign-in page, choose “Have an invitation code?”, and register with your six-digit staff number as your username.",
+    signupUrl,
+    "",
+    "If you did not expect this invitation, ignore this email."
+  ].join("\n");
+  try {
+    await getTransporter().sendMail({
+      from: config.mailFrom,
+      to,
+      subject: "B777 FO Swap Shop invitation",
+      text
+    });
+    return { sent: true };
+  } catch (error) {
+    return { sent: false, reason: error.code || "send_failed" };
+  }
+}

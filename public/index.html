@@ -20,6 +20,10 @@
         </div>
       </div>
       <div class="header-actions" id="headerActions" hidden>
+        <button class="button secondary small" id="inviteFriendButton" type="button" hidden>
+          <span class="referral-chip" id="headerReferralId">Invite</span>
+          <span>Invite a friend</span>
+        </button>
         <span class="user-chip" id="userChip"></span>
         <button class="button ghost small" id="logoutButton" type="button">Sign out</button>
       </div>
@@ -482,6 +486,34 @@
     </div>
 
     <div class="toast-stack" id="toastStack" aria-live="polite" aria-atomic="false"></div>
+
+    <div class="modal-backdrop" id="inviteModal" hidden>
+      <section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="inviteModalTitle">
+        <div class="section-heading compact">
+          <div>
+            <p class="eyebrow">Referral invitation</p>
+            <h2 id="inviteModalTitle">Invite a friend</h2>
+          </div>
+          <button class="button ghost small" id="closeInviteModal" type="button">Close</button>
+        </div>
+        <p class="notice">Your referral ID: <code id="inviteModalReferralId">—</code></p>
+        <form class="stack" id="inviteFriendForm">
+          <label>
+            Staff number (6 digits) or email address
+            <input id="inviteTarget" autocomplete="off" placeholder="123456 or name@example.com" required />
+          </label>
+          <button class="button primary" type="submit">Send invitation</button>
+          <p class="form-error" id="inviteFriendError" role="alert"></p>
+        </form>
+        <div class="secret-panel" id="inviteFriendResult" hidden>
+          <p><strong id="inviteFriendResultTitle">Invitation created</strong></p>
+          <code class="secret-code" id="inviteFriendCode"></code>
+          <button class="button secondary small" id="copyFriendInvite" type="button">Copy invite code</button>
+          <p class="fine-print" id="inviteFriendDelivery"></p>
+        </div>
+        <p class="fine-print">The invitation code is shown once. If email delivery is not configured or fails, copy the code and share it privately.</p>
+      </section>
+    </div>
     <script type="module" src="/js/app.js"></script>
   </body>
 </html>

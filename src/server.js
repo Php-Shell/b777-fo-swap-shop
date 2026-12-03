@@ -31,6 +31,7 @@ import {
 } from "./accounts.js";
 import { applySettingsFromDb, getSettings, updateSettings } from "./settings.js";
 import { feedbackSignature, recordReviewFeedback } from "./learning.js";
+import { isMailConfigured, sendInvitationEmail } from "./mailer.js";
 import { log } from "./logger.js";
 import { publishEvent, sseHandler } from "./sse.js";
 import { createSource, registerPersonalRoster, requeueSource } from "./ingest.js";
@@ -113,8 +114,10 @@ app.post("/api/auth/reset-password", resetRateLimit, async (req, res, next) => {
 app.use("/api", requireCsrf);
 
 app.get("/api/session", (req, res) => {
+  const account = req.user ? getAccountProfile(getDb(), req.user.id) : null;
   res.json({
     ...sessionInfoResponse(req),
+    account,
     features: {
       demoMode: config.demoMode,
       autoPublish: config.autoPublish,
@@ -182,20 +185,35 @@ app.get("/api/market", requireAuth, (req, res) => {
   });
 });
 
-function isVerifiedCrew(db, userId) {
+function getAccountProfile(db, userId) {
   const row = db
     .prepare(
-      `SELECT u.staff_number, u.referral_id, r.staff_number AS referrer_staff_number
+      `SELECT u.username, u.display_name, u.role, u.staff_number, u.referral_id,
+              r.staff_number AS referrer_staff_number, r.display_name AS referrer_name
        FROM users u LEFT JOIN users r ON r.id = u.referred_by_user_id
        WHERE u.id = ?`
     )
     .get(userId);
-  return Boolean(
-    row &&
-      /^\d{6}$/.test(row.staff_number || "") &&
+  if (!row) return null;
+  const verified = Boolean(
+    /^\d{6}$/.test(row.staff_number || "") &&
       row.referral_id &&
       /^\d{6}$/.test(row.referrer_staff_number || "")
   );
+  return {
+    username: row.username,
+    displayName: row.display_name,
+    role: row.role,
+    staffNumber: row.staff_number || null,
+    referralId: row.referral_id || null,
+    referrerStaffNumber: row.referrer_staff_number || null,
+    referrerName: row.referrer_name || null,
+    verified
+  };
+}
+
+function isVerifiedCrew(db, userId) {
+  return Boolean(getAccountProfile(db, userId)?.verified);
 }
 
 function serializeMarketOffer(db, row, userId, { verified = false } = {}) {
@@ -260,6 +278,45 @@ app.get("/api/offers/:id", requireAuth, (req, res) => {
     .get(Number(req.params.id));
   if (!row || row.status !== "active") return res.status(404).json({ error: "offer_not_found" });
   res.json({ offer: serializeMarketOffer(db, row, req.user.id, { verified: isVerifiedCrew(db, req.user.id) }) });
+});
+
+app.post("/api/referrals/invite", requireAuth, async (req, res, next) => {
+  try {
+    const target = String(req.body?.target || "").trim();
+    let email = null;
+    if (/^\d{6}$/.test(target)) {
+      email = `s${target}@emirates.com`;
+    } else if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(target) && target.length <= 254) {
+      email = target;
+    } else {
+      return res.status(400).json({ error: "staff_number_or_email_required" });
+    }
+    const created = createInvite({
+      createdBy: req.user.id,
+      label: "Friend invitation",
+      maxUses: 1,
+      expiresInDays: 14
+    });
+    const mail = await sendInvitationEmail({
+      to: email,
+      code: created.code,
+      referralId: created.invite.referralId,
+      inviterName: req.user.display_name
+    });
+    publishEvent("referral_invitation_created", "invite", created.invite.id, {
+      delivered: mail.sent
+    });
+    res.status(201).json({
+      ok: true,
+      code: created.code,
+      referralId: created.invite.referralId,
+      emailSent: mail.sent,
+      delivery: mail.sent ? "sent" : mail.reason || "not_configured",
+      mailConfigured: isMailConfigured()
+    });
+  } catch (error) {
+    next(error);
+  }
 });
 
 app.put("/api/auth/profile", requireAuth, (req, res, next) => {
@@ -370,25 +427,10 @@ app.get("/api/my-roster", requireAuth, (req, res) => {
     };
   });
   const selected = result.flatMap((roster) => roster.duties.filter((duty) => duty.selected));
-  const account = db
-    .prepare(
-      `SELECT u.username, u.staff_number, u.referral_id, r.staff_number AS referrer_staff_number,
-              r.display_name AS referrer_name
-       FROM users u LEFT JOIN users r ON r.id = u.referred_by_user_id WHERE u.id = ?`
-    )
-    .get(req.user.id);
-  const verified = isVerifiedCrew(db, req.user.id);
   res.json({
     rosters: result,
     selectedOutgoingCount: selected.length,
-    account: {
-      username: account?.username || req.user.username,
-      staffNumber: account?.staff_number || null,
-      referralId: account?.referral_id || null,
-      referrerStaffNumber: account?.referrer_staff_number || null,
-      referrerName: account?.referrer_name || null,
-      verified
-    },
+    account: getAccountProfile(db, req.user.id),
     note: "Unknown or unpictured days are not treated as free days."
   });
 });

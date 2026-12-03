@@ -62,7 +62,9 @@ test("invitation codes create crew accounts and are consumed", () => {
   assert.equal(user.role, "crew");
   assert.equal(user.username, "111111");
   assert.equal(user.staff_number, "111111");
-  assert.equal(user.referral_id, invite.referralId);
+  assert.match(user.referral_id, /^[A-Z2-9]{8}$/);
+  assert.notEqual(user.referral_id, invite.referralId);
+  assert.equal(user.referred_by_user_id, admin.id);
   assert.equal(verifyPassword("correct horse battery", user.password_hash), true);
   assert.equal(errorCode(() => registerWithInvite({
     inviteCode: code,

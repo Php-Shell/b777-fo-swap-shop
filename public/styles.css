@@ -1210,3 +1210,44 @@ label > span:first-child {
   height: 1.15rem;
   filter: invert(26%) sepia(14%) saturate(800%) hue-rotate(125deg);
 }
+
+.referral-chip {
+  display: inline-block;
+  padding: 0.12rem 0.4rem;
+  border-radius: 0.35rem;
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.7rem;
+  letter-spacing: 0.04em;
+}
+
+.modal-backdrop {
+  position: fixed;
+  z-index: 80;
+  inset: 0;
+  background: rgba(10, 28, 26, 0.55);
+  backdrop-filter: blur(3px);
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+}
+
+.modal-card {
+  width: min(32rem, 100%);
+  max-height: min(90vh, 46rem);
+  overflow-y: auto;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: calc(var(--radius) + 4px);
+  box-shadow: var(--shadow);
+  padding: 1rem;
+  display: grid;
+  gap: 0.8rem;
+}
+
+@media (min-width: 640px) {
+  .modal-card {
+    padding: 1.25rem;
+  }
+}

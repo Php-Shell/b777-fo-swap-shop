@@ -266,7 +266,7 @@ export function evaluateOfferForUser(db, offerId, userId) {
     return {
       verdict: "possible",
       label: "Possible — missing information",
-      reason: "Select an outgoing duty in My roster to evaluate an exchange.",
+      reason: "Upload your roster to see which duties would potentially fit.",
       dateFit: false,
       reciprocalFit: false
     };
