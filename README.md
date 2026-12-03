@@ -14,6 +14,8 @@ The repository includes `netlify.toml` and `netlify/edge-functions/api-proxy.js`
 BACKEND_URL=https://your-docker-backend.example.com
 ```
 
+Current Netlify site: <https://b777-fo-swap-shop.netlify.app>. GitHub: <https://github.com/Php-Shell/b777-fo-swap-shop> (private).
+
 Every push to `main` then auto-deploys the static frontend to Netlify. The backend must have its own GitHub integration/CI on its hosting platform. See [NETLIFY.md](NETLIFY.md) for the full setup and limits.
 
 ## Quick start
