@@ -1,0 +1,286 @@
+import crypto from "node:crypto";
+import { getDb, hashPassword, nowIso } from "./db.js";
+
+const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const USERNAME_PATTERN = /^[a-z0-9][a-z0-9._-]{2,31}$/;
+
+export function normalizeUsername(value) {
+  return String(value || "").trim().toLowerCase();
+}
+
+export function validateDisplayName(value) {
+  const name = String(value || "").trim().replace(/\s+/g, " ");
+  if (!name || name.length > 80) {
+    throw accountError("invalid_display_name");
+  }
+  return name;
+}
+
+export function validateUsername(value) {
+  const username = normalizeUsername(value);
+  if (!USERNAME_PATTERN.test(username)) {
+    throw accountError("invalid_username");
+  }
+  return username;
+}
+
+export function validatePassword(value) {
+  const password = String(value || "");
+  if (password.length < 12) throw accountError("password_too_short");
+  if (password.length > 200) throw accountError("password_too_long");
+  return password;
+}
+
+function accountError(code) {
+  return Object.assign(new Error(code), { code });
+}
+
+function randomCode(prefix, groups) {
+  let value = "";
+  for (let index = 0; index < groups * 4; index += 1) {
+    value += CODE_ALPHABET[crypto.randomInt(0, CODE_ALPHABET.length)];
+  }
+  const parts = [];
+  for (let index = 0; index < groups; index += 1) {
+    parts.push(value.slice(index * 4, index * 4 + 4));
+  }
+  return `${prefix}-${parts.join("-")}`;
+}
+
+export function normalizeCode(value) {
+  return String(value || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+}
+
+function codeHash(value) {
+  return crypto.createHash("sha256").update(normalizeCode(value)).digest("hex");
+}
+
+function codeHint(value) {
+  const normalized = normalizeCode(value);
+  return normalized.slice(-4);
+}
+
+function inviteStatus(invite, timestamp = nowIso()) {
+  if (invite.revoked_at) return "revoked";
+  if (invite.uses >= invite.max_uses) return "exhausted";
+  if (invite.expires_at <= timestamp) return "expired";
+  return "active";
+}
+
+export function createInvite({ createdBy, label = "", maxUses = 1, expiresInDays = 7 }) {
+  const db = getDb();
+  const uses = Number.parseInt(maxUses, 10);
+  const days = Number.parseInt(expiresInDays, 10);
+  if (!Number.isInteger(uses) || uses < 1 || uses > 20) throw accountError("invalid_invite_uses");
+  if (!Number.isInteger(days) || days < 1 || days > 90) throw accountError("invalid_invite_expiry");
+  const cleanLabel = String(label || "").trim().slice(0, 80);
+  const timestamp = nowIso();
+  const expiresAt = new Date(Date.now() + days * 86_400_000).toISOString();
+  const code = randomCode("B777", 2);
+  const result = db
+    .prepare(
+      `INSERT INTO invites
+        (code_hash, code_hint, label, role, max_uses, uses, expires_at, created_by, created_at)
+       VALUES (?, ?, ?, 'crew', ?, 0, ?, ?, ?)`
+    )
+    .run(codeHash(code), codeHint(code), cleanLabel, uses, expiresAt, createdBy, timestamp);
+  const inviteId = Number(result.lastInsertRowid);
+  db.prepare(
+    "INSERT INTO audit_log (actor_user_id, action, entity_type, entity_id, meta_json, created_at) VALUES (?, 'invite_created', 'invite', ?, ?, ?)"
+  ).run(createdBy, inviteId, JSON.stringify({ label: cleanLabel, maxUses: uses, expiresAt }), timestamp);
+  return {
+    code,
+    invite: getInvite(inviteId)
+  };
+}
+
+export function getInvite(id) {
+  const db = getDb();
+  const row = db
+    .prepare(
+      `SELECT i.*, u.display_name AS creator_name
+       FROM invites i LEFT JOIN users u ON u.id = i.created_by WHERE i.id = ?`
+    )
+    .get(id);
+  return row ? serializeInvite(row) : null;
+}
+
+export function listInvites(limit = 100) {
+  const db = getDb();
+  const rows = db
+    .prepare(
+      `SELECT i.*, u.display_name AS creator_name
+       FROM invites i LEFT JOIN users u ON u.id = i.created_by
+       ORDER BY i.created_at DESC LIMIT ?`
+    )
+    .all(limit);
+  return rows.map((row) => serializeInvite(row));
+}
+
+function serializeInvite(row) {
+  const db = getDb();
+  const redemptions = db
+    .prepare(
+      `SELECT r.created_at, u.username, u.display_name
+       FROM invite_redemptions r JOIN users u ON u.id = r.user_id
+       WHERE r.invite_id = ? ORDER BY r.created_at`
+    )
+    .all(row.id);
+  return {
+    id: row.id,
+    codeHint: row.code_hint,
+    label: row.label,
+    role: row.role,
+    maxUses: row.max_uses,
+    uses: row.uses,
+    expiresAt: row.expires_at,
+    revokedAt: row.revoked_at,
+    status: inviteStatus(row),
+    createdBy: row.creator_name || null,
+    createdAt: row.created_at,
+    redemptions
+  };
+}
+
+export function revokeInvite(id, actorUserId) {
+  const db = getDb();
+  const invite = db.prepare("SELECT * FROM invites WHERE id = ?").get(id);
+  if (!invite) throw accountError("invite_not_found");
+  if (invite.revoked_at) return getInvite(id);
+  const timestamp = nowIso();
+  db.transaction(() => {
+    db.prepare("UPDATE invites SET revoked_at = ? WHERE id = ?").run(timestamp, id);
+    db.prepare(
+      "INSERT INTO audit_log (actor_user_id, action, entity_type, entity_id, meta_json, created_at) VALUES (?, 'invite_revoked', 'invite', ?, '{}', ?)"
+    ).run(actorUserId, id, timestamp);
+  })();
+  return getInvite(id);
+}
+
+export function registerWithInvite({ inviteCode, username, displayName, password }) {
+  const db = getDb();
+  const normalizedUsername = validateUsername(username);
+  const name = validateDisplayName(displayName);
+  const validPassword = validatePassword(password);
+  const normalizedCode = normalizeCode(inviteCode);
+  if (!normalizedCode) throw accountError("invalid_invite_code");
+  const hash = codeHash(normalizedCode);
+  const timestamp = nowIso();
+  const transaction = db.transaction(() => {
+    const invite = db.prepare("SELECT * FROM invites WHERE code_hash = ?").get(hash);
+    if (!invite) throw accountError("invalid_invite_code");
+    if (invite.revoked_at) throw accountError("invite_revoked");
+    if (invite.expires_at <= timestamp) throw accountError("invite_expired");
+    if (invite.uses >= invite.max_uses) throw accountError("invite_exhausted");
+    const existing = db
+      .prepare("SELECT id FROM users WHERE lower(username) = ?")
+      .get(normalizedUsername);
+    if (existing) throw accountError("username_taken");
+    const userResult = db
+      .prepare(
+        `INSERT INTO users (username, display_name, role, password_hash, active, last_login_at, created_at)
+         VALUES (?, ?, 'crew', ?, 1, ?, ?)`
+      )
+      .run(normalizedUsername, name, hashPassword(validPassword), timestamp, timestamp);
+    const userId = Number(userResult.lastInsertRowid);
+    const update = db
+      .prepare(
+        "UPDATE invites SET uses = uses + 1 WHERE id = ? AND uses < max_uses AND revoked_at IS NULL AND expires_at > ?"
+      )
+      .run(invite.id, timestamp);
+    if (update.changes !== 1) throw accountError("invite_exhausted");
+    db.prepare(
+      "INSERT INTO invite_redemptions (invite_id, user_id, created_at) VALUES (?, ?, ?)"
+    ).run(invite.id, userId, timestamp);
+    db.prepare(
+      "INSERT INTO audit_log (actor_user_id, action, entity_type, entity_id, meta_json, created_at) VALUES (?, 'invite_redeemed', 'invite', ?, ?, ?)"
+    ).run(userId, invite.id, JSON.stringify({ userId }), timestamp);
+    return db.prepare("SELECT * FROM users WHERE id = ?").get(userId);
+  });
+  return transaction.immediate();
+}
+
+export function listUsers(limit = 500) {
+  const db = getDb();
+  return db
+    .prepare(
+      `SELECT u.id, u.username, u.display_name, u.role, u.active, u.last_login_at, u.created_at,
+              (SELECT i.label FROM invite_redemptions r JOIN invites i ON i.id = r.invite_id
+               WHERE r.user_id = u.id ORDER BY r.created_at LIMIT 1) AS invite_label,
+              (SELECT c.display_name FROM invite_redemptions r
+               JOIN invites i ON i.id = r.invite_id JOIN users c ON c.id = i.created_by
+               WHERE r.user_id = u.id ORDER BY r.created_at LIMIT 1) AS invited_by
+       FROM users u ORDER BY u.created_at DESC, u.id DESC LIMIT ?`
+    )
+    .all(limit)
+    .map((row) => ({
+      id: row.id,
+      username: row.username,
+      displayName: row.display_name,
+      role: row.role,
+      active: Boolean(row.active),
+      lastLoginAt: row.last_login_at,
+      createdAt: row.created_at,
+      inviteLabel: row.invite_label,
+      invitedBy: row.invited_by
+    }));
+}
+
+export function createPasswordReset({ userId, createdBy, expiresMinutes = 30 }) {
+  const db = getDb();
+  const user = db.prepare("SELECT * FROM users WHERE id = ?").get(userId);
+  if (!user) throw accountError("user_not_found");
+  if (!user.active) throw accountError("user_inactive");
+  const minutes = Number.parseInt(expiresMinutes, 10) || 30;
+  const clamped = Math.min(24 * 60, Math.max(5, minutes));
+  const timestamp = nowIso();
+  const expiresAt = new Date(Date.now() + clamped * 60_000).toISOString();
+  const code = randomCode("RST", 3);
+  db.transaction(() => {
+    db.prepare("UPDATE password_resets SET used_at = ? WHERE user_id = ? AND used_at IS NULL").run(
+      timestamp,
+      userId
+    );
+    db.prepare(
+      `INSERT INTO password_resets
+        (user_id, code_hash, code_hint, expires_at, created_by, created_at)
+       VALUES (?, ?, ?, ?, ?, ?)`
+    ).run(userId, codeHash(code), codeHint(code), expiresAt, createdBy, timestamp);
+    db.prepare(
+      "INSERT INTO audit_log (actor_user_id, action, entity_type, entity_id, meta_json, created_at) VALUES (?, 'password_reset_created', 'user', ?, '{}', ?)"
+    ).run(createdBy, userId, timestamp);
+  })();
+  return { code, username: user.username, expiresAt };
+}
+
+export function resetPasswordWithCode({ username, resetCode, newPassword }) {
+  const db = getDb();
+  const normalizedUsername = normalizeUsername(username);
+  const validPassword = validatePassword(newPassword);
+  const hash = codeHash(resetCode);
+  if (!normalizedUsername || !hash) throw accountError("invalid_reset_code");
+  const timestamp = nowIso();
+  const transaction = db.transaction(() => {
+    const user = db
+      .prepare("SELECT * FROM users WHERE lower(username) = ? AND active = 1")
+      .get(normalizedUsername);
+    if (!user) throw accountError("invalid_reset_code");
+    const reset = db
+      .prepare(
+        "SELECT * FROM password_resets WHERE user_id = ? AND code_hash = ? AND used_at IS NULL"
+      )
+      .get(user.id, hash);
+    if (!reset || reset.expires_at <= timestamp) throw accountError("invalid_reset_code");
+    db.prepare("UPDATE users SET password_hash = ? WHERE id = ?").run(
+      hashPassword(validPassword),
+      user.id
+    );
+    db.prepare("UPDATE password_resets SET used_at = ? WHERE id = ?").run(timestamp, reset.id);
+    db.prepare("DELETE FROM sessions WHERE user_id = ?").run(user.id);
+    db.prepare(
+      "INSERT INTO audit_log (actor_user_id, action, entity_type, entity_id, meta_json, created_at) VALUES (NULL, 'password_reset_completed', 'user', ?, '{}', ?)"
+    ).run(user.id, timestamp);
+  });
+  transaction.immediate();
+  return { ok: true };
+}

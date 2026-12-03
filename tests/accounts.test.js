@@ -1,0 +1,153 @@
+import test, { after } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "b777-accounts-test-"));
+process.env.DATA_DIR = dataDir;
+process.env.NODE_ENV = "test";
+process.env.SESSION_SECRET = "accounts-test-secret";
+
+const { initializeDatabase, getDb, nowIso, verifyPassword, closeDb } = await import("../src/db.js");
+const {
+  createInvite,
+  createPasswordReset,
+  registerWithInvite,
+  resetPasswordWithCode,
+  revokeInvite
+} = await import("../src/accounts.js");
+
+initializeDatabase();
+
+after(() => {
+  try {
+    closeDb();
+  } finally {
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+function adminUser() {
+  return getDb().prepare("SELECT * FROM users WHERE role = 'admin' LIMIT 1").get();
+}
+
+function errorCode(fn) {
+  try {
+    fn();
+  } catch (error) {
+    return error.code;
+  }
+  return null;
+}
+
+test("invitation codes create crew accounts and are consumed", () => {
+  const admin = adminUser();
+  const { code, invite } = createInvite({
+    createdBy: admin.id,
+    label: "Test referral",
+    maxUses: 1,
+    expiresInDays: 7
+  });
+  assert.match(code, /^B777-[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+  const stored = getDb().prepare("SELECT code_hash, code_hint FROM invites WHERE id = ?").get(invite.id);
+  assert.notEqual(stored.code_hash, code);
+  assert.equal(stored.code_hint, code.slice(-4));
+  const user = registerWithInvite({
+    inviteCode: ` ${code.toLowerCase()} `,
+    username: "newcrew",
+    displayName: "New Crew",
+    password: "correct horse battery"
+  });
+  assert.equal(user.role, "crew");
+  assert.equal(user.username, "newcrew");
+  assert.equal(verifyPassword("correct horse battery", user.password_hash), true);
+  assert.equal(errorCode(() => registerWithInvite({
+    inviteCode: code,
+    username: "anothercrew",
+    displayName: "Another Crew",
+    password: "another correct horse"
+  })), "invite_exhausted");
+  const reloaded = getDb().prepare("SELECT uses, max_uses FROM invites WHERE id = ?").get(invite.id);
+  assert.equal(reloaded.uses, 1);
+});
+
+test("duplicate usernames are rejected without consuming an invitation", () => {
+  const admin = adminUser();
+  const { code, invite } = createInvite({
+    createdBy: admin.id,
+    label: "Duplicate test",
+    maxUses: 2,
+    expiresInDays: 7
+  });
+  registerWithInvite({
+    inviteCode: code,
+    username: "duplicate-user",
+    displayName: "Duplicate One",
+    password: "password-long-enough"
+  });
+  const usedBefore = getDb().prepare("SELECT uses FROM invites WHERE id = ?").get(invite.id).uses;
+  assert.equal(errorCode(() => registerWithInvite({
+    inviteCode: code,
+    username: "duplicate-user",
+    displayName: "Duplicate Two",
+    password: "password-long-enough"
+  })), "username_taken");
+  assert.equal(getDb().prepare("SELECT uses FROM invites WHERE id = ?").get(invite.id).uses, usedBefore);
+});
+
+test("expired and revoked invitation codes are rejected", () => {
+  const admin = adminUser();
+  const expired = createInvite({ createdBy: admin.id, maxUses: 1, expiresInDays: 1 });
+  getDb().prepare("UPDATE invites SET expires_at = ? WHERE id = ?").run("2000-01-01T00:00:00.000Z", expired.invite.id);
+  assert.equal(errorCode(() => registerWithInvite({
+    inviteCode: expired.code,
+    username: "expired-user",
+    displayName: "Expired User",
+    password: "password-long-enough"
+  })), "invite_expired");
+
+  const revoked = createInvite({ createdBy: admin.id, maxUses: 1, expiresInDays: 7 });
+  revokeInvite(revoked.invite.id, admin.id);
+  assert.equal(errorCode(() => registerWithInvite({
+    inviteCode: revoked.code,
+    username: "revoked-user",
+    displayName: "Revoked User",
+    password: "password-long-enough"
+  })), "invite_revoked");
+});
+
+test("password reset codes are one-time, invalidate older codes, and clear sessions", () => {
+  const admin = adminUser();
+  const { code } = createInvite({ createdBy: admin.id, maxUses: 1, expiresInDays: 7 });
+  const user = registerWithInvite({
+    inviteCode: code,
+    username: "reset-user",
+    displayName: "Reset User",
+    password: "initial password long"
+  });
+  const first = createPasswordReset({ userId: user.id, createdBy: admin.id });
+  const second = createPasswordReset({ userId: user.id, createdBy: admin.id });
+  assert.equal(errorCode(() => resetPasswordWithCode({
+    username: "reset-user",
+    resetCode: first.code,
+    newPassword: "replacement password"
+  })), "invalid_reset_code");
+
+  getDb().prepare(
+    "INSERT INTO sessions (id, user_id, csrf_token, expires_at, created_at) VALUES ('reset-session', ?, 'csrf', ?, ?)"
+  ).run(user.id, new Date(Date.now() + 60_000).toISOString(), nowIso());
+  resetPasswordWithCode({
+    username: "reset-user",
+    resetCode: second.code,
+    newPassword: "replacement password"
+  });
+  const updated = getDb().prepare("SELECT * FROM users WHERE id = ?").get(user.id);
+  assert.equal(verifyPassword("replacement password", updated.password_hash), true);
+  assert.equal(getDb().prepare("SELECT COUNT(*) AS n FROM sessions WHERE user_id = ?").get(user.id).n, 0);
+  assert.equal(errorCode(() => resetPasswordWithCode({
+    username: "reset-user",
+    resetCode: second.code,
+    newPassword: "another replacement password"
+  })), "invalid_reset_code");
+});

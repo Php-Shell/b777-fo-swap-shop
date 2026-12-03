@@ -220,7 +220,8 @@ async function uploadManualMarket(event) {
     setFormError(errorNode, { code: "image_required" });
     return;
   }
-  const button = event.currentTarget.querySelector("button[type='submit']");
+  const formNode = event.currentTarget;
+  const button = formNode.querySelector("button[type='submit']");
   button.disabled = true;
   try {
     const form = new FormData();
@@ -228,7 +229,7 @@ async function uploadManualMarket(event) {
     form.append("image", file);
     form.append("caption", caption);
     await api.upload("/api/uploads", form);
-    event.currentTarget.reset();
+    formNode.reset();
     toast("Manual upload queued. OCR and review are required before publishing.");
     window.dispatchEvent(new CustomEvent("data-changed", { detail: { reason: "manual-upload" } }));
   } catch (error) {

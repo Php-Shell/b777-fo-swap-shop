@@ -7,7 +7,7 @@
 - Netlify site: `https://b777-fo-swap-shop.netlify.app`
 - GitHub webhook and Netlify deploy key are configured for automatic deploys from `main`.
 
-The site is deployed. `/api/*` currently returns `backend_not_configured` until the Netlify environment variable `BACKEND_URL` is set to a reachable Docker backend.
+The site is deployed. `/api/*` currently returns `backend_not_configured` until the Netlify environment variable `BACKEND_URL` is set to a reachable Docker backend. Account creation, invitation redemption, password resets, OCR, and the market all require that backend/SQLite database; the Netlify-only preview cannot create accounts.
 
 ## Important architecture limit
 
@@ -52,6 +52,7 @@ Use production settings:
 
 ```dotenv
 NODE_ENV=production
+DEMO_MODE=false
 SESSION_SECRET=<long random secret>
 INITIAL_ADMIN_PASSWORD=<strong password>
 INITIAL_CREW_PASSWORD=<strong password>

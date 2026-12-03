@@ -27,7 +27,39 @@ export function initRoster() {
   initialized = true;
   document.getElementById("refreshRoster").addEventListener("click", () => refreshRoster(true));
   document.getElementById("personalUploadForm").addEventListener("submit", uploadRoster);
+  document.getElementById("changePasswordForm").addEventListener("submit", changePassword);
+  api.get("/api/session").then((session) => {
+    const node = document.getElementById("accountUsername");
+    if (node && session.user) node.textContent = `${session.user.displayName} (@${session.user.username})`;
+  }).catch(() => {});
   refreshRoster();
+}
+
+async function changePassword(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const errorNode = document.getElementById("changePasswordError");
+  setFormError(errorNode, null);
+  const newPassword = document.getElementById("newPassword").value;
+  const confirm = document.getElementById("newPasswordConfirm").value;
+  if (newPassword !== confirm) {
+    errorNode.textContent = "New passwords do not match.";
+    return;
+  }
+  const button = form.querySelector("button[type='submit']");
+  button.disabled = true;
+  try {
+    await api.post("/api/auth/password", {
+      currentPassword: document.getElementById("currentPassword").value,
+      newPassword
+    });
+    form.reset();
+    toast("Password updated. Other sessions were signed out.");
+  } catch (error) {
+    setFormError(errorNode, error);
+  } finally {
+    button.disabled = false;
+  }
 }
 
 export async function refreshRoster(showToast = false) {

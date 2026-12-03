@@ -4,6 +4,28 @@ import { getDb, nowIso, verifyPassword } from "./db.js";
 
 const attempts = new Map();
 
+function rateLimit(scope, limit = 12) {
+  return (req, res, next) => {
+    const key = `${scope}:${req.ip || "unknown"}`;
+    const now = Date.now();
+    const entry = attempts.get(key) || { count: 0, reset: now + 60_000 };
+    if (now > entry.reset) {
+      entry.count = 0;
+      entry.reset = now + 60_000;
+    }
+    entry.count += 1;
+    attempts.set(key, entry);
+    if (entry.count > limit) {
+      return res.status(429).json({ error: "too_many_attempts" });
+    }
+    return next();
+  };
+}
+
+export const loginRateLimit = rateLimit("login", 12);
+export const registerRateLimit = rateLimit("register", 8);
+export const resetRateLimit = rateLimit("reset", 8);
+
 function sha256(value) {
   return crypto.createHash("sha256").update(value).digest("hex");
 }
@@ -80,44 +102,38 @@ export function requireCsrf(req, res, next) {
   return next();
 }
 
-export function loginRateLimit(req, res, next) {
-  const key = req.ip || "unknown";
-  const now = Date.now();
-  const entry = attempts.get(key) || { count: 0, reset: now + 60_000 };
-  if (now > entry.reset) {
-    entry.count = 0;
-    entry.reset = now + 60_000;
-  }
-  entry.count += 1;
-  attempts.set(key, entry);
-  if (entry.count > 12) {
-    return res.status(429).json({ error: "too_many_login_attempts" });
-  }
-  return next();
+export function createSessionForUser(res, user) {
+  const db = getDb();
+  const rawToken = crypto.randomBytes(32).toString("base64url");
+  const csrfToken = crypto.randomBytes(24).toString("base64url");
+  const timestamp = nowIso();
+  const expires = new Date(Date.now() + 12 * 60 * 60 * 1000).toISOString();
+  db.transaction(() => {
+    db.prepare(
+      "INSERT INTO sessions (id, user_id, csrf_token, expires_at, created_at) VALUES (?, ?, ?, ?, ?)"
+    ).run(sha256(rawToken), user.id, csrfToken, expires, timestamp);
+    db.prepare("DELETE FROM sessions WHERE expires_at <= ?").run(timestamp);
+    db.prepare("UPDATE users SET last_login_at = ? WHERE id = ?").run(timestamp, user.id);
+  })();
+  const secure = config.nodeEnv === "production" ? "; Secure" : "";
+  res.setHeader(
+    "Set-Cookie",
+    `${config.cookieName}=${encodeURIComponent(rawToken)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=43200${secure}`
+  );
+  return { user: publicUser({ ...user, last_login_at: timestamp }), csrfToken };
 }
 
 export function login(req, res) {
   const username = String(req.body?.username || "").trim().toLowerCase();
   const password = String(req.body?.password || "");
   if (!username || !password) return res.status(400).json({ error: "missing_credentials" });
-  const db = getDb();
-  const user = db.prepare("SELECT * FROM users WHERE lower(username) = ? AND active = 1").get(username);
+  const user = getDb()
+    .prepare("SELECT * FROM users WHERE lower(username) = ? AND active = 1")
+    .get(username);
   if (!user || !verifyPassword(password, user.password_hash)) {
     return res.status(401).json({ error: "invalid_credentials" });
   }
-  const rawToken = crypto.randomBytes(32).toString("base64url");
-  const csrfToken = crypto.randomBytes(24).toString("base64url");
-  const expires = new Date(Date.now() + 12 * 60 * 60 * 1000).toISOString();
-  db.prepare(
-    "INSERT INTO sessions (id, user_id, csrf_token, expires_at, created_at) VALUES (?, ?, ?, ?, ?)"
-  ).run(sha256(rawToken), user.id, csrfToken, expires, nowIso());
-  db.prepare("DELETE FROM sessions WHERE expires_at <= ?").run(nowIso());
-  const secure = config.nodeEnv === "production" ? "; Secure" : "";
-  res.setHeader(
-    "Set-Cookie",
-    `${config.cookieName}=${encodeURIComponent(rawToken)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=43200${secure}`
-  );
-  return res.json({ user: publicUser(user), csrfToken });
+  return res.json(createSessionForUser(res, user));
 }
 
 export function logout(req, res) {

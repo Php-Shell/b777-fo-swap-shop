@@ -68,13 +68,15 @@ function seedBasics(db) {
         hashPassword(config.initialAdminPassword),
         nowIso()
       );
-      insert.run(
-        config.initialCrewUsername,
-        "Demo first officer",
-        "crew",
-        hashPassword(config.initialCrewPassword),
-        nowIso()
-      );
+      if (config.demoMode) {
+        insert.run(
+          config.initialCrewUsername,
+          "Demo first officer",
+          "crew",
+          hashPassword(config.initialCrewPassword),
+          nowIso()
+        );
+      }
     })();
   }
   db.prepare(

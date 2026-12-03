@@ -4,6 +4,41 @@ A private, local-first duty-swap market for one airline crew group. It ingests r
 
 > **Safety posture:** a missed offer is preferable to publishing the wrong person, date, or duty. Automatic publishing is **off** by default. Offers stay out of the market until an operator reviews and approves them.
 
+## What Docker is for
+
+Docker packages and runs the **backend** on your Mac or a server: the Node API, SQLite database, persistent job queue, Python OCR worker, media storage, and optional WhatsApp connector. It is not the website host and it is not Netlify.
+
+- Local testing: install Docker Desktop, then run `docker compose up --build`, open <http://localhost:3000>.
+- Sharing: the same container stack must run on an always-on HTTPS machine with a persistent volume for `/data`. Netlify cannot reach `localhost`, so the Netlify preview stays UI-only until a public backend URL is connected.
+- Netlify hosts the static frontend at <https://b777-fo-swap-shop.netlify.app> and proxies `/api/*` to `BACKEND_URL`.
+
+## Accounts, invitations, and password resets
+
+Accounts are stored only in the backend SQLite database (`users` table); passwords are scrypt hashes. There is no Firebase dependency and no public signup.
+
+- The first backend boot seeds the admin account from `INITIAL_ADMIN_*`. A demo crew account is additionally seeded only when `DEMO_MODE=true`; production should use `DEMO_MODE=false` and invitation-only crew accounts.
+- The admin can change their password under **My roster → My account**.
+- New crew accounts are **invitation-only**. An admin creates a referral-labelled code under **Review & connection → Crew accounts & invitations**. Codes are shown once, stored as SHA-256 hashes with only the last four characters retained for identification, expire after 1–90 days, and have a bounded number of uses (1–20).
+- A user registers from the sign-in screen with the invitation code, username, display name, and a 12+ character password. Redemptions are tracked against the invite label.
+- Admins can generate a one-time password reset code for any account. The user redeems it from the sign-in screen; the code expires in 30 minutes and all existing sessions for that account are invalidated.
+- There is no email/SMS provider. The admin sends the invite or reset code through their normal private channel.
+
+Invitation and reset codes are never written to logs. The admin UI can create/revoke invites and issue reset codes; the Netlify-only preview cannot create accounts because it has no backend database.
+
+## Cost expectations
+
+Approximate, and subject to current provider pricing:
+
+| Piece | Typical cost |
+| --- | --- |
+| Netlify static frontend | Free tier is enough for this one-page preview |
+| Docker Desktop on your Mac | Free for personal/small-business use under Docker's current terms; check licensing for larger organizations |
+| Backend on an always-on host | Roughly $5–20/month for a small VPS or PaaS instance with ~1–2 GB RAM, 1–2 vCPU, and a persistent disk |
+| Domain | Optional; only if you do not use the `netlify.app` URL |
+| Firebase/remote OCR | $0 — not used |
+
+Free backend tiers that sleep or lack persistent disks are not suitable: the OCR/queue worker must stay alive and SQLite needs durable storage. Running the backend on your own Mac is free but only works while the Mac is online and cannot be reached from Netlify without a tunnel.
+
 ## Netlify deployment
 
 Netlify can host the **frontend only**. The Docker backend — Node/Express, SQLite queue, CPU PaddleOCR/OpenCV worker, media retention, and optional WhatsApp connector — must run on an always-on HTTPS host with a persistent volume. Netlify Edge Functions proxy `/api/*` to that backend.
@@ -35,17 +70,18 @@ Local demo logins:
 | Admin / operator | `admin` | `local-admin-change-me` |
 | Crew member | `crew` | `local-crew-change-me` |
 
-Change every password and `SESSION_SECRET` before any shared deployment.
+Change every password and `SESSION_SECRET` before any shared deployment. Once the backend is running, sign in as admin and change the seeded password under **My roster → My account**. The demo `crew` account is only seeded when `DEMO_MODE=true`; set `DEMO_MODE=false` for a real referral-only deployment.
 
 ### Five-minute demo
 
-1. Sign in as `admin`.
-2. Open **Review & connection** and click **Replay synthetic demo events**.
-3. Wait for the worker to finish local OCR. Review cards and a parsed private roster appear.
-4. Check the crop, dates, route, and staff ID on the **210 GIG–EZE–GIG / 19 Dec** offer, then click **Approve to market**.
-5. Sign in as `crew`, open **My roster**, review the parsed timeline, and mark the 19 Dec MNL duty as **willing to exchange**.
-6. Return to **Market**. The matching offer should show **Fits known dates and stated request** with a short reason.
-7. Close every browser tab. The separate `worker` container continues consuming the persisted queue and ingesting allowed events.
+1. Sign in as `admin` with the seeded demo password and change it under **My roster → My account**.
+2. Under **Review & connection → Crew accounts & invitations**, create an invitation code. Open a private/incognito window, choose **Have an invitation code?**, and register a normal crew account.
+3. In the admin window, click **Replay synthetic demo events**.
+4. Wait for the worker to finish local OCR. Review cards and a parsed private roster appear.
+5. Check the crop, dates, route, and staff ID on the **210 GIG–EZE–GIG / 19 Dec** offer, then click **Approve to market**.
+6. In the crew window, open **My roster**, review the parsed timeline, and mark the 19 Dec MNL duty as **willing to exchange**.
+7. Return to **Market**. The matching offer should show **Fits known dates and stated request** with a short reason.
+8. Close every browser tab. The separate `worker` container continues consuming the persisted queue and ingesting allowed events.
 
 Demo/manual ingestion genuinely uses the same queue, OCR, parsing, attribution, review, and market path as live ingestion. It does not require a phone.
 
@@ -78,9 +114,9 @@ Node app container  ---- SQLite WAL volume ----  Node worker container
 ├── netlify/edge-functions/api-proxy.js
 ├── src/
 │   ├── server.js, worker.js, migrate.js, db.js, queue.js, sse.js
-│   ├── auth.js, media.js, ingest.js, overrides.js
+│   ├── auth.js, accounts.js, media.js, ingest.js, overrides.js
 │   ├── adapters/demo.js, adapters/whatsapp/connector.js
-│   ├── migrations/001_init.sql, 002_events.sql, 003_source_intent.sql
+│   ├── migrations/001_init.sql … 004_accounts.sql
 │   └── pipeline/
 │       ├── process.js, layout.js, dates.js, routes.js, staffIds.js
 │       ├── intent.js, attribution.js, dedupe.js, matching.js
@@ -176,7 +212,7 @@ A short reason distinguishes date fit from reciprocal fit. Unknown or unpictured
 
 1. Change `SESSION_SECRET`, both initial passwords, and any defaults.
 2. Put the app behind HTTPS (production mode sets Secure cookies/HSTS). Compose binds to `127.0.0.1` by default; do not expose port 3000 publicly.
-3. Set `NODE_ENV=production`, review trusted proxy/network configuration, and use an approved crew authentication/access policy.
+3. Set `NODE_ENV=production` and `DEMO_MODE=false` (so no demo crew account is seeded), review trusted proxy/network configuration, and use an approved crew authentication/access policy.
 4. Approve a retention policy and set `SOURCE_RETENTION_DAYS`.
 5. Decide whether `AUTO_PUBLISH` remains off. It should stay off until the evaluation command shows acceptable precision for the operator.
 6. If enabling WhatsApp, obtain airline/group authorization and give members clear notice.
@@ -189,6 +225,7 @@ Copy `.env.example` to `.env` only if you want overrides; `docker compose up --b
 | --- | --- | --- |
 | `PORT` | `3000` | Web port |
 | `NODE_ENV` | compose local `development` | Production enables Secure cookies/HSTS |
+| `DEMO_MODE` | `true` in compose | Seeds the demo crew account; set `false` for referral-only deployment |
 | `DATA_DIR` | `/data` in Docker | SQLite, media, sessions, WhatsApp profile |
 | `SESSION_SECRET` | local demo value | Session/CSRF and WhatsApp pseudonymization secret |
 | `INITIAL_ADMIN_*` / `INITIAL_CREW_*` | local demo values | First-run accounts only |

@@ -4,6 +4,7 @@ import { initMarket, refreshMarket } from "./market.js";
 import { initRoster, refreshRoster } from "./roster.js";
 import { initReview, refreshReview } from "./review.js";
 import { initConnection, refreshConnection } from "./connection.js";
+import { initAccounts, refreshAccounts } from "./accounts.js";
 
 let currentUser = null;
 let currentView = "market";
@@ -16,6 +17,7 @@ const VIEW_LOADERS = {
   roster: () => refreshRoster(),
   review: () => {
     refreshReview();
+    refreshAccounts();
     refreshConnection();
   }
 };
@@ -39,6 +41,7 @@ async function boot() {
     scheduleRefresh(80);
     if (currentView === "review" && currentUser?.role === "admin") {
       refreshReview();
+      refreshAccounts(true);
       refreshConnection(true);
     }
   });
@@ -61,7 +64,85 @@ async function boot() {
   }
 }
 
+function setAuthMode(mode) {
+  const title = document.getElementById("loginTitle");
+  const loginForm = document.getElementById("loginForm");
+  const registerForm = document.getElementById("registerForm");
+  const resetForm = document.getElementById("resetForm");
+  loginForm.hidden = mode !== "login";
+  registerForm.hidden = mode !== "register";
+  resetForm.hidden = mode !== "reset";
+  if (mode === "register") title.textContent = "Create crew account";
+  else if (mode === "reset") title.textContent = "Reset password";
+  else title.textContent = "Sign in";
+  for (const node of [document.getElementById("loginError"), document.getElementById("registerError"), document.getElementById("resetError")]) {
+    if (node) node.textContent = "";
+  }
+}
+
 function bindLogin() {
+  document.getElementById("showRegisterButton").addEventListener("click", () => setAuthMode("register"));
+  document.getElementById("showResetButton").addEventListener("click", () => setAuthMode("reset"));
+  document.getElementById("backToLoginFromRegister").addEventListener("click", () => setAuthMode("login"));
+  document.getElementById("backToLoginFromReset").addEventListener("click", () => setAuthMode("login"));
+  document.getElementById("registerForm").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const errorNode = document.getElementById("registerError");
+    setFormError(errorNode, null);
+    const password = document.getElementById("registerPassword").value;
+    const confirm = document.getElementById("registerPasswordConfirm").value;
+    if (password !== confirm) {
+      errorNode.textContent = "Passwords do not match.";
+      return;
+    }
+    const button = event.currentTarget.querySelector("button[type='submit']");
+    button.disabled = true;
+    try {
+      const session = await api.post("/api/auth/register", {
+        inviteCode: document.getElementById("registerInviteCode").value,
+        username: document.getElementById("registerUsername").value,
+        displayName: document.getElementById("registerDisplayName").value,
+        password
+      });
+      setCsrfToken(session.csrfToken);
+      currentUser = session.user;
+      const fullSession = await api.get("/api/session");
+      enterApp({ ...fullSession, user: session.user });
+      toast("Crew account created. Welcome.");
+    } catch (error) {
+      setFormError(errorNode, error);
+    } finally {
+      button.disabled = false;
+    }
+  });
+  document.getElementById("resetForm").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const errorNode = document.getElementById("resetError");
+    setFormError(errorNode, null);
+    const password = document.getElementById("resetPassword").value;
+    const confirm = document.getElementById("resetPasswordConfirm").value;
+    if (password !== confirm) {
+      errorNode.textContent = "Passwords do not match.";
+      return;
+    }
+    const form = event.currentTarget;
+    const button = form.querySelector("button[type='submit']");
+    button.disabled = true;
+    try {
+      await api.post("/api/auth/reset-password", {
+        username: document.getElementById("resetUsername").value,
+        resetCode: document.getElementById("resetCode").value,
+        newPassword: password
+      });
+      form.reset();
+      setAuthMode("login");
+      toast("Password updated. Sign in with your new password.");
+    } catch (error) {
+      setFormError(errorNode, error);
+    } finally {
+      button.disabled = false;
+    }
+  });
   document.getElementById("loginForm").addEventListener("submit", async (event) => {
     event.preventDefault();
     const errorNode = document.getElementById("loginError");
@@ -101,6 +182,7 @@ function enterApp(session) {
     initRoster();
     if (session.user.role === "admin") {
       initReview();
+      initAccounts();
       initConnection();
     }
     modulesInitialized = true;
@@ -116,6 +198,7 @@ function showLogin() {
   document.getElementById("appShell").hidden = true;
   document.getElementById("headerActions").hidden = true;
   document.getElementById("loginShell").hidden = false;
+  setAuthMode("login");
   closeEvents();
 }
 

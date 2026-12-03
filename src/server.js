@@ -8,15 +8,27 @@ import { config } from "./config.js";
 import { getDb, nowIso } from "./db.js";
 import {
   changePassword,
+  createSessionForUser,
   loadUser,
   login,
   loginRateLimit,
   logout,
   publicUser,
+  registerRateLimit,
   requireAdmin,
   requireAuth,
-  requireCsrf
+  requireCsrf,
+  resetRateLimit
 } from "./auth.js";
+import {
+  createInvite,
+  createPasswordReset,
+  listInvites,
+  listUsers,
+  registerWithInvite,
+  resetPasswordWithCode,
+  revokeInvite
+} from "./accounts.js";
 import { log } from "./logger.js";
 import { publishEvent, sseHandler } from "./sse.js";
 import { createSource, registerPersonalRoster, requeueSource } from "./ingest.js";
@@ -69,6 +81,33 @@ app.get("/api/health", (req, res) => {
 });
 
 app.post("/api/auth/login", loginRateLimit, login);
+app.post("/api/auth/register", registerRateLimit, async (req, res, next) => {
+  try {
+    const user = registerWithInvite({
+      inviteCode: req.body?.inviteCode,
+      username: req.body?.username,
+      displayName: req.body?.displayName,
+      password: req.body?.password
+    });
+    publishEvent("account_created", "user", user.id, { role: user.role });
+    res.status(201).json(createSessionForUser(res, user));
+  } catch (error) {
+    next(error);
+  }
+});
+app.post("/api/auth/reset-password", resetRateLimit, async (req, res, next) => {
+  try {
+    resetPasswordWithCode({
+      username: req.body?.username,
+      resetCode: req.body?.resetCode,
+      newPassword: req.body?.newPassword
+    });
+    publishEvent("password_reset_completed", "user", null, {});
+    res.json({ ok: true });
+  } catch (error) {
+    next(error);
+  }
+});
 app.use("/api", requireCsrf);
 
 app.get("/api/session", (req, res) => {
@@ -840,6 +879,52 @@ app.delete("/api/admin/sources/:id", requireAdmin, (req, res) => {
   res.json({ ok: true });
 });
 
+app.get("/api/admin/users", requireAdmin, (req, res) => {
+  res.json({ users: listUsers() });
+});
+
+app.get("/api/admin/invites", requireAdmin, (req, res) => {
+  res.json({ invites: listInvites() });
+});
+
+app.post("/api/admin/invites", requireAdmin, (req, res, next) => {
+  try {
+    const created = createInvite({
+      createdBy: req.user.id,
+      label: req.body?.label,
+      maxUses: req.body?.maxUses,
+      expiresInDays: req.body?.expiresInDays
+    });
+    publishEvent("invite_created", "invite", created.invite.id, {});
+    res.status(201).json(created);
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/admin/invites/:id/revoke", requireAdmin, (req, res, next) => {
+  try {
+    const invite = revokeInvite(Number(req.params.id), req.user.id);
+    publishEvent("invite_revoked", "invite", invite.id, {});
+    res.json({ invite });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/admin/users/:id/reset-code", requireAdmin, (req, res, next) => {
+  try {
+    const reset = createPasswordReset({
+      userId: Number(req.params.id),
+      createdBy: req.user.id
+    });
+    publishEvent("password_reset_created", "user", Number(req.params.id), {});
+    res.status(201).json(reset);
+  } catch (error) {
+    next(error);
+  }
+});
+
 app.get("/api/admin/connection", requireAdmin, async (req, res, next) => {
   try {
     const state = await getWhatsAppAdminState();
@@ -1058,7 +1143,23 @@ app.use((error, req, res, next) => {
     "unknown_duty_requires_correction",
     "duty_details_required",
     "source_not_retryable",
-    "source_already_has_offers"
+    "source_already_has_offers",
+    "invalid_invite_code",
+    "invite_expired",
+    "invite_exhausted",
+    "invite_revoked",
+    "username_taken",
+    "invalid_username",
+    "invalid_display_name",
+    "password_too_long",
+    "invalid_invite_uses",
+    "invalid_invite_expiry",
+    "invite_not_found",
+    "user_not_found",
+    "user_inactive",
+    "invalid_reset_code",
+    "too_many_attempts",
+    "missing_credentials"
   ]);
   log.error("api_error", { code, method: req.method, path: req.path });
   if (known.has(code)) {
@@ -1071,7 +1172,22 @@ app.use((error, req, res, next) => {
       unknown_duty_requires_correction: 409,
       duty_details_required: 409,
       source_not_retryable: 409,
-      source_already_has_offers: 409
+      source_already_has_offers: 409,
+      invalid_invite_code: 400,
+      invite_expired: 410,
+      invite_exhausted: 410,
+      invite_revoked: 410,
+      username_taken: 409,
+      invalid_username: 400,
+      invalid_display_name: 400,
+      invalid_invite_uses: 400,
+      invalid_invite_expiry: 400,
+      invite_not_found: 404,
+      user_not_found: 404,
+      user_inactive: 409,
+      invalid_reset_code: 400,
+      too_many_attempts: 429,
+      missing_credentials: 400
     };
     return res.status(statusMap[code] || 400).json({ error: code });
   }
