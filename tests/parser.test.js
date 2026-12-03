@@ -306,4 +306,11 @@ test("market dedupe keeps only the freshest identical trip for the same staff nu
   assert.equal(rows.find((row) => row.staff_number === "123456" && row.route === "FRA").id, 2);
   assert.equal(rows.filter((row) => row.route === "MNL").length, 1);
   assert.equal(rows.filter((row) => row.staff_number === null).length, 1);
+
+  const withMissingCode = dedupeMarketRows([
+    { ...base, id: 5, duty_code: "045", source_occurred_at: "2026-12-02T10:00:00Z" },
+    { ...base, id: 6, duty_code: null, source_occurred_at: "2026-12-03T10:00:00Z" }
+  ]);
+  assert.equal(withMissingCode.length, 1);
+  assert.equal(withMissingCode[0].id, 6);
 });
