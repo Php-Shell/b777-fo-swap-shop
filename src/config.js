@@ -38,6 +38,7 @@ export const config = {
   autoPublish: bool(process.env.AUTO_PUBLISH, false),
   implicitSingleCropOffer: bool(process.env.IMPLICIT_SINGLE_CROP_OFFER, false),
   implicitSingleDutyPostOffer: bool(process.env.IMPLICIT_SINGLE_DUTY_POST_OFFER, false),
+  trimContextDays: bool(process.env.TRIM_CONTEXT_DAYS, true),
   inferYearFromMessageDate: bool(process.env.INFER_YEAR_FROM_MESSAGE_DATE, true),
   attributionWindowMinutes: int(process.env.ATTRIBUTION_WINDOW_MINUTES, 5, 1, 120),
   sourceRetentionDays: int(process.env.SOURCE_RETENTION_DAYS, 7, 1, 365),

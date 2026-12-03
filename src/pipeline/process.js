@@ -17,6 +17,7 @@ import {
 } from "./attribution.js";
 import { applyFieldOverridesToDuty } from "../overrides.js";
 import { applyYearInference } from "./yearInference.js";
+import { trimContextDuties } from "./context.js";
 
 function json(value) {
   return JSON.stringify(value ?? null);
@@ -61,6 +62,7 @@ async function processImageSource(source, ocrRunner) {
     referenceDate: config.inferYearFromMessageDate ? source.occurred_at : null
   });
   applyYearInference(parsed, source.occurred_at, { enabled: config.inferYearFromMessageDate });
+  if (source.source_kind === "market" && config.trimContextDays) trimContextDuties(parsed);
   const timestamp = nowIso();
   const parseInsert = db
     .prepare(

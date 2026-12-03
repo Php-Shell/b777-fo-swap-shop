@@ -6,6 +6,7 @@ import { extractStaffIds, standaloneSixDigitValues } from "../src/pipeline/staff
 import { classifyIntent, mentionsSingleDuty } from "../src/pipeline/intent.js";
 import { parseRouteInput } from "../src/validation.js";
 import { applyYearInference } from "../src/pipeline/yearInference.js";
+import { trimContextDuties } from "../src/pipeline/context.js";
 import { calendarResult, listResult, ocrResult, singleResult, token } from "./helpers.js";
 
 test("parses a light list and preserves duty code strings", () => {
@@ -186,6 +187,30 @@ test("weekday inference also works when OCR omits spaces", () => {
   const parsedMismatch = parseLayout(mismatch);
   applyYearInference(parsedMismatch, "2026-12-02T19:16:48.000Z");
   assert.equal(parsedMismatch.duties[0].startDate, null);
+});
+
+test("off days before and after a single duty are discarded but off days between duties are kept", () => {
+  const single = {
+    duties: [
+      { category: "off" },
+      { category: "flight" },
+      { category: "off" }
+    ]
+  };
+  trimContextDuties(single);
+  assert.deepEqual(single.duties.map((duty) => duty.category), ["flight"]);
+
+  const rotation = {
+    duties: [
+      { category: "off" },
+      { category: "flight" },
+      { category: "off" },
+      { category: "flight" },
+      { category: "off" }
+    ]
+  };
+  trimContextDuties(rotation);
+  assert.deepEqual(rotation.duties.map((duty) => duty.category), ["flight", "off", "flight"]);
 });
 
 test("unrelated six-digit content is not roster evidence", () => {

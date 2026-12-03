@@ -16,6 +16,13 @@ const DEFINITIONS = {
     help: "Treat a captionless single-duty crop as an offered duty. Off by default.",
     default: config.implicitSingleCropOffer
   },
+  trim_context_days: {
+    configKey: "trimContextDays",
+    type: "boolean",
+    label: "Trim off days around a single duty",
+    help: "Discard off/training rows before or after one detected duty. Off days between two detected duties stay as context. This reduces false review work.",
+    default: config.trimContextDays
+  },
   implicit_single_duty_post_offer: {
     configKey: "implicitSingleDutyPostOffer",
     type: "boolean",
