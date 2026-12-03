@@ -593,8 +593,8 @@ async function deleteSource(sourceId) {
   try {
     await api.del(`/api/admin/sources/${sourceId}`);
     reviewDirty = false;
-    for (const node of document.querySelectorAll(`.review-card[data-source-id="${CSS.escape(String(sourceId))}"]`)) {
-      node.remove();
+    for (const node of document.querySelectorAll(".review-card")) {
+      if (node.dataset.sourceId === String(sourceId)) node.remove();
     }
     toast("Source removed.");
     await refreshReview();
