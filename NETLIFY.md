@@ -1,5 +1,14 @@
 # Netlify + GitHub deployment
 
+## Current Netlify/GitHub connection
+
+- GitHub repository: `https://github.com/Php-Shell/b777-fo-swap-shop` (private)
+- Netlify project: `https://app.netlify.com/projects/b777-fo-swap-shop`
+- Netlify site: `https://b777-fo-swap-shop.netlify.app`
+- GitHub webhook and Netlify deploy key are configured for automatic deploys from `main`.
+
+The site is deployed. `/api/*` currently returns `backend_not_configured` until the Netlify environment variable `BACKEND_URL` is set to a reachable Docker backend.
+
 ## Important architecture limit
 
 Netlify can host the **static frontend only**. It cannot run this project's:
