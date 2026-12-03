@@ -179,6 +179,7 @@ function bindLogin() {
 }
 
 function enterApp(session) {
+  window.__swapUser = session.user;
   document.getElementById("loginShell").hidden = true;
   document.getElementById("appShell").hidden = false;
   document.getElementById("headerActions").hidden = false;
@@ -202,7 +203,6 @@ function enterApp(session) {
     }
     modulesInitialized = true;
   }
-  window.__swapUser = session.user;
   setReferralAccount(session.account || null);
   const requested = location.hash.replace(/^#/, "");
   const initial = allowedViews().has(requested) ? requested : "market";
