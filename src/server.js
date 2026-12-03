@@ -395,6 +395,45 @@ app.get("/api/sources/:id/image", requireAuth, (req, res) => {
   res.sendFile(chosen);
 });
 
+function getQueueStatus() {
+  const db = getDb();
+  const cutoff = new Date(Date.now() - 6 * 60 * 60 * 1000).toISOString();
+  const rows = db
+    .prepare(
+      "SELECT state, COUNT(*) AS n, MAX(updated_at) AS updated_at FROM queue_jobs WHERE updated_at >= ? GROUP BY state"
+    )
+    .all(cutoff);
+  const counts = { pending: 0, running: 0, done: 0, failed: 0, dead: 0 };
+  let lastUpdatedAt = null;
+  for (const row of rows) {
+    if (Object.hasOwn(counts, row.state)) counts[row.state] = row.n;
+    if (!lastUpdatedAt || row.updated_at > lastUpdatedAt) lastUpdatedAt = row.updated_at;
+  }
+  counts.failed = counts.failed + counts.dead;
+  const total = counts.pending + counts.running + counts.done + counts.failed;
+  const processed = counts.done + counts.failed;
+  let status = "idle";
+  if (counts.running > 0) status = "working";
+  else if (counts.pending > 0) status = "queued";
+  else if (total > 0) status = counts.failed > 0 ? "issues" : "done";
+  return {
+    status,
+    total,
+    processed,
+    pending: counts.pending,
+    running: counts.running,
+    done: counts.done,
+    failed: counts.failed,
+    progress: total ? Math.round((processed / total) * 100) : 0,
+    windowHours: 6,
+    lastUpdatedAt
+  };
+}
+
+app.get("/api/admin/queue-status", requireAdmin, (req, res) => {
+  res.json({ queue: getQueueStatus() });
+});
+
 app.get("/api/admin/review", requireAdmin, (req, res) => {
   const db = getDb();
   const offers = db
@@ -422,7 +461,7 @@ app.get("/api/admin/review", requireAdmin, (req, res) => {
     )
     .all()
     .map((source) => reviewSource(db, source));
-  res.json({ offers: items, sources });
+  res.json({ offers: items, sources, queue: getQueueStatus() });
 });
 
 function reviewOffer(db, offer) {

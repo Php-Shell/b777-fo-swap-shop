@@ -16,6 +16,13 @@ const DEFINITIONS = {
     help: "Treat a captionless single-duty crop as an offered duty. Off by default.",
     default: config.implicitSingleCropOffer
   },
+  implicit_single_duty_post_offer: {
+    configKey: "implicitSingleDutyPostOffer",
+    type: "boolean",
+    label: "Treat terse single-duty posts as offers",
+    help: "For a group convention where a single-duty screenshot is an offer even without the word offering. Off until validated; uncertain items still go to review.",
+    default: config.implicitSingleDutyPostOffer
+  },
   infer_year_from_message_date: {
     configKey: "inferYearFromMessageDate",
     type: "boolean",

@@ -6,7 +6,7 @@ import {
   weekdayFor
 } from "./dates.js";
 
-const WEEKDAY_RE = /\b(Mon(?:day)?|Tue(?:sday|s)?|Wed(?:nesday)?|Thu(?:rsday|rs)?|Fri(?:day)?|Sat(?:urday)?|Sun(?:day)?)\b/gi;
+const WEEKDAY_RE = /\b(Mon(?:day)?|Tue(?:sday|s)?|Wed(?:nesday)?|Thu(?:rsday|rs)?|Fri(?:day)?|Sat(?:urday)?|Sun(?:day)?)(?=\s|\d|$)/gi;
 const WEEKDAY_NUMBERS = {
   mon: 1, monday: 1, tue: 2, tues: 2, tuesday: 2, wed: 3, wednesday: 3,
   thu: 4, thur: 4, thurs: 4, thursday: 4, fri: 5, friday: 5,

@@ -158,6 +158,16 @@ function persistMarketSource(source, parsed, parseId, ocrResult) {
     hasImage: Boolean(source.media_path),
     implicitSingleCropOffer: config.implicitSingleCropOffer
   });
+  if (
+    config.implicitSingleDutyPostOffer &&
+    intentResult.intent === "unclear" &&
+    parsed.duties.length === 1 &&
+    String(source.caption || "").trim()
+  ) {
+    intentResult.intent = "offered";
+    intentResult.confidence = Math.max(intentResult.confidence, 0.6);
+    intentResult.evidence = "group_convention_single_duty";
+  }
   if (intentResult.intent === "withdrawn") {
     const target = withdrawalTargets(db, source);
     const withdrawn = target.confident

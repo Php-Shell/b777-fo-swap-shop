@@ -240,6 +240,17 @@
               Approve only after checking the crop, duty code, dates, route, and staff attribution.
               A missed offer is better than a wrong person, date, or duty.
             </p>
+            <div class="queue-status" id="queueStatusBox" data-status="idle" aria-live="polite">
+              <span class="status-dot" id="queueStatusDot"></span>
+              <div class="queue-status-main">
+                <div class="queue-status-line">
+                  <strong id="queueStatusLabel">Not started</strong>
+                  <span id="queueStatusProgress" class="count-chip">0 / 0</span>
+                </div>
+                <div class="progress-track"><div class="progress-bar" id="queueProgressBar"></div></div>
+                <div class="fine-print" id="queueStatusBreakdown">No recent queue activity.</div>
+              </div>
+            </div>
             <div id="reviewList" class="review-list"></div>
           </section>
 
@@ -264,6 +275,10 @@
                 <label class="checkline">
                   <input type="checkbox" data-setting="implicit_single_crop_offer" />
                   <span><strong>Allow captionless single-crop offers</strong><br /><span class="fine-print">Treat a captionless single-duty crop as an offer.</span></span>
+                </label>
+                <label class="checkline">
+                  <input type="checkbox" data-setting="implicit_single_duty_post_offer" />
+                  <span><strong>Treat terse single-duty posts as offers</strong><br /><span class="fine-print">For a validated group convention where one duty screenshot is an offer without saying “offering”. Off by default.</span></span>
                 </label>
                 <label class="checkline">
                   <input type="checkbox" data-setting="infer_year_from_message_date" />

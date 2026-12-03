@@ -158,6 +158,25 @@ test("year inference refuses a weekday mismatch and handles New Year dates", () 
   assert.equal(parsedNewYear.duties[0].startDate, "2027-01-01");
 });
 
+test("weekday inference also works when OCR omits spaces", () => {
+  const result = ocrResult([
+    token("Sun06Dec-Tue 08 Dec", 50, 100, 330, 26),
+    token("783-LOS", 500, 100, 160, 26)
+  ]);
+  const parsed = parseLayout(result);
+  applyYearInference(parsed, "2026-12-02T19:16:48.000Z");
+  assert.equal(parsed.duties[0].startDate, "2026-12-06");
+  assert.equal(parsed.duties[0].endDate, "2026-12-08");
+
+  const mismatch = ocrResult([
+    token("Mon06Dec-Tue 08 Dec", 50, 100, 330, 26),
+    token("783-LOS", 500, 100, 160, 26)
+  ]);
+  const parsedMismatch = parseLayout(mismatch);
+  applyYearInference(parsedMismatch, "2026-12-02T19:16:48.000Z");
+  assert.equal(parsedMismatch.duties[0].startDate, null);
+});
+
 test("unrelated six-digit content is not roster evidence", () => {
   const result = ocrResult([
     token("CREW CAFE RECEIPT", 40, 30, 400, 32),

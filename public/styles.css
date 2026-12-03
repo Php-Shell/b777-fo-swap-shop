@@ -1098,3 +1098,72 @@ label > span:first-child {
   align-items: center;
   gap: 0.1rem;
 }
+
+.queue-status {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+  border: 1px solid var(--line);
+  background: #fbfdfc;
+  border-radius: var(--radius-sm);
+  padding: 0.7rem;
+  margin-bottom: 0.9rem;
+}
+
+.queue-status .status-dot {
+  margin-top: 0.2rem;
+  width: 0.7rem;
+  height: 0.7rem;
+  flex: 0 0 auto;
+}
+
+.queue-status .status-dot.working,
+.queue-status .status-dot.queued {
+  background: #d59a1d;
+  box-shadow: 0 0 0 4px rgba(213, 154, 29, 0.14);
+}
+
+.queue-status .status-dot.done {
+  background: #1f9b63;
+}
+
+.queue-status .status-dot.issues,
+.queue-status .status-dot.unavailable {
+  background: #c55050;
+}
+
+.queue-status-main {
+  display: grid;
+  gap: 0.35rem;
+  flex: 1;
+  min-width: 0;
+}
+
+.queue-status-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.7rem;
+}
+
+.progress-track {
+  width: 100%;
+  height: 0.42rem;
+  border-radius: 999px;
+  background: #e6ecea;
+  overflow: hidden;
+}
+
+.progress-bar {
+  width: 0;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--brand-2), #43b59a);
+  transition: width 300ms ease;
+}
+
+@media (min-width: 640px) {
+  .queue-status {
+    padding: 0.8rem 0.9rem;
+  }
+}

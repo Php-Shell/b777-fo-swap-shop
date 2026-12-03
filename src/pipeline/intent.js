@@ -10,7 +10,7 @@ const STRONG_OFFER_PATTERNS = [
   /\b(offering|i offer|offer(?:ing)? my|giving away|giving up|swap(?:ping)? away|available (?:to swap|for swap)|up for grabs|happy to give|can give|can swap|trade away|looking to swap my|want to swap my|my (?:duty|trip|flight|rotation) .{0,30}(?:available|for swap)|i can swap)\b/i
 ];
 const WANTED_PATTERNS = [
-  /\b(looking for|iso|in search of|seeking|wanted|want cover|need cover|want to pick up|any(?:one|body) (?:have|has|got)|does anyone have|lf)\b/i
+  /\b(looking for|iso|in search of|seeking|wanted|want cover|need cover|want to pick up|any(?:one|body) (?:have|has|got)|does anyone have|anything to (?:have|get)|to have .* off|lf)\b/i
 ];
 const DISCUSSION_PATTERNS = [
   /\?$/,

@@ -16,6 +16,7 @@ import {
 
 let initialized = false;
 let loading = false;
+let queueTimer = null;
 const CATEGORY_OPTIONS = [
   { value: "flight", label: "Flight" },
   { value: "off", label: "Off" },
@@ -29,6 +30,54 @@ export function initReview() {
   initialized = true;
   document.getElementById("refreshAdmin").addEventListener("click", () => refreshReview(true));
   refreshReview();
+  queueTimer = setInterval(() => {
+    const view = document.getElementById("view-review");
+    if (view && !view.hidden) refreshQueueStatus();
+  }, 4000);
+}
+
+async function refreshQueueStatus() {
+  try {
+    const data = await api.get("/api/admin/queue-status");
+    updateQueueStatus(data.queue);
+  } catch {
+    updateQueueStatus({ status: "unavailable" });
+  }
+}
+
+function updateQueueStatus(queue = {}) {
+  const box = document.getElementById("queueStatusBox");
+  const dot = document.getElementById("queueStatusDot");
+  const label = document.getElementById("queueStatusLabel");
+  const progress = document.getElementById("queueStatusProgress");
+  const bar = document.getElementById("queueProgressBar");
+  const breakdown = document.getElementById("queueStatusBreakdown");
+  if (!box || !dot || !label || !progress || !bar || !breakdown) return;
+  const status = queue.status || "idle";
+  const labels = {
+    idle: "Not started",
+    queued: "Queued",
+    working: "Working",
+    done: "Done",
+    issues: "Completed with errors",
+    unavailable: "Backend unavailable — retrying"
+  };
+  box.dataset.status = status;
+  dot.className = `status-dot ${status}`;
+  label.textContent = labels[status] || "Working";
+  const total = Number(queue.total || 0);
+  const processed = Number(queue.processed || 0);
+  progress.textContent = `${processed} / ${total}`;
+  bar.style.width = `${Math.max(0, Math.min(100, Number(queue.progress || 0)))}%`;
+  if (status === "unavailable") {
+    breakdown.textContent = "The backend is restarting or temporarily unavailable. Existing cards are kept.";
+    return;
+  }
+  if (!total) {
+    breakdown.textContent = "No OCR jobs in the last 6 hours.";
+    return;
+  }
+  breakdown.textContent = `${queue.pending || 0} waiting · ${queue.running || 0} processing · ${queue.done || 0} completed · ${queue.failed || 0} failed (last ${queue.windowHours || 6}h)`;
 }
 
 export async function refreshReview(showToast = false) {
@@ -39,9 +88,12 @@ export async function refreshReview(showToast = false) {
     renderReview(data);
     if (showToast) toast("Review queue refreshed.");
   } catch (error) {
+    updateQueueStatus({ status: "unavailable" });
     const list = document.getElementById("reviewList");
-    clear(list);
-    list.appendChild(el("div", { class: "empty-state", text: errorText(error) }));
+    if (!list.children.length) {
+      clear(list);
+      list.appendChild(el("div", { class: "empty-state", text: errorText(error) }));
+    }
   } finally {
     loading = false;
   }
@@ -52,14 +104,25 @@ function renderReview(data) {
   clear(list);
   const offers = data.offers || [];
   const sources = data.sources || [];
+  const queue = data.queue || { status: "idle" };
+  updateQueueStatus(queue);
   document.getElementById("reviewCount").textContent = String(offers.length + sources.length);
   if (!offers.length && !sources.length) {
+    const working = Number(queue.pending || 0) + Number(queue.running || 0) > 0;
     list.appendChild(
       el(
         "div",
         { class: "empty-state" },
-        el("strong", { text: "Review queue is clear." }),
-        el("p", { text: "New uploads and demo events will appear after local OCR completes." })
+        el("strong", {
+          text: working
+            ? `Processing ${queue.processed || 0} of ${queue.total || 0}.`
+            : "Review queue is clear."
+        }),
+        el("p", {
+          text: working
+            ? "OCR/parsing is running. Review cards will appear as each source completes."
+            : "New uploads and WhatsApp items will appear after local OCR completes."
+        })
       )
     );
     return;

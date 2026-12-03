@@ -251,9 +251,6 @@ function connectEvents() {
     }
     if (data.type === "offer_approved") toast("An offer was approved and published.");
     if (data.type === "job_dead") toast("An OCR job failed after bounded retries.", "error");
-    if (data.type === "source_processed" && data.payload?.needsReview) {
-      toast("New upload processed and added to the review queue.");
-    }
     scheduleRefresh();
   });
   eventSource.onerror = () => {
