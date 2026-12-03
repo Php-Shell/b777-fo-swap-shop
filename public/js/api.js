@@ -32,10 +32,22 @@ async function request(path, { method = "GET", body, form, noCsrf = false, heade
     options.headers["X-CSRF-Token"] = csrfToken;
   }
   let response;
-  try {
-    response = await fetch(path, options);
-  } catch {
-    throw new ApiError("network_error", 0);
+  const retryable = method === "GET";
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      response = await fetch(path, options);
+    } catch {
+      if (retryable && attempt < 2) {
+        await new Promise((resolve) => setTimeout(resolve, 600 * (attempt + 1)));
+        continue;
+      }
+      throw new ApiError("network_error", 0);
+    }
+    if (retryable && [502, 503, 504].includes(response.status) && attempt < 2) {
+      await new Promise((resolve) => setTimeout(resolve, 600 * (attempt + 1)));
+      continue;
+    }
+    break;
   }
   let payload = null;
   const text = await response.text();

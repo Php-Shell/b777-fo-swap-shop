@@ -202,6 +202,7 @@ function enterApp(session) {
     }
     modulesInitialized = true;
   }
+  window.__swapUser = session.user;
   setReferralAccount(session.account || null);
   const requested = location.hash.replace(/^#/, "");
   const initial = allowedViews().has(requested) ? requested : "market";

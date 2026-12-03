@@ -1505,3 +1505,15 @@ label > span:first-child {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
+
+.offer-edit-form {
+  border: 1px solid #b9ded5;
+  background: #f5fbf8;
+  border-radius: var(--radius-sm);
+  padding: 0.75rem;
+  margin-top: 0.2rem;
+}
+
+.offer-edit-form textarea {
+  min-height: 3.4rem;
+}

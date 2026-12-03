@@ -8,11 +8,23 @@ import {
   formatWantedDates,
   matchBadge,
   relativeTime,
+  selectOptions,
+  setFormError,
   toast
 } from "./ui.js";
 
 let offers = [];
 let initialized = false;
+let editingOfferId = null;
+
+const CATEGORY_OPTIONS = [
+  { value: "flight", label: "Flight" },
+  { value: "off", label: "Off" },
+  { value: "training", label: "Training" },
+  { value: "sim", label: "SIM" },
+  { value: "other", label: "Other duty" },
+  { value: "unknown", label: "Unknown" }
+];
 
 export function initMarket() {
   if (initialized) return;
@@ -27,6 +39,7 @@ export function initMarket() {
 }
 
 export async function refreshMarket(showToast = false) {
+  if (editingOfferId) return;
   const list = document.getElementById("marketList");
   try {
     const data = await api.get("/api/market");
@@ -175,17 +188,29 @@ function offerCard(offer) {
   );
   matchBox.appendChild(el("div", { class: "fine-print", text: offer.matchDisclaimer }));
   card.appendChild(matchBox);
-  card.appendChild(
-    el(
-      "div",
-      { class: "offer-footer" },
-      el("span", { text: `Updated ${relativeTime(offer.freshness)}` }),
-      el("span", { text: `Offer #${offer.offerId}` }),
-      offer.attributionStatus === "provisional"
-        ? el("span", { class: "warning-line", text: "Attribution provisional" })
-        : null
-    )
+  const footer = el(
+    "div",
+    { class: "offer-footer" },
+    el("span", { text: `Updated ${relativeTime(offer.freshness)}` }),
+    el("span", { text: `Offer #${offer.offerId}` }),
+    offer.attributionStatus === "provisional"
+      ? el("span", { class: "warning-line", text: "Attribution provisional" })
+      : null
   );
+  if (window.__swapUser?.role === "admin") {
+    footer.appendChild(
+      el(
+        "button",
+        {
+          class: "button ghost small",
+          type: "button",
+          onclick: () => openOfferEditor(card, offer)
+        },
+        "Edit offer"
+      )
+    );
+  }
+  card.appendChild(footer);
   return card;
 }
 
@@ -193,4 +218,88 @@ function fitChip(label, fit, status) {
   if (fit) return badge(`${label}: fit`, "fit");
   if (status === "conflict") return badge(`${label}: conflict`, "conflict");
   return badge(`${label}: not confirmed`, "possible");
+}
+
+async function openOfferEditor(card, offer) {
+  editingOfferId = offer.offerId;
+  try {
+    const data = await api.get(`/api/admin/offers/${offer.offerId}`);
+    const detail = data.offer;
+    const existing = card.querySelector(".offer-edit-form");
+    if (existing) existing.remove();
+    const form = el("form", { class: "offer-edit-form stack" });
+    const start = el("input", { type: "date", value: detail.startDate || "", attrs: { "aria-label": "Start date" } });
+    const end = el("input", { type: "date", value: detail.endDate || "", attrs: { "aria-label": "End date" } });
+    const code = el("input", { type: "text", inputmode: "numeric", maxlength: "4", value: detail.dutyCode || "", attrs: { "aria-label": "Duty code" } });
+    const route = el("input", { type: "text", value: detail.route || "", attrs: { "aria-label": "Ordered route" } });
+    const category = el(
+      "select",
+      { attrs: { "aria-label": "Category" } },
+      selectOptions(CATEGORY_OPTIONS, detail.category)
+    );
+    const staffId = el("input", { type: "text", inputmode: "numeric", maxlength: "6", value: detail.staffId || "", attrs: { "aria-label": "Staff ID" } });
+    const wanted = el("textarea", { rows: "2", value: detail.wantedText || "", attrs: { "aria-label": "Wanted text" } });
+    const conditions = el("textarea", { rows: "2", value: detail.conditionsText || "", attrs: { "aria-label": "Conditions" } });
+    const fieldGrid = el("div", { class: "field-grid" });
+    fieldGrid.append(
+      el("label", {}, "Start", start),
+      el("label", {}, "End", end),
+      el("label", {}, "Code", code),
+      el("label", {}, "Route", route),
+      el("label", {}, "Category", category),
+      el("label", {}, "Staff ID", staffId)
+    );
+    form.appendChild(fieldGrid);
+    form.appendChild(el("label", {}, "Wanted text", wanted));
+    form.appendChild(el("label", {}, "Conditions", conditions));
+    const errorNode = el("p", { class: "form-error" });
+    form.appendChild(errorNode);
+    const actions = el("div", { class: "action-row" });
+    actions.appendChild(el("button", { class: "button primary small", type: "submit" }, "Save for everyone"));
+    actions.appendChild(
+      el(
+        "button",
+        {
+          class: "button ghost small",
+          type: "button",
+          onclick: () => {
+            editingOfferId = null;
+            form.remove();
+          }
+        },
+        "Cancel"
+      )
+    );
+    form.appendChild(actions);
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const save = event.currentTarget.querySelector("button[type='submit']");
+      save.disabled = true;
+      setFormError(errorNode, null);
+      try {
+        await api.put(`/api/admin/offers/${offer.offerId}`, {
+          start_date: start.value || null,
+          end_date: end.value || null,
+          duty_code: code.value.trim(),
+          route: route.value.trim(),
+          category: category.value,
+          staffId: staffId.value.trim(),
+          wantedText: wanted.value,
+          conditionsText: conditions.value
+        });
+        editingOfferId = null;
+        toast("Offer saved for everyone.");
+        await refreshMarket();
+      } catch (error) {
+        setFormError(errorNode, error);
+      } finally {
+        save.disabled = false;
+      }
+    });
+    card.appendChild(form);
+    form.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  } catch (error) {
+    editingOfferId = null;
+    toast(errorText(error), "error");
+  }
 }

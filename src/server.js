@@ -41,6 +41,7 @@ import { evaluateOfferForUser } from "./pipeline/matching.js";
 import { replayDemoEvents } from "./adapters/demo.js";
 import { buildDutyEditFields, parseStaffIdInput } from "./validation.js";
 import { setDutyOverrides } from "./overrides.js";
+import { detectCompensation } from "./pipeline/intent.js";
 import { getWhatsAppAdminState, runWhatsAppCommand } from "./adapters/whatsapp/connector.js";
 
 const app = express();
@@ -723,6 +724,104 @@ app.put("/api/admin/duties/:id", requireAdmin, (req, res, next) => {
     if (!Object.keys(fields).length) return res.status(400).json({ error: "no_editable_fields" });
     setDutyOverrides(duty.id, fields, req.user.id);
     publishEvent("duty_corrected", "duty", duty.id, {});
+    res.json({ ok: true });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.get("/api/admin/offers/:id", requireAdmin, (req, res) => {
+  const db = getDb();
+  const row = db
+    .prepare(
+      `SELECT o.*, o.id AS offer_id, d.id AS duty_row_id, d.category, d.duty_code, d.route,
+              d.route_codes_json, d.start_date, d.end_date, d.date_precision, d.year_inferred,
+              d.times_json, d.category, d.evidence_json, d.uncertain,
+              s.normalized_value AS staff_number
+       FROM offers o LEFT JOIN duties d ON d.id = o.duty_id
+       LEFT JOIN staff_ids s ON s.id = o.staff_id_id
+       WHERE o.id = ?`
+    )
+    .get(Number(req.params.id));
+  if (!row) return res.status(404).json({ error: "offer_not_found" });
+  res.json({
+    offer: {
+      id: row.offer_id,
+      status: row.status,
+      intent: row.intent,
+      dutyId: row.duty_row_id,
+      dutyCode: row.duty_code,
+      route: row.route,
+      startDate: row.start_date,
+      endDate: row.end_date,
+      category: row.category,
+      staffId: row.staff_number || "",
+      wantedText: row.wanted_text || "",
+      conditionsText: row.conditions_text || "",
+      compensation: Boolean(row.compensation_flag)
+    }
+  });
+});
+
+app.put("/api/admin/offers/:id", requireAdmin, (req, res, next) => {
+  try {
+    const db = getDb();
+    const offer = db.prepare("SELECT * FROM offers WHERE id = ?").get(Number(req.params.id));
+    if (!offer) return res.status(404).json({ error: "offer_not_found" });
+    const duty = offer.duty_id
+      ? db.prepare("SELECT * FROM duties WHERE id = ? AND kind = 'offer_duty'").get(offer.duty_id)
+      : null;
+    if (!duty) return res.status(409).json({ error: "offer_has_no_editable_duty" });
+    const dutyFields = buildDutyEditFields(req.body || {});
+    if (Object.keys(dutyFields).length) {
+      setDutyOverrides(duty.id, dutyFields, req.user.id);
+    }
+    const wantedText =
+      req.body && Object.hasOwn(req.body, "wantedText")
+        ? String(req.body.wantedText || "").slice(0, 1200)
+        : offer.wanted_text;
+    const conditionsText =
+      req.body && Object.hasOwn(req.body, "conditionsText")
+        ? String(req.body.conditionsText || "").slice(0, 1200)
+        : offer.conditions_text;
+    const compensation = detectCompensation(`${wantedText} ${conditionsText}`).offered;
+    let staffIdValue = undefined;
+    if (req.body && Object.hasOwn(req.body, "staffId")) {
+      staffIdValue = parseStaffIdInput(req.body.staffId);
+    }
+    const timestamp = nowIso();
+    db.transaction(() => {
+      db.prepare(
+        `UPDATE offers SET wanted_text = ?, conditions_text = ?, compensation_flag = ?, updated_at = ?
+         WHERE id = ?`
+      ).run(wantedText, conditionsText, compensation ? 1 : 0, timestamp, offer.id);
+      if (staffIdValue !== undefined) {
+        db.prepare(
+          "UPDATE staff_ids SET status = 'rejected' WHERE source_id = ? AND status IN ('candidate', 'conflicting', 'accepted')"
+        ).run(offer.source_id);
+        if (staffIdValue) {
+          const result = db
+            .prepare(
+              `INSERT INTO staff_ids
+                (source_id, offer_id, raw_value, normalized_value, confidence, bbox_json, origin, status, created_at)
+               VALUES (?, ?, ?, ?, 1.0, NULL, 'caption', 'accepted', ?)`
+            )
+            .run(offer.source_id, offer.id, staffIdValue, staffIdValue, timestamp);
+          db.prepare(
+            "UPDATE offers SET staff_id_id = ?, attribution_status = 'confirmed', updated_at = ? WHERE id = ?"
+          ).run(Number(result.lastInsertRowid), timestamp, offer.id);
+        } else {
+          db.prepare("UPDATE offers SET staff_id_id = NULL, updated_at = ? WHERE id = ?").run(
+            timestamp,
+            offer.id
+          );
+        }
+      }
+      db.prepare(
+        "INSERT INTO review_actions (actor_user_id, action, entity_type, entity_id, note, created_at) VALUES (?, 'market_edit', 'offer', ?, NULL, ?)"
+      ).run(req.user.id, offer.id, timestamp);
+    })();
+    publishEvent("offer_updated", "offer", offer.id, {});
     res.json({ ok: true });
   } catch (error) {
     next(error);
