@@ -54,6 +54,12 @@ services:
         value: "false"
       - key: WHATSAPP_CATCHUP_LIMIT
         value: "50"
+      - key: WHATSAPP_DAILY_CATCHUP
+        value: "true"
+      - key: WHATSAPP_DAILY_LOOKBACK_HOURS
+        value: "24"
+      - key: WHATSAPP_DAILY_CATCHUP_LIMIT
+        value: "300"
       - key: WHATSAPP_GROUP_NAME
         value: B777 FO swap shop
       - key: WHATSAPP_SESSION_DIR

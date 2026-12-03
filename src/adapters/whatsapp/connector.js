@@ -11,6 +11,7 @@ import { withdrawOffers } from "../../pipeline/attribution.js";
 
 const qrFile = path.join(config.dataDir, "whatsapp-qr.txt");
 let controller = null;
+let catchupRunning = false;
 
 function normalizeGroupName(value) {
   return String(value || "").replace(/\s+/g, " ").trim().toLowerCase();
@@ -183,7 +184,10 @@ function createController() {
         log.info("whatsapp_connected");
         try {
           await discoverMatchingGroups(client);
-          await catchUp(client);
+          await catchUp(client, {
+            lookbackHours: config.whatsappDailyLookbackHours,
+            reason: "startup"
+          });
         } catch (error) {
           log.warn("whatsapp_catchup_failed", { code: error.code || error.name });
           setState({ status: "connected", possible_gap: 1 });
@@ -253,43 +257,79 @@ async function selectedGroupId() {
   return getDb().prepare("SELECT selected_group_id FROM wa_state WHERE id = 1").get()?.selected_group_id || null;
 }
 
-async function catchUp(client) {
-  const groupId = await selectedGroupId();
-  if (!groupId) return;
-  const state = getDb().prepare("SELECT * FROM wa_state WHERE id = 1").get();
-  setState({ status: "catching_up" });
-  let chat;
+async function catchUp(client, { lookbackHours = null, reason = "reconnect" } = {}) {
+  if (catchupRunning) return;
+  catchupRunning = true;
   try {
-    chat = await client.getChatById(groupId);
-  } catch {
-    setState({ status: "connected", possible_gap: 1, error_code: "selected_group_unavailable" });
-    return;
-  }
-  if (!chat || !chat.isGroup || !isEligibleGroupName(chat.name)) {
-    setState({ status: "connected", possible_gap: 1, error_code: "selected_group_unavailable" });
-    return;
-  }
-  let messages = [];
-  try {
-    messages = await chat.fetchMessages({ limit: config.whatsappCatchupLimit });
-  } catch {
-    setState({ status: "connected", possible_gap: 1, error_code: "catchup_unavailable" });
-    return;
-  }
-  messages.sort((a, b) => a.timestamp - b.timestamp);
-  for (const message of messages) {
+    const groupId = await selectedGroupId();
+    if (!groupId) return;
+    const state = getDb().prepare("SELECT * FROM wa_state WHERE id = 1").get();
+    setState({ status: "catching_up" });
+    let chat;
     try {
-      await ingestWhatsAppMessage(client, message);
-    } catch (error) {
-      log.warn("whatsapp_catchup_message_failed", { code: error.code || error.name });
+      chat = await client.getChatById(groupId);
+    } catch {
+      setState({ status: "connected", possible_gap: 1, error_code: "selected_group_unavailable" });
+      return;
     }
+    if (!chat || !chat.isGroup || !isEligibleGroupName(chat.name)) {
+      setState({ status: "connected", possible_gap: 1, error_code: "selected_group_unavailable" });
+      return;
+    }
+    const limit = lookbackHours ? config.whatsappDailyCatchupLimit : config.whatsappCatchupLimit;
+    const cutoff = lookbackHours ? Date.now() - lookbackHours * 3_600_000 : null;
+    let messages = [];
+    try {
+      messages = await chat.fetchMessages({ limit });
+    } catch {
+      setState({ status: "connected", possible_gap: 1, error_code: "catchup_unavailable" });
+      return;
+    }
+    messages.sort((a, b) => a.timestamp - b.timestamp);
+    const candidates = cutoff
+      ? messages.filter((message) => message.timestamp * 1000 >= cutoff)
+      : messages;
+    // If we filled the entire limit and the oldest fetched message is still newer
+    // than the requested cutoff, the requested window was not fully covered.
+    const reachedLimit = messages.length >= limit;
+    const oldest = messages[0];
+    const windowIncomplete =
+      Boolean(cutoff) && reachedLimit && oldest && oldest.timestamp * 1000 > cutoff;
+    for (const message of candidates) {
+      try {
+        await ingestWhatsAppMessage(client, message);
+      } catch (error) {
+        log.warn("whatsapp_catchup_message_failed", { code: error.code || error.name });
+      }
+    }
+    const last = messages[messages.length - 1];
+    setState({
+      status: "connected",
+      last_seen_at: last ? new Date(last.timestamp * 1000).toISOString() : state?.last_seen_at || null,
+      possible_gap: windowIncomplete ? 1 : state?.possible_gap
+    });
+    log.info("whatsapp_catchup_complete", {
+      reason,
+      fetched: messages.length,
+      candidate: candidates.length,
+      possibleGap: windowIncomplete
+    });
+  } finally {
+    catchupRunning = false;
   }
-  const last = messages[messages.length - 1];
-  setState({
-    status: "connected",
-    last_seen_at: last ? new Date(last.timestamp * 1000).toISOString() : state?.last_seen_at || null,
-    possible_gap: messages.length >= config.whatsappCatchupLimit ? 1 : state.possible_gap
-  });
+}
+
+async function runDailyCatchup() {
+  if (!controller?.client || !controller.ready) return;
+  if (!(await selectedGroupId())) return;
+  try {
+    await catchUp(controller.client, {
+      lookbackHours: config.whatsappDailyLookbackHours,
+      reason: "daily"
+    });
+  } catch (error) {
+    log.warn("whatsapp_daily_catchup_failed", { code: error.code || error.name });
+  }
 }
 
 async function ingestWhatsAppMessage(client, message) {
@@ -456,6 +496,14 @@ export async function startWhatsAppIfEnabled() {
   heartbeat.unref?.();
   instance.commandTimer = interval;
   instance.heartbeat = heartbeat;
+  let dailyTimer = null;
+  if (config.whatsappDailyCatchup) {
+    dailyTimer = setInterval(() => {
+      runDailyCatchup().catch(() => {});
+    }, 24 * 60 * 60 * 1000);
+    dailyTimer.unref?.();
+    instance.dailyTimer = dailyTimer;
+  }
   const state = getDb().prepare("SELECT * FROM wa_state WHERE id = 1").get();
   if (state?.authorization_ack && state?.notice_ack && state?.selected_group_id) {
     instance.start().catch((error) => {
@@ -467,6 +515,7 @@ export async function startWhatsAppIfEnabled() {
     stop: async () => {
       if (interval) clearInterval(interval);
       if (heartbeat) clearInterval(heartbeat);
+      if (dailyTimer) clearInterval(dailyTimer);
       deleteQrFile();
       await instance.stop();
     }
@@ -522,7 +571,7 @@ export async function getWhatsAppAdminState() {
     })),
     groupNameExpected: config.whatsappGroupName,
     coverage:
-      "Catch-up is bounded and best-effort. The dashboard never claims gap-free coverage."
+      "Catch-up is bounded and best-effort. A daily backfill re-reads the previous day while connected, but the dashboard never claims gap-free coverage. Message-ID deduplication prevents repeat OCR/media work."
   };
 }
 

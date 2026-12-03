@@ -152,10 +152,14 @@ The connector is unofficial and may conflict with WhatsApp terms. Do not enable 
 4. Click **Start / show QR**, scan the short-lived QR with the operator's linked device.
 5. The connector lists only groups whose names match `B777 FO swap shop` case-insensitively. Confirm the correct group. The stable group ID is saved, not just its display name.
 6. Only the confirmed group ID is accepted by the message handler. Other chats are discarded before text logging, storage, or media download.
-7. Catch-up is bounded (`WHATSAPP_CATCHUP_LIMIT`). The dashboard can show `connected`, `disconnected since …`, `catching up`, `possible gap`, and `media unavailable`. It never claims gap-free coverage.
+7. Catch-up is bounded. On startup the connector re-reads the previous 24 hours (`WHATSAPP_DAILY_LOOKBACK_HOURS`) using a bounded message limit. While connected, a daily backfill repeats this sweep. Message IDs are checked before media download or OCR, so already-seen messages do not repeat work. The dashboard can show `connected`, `disconnected since …`, `catching up`, `possible gap`, and `media unavailable`. It never claims gap-free coverage.
 8. The session profile is under `/data/whatsapp-session` (outside the web root, mode `0700`). QR data is written to a mode-`0600` short-lived file and is never logged.
 
 The connector captures both other members' messages and the linked operator's own messages. Deduplication is by WhatsApp message ID before OCR. Revokes/edits are recorded when the library exposes them. No outbound calls are made.
+
+For continuous monitoring, use a dedicated spare phone as the primary WhatsApp device, kept charging and on Wi-Fi. A personal phone that goes offline at work can still leave the linked server session active for a while, but it is less reliable and WhatsApp ultimately expects the primary phone to check in. Use a number/account you can afford to lose; the unofficial connector carries account-risk.
+
+By default, new offers still require the admin to approve them before they reach the user-facing Market. Set `AUTO_PUBLISH=true` only if you accept the measured risk; the parser remains conservative and uncertain items still go to review.
 
 ## Parsing rules
 
@@ -242,7 +246,10 @@ Copy `.env.example` to `.env` only if you want overrides; `docker compose up --b
 | `WORKER_CONCURRENCY` | `1` | Bounded CPU OCR concurrency |
 | `JOB_MAX_ATTEMPTS` | `3` | Bounded OCR retries |
 | `WHATSAPP_ENABLED` | `false` | Off-by-default unofficial connector |
-| `WHATSAPP_CATCHUP_LIMIT` | `50` | Bounded catch-up history |
+| `WHATSAPP_CATCHUP_LIMIT` | `50` | Bounded reconnect catch-up history |
+| `WHATSAPP_DAILY_CATCHUP` | `true` | Re-read the previous day while connected |
+| `WHATSAPP_DAILY_LOOKBACK_HOURS` | `24` | Daily backfill window |
+| `WHATSAPP_DAILY_CATCHUP_LIMIT` | `300` | Daily backfill message cap; sets possible-gap if hit |
 | `WHATSAPP_GROUP_NAME` | `B777 FO swap shop` | Case-insensitive exact group filter |
 
 ## Local development without Docker
