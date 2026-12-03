@@ -81,8 +81,19 @@ function updateQueueStatus(queue = {}) {
   breakdown.textContent = `${queue.pending || 0} waiting · ${queue.running || 0} processing · ${queue.done || 0} completed · ${queue.failed || 0} failed (last ${queue.windowHours || 6}h)`;
 }
 
+function isEditingReview() {
+  const active = document.activeElement;
+  return Boolean(
+    active &&
+      active.closest &&
+      active.closest("#reviewList") &&
+      ["INPUT", "SELECT", "TEXTAREA"].includes(active.tagName)
+  );
+}
+
 export async function refreshReview(showToast = false) {
   if (loading) return;
+  if (isEditingReview()) return;
   loading = true;
   try {
     const data = await api.get("/api/admin/review");

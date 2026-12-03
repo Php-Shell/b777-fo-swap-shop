@@ -113,8 +113,19 @@ async function changePassword(event) {
   }
 }
 
+function isEditingRoster() {
+  const active = document.activeElement;
+  return Boolean(
+    active &&
+      active.closest &&
+      active.closest("#view-roster") &&
+      ["INPUT", "SELECT", "TEXTAREA"].includes(active.tagName)
+  );
+}
+
 export async function refreshRoster(showToast = false) {
   if (loading) return;
+  if (isEditingRoster()) return;
   loading = true;
   const container = document.getElementById("rosterList");
   try {
