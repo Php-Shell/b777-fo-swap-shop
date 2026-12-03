@@ -148,7 +148,10 @@ function offerCard(offer) {
       {},
       el("strong", { text: "Staff ID: " }),
       el("span", { text: offer.staffIdMasked || "Not shown" }),
-      el("span", { class: "fine-print", text: "  Masked by default" })
+      el("span", {
+        class: "fine-print",
+        text: offer.staffIdVisible ? "  Visible to referral-verified crew" : "  Masked — referral verification required"
+      })
     )
   );
   card.appendChild(meta);

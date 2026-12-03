@@ -158,7 +158,8 @@ app.get("/api/market", requireAuth, (req, res) => {
        ORDER BY o.updated_at DESC, o.id DESC LIMIT 200`
     )
     .all();
-  let offers = rows.map((row) => serializeMarketOffer(db, row, req.user.id));
+  const verified = isVerifiedCrew(db, req.user.id);
+  let offers = rows.map((row) => serializeMarketOffer(db, row, req.user.id, { verified }));
   const destination = String(req.query.destination || "").trim().toUpperCase();
   const date = String(req.query.date || "").trim();
   const matchFilter = String(req.query.match || "").trim();
@@ -181,7 +182,23 @@ app.get("/api/market", requireAuth, (req, res) => {
   });
 });
 
-function serializeMarketOffer(db, row, userId) {
+function isVerifiedCrew(db, userId) {
+  const row = db
+    .prepare(
+      `SELECT u.staff_number, u.referral_id, r.staff_number AS referrer_staff_number
+       FROM users u LEFT JOIN users r ON r.id = u.referred_by_user_id
+       WHERE u.id = ?`
+    )
+    .get(userId);
+  return Boolean(
+    row &&
+      /^\d{6}$/.test(row.staff_number || "") &&
+      row.referral_id &&
+      /^\d{6}$/.test(row.referrer_staff_number || "")
+  );
+}
+
+function serializeMarketOffer(db, row, userId, { verified = false } = {}) {
   const match = evaluateOfferForUser(db, row.offer_id, userId);
   let wantedRoutes = [];
   try {
@@ -213,7 +230,8 @@ function serializeMarketOffer(db, row, userId) {
     conditionsText: redactSixDigit(row.conditions_text),
     posterNote: redactSixDigit(row.source_caption || "").slice(0, 400),
     compensation: Boolean(row.compensation_flag),
-    staffIdMasked: maskStaffId(row.staff_number),
+    staffIdMasked: verified && row.staff_number ? row.staff_number : maskStaffId(row.staff_number),
+    staffIdVisible: Boolean(verified && row.staff_number),
     attributionStatus: row.attribution_status,
     freshness: row.updated_at || row.created_at,
     confidence: row.confidence,
@@ -241,7 +259,25 @@ app.get("/api/offers/:id", requireAuth, (req, res) => {
     )
     .get(Number(req.params.id));
   if (!row || row.status !== "active") return res.status(404).json({ error: "offer_not_found" });
-  res.json({ offer: serializeMarketOffer(db, row, req.user.id) });
+  res.json({ offer: serializeMarketOffer(db, row, req.user.id, { verified: isVerifiedCrew(db, req.user.id) }) });
+});
+
+app.put("/api/auth/profile", requireAuth, (req, res, next) => {
+  try {
+    const staffNumber = String(req.body?.staffNumber || "").trim();
+    if (!/^\d{6}$/.test(staffNumber)) {
+      return res.status(400).json({ error: "staff_id_must_be_exactly_six_digits" });
+    }
+    const db = getDb();
+    const taken = db
+      .prepare("SELECT id FROM users WHERE staff_number = ? AND id <> ?")
+      .get(staffNumber, req.user.id);
+    if (taken) return res.status(409).json({ error: "staff_number_taken" });
+    db.prepare("UPDATE users SET staff_number = ? WHERE id = ?").run(staffNumber, req.user.id);
+    res.json({ ok: true, staffNumber });
+  } catch (error) {
+    next(error);
+  }
 });
 
 app.post("/api/uploads", requireAuth, upload.single("image"), async (req, res, next) => {
@@ -334,9 +370,25 @@ app.get("/api/my-roster", requireAuth, (req, res) => {
     };
   });
   const selected = result.flatMap((roster) => roster.duties.filter((duty) => duty.selected));
+  const account = db
+    .prepare(
+      `SELECT u.username, u.staff_number, u.referral_id, r.staff_number AS referrer_staff_number,
+              r.display_name AS referrer_name
+       FROM users u LEFT JOIN users r ON r.id = u.referred_by_user_id WHERE u.id = ?`
+    )
+    .get(req.user.id);
+  const verified = isVerifiedCrew(db, req.user.id);
   res.json({
     rosters: result,
     selectedOutgoingCount: selected.length,
+    account: {
+      username: account?.username || req.user.username,
+      staffNumber: account?.staff_number || null,
+      referralId: account?.referral_id || null,
+      referrerStaffNumber: account?.referrer_staff_number || null,
+      referrerName: account?.referrer_name || null,
+      verified
+    },
     note: "Unknown or unpictured days are not treated as free days."
   });
 });
@@ -1288,7 +1340,8 @@ app.use((error, req, res, next) => {
     "too_many_attempts",
     "missing_credentials",
     "invalid_setting_value",
-    "invalid_settings"
+    "invalid_settings",
+    "staff_number_taken"
   ]);
   log.error("api_error", { code, method: req.method, path: req.path });
   if (known.has(code)) {
@@ -1318,7 +1371,8 @@ app.use((error, req, res, next) => {
       too_many_attempts: 429,
       missing_credentials: 400,
       invalid_setting_value: 400,
-      invalid_settings: 400
+      invalid_settings: 400,
+      staff_number_taken: 409
     };
     return res.status(statusMap[code] || 400).json({ error: code });
   }

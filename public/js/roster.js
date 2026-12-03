@@ -28,11 +28,57 @@ export function initRoster() {
   document.getElementById("refreshRoster").addEventListener("click", () => refreshRoster(true));
   document.getElementById("personalUploadForm").addEventListener("submit", uploadRoster);
   document.getElementById("changePasswordForm").addEventListener("submit", changePassword);
+  document.getElementById("staffNumberForm").addEventListener("submit", saveStaffNumber);
   api.get("/api/session").then((session) => {
     const node = document.getElementById("accountUsername");
     if (node && session.user) node.textContent = `${session.user.displayName} (@${session.user.username})`;
   }).catch(() => {});
   refreshRoster();
+}
+
+function renderAccount(account) {
+  if (!account) return;
+  const node = document.getElementById("referralInfo");
+  clear(node);
+  node.appendChild(
+    el(
+      "div",
+      { class: "stack" },
+      el(
+        "div",
+        { class: "action-row" },
+        badge(account.verified ? "Verified referral" : "Referral not complete", account.verified ? "fit" : "possible")
+      ),
+      el("div", {}, el("strong", { text: "Staff number: " }), el("span", { text: account.staffNumber || "Not set" })),
+      el("div", {}, el("strong", { text: "Referral ID: " }), el("span", { text: account.referralId || "Not set" })),
+      el(
+        "div",
+        {},
+        el("strong", { text: "Referrer staff number: " }),
+        el("span", { text: account.referrerStaffNumber || "Not set" })
+      ),
+      el("p", {
+        class: "fine-print",
+        text: "A complete staff-number username, referral ID, and referrer staff number unlocks unmasked staff IDs in Market."
+      })
+    )
+  );
+  const input = document.getElementById("profileStaffNumber");
+  if (input && !input.matches(":focus")) input.value = account.staffNumber || "";
+}
+
+async function saveStaffNumber(event) {
+  event.preventDefault();
+  const errorNode = document.getElementById("profileError");
+  setFormError(errorNode, null);
+  const input = document.getElementById("profileStaffNumber");
+  try {
+    await api.put("/api/auth/profile", { staffNumber: input.value.trim() });
+    toast("Staff number saved.");
+    refreshRoster();
+  } catch (error) {
+    setFormError(errorNode, error);
+  }
 }
 
 async function changePassword(event) {
@@ -68,6 +114,7 @@ export async function refreshRoster(showToast = false) {
   const container = document.getElementById("rosterList");
   try {
     const data = await api.get("/api/my-roster");
+    renderAccount(data.account);
     renderRosters(data);
     if (showToast) toast("Private roster refreshed.");
   } catch (error) {

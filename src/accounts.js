@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import { getDb, hashPassword, nowIso } from "./db.js";
 
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-const USERNAME_PATTERN = /^[a-z0-9][a-z0-9._-]{2,31}$/;
+const USERNAME_PATTERN = /^\d{6}$/;
 
 export function normalizeUsername(value) {
   return String(value || "").trim().toLowerCase();
@@ -77,13 +77,14 @@ export function createInvite({ createdBy, label = "", maxUses = 1, expiresInDays
   const timestamp = nowIso();
   const expiresAt = new Date(Date.now() + days * 86_400_000).toISOString();
   const code = randomCode("B777", 2);
+  const referralId = randomCode("REF", 2);
   const result = db
     .prepare(
       `INSERT INTO invites
-        (code_hash, code_hint, label, role, max_uses, uses, expires_at, created_by, created_at)
-       VALUES (?, ?, ?, 'crew', ?, 0, ?, ?, ?)`
+        (code_hash, code_hint, label, role, max_uses, uses, expires_at, created_by, referral_id, created_at)
+       VALUES (?, ?, ?, 'crew', ?, 0, ?, ?, ?, ?)`
     )
-    .run(codeHash(code), codeHint(code), cleanLabel, uses, expiresAt, createdBy, timestamp);
+    .run(codeHash(code), codeHint(code), cleanLabel, uses, expiresAt, createdBy, referralId, timestamp);
   const inviteId = Number(result.lastInsertRowid);
   db.prepare(
     "INSERT INTO audit_log (actor_user_id, action, entity_type, entity_id, meta_json, created_at) VALUES (?, 'invite_created', 'invite', ?, ?, ?)"
@@ -129,6 +130,7 @@ function serializeInvite(row) {
   return {
     id: row.id,
     codeHint: row.code_hint,
+    referralId: row.referral_id,
     label: row.label,
     role: row.role,
     maxUses: row.max_uses,
@@ -178,10 +180,21 @@ export function registerWithInvite({ inviteCode, username, displayName, password
     if (existing) throw accountError("username_taken");
     const userResult = db
       .prepare(
-        `INSERT INTO users (username, display_name, role, password_hash, active, last_login_at, created_at)
-         VALUES (?, ?, 'crew', ?, 1, ?, ?)`
+        `INSERT INTO users
+          (username, display_name, role, password_hash, active, last_login_at,
+           staff_number, referral_id, referred_by_user_id, created_at)
+         VALUES (?, ?, 'crew', ?, 1, ?, ?, ?, ?, ?)`
       )
-      .run(normalizedUsername, name, hashPassword(validPassword), timestamp, timestamp);
+      .run(
+        normalizedUsername,
+        name,
+        hashPassword(validPassword),
+        timestamp,
+        normalizedUsername,
+        invite.referral_id || null,
+        invite.created_by || null,
+        timestamp
+      );
     const userId = Number(userResult.lastInsertRowid);
     const update = db
       .prepare(
@@ -205,6 +218,7 @@ export function listUsers(limit = 500) {
   return db
     .prepare(
       `SELECT u.id, u.username, u.display_name, u.role, u.active, u.last_login_at, u.created_at,
+              u.staff_number, u.referral_id,
               (SELECT i.label FROM invite_redemptions r JOIN invites i ON i.id = r.invite_id
                WHERE r.user_id = u.id ORDER BY r.created_at LIMIT 1) AS invite_label,
               (SELECT c.display_name FROM invite_redemptions r
@@ -217,6 +231,8 @@ export function listUsers(limit = 500) {
       id: row.id,
       username: row.username,
       displayName: row.display_name,
+      staffNumber: row.staff_number,
+      referralId: row.referral_id,
       role: row.role,
       active: Boolean(row.active),
       lastLoginAt: row.last_login_at,

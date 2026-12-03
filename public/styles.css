@@ -1173,3 +1173,40 @@ label > span:first-child {
     padding: 0.8rem 0.9rem;
   }
 }
+
+.password-field {
+  position: relative;
+  display: block;
+}
+
+.password-field input {
+  padding-right: 2.8rem;
+}
+
+.password-toggle {
+  position: absolute;
+  right: 0.35rem;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 2rem;
+  height: 2rem;
+  border: 0;
+  border-radius: 0.45rem;
+  background: transparent;
+  display: grid;
+  place-items: center;
+  opacity: 0.62;
+}
+
+.password-toggle:hover,
+.password-toggle:focus-visible {
+  opacity: 1;
+  background: #eef4f2;
+}
+
+.password-toggle img {
+  display: block;
+  width: 1.15rem;
+  height: 1.15rem;
+  filter: invert(26%) sepia(14%) saturate(800%) hue-rotate(125deg);
+}

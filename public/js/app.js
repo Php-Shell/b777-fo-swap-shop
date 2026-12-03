@@ -6,6 +6,7 @@ import { initReview, refreshReview } from "./review.js";
 import { initConnection, refreshConnection } from "./connection.js";
 import { initAccounts, refreshAccounts } from "./accounts.js";
 import { initSettings, refreshSettings } from "./settings.js";
+import { enhancePasswordFields } from "./passwords.js";
 
 let currentUser = null;
 let currentView = "market";
@@ -32,6 +33,7 @@ const allowedViews = () => {
 boot();
 
 async function boot() {
+  enhancePasswordFields();
   bindLogin();
   document.getElementById("logoutButton").addEventListener("click", logout);
   window.addEventListener("session-expired", handleSessionExpired);

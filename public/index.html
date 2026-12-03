@@ -57,8 +57,8 @@
             <input id="registerInviteCode" autocomplete="off" placeholder="B777-XXXX-XXXX" required />
           </label>
           <label>
-            Username
-            <input id="registerUsername" autocomplete="username" placeholder="3–32 lowercase characters" required />
+            Staff number / username (6 digits)
+            <input id="registerUsername" autocomplete="username" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" placeholder="123456" required />
           </label>
           <label>
             Display name
@@ -188,6 +188,18 @@
               <li>Unknown or unpictured days are not treated as free days. They produce “Possible — missing information”, not a confirmed fit.</li>
             </ul>
           </details>
+          <section class="upload-card stack" id="referralCard">
+            <h3>My crew verification</h3>
+            <div class="notice" id="referralInfo">Loading referral status…</div>
+            <form class="stack" id="staffNumberForm">
+              <label>
+                Staff number (6 digits)
+                <input id="profileStaffNumber" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" placeholder="123456" />
+              </label>
+              <button class="button secondary" type="submit">Save staff number</button>
+              <p class="form-error" id="profileError" role="alert"></p>
+            </form>
+          </section>
           <form class="upload-card stack" id="personalUploadForm">
             <h3>Upload roster images</h3>
             <label class="file-field">

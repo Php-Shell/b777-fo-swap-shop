@@ -78,7 +78,7 @@ function renderInvites(invites) {
         "div",
         { class: "account-meta" },
         el("strong", { text: invite.label || "Untitled invitation" }),
-        el("span", { text: `Code ending ••••-${invite.codeHint}` }),
+        el("span", { text: `Referral ID ${invite.referralId || "not assigned"} • code ending ••••-${invite.codeHint}` }),
         el("span", { text: `${invite.uses} / ${invite.maxUses} uses • expires ${formatDateTime(invite.expiresAt)}` }),
         el("span", { text: `Created by ${invite.createdBy || "unknown"} • ${relativeTime(invite.createdAt)}` }),
         el("span", { class: "fine-print", text: `Redeemed by: ${redeemed}` })

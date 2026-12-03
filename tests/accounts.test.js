@@ -55,16 +55,18 @@ test("invitation codes create crew accounts and are consumed", () => {
   assert.equal(stored.code_hint, code.slice(-4));
   const user = registerWithInvite({
     inviteCode: ` ${code.toLowerCase()} `,
-    username: "newcrew",
+    username: "111111",
     displayName: "New Crew",
     password: "correct horse battery"
   });
   assert.equal(user.role, "crew");
-  assert.equal(user.username, "newcrew");
+  assert.equal(user.username, "111111");
+  assert.equal(user.staff_number, "111111");
+  assert.equal(user.referral_id, invite.referralId);
   assert.equal(verifyPassword("correct horse battery", user.password_hash), true);
   assert.equal(errorCode(() => registerWithInvite({
     inviteCode: code,
-    username: "anothercrew",
+    username: "222222",
     displayName: "Another Crew",
     password: "another correct horse"
   })), "invite_exhausted");
@@ -82,14 +84,14 @@ test("duplicate usernames are rejected without consuming an invitation", () => {
   });
   registerWithInvite({
     inviteCode: code,
-    username: "duplicate-user",
+    username: "333333",
     displayName: "Duplicate One",
     password: "password-long-enough"
   });
   const usedBefore = getDb().prepare("SELECT uses FROM invites WHERE id = ?").get(invite.id).uses;
   assert.equal(errorCode(() => registerWithInvite({
     inviteCode: code,
-    username: "duplicate-user",
+    username: "333333",
     displayName: "Duplicate Two",
     password: "password-long-enough"
   })), "username_taken");
@@ -102,7 +104,7 @@ test("expired and revoked invitation codes are rejected", () => {
   getDb().prepare("UPDATE invites SET expires_at = ? WHERE id = ?").run("2000-01-01T00:00:00.000Z", expired.invite.id);
   assert.equal(errorCode(() => registerWithInvite({
     inviteCode: expired.code,
-    username: "expired-user",
+    username: "444444",
     displayName: "Expired User",
     password: "password-long-enough"
   })), "invite_expired");
@@ -111,7 +113,7 @@ test("expired and revoked invitation codes are rejected", () => {
   revokeInvite(revoked.invite.id, admin.id);
   assert.equal(errorCode(() => registerWithInvite({
     inviteCode: revoked.code,
-    username: "revoked-user",
+    username: "555555",
     displayName: "Revoked User",
     password: "password-long-enough"
   })), "invite_revoked");
@@ -122,14 +124,14 @@ test("password reset codes are one-time, invalidate older codes, and clear sessi
   const { code } = createInvite({ createdBy: admin.id, maxUses: 1, expiresInDays: 7 });
   const user = registerWithInvite({
     inviteCode: code,
-    username: "reset-user",
+    username: "666666",
     displayName: "Reset User",
     password: "initial password long"
   });
   const first = createPasswordReset({ userId: user.id, createdBy: admin.id });
   const second = createPasswordReset({ userId: user.id, createdBy: admin.id });
   assert.equal(errorCode(() => resetPasswordWithCode({
-    username: "reset-user",
+    username: "666666",
     resetCode: first.code,
     newPassword: "replacement password"
   })), "invalid_reset_code");
@@ -138,7 +140,7 @@ test("password reset codes are one-time, invalidate older codes, and clear sessi
     "INSERT INTO sessions (id, user_id, csrf_token, expires_at, created_at) VALUES ('reset-session', ?, 'csrf', ?, ?)"
   ).run(user.id, new Date(Date.now() + 60_000).toISOString(), nowIso());
   resetPasswordWithCode({
-    username: "reset-user",
+    username: "666666",
     resetCode: second.code,
     newPassword: "replacement password"
   });
@@ -146,7 +148,7 @@ test("password reset codes are one-time, invalidate older codes, and clear sessi
   assert.equal(verifyPassword("replacement password", updated.password_hash), true);
   assert.equal(getDb().prepare("SELECT COUNT(*) AS n FROM sessions WHERE user_id = ?").get(user.id).n, 0);
   assert.equal(errorCode(() => resetPasswordWithCode({
-    username: "reset-user",
+    username: "666666",
     resetCode: second.code,
     newPassword: "another replacement password"
   })), "invalid_reset_code");
