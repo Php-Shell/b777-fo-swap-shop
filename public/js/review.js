@@ -161,7 +161,7 @@ function reviewOfferCard(offer) {
         class: "warning-line",
         text: [
           offer.duty.uncertain ? "Extracted duty is marked uncertain." : null,
-          offer.duty.yearInferred ? "Year was inferred from document context." : null,
+          offer.duty.yearInferred ? "Year was inferred from message date or document context; verify the date before publishing." : null,
           !offer.duty.startDate ? "No confirmed date range is visible." : null
         ]
           .filter(Boolean)

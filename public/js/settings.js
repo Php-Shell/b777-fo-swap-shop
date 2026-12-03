@@ -1,6 +1,6 @@
 import { api } from "./api.js";
 import { refreshConnection } from "./connection.js";
-import { setFormError, toast } from "./ui.js";
+import { confirmAction, setFormError, toast } from "./ui.js";
 
 let initialized = false;
 let current = {};
@@ -88,6 +88,26 @@ async function saveOne(input) {
   } finally {
     input.disabled = false;
     saving = false;
+  }
+}
+
+async function reprocessSources() {
+  if (!confirmAction("Reprocess all unapproved sources with the current parser? Active offers will not be touched.")) {
+    return;
+  }
+  const button = document.getElementById("reprocessSourcesButton");
+  button.disabled = true;
+  setSaveStatus("Reprocessing…");
+  try {
+    const result = await api.post("/api/admin/reprocess", {});
+    toast(`${result.requeued} source${result.requeued === 1 ? "" : "s"} queued for reprocessing.`);
+    setSaveStatus("Reprocess queued");
+    window.dispatchEvent(new CustomEvent("data-changed", { detail: { reason: "reprocess" } }));
+  } catch (error) {
+    setFormError(document.getElementById("settingsError"), error);
+    setSaveStatus("Reprocess failed", true);
+  } finally {
+    button.disabled = false;
   }
 }
 

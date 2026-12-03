@@ -440,10 +440,20 @@ function dateAnchorFromLine(line, context) {
     );
     if (!same) deduped.push(range);
   }
-  return deduped;
+  const ordinal = (date) => date.month * 100 + date.day;
+  return deduped.filter((range, index) => {
+    const start = ordinal(range.start);
+    const end = ordinal(range.end);
+    return !deduped.some((other, otherIndex) => {
+      if (otherIndex === index) return false;
+      const otherStart = ordinal(other.start);
+      const otherEnd = ordinal(other.end);
+      return otherStart <= start && otherEnd >= end && (otherStart < start || otherEnd > end);
+    });
+  });
 }
 
-function parseDutyDetails(rawText, { date = null, context = {} } = {}) {
+function parseDutyDetails(rawText, { date = null, endDate = null, context = {} } = {}) {
   let text = String(rawText || "").replace(/\s+/g, " ").trim();
   if (!text) {
     return {
@@ -467,7 +477,10 @@ function parseDutyDetails(rawText, { date = null, context = {} } = {}) {
       `${date.month}`,
       weekdayFor(date) || ""
     ].filter(Boolean);
-    for (const fragment of dateTexts) {
+    if (endDate) {
+      dateTexts.push(`${endDate.day}`, `${endDate.month}`, weekdayFor(endDate) || "");
+    }
+    for (const fragment of new Set(dateTexts.filter(Boolean))) {
       work = work.replace(new RegExp(`\\b${fragment}\\b`, "gi"), " ");
     }
   }
@@ -564,6 +577,7 @@ function buildList(lines, tokens, context) {
     const bandText = bandTokens.map((token) => token.text).join(" ");
     const details = parseDutyDetails(bandText, {
       date: anchor.range.start,
+      endDate: anchor.range.end,
       context
     });
     const bandMarks = colorMarks.filter((mark) => {

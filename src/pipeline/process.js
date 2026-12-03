@@ -16,6 +16,7 @@ import {
   withdrawalTargets
 } from "./attribution.js";
 import { applyFieldOverridesToDuty } from "../overrides.js";
+import { applyYearInference } from "./yearInference.js";
 
 function json(value) {
   return JSON.stringify(value ?? null);
@@ -57,6 +58,7 @@ async function processImageSource(source, ocrRunner) {
     "UPDATE sources SET media_width = ?, media_height = ?, updated_at = ? WHERE id = ?"
   ).run(ocrResult.width || source.media_width, ocrResult.height || source.media_height, nowIso(), source.id);
   const parsed = parseLayout(ocrResult);
+  applyYearInference(parsed, source.occurred_at, { enabled: config.inferYearFromMessageDate });
   const timestamp = nowIso();
   const parseInsert = db
     .prepare(
@@ -367,7 +369,6 @@ function createOfferCandidates({
     const duty = { ...selected[index], conditionsText: wanted.conditions };
     const dutyReasons = [...(duty.uncertainReasons || [])];
     if (!duty.startDate || !duty.endDate) dutyReasons.push("confirmed_date_range_missing");
-    if (duty.yearInferred) dutyReasons.push("year_inferred");
     if (duty.uncertain) dutyReasons.push("uncertain_extraction");
     if (duty.category === "unknown") dutyReasons.push("unknown_duty");
     if (duty.category === "off" || duty.category === "training") dutyReasons.push("context_duty");

@@ -5,6 +5,7 @@ import { parseDateText, extractContext, weekdayFor } from "../src/pipeline/dates
 import { extractStaffIds, standaloneSixDigitValues } from "../src/pipeline/staffIds.js";
 import { classifyIntent, mentionsSingleDuty } from "../src/pipeline/intent.js";
 import { parseRouteInput } from "../src/validation.js";
+import { applyYearInference } from "../src/pipeline/yearInference.js";
 import { calendarResult, listResult, ocrResult, singleResult, token } from "./helpers.js";
 
 test("parses a light list and preserves duty code strings", () => {
@@ -121,6 +122,40 @@ test("wanted routes do not compete with the offered duty during caption selectio
   const selected2 = mentionsSingleDuty("Want to swap my 045 FRA on 17 Dec, looking for MNL.", duties);
   assert.equal(selected2.length, 1);
   assert.equal(selected2[0].route, "FRA");
+});
+
+test("multi-day date text creates one duty and message-date inference fills the year", () => {
+  const result = ocrResult([
+    token("Sun 06 Dec-Tue 08 Dec", 50, 100, 330, 26),
+    token("308-PEK", 500, 100, 180, 26)
+  ]);
+  const parsed = parseLayout(result);
+  assert.equal(parsed.duties.length, 1);
+  assert.equal(parsed.duties[0].startDate, null);
+  applyYearInference(parsed, "2026-12-03T12:00:00.000Z");
+  assert.equal(parsed.duties[0].startDate, "2026-12-06");
+  assert.equal(parsed.duties[0].endDate, "2026-12-08");
+  assert.equal(parsed.duties[0].yearInferred, true);
+  assert.equal(parsed.duties[0].uncertain, false);
+  assert.equal(parsed.duties[0].route, "PEK");
+});
+
+test("year inference refuses a weekday mismatch and handles New Year dates", () => {
+  const mismatch = ocrResult([
+    token("Mon 06 Dec", 50, 100, 240, 26),
+    token("045-FRA", 400, 100, 160, 26)
+  ]);
+  const parsedMismatch = parseLayout(mismatch);
+  applyYearInference(parsedMismatch, "2026-12-03T12:00:00.000Z");
+  assert.equal(parsedMismatch.duties[0].startDate, null);
+
+  const newYear = ocrResult([
+    token("Fri 01 Jan", 50, 100, 240, 26),
+    token("045-FRA", 400, 100, 160, 26)
+  ]);
+  const parsedNewYear = parseLayout(newYear);
+  applyYearInference(parsedNewYear, "2026-12-03T12:00:00.000Z");
+  assert.equal(parsedNewYear.duties[0].startDate, "2027-01-01");
 });
 
 test("unrelated six-digit content is not roster evidence", () => {

@@ -16,6 +16,13 @@ const DEFINITIONS = {
     help: "Treat a captionless single-duty crop as an offered duty. Off by default.",
     default: config.implicitSingleCropOffer
   },
+  infer_year_from_message_date: {
+    configKey: "inferYearFromMessageDate",
+    type: "boolean",
+    label: "Infer missing year from message date",
+    help: "When month/day is visible but the year is not, infer the closest year to the message timestamp, check the OCR weekday, and show the inference.",
+    default: config.inferYearFromMessageDate
+  },
   attribution_window_minutes: {
     configKey: "attributionWindowMinutes",
     type: "integer",

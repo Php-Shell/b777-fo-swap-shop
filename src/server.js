@@ -894,6 +894,44 @@ app.put("/api/admin/settings", requireAdmin, (req, res, next) => {
   }
 });
 
+app.post("/api/admin/reprocess", requireAdmin, (req, res) => {
+  const db = getDb();
+  const sources = db
+    .prepare(
+      `SELECT s.id FROM sources s
+       WHERE s.source_kind = 'market'
+         AND s.status IN ('parsed', 'needs_review', 'error')
+         AND NOT EXISTS (
+           SELECT 1 FROM offers o
+           WHERE o.source_id = s.id AND o.status IN ('active', 'withdrawn', 'expired')
+         )`
+    )
+    .all();
+  const timestamp = nowIso();
+  let requeued = 0;
+  db.transaction(() => {
+    for (const { id } of sources) {
+      db.prepare("DELETE FROM offers WHERE source_id = ?").run(id);
+      db.prepare("DELETE FROM duties WHERE source_id = ?").run(id);
+      db.prepare("DELETE FROM staff_ids WHERE source_id = ?").run(id);
+      db.prepare("DELETE FROM parses WHERE source_id = ?").run(id);
+      db.prepare("DELETE FROM offer_groups WHERE source_id = ?").run(id);
+      db.prepare("DELETE FROM queue_jobs WHERE source_id = ?").run(id);
+      db.prepare(
+        "UPDATE sources SET status = 'queued', intent = NULL, updated_at = ? WHERE id = ?"
+      ).run(timestamp, id);
+      db.prepare(
+        `INSERT INTO queue_jobs
+          (source_id, job_type, state, attempts, max_attempts, available_at, created_at, updated_at)
+         VALUES (?, 'parse', 'pending', 0, ?, ?, ?, ?)`
+      ).run(id, config.jobMaxAttempts, timestamp, timestamp, timestamp);
+      requeued += 1;
+    }
+  })();
+  publishEvent("sources_reprocessed", "system", null, { requeued });
+  res.json({ ok: true, requeued });
+});
+
 app.get("/api/admin/users", requireAdmin, (req, res) => {
   res.json({ users: listUsers() });
 });

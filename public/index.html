@@ -265,6 +265,10 @@
                   <input type="checkbox" data-setting="implicit_single_crop_offer" />
                   <span><strong>Allow captionless single-crop offers</strong><br /><span class="fine-print">Treat a captionless single-duty crop as an offer.</span></span>
                 </label>
+                <label class="checkline">
+                  <input type="checkbox" data-setting="infer_year_from_message_date" />
+                  <span><strong>Infer missing year from message date</strong><br /><span class="fine-print">If month/day is visible but the year is missing, use the WhatsApp message date, check the weekday, and show the inference.</span></span>
+                </label>
                 <div class="field-grid">
                   <label>Attribution window (minutes)<input type="number" min="1" max="120" data-setting="attribution_window_minutes" /></label>
                   <label>Source image retention (days)<input type="number" min="1" max="365" data-setting="source_retention_days" /></label>
@@ -293,6 +297,10 @@
               </section>
             </form>
             <p class="form-error" id="settingsError" role="alert"></p>
+            <div class="button-row">
+              <button class="button secondary small" id="reprocessSourcesButton" type="button">Reprocess unapproved sources</button>
+            </div>
+            <p class="fine-print">Re-parses existing review-queue sources with the current parser. Active offers are never touched.</p>
           </section>
 
           <section class="admin-block" aria-labelledby="connectionTitle">

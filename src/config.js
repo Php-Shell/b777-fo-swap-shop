@@ -37,6 +37,7 @@ export const config = {
   initialCrewPassword: process.env.INITIAL_CREW_PASSWORD || "local-crew-change-me",
   autoPublish: bool(process.env.AUTO_PUBLISH, false),
   implicitSingleCropOffer: bool(process.env.IMPLICIT_SINGLE_CROP_OFFER, false),
+  inferYearFromMessageDate: bool(process.env.INFER_YEAR_FROM_MESSAGE_DATE, true),
   attributionWindowMinutes: int(process.env.ATTRIBUTION_WINDOW_MINUTES, 5, 1, 120),
   sourceRetentionDays: int(process.env.SOURCE_RETENTION_DAYS, 7, 1, 365),
   offerExpiryDays: int(process.env.OFFER_EXPIRY_DAYS, 30, 1, 365),

@@ -180,6 +180,16 @@ export function parseDateText(rawText, context = {}) {
 
   const rangePatterns = [
     {
+      re: new RegExp(`(?<![\\d/.-])(\\d{1,2})\\s*${MONTH_PATTERN}\\s*[-]\\s*(?:${WEEKDAY_PATTERN}\\s*)?(\\d{1,2})\\s*${MONTH_PATTERN}(?:\\s*,?\\s*(\\d{4}))?(?![\\d])`, "i"),
+      build: (m) => ({
+        d1: +m[1],
+        month: monthNumber(m[2]),
+        d2: +m[4],
+        month2: monthNumber(m[5]),
+        year: m[6] ? +m[6] : null
+      })
+    },
+    {
       re: new RegExp(`(?<![\\d/.-])(\\d{1,2})\\s*[-]\\s*(\\d{1,2})\\s+${MONTH_PATTERN}(?:\\s*,?\\s*(\\d{4}))?(?![\\d])`, "i"),
       build: (m) => ({ d1: +m[1], d2: +m[2], month: monthNumber(m[3]), year: m[4] ? +m[4] : null })
     },
