@@ -1,0 +1,106 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: b777-fo-swap-shop:local
+    command: ["node", "src/server.js"]
+    restart: unless-stopped
+    environment:
+      NODE_ENV: ${NODE_ENV:-development}
+      DEMO_MODE: ${DEMO_MODE:-true}
+      PORT: "3000"
+      DATA_DIR: /data
+      SESSION_SECRET: ${SESSION_SECRET:-local-demo-only-change-this-secret}
+      INITIAL_ADMIN_USERNAME: ${INITIAL_ADMIN_USERNAME:-admin}
+      INITIAL_ADMIN_PASSWORD: ${INITIAL_ADMIN_PASSWORD:-local-admin-change-me}
+      INITIAL_CREW_USERNAME: ${INITIAL_CREW_USERNAME:-crew}
+      INITIAL_CREW_PASSWORD: ${INITIAL_CREW_PASSWORD:-local-crew-change-me}
+      AUTO_PUBLISH: ${AUTO_PUBLISH:-false}
+      IMPLICIT_SINGLE_CROP_OFFER: ${IMPLICIT_SINGLE_CROP_OFFER:-false}
+      ATTRIBUTION_WINDOW_MINUTES: ${ATTRIBUTION_WINDOW_MINUTES:-5}
+      SOURCE_RETENTION_DAYS: ${SOURCE_RETENTION_DAYS:-7}
+      OFFER_EXPIRY_DAYS: ${OFFER_EXPIRY_DAYS:-30}
+      MAX_UPLOAD_BYTES: ${MAX_UPLOAD_BYTES:-15728640}
+      MAX_IMAGE_PIXELS: ${MAX_IMAGE_PIXELS:-20000000}
+      MAX_MEDIA_BYTES: ${MAX_MEDIA_BYTES:-20971520}
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-1}
+      JOB_MAX_ATTEMPTS: ${JOB_MAX_ATTEMPTS:-3}
+      OCR_PARSER_VERSION: ${OCR_PARSER_VERSION:-2026-12-03.1}
+      OCR_MODEL_VERSION: ${OCR_MODEL_VERSION:-paddleocr-3.3.2+ppocrv4-hf-3cc09f3-f97b62f}
+      WHATSAPP_ENABLED: ${WHATSAPP_ENABLED:-false}
+      WHATSAPP_CATCHUP_LIMIT: ${WHATSAPP_CATCHUP_LIMIT:-50}
+      WHATSAPP_GROUP_NAME: ${WHATSAPP_GROUP_NAME:-B777 FO swap shop}
+      WHATSAPP_CHROMIUM_EXECUTABLE: ${WHATSAPP_CHROMIUM_EXECUTABLE:-/usr/bin/chromium}
+      WHATSAPP_SESSION_DIR: ${WHATSAPP_SESSION_DIR:-/data/whatsapp-session}
+      PYTHON_BIN: /opt/venv/bin/python
+      OCR_MODEL_ROOT: /models/ocr
+      PADDLEOCR_DET_MODEL_DIR: /models/ocr/det
+      PADDLEOCR_REC_MODEL_DIR: /models/ocr/rec
+      PADDLE_PDX_CACHE_HOME: /models/paddlex-cache
+      PADDLE_PDX_LOCAL_FONT_FILE_PATH: /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
+      PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK: "True"
+      HOME: /models
+    ports:
+      - "127.0.0.1:${PORT:-3000}:3000"
+    volumes:
+      - swap_data:/data
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/api/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 25s
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: b777-fo-swap-shop:local
+    command: ["node", "src/worker.js"]
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    environment:
+      NODE_ENV: ${NODE_ENV:-development}
+      DEMO_MODE: ${DEMO_MODE:-true}
+      DATA_DIR: /data
+      SESSION_SECRET: ${SESSION_SECRET:-local-demo-only-change-this-secret}
+      AUTO_PUBLISH: ${AUTO_PUBLISH:-false}
+      IMPLICIT_SINGLE_CROP_OFFER: ${IMPLICIT_SINGLE_CROP_OFFER:-false}
+      ATTRIBUTION_WINDOW_MINUTES: ${ATTRIBUTION_WINDOW_MINUTES:-5}
+      SOURCE_RETENTION_DAYS: ${SOURCE_RETENTION_DAYS:-7}
+      OFFER_EXPIRY_DAYS: ${OFFER_EXPIRY_DAYS:-30}
+      MAX_UPLOAD_BYTES: ${MAX_UPLOAD_BYTES:-15728640}
+      MAX_IMAGE_PIXELS: ${MAX_IMAGE_PIXELS:-20000000}
+      MAX_MEDIA_BYTES: ${MAX_MEDIA_BYTES:-20971520}
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-1}
+      JOB_MAX_ATTEMPTS: ${JOB_MAX_ATTEMPTS:-3}
+      OCR_PARSER_VERSION: ${OCR_PARSER_VERSION:-2026-12-03.1}
+      OCR_MODEL_VERSION: ${OCR_MODEL_VERSION:-paddleocr-3.3.2+ppocrv4-hf-3cc09f3-f97b62f}
+      WHATSAPP_ENABLED: ${WHATSAPP_ENABLED:-false}
+      WHATSAPP_CATCHUP_LIMIT: ${WHATSAPP_CATCHUP_LIMIT:-50}
+      WHATSAPP_GROUP_NAME: ${WHATSAPP_GROUP_NAME:-B777 FO swap shop}
+      WHATSAPP_CHROMIUM_EXECUTABLE: ${WHATSAPP_CHROMIUM_EXECUTABLE:-/usr/bin/chromium}
+      WHATSAPP_SESSION_DIR: ${WHATSAPP_SESSION_DIR:-/data/whatsapp-session}
+      PYTHON_BIN: /opt/venv/bin/python
+      OCR_MODEL_ROOT: /models/ocr
+      PADDLEOCR_DET_MODEL_DIR: /models/ocr/det
+      PADDLEOCR_REC_MODEL_DIR: /models/ocr/rec
+      PADDLE_PDX_CACHE_HOME: /models/paddlex-cache
+      PADDLE_PDX_LOCAL_FONT_FILE_PATH: /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
+      PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK: "True"
+      HOME: /models
+    volumes:
+      - swap_data:/data
+    shm_size: "512m"
+
+volumes:
+  swap_data:

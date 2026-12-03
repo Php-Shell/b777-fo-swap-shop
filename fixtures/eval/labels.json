@@ -1,0 +1,61 @@
+{
+  "version": 1,
+  "samples": [
+    {
+      "file": "eval-list.png",
+      "layout": "list",
+      "offers": [
+        {
+          "startDate": "2026-12-17",
+          "endDate": "2026-12-17",
+          "dutyCode": "045",
+          "route": "FRA",
+          "category": "flight"
+        }
+      ],
+      "staffId": "445566",
+      "ambiguous": false,
+      "caption": "Offering 045 FRA 17 Dec 2026. Looking for MNL.",
+      "senderKey": "eval:list",
+      "kind": "list"
+    },
+    {
+      "file": "eval-calendar.png",
+      "layout": "calendar",
+      "offers": [],
+      "staffId": null,
+      "ambiguous": true,
+      "caption": "",
+      "senderKey": "eval:calendar",
+      "kind": "calendar"
+    },
+    {
+      "file": "eval-headerless-calendar.png",
+      "layout": "calendar",
+      "offers": [],
+      "staffId": null,
+      "ambiguous": true,
+      "caption": "Offering this duty.",
+      "senderKey": "eval:headerless",
+      "kind": "calendar"
+    },
+    {
+      "file": "eval-photo.png",
+      "layout": "list",
+      "offers": [
+        {
+          "startDate": "2026-12-17",
+          "endDate": "2026-12-17",
+          "dutyCode": "045",
+          "route": "FRA",
+          "category": "flight"
+        }
+      ],
+      "staffId": "445566",
+      "ambiguous": false,
+      "caption": "Offering 045 FRA 17 Dec 2026. Looking for MNL.",
+      "senderKey": "eval:photo",
+      "kind": "photo"
+    }
+  ]
+}

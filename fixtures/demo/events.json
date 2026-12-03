@@ -1,0 +1,126 @@
+{
+  "version": 1,
+  "events": [
+    {
+      "id": "demo-msg-1",
+      "adapter": "demo",
+      "sourceKind": "market",
+      "senderKey": "demo:alex",
+      "senderLabel": "Demo FO Alex",
+      "occurredMinutesAgo": 48,
+      "caption": "Offering my 045 FRA on Thu 17 Dec. Looking for GIG or EZE 19-21 Dec.",
+      "file": "single-045.png"
+    },
+    {
+      "id": "demo-msg-2",
+      "adapter": "demo",
+      "sourceKind": "market",
+      "senderKey": "demo:blair",
+      "senderLabel": "Demo FO Blair",
+      "occurredMinutesAgo": 33,
+      "caption": "Available to swap 210 GIG-EZE-GIG on Sat 19 Dec. Looking for MNL. Staff 998877.",
+      "file": "list-dark.png"
+    },
+    {
+      "id": "demo-msg-3",
+      "adapter": "demo",
+      "sourceKind": "market",
+      "senderKey": "demo:casey",
+      "senderLabel": "Demo FO Casey",
+      "occurredMinutesAgo": 24,
+      "caption": "Offering 045 FRA on 17 Dec, looking for MNL.",
+      "file": "calendar-month.png"
+    },
+    {
+      "id": "demo-msg-4",
+      "adapter": "demo",
+      "sourceKind": "personal",
+      "ownerUsername": "crew",
+      "senderKey": "demo:crew",
+      "senderLabel": "Demo crew upload",
+      "occurredMinutesAgo": 20,
+      "caption": "My roster for the demo.",
+      "file": "personal-crew.png"
+    },
+    {
+      "id": "demo-msg-5",
+      "adapter": "demo",
+      "sourceKind": "market",
+      "senderKey": "demo:alex",
+      "senderLabel": "Demo FO Alex",
+      "occurredMinutesAgo": 12,
+      "caption": "Repost with update: offering 045 FRA 17 Dec, now looking for 20-22 Dec only. Can only do back-to-back.",
+      "file": "single-045.png"
+    },
+    {
+      "id": "demo-msg-6",
+      "adapter": "demo",
+      "sourceKind": "market",
+      "senderKey": "demo:casey",
+      "senderLabel": "Demo FO Casey",
+      "occurredMinutesAgo": 9,
+      "caption": "Can swap my 333 MNL on 20 Dec, looking for FRA. Staff 112233.",
+      "file": "single-mnl.png"
+    },
+    {
+      "id": "demo-msg-7",
+      "adapter": "demo",
+      "sourceKind": "market",
+      "senderKey": "demo:mallory",
+      "senderLabel": "Demo FO Mallory",
+      "occurredMinutesAgo": 8,
+      "caption": "Found this receipt, not a roster.",
+      "file": "unrelated-six-digits.png"
+    },
+    {
+      "id": "demo-msg-8",
+      "adapter": "demo",
+      "sourceKind": "market",
+      "senderKey": "demo:riley",
+      "senderLabel": "Demo FO Riley",
+      "occurredMinutesAgo": 7,
+      "caption": "Offering this duty.",
+      "file": "calendar-headerless.png"
+    },
+    {
+      "id": "demo-msg-9",
+      "adapter": "demo",
+      "sourceKind": "market",
+      "senderKey": "demo:jordan",
+      "senderLabel": "Demo FO Jordan",
+      "occurredMinutesAgo": 6,
+      "caption": "Can swap my 045 FRA 17 Dec, looking for MNL.",
+      "file": "photo-screen.png"
+    },
+    {
+      "id": "demo-msg-10",
+      "adapter": "demo",
+      "sourceKind": "market",
+      "senderKey": "demo:sam",
+      "senderLabel": "Demo FO Sam",
+      "occurredMinutesAgo": 5,
+      "caption": "Offering 18 Dec.",
+      "file": "blank-icon.png"
+    },
+    {
+      "id": "demo-msg-11",
+      "adapter": "demo",
+      "sourceKind": "market",
+      "senderKey": "demo:alex",
+      "senderLabel": "Demo FO Alex",
+      "occurredMinutesAgo": 3,
+      "caption": "Correction: the FRA swap is taken. No longer available.",
+      "quotedExternalId": "demo-msg-1"
+    },
+    {
+      "id": "demo-msg-12",
+      "adapter": "demo",
+      "sourceKind": "market",
+      "senderKey": "demo:blair",
+      "senderLabel": "Demo FO Blair",
+      "occurredMinutesAgo": 2,
+      "caption": "Staff ID follow-up 998877.",
+      "staffFollowup": true
+    }
+  ]
+}

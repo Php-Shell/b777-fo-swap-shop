@@ -1,0 +1,661 @@
+import crypto from "node:crypto";
+import { config } from "../config.js";
+import { getDb, nowIso } from "../db.js";
+import { log } from "../logger.js";
+import { publishEvent } from "../sse.js";
+import { runOcrCached } from "../ocr.js";
+import { parseLayout } from "./layout.js";
+import { extractStaffIds } from "./staffIds.js";
+import { classifyIntent, extractWantedDetails, mentionsSingleDuty } from "./intent.js";
+import { decideDuplicate, linkOfferSource } from "./dedupe.js";
+import {
+  attachStaffCandidates,
+  correlateLateStaffId,
+  resolveQuotedOffers,
+  withdrawOffers,
+  withdrawalTargets
+} from "./attribution.js";
+import { applyFieldOverridesToDuty } from "../overrides.js";
+
+function json(value) {
+  return JSON.stringify(value ?? null);
+}
+
+export async function processSource(sourceId, { ocrRunner = runOcrCached } = {}) {
+  const db = getDb();
+  const source = db.prepare("SELECT * FROM sources WHERE id = ?").get(sourceId);
+  if (!source) throw Object.assign(new Error("source_not_found"), { code: "source_not_found" });
+  db.prepare("UPDATE sources SET status = 'processing', updated_at = ? WHERE id = ?").run(nowIso(), sourceId);
+  try {
+    if (!source.media_path || source.media_status === "unavailable" || source.media_status === "deleted") {
+      return processTextOnly(source);
+    }
+    return await processImageSource(source, ocrRunner);
+  } catch (error) {
+    db.prepare("UPDATE sources SET status = 'error', updated_at = ? WHERE id = ?").run(nowIso(), sourceId);
+    log.error("source_processing_failed", { sourceId, code: error.code || error.name });
+    throw error;
+  }
+}
+
+async function processImageSource(source, ocrRunner) {
+  const db = getDb();
+  const ocrRun = await ocrRunner({
+    sourceId: source.id,
+    imagePath: source.media_path,
+    sha256: source.media_sha256
+  });
+  const ocrResult = ocrRun.result;
+  if (ocrResult.preview_path) {
+    db.prepare("UPDATE sources SET media_preview_path = ?, updated_at = ? WHERE id = ?").run(
+      ocrResult.preview_path,
+      nowIso(),
+      source.id
+    );
+  }
+  db.prepare(
+    "UPDATE sources SET media_width = ?, media_height = ?, updated_at = ? WHERE id = ?"
+  ).run(ocrResult.width || source.media_width, ocrResult.height || source.media_height, nowIso(), source.id);
+  const parsed = parseLayout(ocrResult);
+  const timestamp = nowIso();
+  const parseInsert = db
+    .prepare(
+      `INSERT INTO parses
+        (source_id, cache_key, parser_version, ocr_version, layout_type, confidence, width, height, result_json, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    )
+    .run(
+      source.id,
+      ocrRun.key,
+      config.parserVersion,
+      ocrResult.ocr_version || config.modelVersion,
+      parsed.layoutType,
+      parsed.confidence || 0,
+      ocrResult.width || null,
+      ocrResult.height || null,
+      json({ ...parsed, ocrAttempts: ocrResult.attempts, ocrWarnings: ocrResult.warnings, cpuSeconds: ocrResult.cpu_seconds }),
+      timestamp
+    );
+  const parseId = Number(parseInsert.lastInsertRowid);
+  if (source.source_kind === "personal") {
+    return persistPersonalRoster(source, parsed, parseId);
+  }
+  return persistMarketSource(source, parsed, parseId, ocrResult);
+}
+
+function persistPersonalRoster(source, parsed, parseId) {
+  const db = getDb();
+  const timestamp = nowIso();
+  let count = 0;
+  db.transaction(() => {
+    for (let index = 0; index < parsed.duties.length; index += 1) {
+      upsertDuty({
+        source,
+        parseId,
+        duty: parsed.duties[index],
+        stableKey: `d${index}`,
+        kind: "roster_duty",
+        ownerUserId: source.owner_user_id,
+        offerId: null,
+        timestamp
+      });
+      count += 1;
+    }
+    const dated = parsed.duties.filter((duty) => duty.startDate && duty.endDate);
+    const coverageStart = dated.length
+      ? dated.reduce((min, duty) => (duty.startDate < min ? duty.startDate : min), dated[0].startDate)
+      : null;
+    const coverageEnd = dated.length
+      ? dated.reduce((max, duty) => (duty.endDate > max ? duty.endDate : max), dated[0].endDate)
+      : null;
+    const notes = parsed.warnings?.join(" ") || null;
+    db.prepare(
+      `INSERT INTO personal_rosters
+        (source_id, user_id, parse_id, status, coverage_start, coverage_end, coverage_notes, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(source_id) DO UPDATE SET
+         parse_id = excluded.parse_id, status = excluded.status,
+         coverage_start = excluded.coverage_start, coverage_end = excluded.coverage_end,
+         coverage_notes = excluded.coverage_notes, updated_at = excluded.updated_at`
+    ).run(
+      source.id,
+      source.owner_user_id,
+      parseId,
+      parsed.layoutType === "non_roster" ? "needs_review" : parsed.duties.length ? "parsed" : "needs_review",
+      coverageStart,
+      coverageEnd,
+      notes,
+      timestamp,
+      timestamp
+    );
+    db.prepare("UPDATE sources SET status = ?, updated_at = ? WHERE id = ?").run(
+      parsed.duties.length ? "parsed" : "needs_review",
+      timestamp,
+      source.id
+    );
+  })();
+  publishEvent("personal_roster_parsed", "source", source.id, {
+    duties: count,
+    layout: parsed.layoutType
+  });
+  log.info("personal_roster_parsed", { sourceId: source.id, duties: count, layout: parsed.layoutType });
+  return { sourceId: source.id, layout: parsed.layoutType, duties: count, offers: 0, personal: true };
+}
+
+function persistMarketSource(source, parsed, parseId, ocrResult) {
+  const db = getDb();
+  const timestamp = nowIso();
+  const staffResult = extractStaffIds({
+    caption: source.caption,
+    tokens: parsed.tokens || [],
+    replyText: ""
+  });
+  const quoted = resolveQuotedOffers(db, source);
+  const intentResult = classifyIntent(source.caption, {
+    dutyCount: parsed.duties.length,
+    hasImage: Boolean(source.media_path),
+    implicitSingleCropOffer: config.implicitSingleCropOffer
+  });
+  if (intentResult.intent === "withdrawn") {
+    const target = withdrawalTargets(db, source);
+    const withdrawn = target.confident
+      ? withdrawOffers(db, target.offers, {
+          sourceId: source.id,
+          reason: target.reason
+        })
+      : [];
+    const status = target.confident ? "parsed" : "needs_review";
+    db.prepare("UPDATE sources SET intent = 'withdrawn', status = ?, updated_at = ? WHERE id = ?").run(
+      status,
+      timestamp,
+      source.id
+    );
+    if (!withdrawn.length) {
+      publishEvent("withdrawal_needs_review", "source", source.id, { reason: target.reason });
+    }
+    return {
+      sourceId: source.id,
+      layout: parsed.layoutType,
+      duties: parsed.duties.length,
+      offers: 0,
+      withdrawn,
+      needsReview: !target.confident
+    };
+  }
+  if (parsed.layoutType === "non_roster" || parsed.layoutType === "uncertain") {
+    db.prepare("UPDATE sources SET intent = ?, status = 'needs_review', updated_at = ? WHERE id = ?").run(
+      intentResult.intent,
+      timestamp,
+      source.id
+    );
+    attachStaffCandidates(db, { source, staffResult, offerIds: [] });
+    publishEvent("source_needs_review", "source", source.id, {
+      reason: parsed.layoutType
+    });
+    return {
+      sourceId: source.id,
+      layout: parsed.layoutType,
+      duties: parsed.duties.length,
+      offers: 0,
+      needsReview: true
+    };
+  }
+
+  const wanted = extractWantedDetails(source.caption, { context: parsed.context || {} });
+  parsed.duties.forEach((duty, index) => {
+    upsertDuty({
+      source,
+      parseId,
+      duty,
+      stableKey: `d${index}`,
+      kind: "offer_duty",
+      ownerUserId: null,
+      offerId: null,
+      timestamp
+    });
+  });
+  const selected = chooseOfferDuties(source.caption, parsed, intentResult);
+  if (intentResult.intent === "wanted") {
+    const offerId = createWantedRecord({
+      source,
+      parseId,
+      wanted,
+      timestamp
+    });
+    db.prepare("UPDATE sources SET intent = 'wanted', status = 'needs_review', updated_at = ? WHERE id = ?").run(
+      timestamp,
+      source.id
+    );
+    attachStaffCandidates(db, { source, staffResult, offerIds: [offerId] });
+    publishEvent("wanted_recorded", "offer", offerId, {});
+    return {
+      sourceId: source.id,
+      layout: parsed.layoutType,
+      duties: parsed.duties.length,
+      offers: 1,
+      needsReview: true,
+      wanted: true
+    };
+  }
+
+  const result = createOfferCandidates({
+    source,
+    parsed,
+    parseId,
+    intentResult,
+    wanted,
+    selected,
+    staffResult,
+    quoted,
+    timestamp,
+    ocrResult
+  });
+  const needsReview = result.needsReview || result.created.length === 0;
+  const sourceStatus = needsReview ? "needs_review" : "parsed";
+  db.prepare("UPDATE sources SET intent = ?, status = ?, updated_at = ? WHERE id = ?").run(
+    intentResult.intent,
+    sourceStatus,
+    timestamp,
+    source.id
+  );
+  if (sourceStatus === "needs_review" && !result.offersCreatedForReview) {
+    publishEvent("source_needs_review", "source", source.id, {
+      reason: result.reviewReason || "no_confident_offer"
+    });
+  }
+  return {
+    sourceId: source.id,
+    layout: parsed.layoutType,
+    duties: parsed.duties.length,
+    offers: result.created.length,
+    needsReview
+  };
+}
+
+function chooseOfferDuties(caption, parsed, intentResult) {
+  const duties = parsed.duties || [];
+  if (!duties.length) return [];
+  const withIndex = duties.map((duty, index) => ({ ...duty, sourceIndex: index }));
+  const mentioned = mentionsSingleDuty(caption, withIndex);
+  if (mentioned.length === 1) return mentioned;
+  const contextOnly = (category) => category === "off" || category === "training";
+  const nonContext = withIndex.filter((duty) => !contextOnly(duty.category));
+  if (nonContext.length === 1) return nonContext;
+  if (withIndex.length === 1) return withIndex;
+  if (intentResult.intent === "offered" && nonContext.length > 0 && nonContext.length <= 3) {
+    return nonContext.map((duty) => ({ ...duty, needsAlternativeSelection: true }));
+  }
+  return [];
+}
+
+function createWantedRecord({ source, parseId, wanted, timestamp }) {
+  const db = getDb();
+  const offerId = Number(
+    db
+      .prepare(
+        `INSERT INTO offers
+          (source_id, parse_id, duty_id, offer_group_id, sender_key, sender_label,
+           intent, status, attribution_status, attribution_evidence_json,
+           offered_dates_json, wanted_dates_json, wanted_routes_json, wanted_text,
+           conditions_text, confidence, auto_publish_blocked_reason, expires_at, created_at, updated_at)
+         VALUES (?, ?, NULL, NULL, ?, ?, 'wanted', 'needs_review', 'provisional', '{}',
+           '[]', ?, ?, ?, ?, 0.35, 'wanted_posts_are_not_offers', ?, ?, ?)`
+      )
+      .run(
+        source.id,
+        parseId,
+        source.sender_key,
+        source.sender_label,
+        json(wanted.dates),
+        json(wanted.routes),
+        wanted.text,
+        wanted.conditions,
+        offerExpiryIso(),
+        timestamp,
+        timestamp
+      ).lastInsertRowid
+  );
+  linkOfferSource(db, offerId, source.id, "original", timestamp);
+  return offerId;
+}
+
+function createOfferCandidates({
+  source,
+  parsed,
+  parseId,
+  intentResult,
+  wanted,
+  selected,
+  staffResult,
+  quoted,
+  timestamp,
+  ocrResult
+}) {
+  const db = getDb();
+  const created = [];
+  const reasons = [];
+  let needsReview = false;
+  let offersCreatedForReview = false;
+  let reviewReason = null;
+  const impliedDisabled =
+    !String(source.caption || "").trim() &&
+    !config.implicitSingleCropOffer &&
+    selected.length === 1;
+  if (impliedDisabled) {
+    reasons.push("captionless_single_crop_requires_review");
+    needsReview = true;
+  }
+  if (!selected.length) {
+    needsReview = true;
+    reviewReason = parsed.layoutType === "calendar" ? "calendar_selection_required" : "no_selected_duty";
+    return { created, needsReview: true, offersCreatedForReview, reviewReason };
+  }
+  const alternatives = selected.length > 1;
+  const groupId = crypto.randomUUID();
+  if (alternatives) {
+    needsReview = true;
+    reviewReason = "multiple_alternative_duties_need_selection";
+  }
+  db.prepare(
+    "INSERT INTO offer_groups (id, source_id, intent, created_at) VALUES (?, ?, ?, ?)"
+  ).run(groupId, source.id, intentResult.intent, timestamp);
+  if (staffResult.status === "conflicting") {
+    reasons.push("conflicting_staff_ids");
+    needsReview = true;
+  }
+  for (let index = 0; index < selected.length; index += 1) {
+    const duty = { ...selected[index], conditionsText: wanted.conditions };
+    const dutyReasons = [...(duty.uncertainReasons || [])];
+    if (!duty.startDate || !duty.endDate) dutyReasons.push("confirmed_date_range_missing");
+    if (duty.yearInferred) dutyReasons.push("year_inferred");
+    if (duty.uncertain) dutyReasons.push("uncertain_extraction");
+    if (duty.category === "unknown") dutyReasons.push("unknown_duty");
+    if (duty.category === "off" || duty.category === "training") dutyReasons.push("context_duty");
+    if (intentResult.intent === "unclear") dutyReasons.push("offer_intent_unclear");
+    if (intentResult.intent === "discussion") dutyReasons.push("discussion_not_offer");
+    if (duty.category === "flight" && !duty.dutyCode && !duty.route) {
+      dutyReasons.push("flight_details_missing");
+    }
+    if (source.revoked) dutyReasons.push("source_revoked");
+    if (source.adapter === "manual") dutyReasons.push("manual_operator_upload_attribution_unverified");
+    if (impliedDisabled) dutyReasons.push("captionless_single_crop_requires_review");
+    if (duty.needsAlternativeSelection) dutyReasons.push("alternative_duty_needs_selection");
+    const attributionStatus =
+      staffResult.status === "conflicting"
+        ? "conflicting"
+        : source.adapter === "manual"
+          ? "provisional"
+          : "confirmed";
+    let status = "needs_review";
+    if (
+      intentResult.intent === "offered" &&
+      attributionStatus === "confirmed" &&
+      duty.startDate &&
+      duty.endDate &&
+      duty.category !== "unknown" &&
+      duty.category !== "off" &&
+      duty.category !== "training" &&
+      !duty.uncertain &&
+      !dutyReasons.length
+    ) {
+      status = config.autoPublish ? "active" : "pending";
+    }
+    if (status === "needs_review") {
+      needsReview = true;
+      offersCreatedForReview = true;
+      reviewReason = dutyReasons[0] || reviewReason;
+    }
+    const dedupe = decideDuplicate(db, {
+      source,
+      duty,
+      staffResult,
+      quotedOffers: quoted.offers
+    });
+    if (dedupe.action === "merge") {
+      linkOfferSource(db, dedupe.offer.id, source.id, dedupe.relation || "repost", timestamp);
+      db.prepare("UPDATE offers SET updated_at = ? WHERE id = ?").run(timestamp, dedupe.offer.id);
+      if (staffResult.selected) {
+        attachStaffCandidates(db, {
+          source,
+          staffResult,
+          offerIds: [dedupe.offer.id]
+        });
+      }
+      created.push({ offerId: dedupe.offer.id, merged: true });
+      publishEvent("offer_repost_merged", "offer", dedupe.offer.id, {
+        sourceId: source.id,
+        relation: dedupe.relation
+      });
+      continue;
+    }
+    if (dedupe.action === "review") {
+      status = "needs_review";
+      needsReview = true;
+      offersCreatedForReview = true;
+      dutyReasons.push(dedupe.reason || "possible_duplicate_conflict");
+      reviewReason = dedupe.reason || reviewReason;
+    }
+    const offerInsert = db
+      .prepare(
+        `INSERT INTO offers
+          (source_id, parse_id, duty_id, offer_group_id, sender_key, sender_label,
+           intent, status, attribution_status, attribution_evidence_json,
+           offered_dates_json, wanted_dates_json, wanted_routes_json, wanted_text,
+           conditions_text, confidence, auto_publish_blocked_reason,
+           revision_of_offer_id, expires_at, created_at, updated_at)
+         VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        source.id,
+        parseId,
+        groupId,
+        source.sender_key,
+        source.sender_label,
+        intentResult.intent,
+        status,
+        attributionStatus,
+        json({
+          intent: intentResult,
+          staffStatus: staffResult.status,
+          quotedOffers: quoted.offers.map((offer) => offer.id),
+          manualOperator: source.adapter === "manual"
+        }),
+        json(offeredDates(duty)),
+        json(wanted.dates),
+        json(wanted.routes),
+        wanted.text,
+        wanted.conditions,
+        duty.confidence,
+        dutyReasons.join("; ") || (status === "pending" ? "automatic_publishing_disabled" : null),
+        dedupe.action === "revision" ? dedupe.offer.id : null,
+        offerExpiryIso(),
+        timestamp,
+        timestamp
+      );
+    const offerId = Number(offerInsert.lastInsertRowid);
+    const dutyId = upsertDuty({
+      source,
+      parseId,
+      duty,
+      stableKey: `d${duty.sourceIndex ?? index}`,
+      kind: "offer_duty",
+      ownerUserId: null,
+      offerId,
+      timestamp
+    });
+    db.prepare("UPDATE offers SET duty_id = ? WHERE id = ?").run(dutyId, offerId);
+    linkOfferSource(db, offerId, source.id, "original", timestamp);
+    created.push({ offerId, dutyId });
+    if (staffResult.selected) {
+      attachStaffCandidates(db, { source, staffResult, offerIds: [offerId] });
+    }
+    publishEvent("offer_created", "offer", offerId, {
+      status,
+      intent: intentResult.intent,
+      layout: parsed.layoutType
+    });
+  }
+  if (staffResult.status === "conflicting") {
+    attachStaffCandidates(db, { source, staffResult, offerIds: [] });
+  }
+  void ocrResult;
+  return { created, needsReview, offersCreatedForReview, reviewReason };
+}
+
+function offerExpiryIso() {
+  return new Date(Date.now() + config.offerExpiryDays * 86_400_000).toISOString();
+}
+
+function offeredDates(duty) {
+  return [
+    {
+      start: duty.startDate,
+      end: duty.endDate || duty.startDate,
+      startIso: duty.startDate,
+      endIso: duty.endDate || duty.startDate,
+      precision: duty.datePrecision || (duty.startDate ? "full" : "none"),
+      parts: duty.dateParts || null,
+      yearInferred: Boolean(duty.yearInferred),
+      weekday: duty.weekday || null
+    }
+  ];
+}
+
+function upsertDuty({ source, parseId, duty, stableKey, kind, ownerUserId, offerId, timestamp }) {
+  const db = getDb();
+  const insert = db
+    .prepare(
+      `INSERT INTO duties
+        (source_id, parse_id, offer_id, owner_user_id, group_key, stable_key, kind,
+         category, duty_code, route, route_codes_json, start_date, end_date,
+         date_precision, year_inferred, weekday, times_json, confidence, uncertain,
+         bbox_json, evidence_json, selected, removed, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?)
+       ON CONFLICT(source_id, stable_key) DO UPDATE SET
+         parse_id = excluded.parse_id, offer_id = excluded.offer_id,
+         category = excluded.category, duty_code = excluded.duty_code,
+         route = excluded.route, route_codes_json = excluded.route_codes_json,
+         start_date = excluded.start_date, end_date = excluded.end_date,
+         date_precision = excluded.date_precision, year_inferred = excluded.year_inferred,
+         weekday = excluded.weekday, times_json = excluded.times_json,
+         confidence = excluded.confidence, uncertain = excluded.uncertain,
+         bbox_json = excluded.bbox_json, evidence_json = excluded.evidence_json,
+         removed = 0, updated_at = excluded.updated_at`
+    )
+    .run(
+      source.id,
+      parseId,
+      offerId,
+      ownerUserId || null,
+      source.group_key,
+      stableKey,
+      kind,
+      duty.category || "unknown",
+      duty.dutyCode || null,
+      duty.route || null,
+      json(duty.routeCodes || []),
+      duty.startDate || null,
+      duty.endDate || duty.startDate || null,
+      duty.datePrecision || (duty.startDate ? "full" : "none"),
+      duty.yearInferred ? 1 : 0,
+      duty.weekday || null,
+      json(duty.times || []),
+      duty.confidence || 0,
+      duty.uncertain ? 1 : 0,
+      json(duty.bbox || null),
+      json({
+        rawText: duty.evidence?.rawText || null,
+        dateParts: duty.dateParts || null,
+        uncertainReasons: duty.uncertainReasons || [],
+        evidence: duty.evidence || null
+      }),
+      timestamp,
+      timestamp
+    );
+  let dutyId;
+  const existing = db
+    .prepare("SELECT id FROM duties WHERE source_id = ? AND stable_key = ?")
+    .get(source.id, stableKey);
+  dutyId = existing ? existing.id : Number(insert.lastInsertRowid);
+  applyFieldOverridesToDuty(dutyId);
+  return dutyId;
+}
+
+function processTextOnly(source) {
+  const db = getDb();
+  const timestamp = nowIso();
+  const staffResult = extractStaffIds({ caption: source.caption, tokens: [], followupText: "" });
+  const intentResult = classifyIntent(source.caption, { dutyCount: 0, hasImage: false });
+  if (intentResult.intent === "withdrawn") {
+    const target = withdrawalTargets(db, source);
+    const withdrawn = target.confident
+      ? withdrawOffers(db, target.offers, { sourceId: source.id, reason: target.reason })
+      : [];
+    db.prepare("UPDATE sources SET intent = 'withdrawn', status = ?, updated_at = ? WHERE id = ?").run(
+      target.confident ? "parsed" : "needs_review",
+      timestamp,
+      source.id
+    );
+    return {
+      sourceId: source.id,
+      layout: "text",
+      duties: 0,
+      offers: 0,
+      withdrawn,
+      needsReview: !target.confident
+    };
+  }
+  if (staffResult.selected || staffResult.status === "conflicting") {
+    const correlation = correlateLateStaffId(db, source, staffResult);
+    if (correlation.status === "matched" || correlation.status === "quoted") {
+      const offerIds = correlation.offers.map((offer) => offer.id);
+      attachStaffCandidates(db, { source, staffResult, offerIds });
+      db.prepare("UPDATE sources SET status = 'parsed', updated_at = ? WHERE id = ?").run(
+        timestamp,
+        source.id
+      );
+      publishEvent("late_staff_id_attached", "source", source.id, {
+        offerIds,
+        reason: correlation.reason
+      });
+      return {
+        sourceId: source.id,
+        layout: "text",
+        duties: 0,
+        offers: 0,
+        staffAttached: offerIds,
+        needsReview: false
+      };
+    }
+    if (staffResult.status === "conflicting" || correlation.status === "ambiguous") {
+      attachStaffCandidates(db, { source, staffResult, offerIds: [] });
+      db.prepare("UPDATE sources SET status = 'needs_review', updated_at = ? WHERE id = ?").run(
+        timestamp,
+        source.id
+      );
+      publishEvent("staff_id_needs_review", "source", source.id, {
+        reason: staffResult.status === "conflicting" ? "conflicting_values" : correlation.reason
+      });
+      return {
+        sourceId: source.id,
+        layout: "text",
+        duties: 0,
+        offers: 0,
+        needsReview: true
+      };
+    }
+  }
+  db.prepare("UPDATE sources SET intent = ?, status = 'parsed', updated_at = ? WHERE id = ?").run(
+    intentResult.intent,
+    timestamp,
+    source.id
+  );
+  publishEvent("text_source_processed", "source", source.id, { intent: intentResult.intent });
+  return {
+    sourceId: source.id,
+    layout: "text",
+    duties: 0,
+    offers: 0,
+    needsReview: false
+  };
+}

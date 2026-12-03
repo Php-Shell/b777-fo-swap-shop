@@ -1,0 +1,507 @@
+import { api } from "./api.js";
+import {
+  badge,
+  clear,
+  confirmAction,
+  drawCrop,
+  el,
+  errorText,
+  formatDateRange,
+  formatDateTime,
+  overlayBox,
+  relativeTime,
+  selectOptions,
+  toast
+} from "./ui.js";
+
+let initialized = false;
+let loading = false;
+const CATEGORY_OPTIONS = [
+  { value: "flight", label: "Flight" },
+  { value: "off", label: "Off" },
+  { value: "training", label: "Training" },
+  { value: "other", label: "Other duty" },
+  { value: "unknown", label: "Unknown" }
+];
+
+export function initReview() {
+  if (initialized) return;
+  initialized = true;
+  document.getElementById("refreshAdmin").addEventListener("click", () => refreshReview(true));
+  refreshReview();
+}
+
+export async function refreshReview(showToast = false) {
+  if (loading) return;
+  loading = true;
+  try {
+    const data = await api.get("/api/admin/review");
+    renderReview(data);
+    if (showToast) toast("Review queue refreshed.");
+  } catch (error) {
+    const list = document.getElementById("reviewList");
+    clear(list);
+    list.appendChild(el("div", { class: "empty-state", text: errorText(error) }));
+  } finally {
+    loading = false;
+  }
+}
+
+function renderReview(data) {
+  const list = document.getElementById("reviewList");
+  clear(list);
+  const offers = data.offers || [];
+  const sources = data.sources || [];
+  document.getElementById("reviewCount").textContent = String(offers.length + sources.length);
+  if (!offers.length && !sources.length) {
+    list.appendChild(
+      el(
+        "div",
+        { class: "empty-state" },
+        el("strong", { text: "Review queue is clear." }),
+        el("p", { text: "New uploads and demo events will appear after local OCR completes." })
+      )
+    );
+    return;
+  }
+  for (const offer of offers) list.appendChild(reviewOfferCard(offer));
+  for (const source of sources) list.appendChild(reviewSourceCard(source));
+}
+
+function reviewOfferCard(offer) {
+  const card = el("article", { class: "review-card" });
+  const grid = el("div", { class: "review-grid" });
+  const visual = el("div", { class: "review-visual" });
+  const frame = el("div", { class: "image-frame" });
+  if (offer.source.imageUrl) {
+    const image = el("img", {
+      src: offer.source.imageUrl,
+      alt: "Roster source for operator review",
+      loading: "lazy"
+    });
+    frame.appendChild(image);
+    overlayBox(frame, image, offer.duty.bbox, offer.source.mediaWidth, offer.source.mediaHeight);
+    const canvas = el("canvas", { class: "crop-canvas", attrs: { "aria-label": "Crop of highlighted duty" } });
+    visual.appendChild(frame);
+    visual.appendChild(canvas);
+    drawCrop(image, canvas, offer.duty.bbox, offer.source.mediaWidth, offer.source.mediaHeight);
+  } else {
+    frame.appendChild(el("p", { class: "empty-state", text: "Source image unavailable or removed by retention." }));
+    visual.appendChild(frame);
+  }
+  visual.appendChild(
+    el(
+      "div",
+      { class: "action-row" },
+      badge(offer.status.replaceAll("_", " "), offer.status === "pending" ? "possible" : "neutral"),
+      badge(offer.intent, "neutral"),
+      offer.staff ? badge(`Staff ${offer.staff.value}`, "neutral") : badge("No staff ID", "possible"),
+      offer.attributionStatus === "conflicting" ? badge("Attribution conflict", "conflict") : null
+    )
+  );
+  grid.appendChild(visual);
+
+  const fields = el("div", { class: "review-fields" });
+  fields.appendChild(
+    el(
+      "div",
+      { class: "offer-duty" },
+      el("span", { class: offer.duty.dutyCode ? "duty-code" : "route", text: offer.duty.dutyCode || offer.duty.category }),
+      el("span", { class: "route", text: offer.duty.route || "" })
+    )
+  );
+  fields.appendChild(
+    el("div", { class: "offer-date", text: formatDateRange(offer.duty.startDate, offer.duty.endDate) })
+  );
+  if (offer.source.caption) {
+    fields.appendChild(el("div", { class: "caption-box", text: offer.source.caption }));
+  }
+  if (offer.source.warnings?.length || offer.blockedReason) {
+    const warnings = el("ul", { class: "warning-list" });
+    for (const warning of offer.source.warnings || []) warnings.appendChild(el("li", { text: warning }));
+    if (offer.blockedReason) warnings.appendChild(el("li", { text: offer.blockedReason }));
+    fields.appendChild(warnings);
+  }
+
+  const form = el("form", { class: "stack" });
+  const start = el("input", { type: "date", value: offer.duty.startDate || "", attrs: { "aria-label": "Start date" } });
+  const end = el("input", { type: "date", value: offer.duty.endDate || "", attrs: { "aria-label": "End date" } });
+  const code = el("input", {
+    type: "text",
+    inputmode: "numeric",
+    maxlength: "4",
+    value: offer.duty.dutyCode || "",
+    attrs: { "aria-label": "Duty code as text" }
+  });
+  const route = el("input", {
+    type: "text",
+    value: offer.duty.route || "",
+    placeholder: "GIG-EZE-GIG",
+    attrs: { "aria-label": "Ordered route" }
+  });
+  const category = el(
+    "select",
+    { attrs: { "aria-label": "Category" } },
+    selectOptions(CATEGORY_OPTIONS, offer.duty.category)
+  );
+  const fieldGrid = el("div", {
+    class: `field-grid ${offer.duty.uncertain || !offer.duty.startDate || offer.duty.yearInferred ? "uncertain-fields" : ""}`
+  });
+  fieldGrid.append(
+    el("label", {}, "Start", start),
+    el("label", {}, "End", end),
+    el("label", {}, "Code", code),
+    el("label", {}, "Route", route),
+    el("label", {}, "Category", category)
+  );
+  form.appendChild(fieldGrid);
+  if (offer.duty.uncertain || offer.duty.yearInferred || !offer.duty.startDate) {
+    form.appendChild(
+      el("p", {
+        class: "warning-line",
+        text: [
+          offer.duty.uncertain ? "Extracted duty is marked uncertain." : null,
+          offer.duty.yearInferred ? "Year was inferred from document context." : null,
+          !offer.duty.startDate ? "No confirmed date range is visible." : null
+        ]
+          .filter(Boolean)
+          .join(" ")
+      })
+    );
+  }
+
+  const staffInput = el("input", {
+    type: "text",
+    inputmode: "numeric",
+    maxlength: "6",
+    value: offer.staff?.value || "",
+    placeholder: "Exactly six digits",
+    attrs: { "aria-label": "Staff ID" }
+  });
+  form.appendChild(
+    el(
+      "div",
+      { class: "field-grid" },
+      el("label", {}, "Staff ID (admin)", staffInput),
+      el(
+        "label",
+        {},
+        "Attribution",
+        el("input", { type: "text", value: offer.attributionStatus, disabled: true })
+      )
+    )
+  );
+  if (offer.staffCandidates?.length) {
+    const candidates = offer.staffCandidates
+      .map((candidate) => `${candidate.raw_value} (${candidate.origin}, ${candidate.status})`)
+      .join("; ");
+    form.appendChild(el("p", { class: "fine-print", text: `Staff candidates: ${candidates}` }));
+  }
+
+  const buttons = el("div", { class: "action-row" });
+  const saveButton = el("button", { class: "button secondary small", type: "submit" }, "Save fields");
+  buttons.appendChild(saveButton);
+  const staffButton = el(
+    "button",
+    { class: "button secondary small", type: "button" },
+    "Correct staff ID"
+  );
+  staffButton.addEventListener("click", async () => {
+    try {
+      await api.post(`/api/admin/offers/${offer.offerId}/staff-id`, { value: staffInput.value.trim() });
+      toast("Staff ID corrected.");
+      refreshReview();
+    } catch (error) {
+      toast(errorText(error), "error");
+    }
+  });
+  buttons.appendChild(staffButton);
+  buttons.appendChild(
+    el(
+      "button",
+      {
+        class: "button primary small",
+        type: "button",
+        onclick: async () => {
+          try {
+            await persistReviewEdits(offer, {
+              start,
+              end,
+              code,
+              route,
+              category,
+              staffInput
+            });
+            await approveOffer(offer.offerId);
+          } catch (error) {
+            toast(errorText(error), "error");
+          }
+        }
+      },
+      "Approve to market"
+    )
+  );
+  buttons.appendChild(
+    el(
+      "button",
+      {
+        class: "button danger small",
+        type: "button",
+        onclick: () => terminalOffer(offer.offerId, "withdraw", "Withdraw this offer?")
+      },
+      "Withdraw"
+    )
+  );
+  buttons.appendChild(
+    el(
+      "button",
+      {
+        class: "button ghost small",
+        type: "button",
+        onclick: () => terminalOffer(offer.offerId, "reject", "Reject this offer?")
+      },
+      "Reject"
+    )
+  );
+  const mergeButton = el("button", { class: "button ghost small", type: "button" }, "Merge");
+  mergeButton.addEventListener("click", async () => {
+    const target = window.prompt("Target offer ID to merge this offer into");
+    if (!target) return;
+    try {
+      await api.post(`/api/admin/offers/${offer.offerId}/merge`, { targetOfferId: Number(target) });
+      toast("Offer merged.");
+      refreshReview();
+    } catch (error) {
+      toast(errorText(error), "error");
+    }
+  });
+  buttons.appendChild(mergeButton);
+  const splitButton = el("button", { class: "button ghost small", type: "button" }, "Split source duties");
+  splitButton.addEventListener("click", () => splitSource(offer.source.id));
+  buttons.appendChild(splitButton);
+  form.appendChild(buttons);
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    try {
+      await api.put(`/api/admin/duties/${offer.duty.id}`, {
+        start_date: start.value || null,
+        end_date: end.value || null,
+        duty_code: code.value.trim(),
+        route: route.value.trim(),
+        category: category.value
+      });
+      toast("Extracted fields corrected.");
+      refreshReview();
+    } catch (error) {
+      toast(errorText(error), "error");
+    }
+  });
+  fields.appendChild(form);
+
+  if (offer.wantedText || offer.wantedRoutes?.length || offer.conditionsText) {
+    fields.appendChild(
+      el(
+        "div",
+        { class: "match-box" },
+        el("div", {}, el("strong", { text: "Poster wants: " }), el("span", { text: offer.wantedText || offer.wantedRoutes?.join(", ") || "Not parsed" })),
+        offer.conditionsText
+          ? el("div", {}, el("strong", { text: "Conditions: " }), el("span", { text: offer.conditionsText }))
+          : null
+      )
+    );
+  }
+  fields.appendChild(
+    el("p", {
+      class: "fine-print",
+      text: `Source ${offer.source.adapter} • ${formatDateTime(offer.source.occurredAt)} • updated ${relativeTime(offer.source.occurredAt)}`
+    })
+  );
+  grid.appendChild(fields);
+  card.appendChild(grid);
+  return card;
+}
+
+function reviewSourceCard(source) {
+  const card = el("article", { class: "review-card" });
+  const grid = el("div", { class: "review-grid" });
+  const visual = el("div", { class: "review-visual" });
+  const frame = el("div", { class: "image-frame" });
+  if (source.imageUrl) {
+    const image = el("img", { src: source.imageUrl, alt: "Source needing review", loading: "lazy" });
+    frame.appendChild(image);
+    const canvas = el("canvas", { class: "crop-canvas" });
+    visual.appendChild(frame);
+    visual.appendChild(canvas);
+    drawCrop(image, canvas, null, image.naturalWidth, image.naturalHeight);
+  } else {
+    visual.appendChild(el("p", { class: "empty-state", text: "No source image available." }));
+  }
+  visual.appendChild(
+    el(
+      "div",
+      { class: "action-row" },
+      badge(source.layout, "neutral"),
+      badge(source.status.replaceAll("_", " "), "possible")
+    )
+  );
+  grid.appendChild(visual);
+
+  const fields = el("div", { class: "review-fields" });
+  fields.appendChild(el("h4", { text: "No offer was created automatically" }));
+  if (source.caption) fields.appendChild(el("div", { class: "caption-box", text: source.caption }));
+  if (source.warnings?.length) {
+    const list = el("ul", { class: "warning-list" });
+    for (const warning of source.warnings) list.appendChild(el("li", { text: warning }));
+    fields.appendChild(list);
+  }
+  fields.appendChild(
+    el("p", {
+      class: "fine-print",
+      text: "Review the parsed duties below. Select an intended duty and promote it, or split all parsed duties into separate review offers."
+    })
+  );
+  if (source.duties?.length) {
+    const list = el("div", { class: "stack" });
+    for (const duty of source.duties) {
+      const item = el(
+        "div",
+        { class: "duty-row" },
+        el(
+          "div",
+          { class: "offer-duty" },
+          el("span", { class: duty.dutyCode ? "duty-code" : "route", text: duty.dutyCode || duty.category }),
+          el("span", { class: "route", text: duty.route || "" })
+        ),
+        el("div", { text: formatDateRange(duty.startDate, duty.endDate) }),
+        el(
+          "button",
+          {
+            class: "button secondary small",
+            type: "button",
+            onclick: () => promoteDuty(source.sourceId, duty.id)
+          },
+          "Promote this duty"
+        )
+      );
+      list.appendChild(item);
+    }
+    fields.appendChild(list);
+    fields.appendChild(
+      el(
+        "button",
+        {
+          class: "button primary small",
+          type: "button",
+          onclick: () => splitSource(source.sourceId)
+        },
+        "Split all parsed duties"
+      )
+    );
+  }
+  fields.appendChild(
+    el(
+      "div",
+      { class: "action-row" },
+      source.status === "error"
+        ? el(
+            "button",
+            {
+              class: "button secondary small",
+              type: "button",
+              onclick: async () => {
+                try {
+                  await api.post(`/api/admin/sources/${source.sourceId}/requeue`, {});
+                  toast("OCR retry queued.");
+                  refreshReview();
+                } catch (error) {
+                  toast(errorText(error), "error");
+                }
+              }
+            },
+            "Retry OCR"
+          )
+        : null,
+      el(
+        "button",
+        {
+          class: "button danger small",
+          type: "button",
+          onclick: async () => {
+            if (!confirmAction("Delete this source and its image?")) return;
+            try {
+              await api.del(`/api/admin/sources/${source.sourceId}`);
+              toast("Source removed.");
+              refreshReview();
+            } catch (error) {
+              toast(errorText(error), "error");
+            }
+          }
+        },
+        "Delete source"
+      )
+    )
+  );
+  fields.appendChild(
+    el("p", {
+      class: "fine-print",
+      text: `Source ${source.adapter} • ${formatDateTime(source.occurredAt)}`
+    })
+  );
+  grid.appendChild(fields);
+  card.appendChild(grid);
+  return card;
+}
+
+async function persistReviewEdits(offer, fields) {
+  await api.put(`/api/admin/duties/${offer.duty.id}`, {
+    start_date: fields.start.value || null,
+    end_date: fields.end.value || null,
+    duty_code: fields.code.value.trim(),
+    route: fields.route.value.trim(),
+    category: fields.category.value
+  });
+  const nextStaff = fields.staffInput.value.trim();
+  const currentStaff = offer.staff?.value || "";
+  if (nextStaff !== currentStaff) {
+    await api.post(`/api/admin/offers/${offer.offerId}/staff-id`, { value: nextStaff });
+  }
+}
+
+async function approveOffer(offerId) {
+  await api.post(`/api/admin/offers/${offerId}/approve`, {});
+  toast("Offer approved and published to the market.");
+  window.dispatchEvent(new CustomEvent("data-changed", { detail: { reason: "offer-approved" } }));
+  refreshReview();
+}
+
+async function terminalOffer(offerId, action, message) {
+  if (!confirmAction(message)) return;
+  try {
+    await api.post(`/api/admin/offers/${offerId}/${action}`, {});
+    toast(`Offer ${action === "withdraw" ? "withdrawn" : "rejected"}.`);
+    window.dispatchEvent(new CustomEvent("data-changed", { detail: { reason: `offer-${action}` } }));
+    refreshReview();
+  } catch (error) {
+    toast(errorText(error), "error");
+  }
+}
+
+async function splitSource(sourceId) {
+  try {
+    await api.post(`/api/admin/sources/${sourceId}/split`, {});
+    toast("Parsed duties split into review offers.");
+    refreshReview();
+  } catch (error) {
+    toast(errorText(error), "error");
+  }
+}
+
+async function promoteDuty(sourceId, dutyId) {
+  try {
+    await api.post(`/api/admin/sources/${sourceId}/promote`, { dutyId });
+    toast("Duty promoted to a review offer.");
+    refreshReview();
+  } catch (error) {
+    toast(errorText(error), "error");
+  }
+}

@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light" />
+    <meta name="theme-color" content="#0f3d3a" />
+    <title>B777 FO Swap Shop</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to content</a>
+    <header class="app-header">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">777</span>
+        <div>
+          <p class="eyebrow">Private crew market</p>
+          <h1>B777 FO Swap Shop</h1>
+        </div>
+      </div>
+      <div class="header-actions" id="headerActions" hidden>
+        <span class="user-chip" id="userChip"></span>
+        <button class="button ghost small" id="logoutButton" type="button">Sign out</button>
+      </div>
+    </header>
+
+    <div class="login-shell" id="loginShell" hidden>
+      <section class="login-card" aria-labelledby="loginTitle">
+        <p class="eyebrow">Authorised crew only</p>
+        <h2 id="loginTitle">Sign in</h2>
+        <p class="muted">
+          Demo deployment is local. Shared deployment requires authenticated crew access, HTTPS,
+          server-enforced roles, and an approved retention policy.
+        </p>
+        <form id="loginForm" class="stack">
+          <label>
+            Username
+            <input id="loginUsername" name="username" autocomplete="username" required />
+          </label>
+          <label>
+            Password
+            <input id="loginPassword" name="password" type="password" autocomplete="current-password" required />
+          </label>
+          <button class="button primary" type="submit">Sign in</button>
+          <p class="form-error" id="loginError" role="alert"></p>
+        </form>
+      </section>
+    </div>
+
+    <div class="app-shell" id="appShell" hidden>
+      <nav class="tabs" aria-label="Sections">
+        <button class="tab" type="button" data-view="market" aria-current="page">Market</button>
+        <button class="tab" type="button" data-view="roster">My roster</button>
+        <button class="tab admin-only" type="button" data-view="review">Review &amp; connection</button>
+      </nav>
+
+      <main id="main">
+        <section class="view" id="view-market" aria-labelledby="marketTitle">
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">Duty swaps</p>
+              <h2 id="marketTitle">Market</h2>
+            </div>
+            <button class="button ghost small" id="refreshMarket" type="button">Refresh</button>
+          </div>
+          <p class="notice">
+            Matches are explainable hints only. This tool never approves a swap and does not assess
+            legality, rest, qualification, or airline approval.
+          </p>
+          <div class="filters" role="group" aria-label="Market filters">
+            <label>
+              Date
+              <input type="date" id="filterDate" />
+            </label>
+            <label>
+              Destination
+              <input type="search" id="filterDestination" placeholder="e.g. FRA" maxlength="3" />
+            </label>
+            <label>
+              Status
+              <select id="filterStatus">
+                <option value="active">Open offers</option>
+                <option value="recent">Updated in 24h</option>
+              </select>
+            </label>
+            <label>
+              Matches
+              <select id="filterMatch">
+                <option value="">All matches</option>
+                <option value="fit">Fits known dates and request</option>
+                <option value="possible">Possible — missing information</option>
+                <option value="conflict">Conflict</option>
+              </select>
+            </label>
+          </div>
+          <div class="market-summary" id="marketSummary" aria-live="polite"></div>
+          <div class="card-grid" id="marketList"></div>
+        </section>
+
+        <section class="view" id="view-roster" aria-labelledby="rosterTitle" hidden>
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">Private to you</p>
+              <h2 id="rosterTitle">My roster</h2>
+            </div>
+            <button class="button ghost small" id="refreshRoster" type="button">Refresh</button>
+          </div>
+          <p class="notice">
+            Your uploads are private. Unknown or unpictured days are not treated as free days.
+            Select one or more duties you are willing to exchange.
+          </p>
+          <form class="upload-card stack" id="personalUploadForm">
+            <h3>Upload roster images</h3>
+            <label class="file-field">
+              <span>Roster screenshot(s)</span>
+              <input id="personalImages" name="images" type="file" accept="image/jpeg,image/png,image/webp" multiple required />
+            </label>
+            <label>
+              Optional caption
+              <textarea id="personalCaption" rows="2" maxlength="1200" placeholder="December 2026 roster"></textarea>
+            </label>
+            <button class="button primary" type="submit">Upload for private review</button>
+            <p class="form-error" id="personalUploadError" role="alert"></p>
+          </form>
+          <div id="rosterList" class="stack"></div>
+        </section>
+
+        <section class="view" id="view-review" aria-labelledby="reviewTitle" hidden>
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">Admin only</p>
+              <h2 id="reviewTitle">Review &amp; connection</h2>
+            </div>
+            <button class="button ghost small" id="refreshAdmin" type="button">Refresh</button>
+          </div>
+
+          <section class="admin-block" aria-labelledby="reviewQueueTitle">
+            <div class="section-heading compact">
+              <div>
+                <p class="eyebrow">Human in the loop</p>
+                <h3 id="reviewQueueTitle">Review queue</h3>
+              </div>
+              <span class="count-chip" id="reviewCount">0</span>
+            </div>
+            <p class="notice">
+              Approve only after checking the crop, duty code, dates, route, and staff attribution.
+              A missed offer is better than a wrong person, date, or duty.
+            </p>
+            <div id="reviewList" class="review-list"></div>
+          </section>
+
+          <section class="admin-block" aria-labelledby="connectionTitle">
+            <div class="section-heading compact">
+              <div>
+                <p class="eyebrow">Ingestion</p>
+                <h3 id="connectionTitle">Connection</h3>
+              </div>
+            </div>
+
+            <div class="connection-grid">
+              <section class="panel" aria-labelledby="demoTitle">
+                <h4 id="demoTitle">Demo replay &amp; manual upload</h4>
+                <p class="muted">
+                  Demo uses the same queue, OCR, review, and market pipeline as live ingestion.
+                  It works without a phone.
+                </p>
+                <button class="button secondary" type="button" id="demoReplayButton">Replay synthetic demo events</button>
+                <hr />
+                <form class="stack" id="manualMarketForm">
+                  <h5>Operator manual upload</h5>
+                  <label class="file-field">
+                    <span>Screenshot</span>
+                    <input id="manualMarketImage" type="file" accept="image/jpeg,image/png,image/webp" required />
+                  </label>
+                  <label>
+                    Caption
+                    <textarea id="manualMarketCaption" rows="3" maxlength="1200" placeholder="Paste only the relevant caption text"></textarea>
+                  </label>
+                  <button class="button primary" type="submit">Queue manual upload</button>
+                  <p class="form-error" id="manualMarketError" role="alert"></p>
+                </form>
+              </section>
+
+              <section class="panel" aria-labelledby="waTitle">
+                <h4 id="waTitle">WhatsApp ingestion</h4>
+                <div id="waStatus" class="state-box">Loading…</div>
+                <p class="fine-print">
+                  Off by default. Requires airline/group authorization and clear member notice.
+                  The connector never sends messages, reactions, or swap requests. Only the confirmed
+                  group is processed. Session files live outside the web root. QR data and raw chats
+                  are never logged.
+                </p>
+                <form id="waAckForm" class="stack">
+                  <label class="checkline">
+                    <input type="checkbox" id="waAuthorization" />
+                    <span>I confirm the airline/group has authorized this operator to process this private group.</span>
+                  </label>
+                  <label class="checkline">
+                    <input type="checkbox" id="waNotice" />
+                    <span>Members have been given clear notice of local OCR, review, and retention.</span>
+                  </label>
+                  <button class="button secondary" type="submit">Save authorization acknowledgement</button>
+                </form>
+                <div class="button-row">
+                  <button class="button secondary" id="waStartButton" type="button">Start / show QR</button>
+                  <button class="button ghost" id="waStopButton" type="button">Stop</button>
+                </div>
+                <div id="waQrWrap" class="qr-wrap" hidden>
+                  <img id="waQr" alt="Short-lived WhatsApp device-link QR code" />
+                  <p class="fine-print">Short-lived QR. Do not share or photograph it.</p>
+                </div>
+                <div id="waGroupsWrap" class="stack" hidden>
+                  <h5>Matching groups</h5>
+                  <p class="muted">Only groups named exactly “B777 FO swap shop” (case-insensitive) are listed.</p>
+                  <div id="waGroups"></div>
+                  <button class="button primary" id="waConfirmGroupButton" type="button">Confirm selected group</button>
+                </div>
+              </section>
+            </div>
+          </section>
+        </section>
+      </main>
+    </div>
+
+    <div class="toast-stack" id="toastStack" aria-live="polite" aria-atomic="false"></div>
+    <script type="module" src="/js/app.js"></script>
+  </body>
+</html>

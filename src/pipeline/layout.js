@@ -1,0 +1,778 @@
+import {
+  addDays,
+  compareDate,
+  dateToIso,
+  dayDiff,
+  extractContext,
+  formatDate,
+  isValidDate,
+  monthNumber,
+  parseDateText,
+  weekdayFor,
+  weekdayNumber
+} from "./dates.js";
+import { extractRouteNearDuty, extractRoutesFromText } from "./routes.js";
+
+const DUTY_LABELS = {
+  off: /\b(OFF|DO|DAY OFF|REST|REST DAY|LEAVE|VACATION|VAC|HOLIDAY|ROSTERED OFF)\b/i,
+  training: /\b(TRG|TRAINING|SIM|SIMULATOR|COURSE|CBT|SEP|LPC|OPC|CHECK RIDE)\b/i,
+  flight: /\b(FLT|FLIGHT|DUTY|FERRY|POSITION|DH|DEADHEAD|CHECK)\b/i,
+  other: /\b(GND|GROUND|STANDBY|SBY|STBY|RESERVE|RES|ADMIN|MEETING|MEDICAL|APT|OFFICE)\b/i
+};
+
+function overlap(a1, a2, b1, b2) {
+  return Math.max(0, Math.min(a2, b2) - Math.max(a1, b1));
+}
+
+function normalizeToken(token) {
+  const box = token.box || {};
+  const x = Number(box.x ?? token.x ?? 0);
+  const y = Number(box.y ?? token.y ?? 0);
+  const width = Math.max(1, Number(box.width ?? box.w ?? token.width ?? 1));
+  const height = Math.max(1, Number(box.height ?? box.h ?? token.height ?? 1));
+  return {
+    text: String(token.text || "").replace(/\s+/g, " ").trim(),
+    confidence: Math.max(0, Math.min(1, Number(token.confidence ?? token.conf ?? 0))),
+    box: { x, y, width, height },
+    cx: x + width / 2,
+    cy: y + height / 2
+  };
+}
+
+export function groupLines(tokens) {
+  const sorted = tokens
+    .map(normalizeToken)
+    .filter((token) => token.text)
+    .sort((a, b) => a.box.y - b.box.y || a.box.x - b.box.x);
+  if (!sorted.length) return [];
+  const heights = sorted.map((token) => token.box.height).sort((a, b) => a - b);
+  const medianHeight = heights[Math.floor(heights.length / 2)] || 10;
+  const lines = [];
+  for (const token of sorted) {
+    let target = null;
+    for (let i = lines.length - 1; i >= Math.max(0, lines.length - 4); i -= 1) {
+      const line = lines[i];
+      const verticalOverlap = overlap(
+        token.box.y,
+        token.box.y + token.box.height,
+        line.box.y,
+        line.box.y + line.box.height
+      );
+      if (
+        verticalOverlap > Math.min(token.box.height, line.box.height) * 0.45 ||
+        Math.abs(token.cy - line.cy) < medianHeight * 0.55
+      ) {
+        target = line;
+        break;
+      }
+    }
+    if (!target) {
+      lines.push({
+        tokens: [token],
+        text: token.text,
+        confidence: token.confidence,
+        box: { ...token.box },
+        cx: token.cx,
+        cy: token.cy
+      });
+    } else {
+      target.tokens.push(token);
+      target.tokens.sort((a, b) => a.box.x - b.box.x);
+      target.text = target.tokens.map((item) => item.text).join(" ");
+      target.confidence =
+        target.tokens.reduce((sum, item) => sum + item.confidence, 0) / target.tokens.length;
+      const minX = Math.min(target.box.x, token.box.x);
+      const minY = Math.min(target.box.y, token.box.y);
+      const maxX = Math.max(target.box.x + target.box.width, token.box.x + token.box.width);
+      const maxY = Math.max(target.box.y + target.box.height, token.box.y + token.box.height);
+      target.box = { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
+      target.cx = minX + (maxX - minX) / 2;
+      target.cy = minY + (maxY - minY) / 2;
+    }
+  }
+  return lines.sort((a, b) => a.box.y - b.box.y || a.box.x - b.box.x);
+}
+
+function findWeekdayHeader(lines) {
+  for (const line of lines) {
+    const words = line.text.match(/\b(Mon(?:day)?|Tue(?:sday|s)?|Wed(?:nesday)?|Thu(?:rsday|rs)?|Fri(?:day)?|Sat(?:urday)?|Sun(?:day)?)\b/gi) || [];
+    const unique = new Set(words.map((word) => weekdayNumber(word)));
+    if (unique.size >= 5) {
+      const headers = [];
+      if (line.tokens.length >= 5) {
+        for (const token of line.tokens) {
+          const value = weekdayNumber(token.text.replace(/[^A-Za-z]/g, ""));
+          if (value !== null) {
+            headers.push({ weekday: value, x: token.cx, text: token.text, box: token.box });
+          }
+        }
+      }
+      if (headers.length < 5) {
+        const matches = [...line.text.matchAll(/\b(Mon(?:day)?|Tue(?:sday|s)?|Wed(?:nesday)?|Thu(?:rsday|rs)?|Fri(?:day)?|Sat(?:urday)?|Sun(?:day)?)\b/gi)];
+        for (let index = 0; index < matches.length; index += 1) {
+          const width = line.box.width / matches.length;
+          headers.push({
+            weekday: weekdayNumber(matches[index][0]),
+            x: line.box.x + width * (index + 0.5),
+            text: matches[index][0],
+            box: { x: line.box.x + width * index, y: line.box.y, width, height: line.box.height }
+          });
+        }
+      }
+      headers.sort((a, b) => a.x - b.x);
+      return { line, headers };
+    }
+  }
+  return null;
+}
+
+function clusterCenters(values, tolerance) {
+  const sorted = [...values].sort((a, b) => a - b);
+  const clusters = [];
+  for (const value of sorted) {
+    const last = clusters[clusters.length - 1];
+    if (!last || value - last.center > tolerance) {
+      clusters.push({ center: value, values: [value] });
+    } else {
+      last.values.push(value);
+      last.center = last.values.reduce((sum, item) => sum + item, 0) / last.values.length;
+    }
+  }
+  return clusters;
+}
+
+function numericDayTokens(tokens, headerBox) {
+  const out = [];
+  for (const token of tokens) {
+    const text = token.text.replace(/[^\d]/g, "");
+    if (!/^\d{1,2}$/.test(text)) continue;
+    const day = Number(text);
+    if (day < 1 || day > 31) continue;
+    if (headerBox && token.cy <= headerBox.y + headerBox.height * 0.8) continue;
+    out.push({ ...token, day, originalText: token.text });
+  }
+  return out;
+}
+
+function buildCalendar(lines, tokens, context) {
+  const header = findWeekdayHeader(lines);
+  if (!header) return null;
+  const columns = clusterCenters(header.headers.map((item) => item.x), Math.max(20, (header.line.box.width || 200) / 14));
+  if (columns.length < 5) return null;
+  const headerBottom = header.line.box.y + header.line.box.height;
+  const dayTokens = numericDayTokens(tokens, header.line.box).filter((token) =>
+    columns.some((column) => Math.abs(column.center - token.cx) < (header.line.box.width || 300) / 10)
+  );
+  if (dayTokens.length < 5) return null;
+  const rowClusters = clusterCenters(dayTokens.map((token) => token.cy), 12);
+  if (rowClusters.length < 2 && dayTokens.length < 8) return null;
+  const rowCenters = rowClusters.map((row) => row.center);
+  const rowTolerance = Math.max(14, (rowCenters[1] || rowCenters[0] + 30) - rowCenters[0]) / 2;
+  const columnLefts = columns.map((column, index) => {
+    const left =
+      index === 0
+        ? column.center - ((columns[1]?.center || column.center + 40) - column.center) / 2
+        : (columns[index - 1].center + column.center) / 2;
+    return left;
+  });
+  const columnRightEdges = columns.map((column, index) => {
+    return index === columns.length - 1
+      ? column.center + ((column.center - columns[index - 1].center) / 2 || 40)
+      : (column.center + columns[index + 1].center) / 2;
+  });
+  const firstRowY = rowCenters[0];
+  const lastRowY =
+    rowCenters.length > 1 ? rowCenters[rowCenters.length - 1] : firstRowY + rowTolerance * 2;
+
+  function rowIndexFor(y) {
+    if (rowCenters.length <= 1) return Math.max(0, Math.round((y - firstRowY) / Math.max(20, rowTolerance * 2)));
+    let best = 0;
+    let distance = Infinity;
+    for (let index = 0; index < rowCenters.length; index += 1) {
+      const candidate = Math.abs(y - rowCenters[index]);
+      if (candidate < distance) {
+        distance = candidate;
+        best = index;
+      }
+    }
+    return best;
+  }
+  function colIndexFor(x) {
+    let best = 0;
+    let distance = Infinity;
+    for (let index = 0; index < columns.length; index += 1) {
+      const candidate = Math.abs(x - columns[index].center);
+      if (candidate < distance) {
+        distance = candidate;
+        best = index;
+      }
+    }
+    return best;
+  }
+
+  const cells = [];
+  const cellByKey = new Map();
+  for (const token of dayTokens) {
+    const row = rowIndexFor(token.cy);
+    const col = colIndexFor(token.cx);
+    const key = `${row}:${col}`;
+    if (!cellByKey.has(key)) {
+      const cell = {
+        row,
+        col,
+        cx: columns[col].center,
+        cy: rowCenters[row] ?? token.cy,
+        x: columnLefts[col],
+        right: columnRightEdges[col],
+        y: (rowCenters[row] ?? token.cy) - rowTolerance,
+        bottom: (rowCenters[row] ?? token.cy) + rowTolerance,
+        dayTokens: [],
+        tokens: [],
+        date: null,
+        day: null
+      };
+      cellByKey.set(key, cell);
+      cells.push(cell);
+    }
+    cellByKey.get(key).dayTokens.push(token);
+  }
+
+  let origin = null;
+  if (context.year && context.month) {
+    const dayOne = cells.find((cell) => cell.dayTokens.some((token) => token.day === 1));
+    if (dayOne) {
+      const first = dayOne.dayTokens.find((token) => token.day === 1);
+      origin = addDays(
+        { year: context.year, month: context.month, day: 1 },
+        -(dayOne.row * 7 + dayOne.col)
+      );
+    } else {
+      const validations = [];
+      for (const cell of cells) {
+        for (const token of cell.dayTokens) {
+          if (!isValidDate(context.year, context.month, token.day)) continue;
+          const expectedColumn = columns.findIndex(
+            (column) =>
+              weekdayNumber(
+                ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][
+                  new Date(Date.UTC(context.year, context.month - 1, token.day)).getUTCDay()
+                ]
+              ) === null
+                ? false
+                : true
+          );
+          const weekday = new Date(Date.UTC(context.year, context.month - 1, token.day)).getUTCDay();
+          const headerWeekdays = columns.map((column) => {
+            const match = header.headers[colIndexFor(column.center)];
+            return match ? match.weekday : null;
+          });
+          const expectedCol = headerWeekdays.findIndex((value) => value === weekday);
+          if (expectedCol >= 0 && expectedCol === cell.col) {
+            validations.push({ cell, token });
+          }
+          void expectedColumn;
+        }
+      }
+      if (validations.length >= 3) {
+        const base = validations[0];
+        origin = addDays(
+          { year: context.year, month: context.month, day: base.token.day },
+          -(base.cell.row * 7 + base.cell.col)
+        );
+      }
+    }
+  }
+
+  for (const cell of cells) {
+    if (origin) {
+      const date = addDays(origin, cell.row * 7 + cell.col);
+      if (cell.dayTokens.some((token) => token.day === date.day)) {
+        cell.date = date;
+        cell.day = date.day;
+      } else {
+        const matching = cell.dayTokens.find((token) => token.day === date.day);
+        cell.date = matching ? date : null;
+      }
+      if (!cell.date) {
+        const likely = cell.dayTokens.find((token) => {
+          const candidate = addDays(origin, cell.row * 7 + cell.col);
+          return candidate && Math.abs(candidate.day - token.day) <= 1;
+        });
+        if (likely) {
+          cell.date = addDays(origin, cell.row * 7 + cell.col);
+          cell.day = cell.date.day;
+        }
+      }
+    } else {
+      cell.day = cell.dayTokens[0]?.day ?? null;
+    }
+  }
+
+  const gridTokens = tokens.filter(
+    (token) =>
+      token.cy > headerBottom &&
+      token.cy < lastRowY + rowTolerance * 2 &&
+      columns.some((column) => Math.abs(column.center - token.cx) < (header.line.box.width || 300) / 8)
+  );
+  for (const cell of cells) {
+    cell.tokens = gridTokens.filter(
+      (token) =>
+        token.cx >= cell.x &&
+        token.cx < cell.right &&
+        token.cy >= cell.y &&
+        token.cy <= cell.bottom &&
+        !cell.dayTokens.some(
+          (dayToken) =>
+            Math.abs(dayToken.cx - token.cx) < 2 && Math.abs(dayToken.cy - token.cy) < 2
+        )
+    );
+  }
+
+  const marks = (tokens.__colorMarks || []).filter((mark) => {
+    const box = mark.box || {};
+    const cy = (box.y || 0) + (box.height || 0) / 2;
+    return cy > headerBottom && cy < lastRowY + rowTolerance * 3;
+  });
+
+  const duties = [];
+  const partial = [];
+  for (const cell of cells) {
+    const cellText = cell.tokens.map((token) => token.text).join(" ");
+    const dayText = cell.dayTokens.map((token) => token.text).join(" ");
+    const combined = cellText.trim();
+    const date = cell.date;
+    const mark = marks.find((item) => {
+      const box = item.box || {};
+      const left = Math.max(cell.x, box.x || 0);
+      const right = Math.min(cell.right, (box.x || 0) + (box.width || 0));
+      const top = Math.max(cell.y, box.y || 0);
+      const bottom = Math.min(cell.bottom, (box.y || 0) + (box.height || 0));
+      const overlapArea = Math.max(0, right - left) * Math.max(0, bottom - top);
+      const markArea = Math.max(1, (box.width || 0) * (box.height || 0));
+      return overlapArea > Math.min(120, markArea * 0.25);
+    });
+    const details = parseDutyDetails(combined, { date, context });
+    const hasEvidence = Boolean(
+      details.dutyCode || details.route || details.category !== "unknown" || mark || cellText
+    );
+    if (!hasEvidence) {
+      if (cell.day) partial.push({ day: cell.day, date: dateToIso(date), bbox: cellBox(cell) });
+      continue;
+    }
+    const uncertainReasons = [...details.uncertainReasons];
+    if (!context.year || !context.month) uncertainReasons.push("calendar month/year missing");
+    if (!date) uncertainReasons.push("cell date could not be mapped");
+    const duty = {
+      category: details.category,
+      dutyCode: details.dutyCode,
+      route: details.route,
+      routeCodes: details.routeCodes,
+      times: details.times,
+      startDate: dateToIso(date),
+      endDate: dateToIso(date),
+      dateParts: date
+        ? { year: date.year, month: date.month, day: date.day }
+        : { year: null, month: context.month || null, day: cell.day || null },
+      datePrecision: date ? (date.year ? "full" : "month-day") : cell.day ? "day-only" : "none",
+      yearInferred: false,
+      weekday: date ? weekdayFor(date) : null,
+      confidence: Math.min(0.9, Math.max(0.25, details.confidence * (date ? 1 : 0.65))),
+      uncertain: Boolean(uncertainReasons.length),
+      uncertainReasons,
+      bbox: cellBox(cell),
+      evidence: {
+        rawText: `${dayText} ${cellText}`.trim(),
+        day: cell.day,
+        row: cell.row,
+        col: cell.col,
+        coloredMark: mark ? { color: mark.color, box: mark.box } : null,
+        calendarContext: context,
+        partialDate: !date
+      }
+    };
+    void dayText;
+    duties.push(duty);
+  }
+
+  return {
+    layoutType: "calendar",
+    confidence: context.year && context.month ? 0.82 : 0.5,
+    context,
+    duties,
+    partial,
+    evidence: {
+      weekdayHeaders: header.headers.map((item) => item.text),
+      columns: columns.length,
+      rows: rowCenters.length,
+      dayTokens: dayTokens.length,
+      origin: origin ? formatDate(origin) : null,
+      monthYearVisible: Boolean(context.year && context.month),
+      coloredMarks: marks.length
+    },
+    warnings: [
+      ...(!context.year || !context.month ? ["Calendar month/year is not visible; dates are partial."] : []),
+      ...(!origin && context.year && context.month ? ["Could not anchor calendar grid to day 1."] : [])
+    ]
+  };
+}
+
+function cellBox(cell) {
+  return {
+    x: cell.x,
+    y: cell.y,
+    width: Math.max(1, cell.right - cell.x),
+    height: Math.max(1, cell.bottom - cell.y)
+  };
+}
+
+function dateAnchorFromLine(line, context) {
+  const ranges = parseDateText(line.text, context);
+  if (!ranges.length) return [];
+  const deduped = [];
+  for (const range of ranges) {
+    const same = deduped.find(
+      (item) =>
+        item.start.day === range.start.day &&
+        item.start.month === range.start.month &&
+        item.end.day === range.end.day &&
+        item.end.month === range.end.month &&
+        item.start.year === range.start.year
+    );
+    if (!same) deduped.push(range);
+  }
+  return deduped;
+}
+
+function parseDutyDetails(rawText, { date = null, context = {} } = {}) {
+  let text = String(rawText || "").replace(/\s+/g, " ").trim();
+  if (!text) {
+    return {
+      category: "unknown",
+      dutyCode: null,
+      route: null,
+      routeCodes: [],
+      times: [],
+      confidence: 0.2,
+      uncertainReasons: ["no readable duty text"]
+    };
+  }
+  const times = [...text.matchAll(/\b(?:[01]?\d|2[0-3]):[0-5]\d\b/g)].map((match) => match[0]);
+  let work = text;
+  for (const time of times) work = work.replace(time, " ");
+  work = work.replace(/\b20\d{2}\b/g, " ");
+  work = work.replace(/\b(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\b/gi, " ");
+  if (date) {
+    const dateTexts = [
+      `${date.day}`,
+      `${date.month}`,
+      weekdayFor(date) || ""
+    ].filter(Boolean);
+    for (const fragment of dateTexts) {
+      work = work.replace(new RegExp(`\\b${fragment}\\b`, "gi"), " ");
+    }
+  }
+  let category = "unknown";
+  if (DUTY_LABELS.off.test(work)) category = "off";
+  else if (DUTY_LABELS.training.test(work)) category = "training";
+  else if (DUTY_LABELS.flight.test(work)) category = "flight";
+  else if (DUTY_LABELS.other.test(work)) category = "other";
+
+  const codeCandidates = [];
+  const codePattern = /(?<![\w])(\d{2,4})(?![\w])/g;
+  let match;
+  while ((match = codePattern.exec(work))) {
+    const code = match[1];
+    if (code.length === 4 && /^20\d{2}$/.test(code)) continue;
+    if (date && Number(code) === date.day && code.length <= 2) continue;
+    const before = work[match.index - 1] || "";
+    const after = work[match.index + code.length] || "";
+    const adjacentSeparator = /[-–—:>]/.test(before) || /[-–—:>]/.test(after);
+    const score =
+      (code.startsWith("0") ? 2 : 0) + (code.length === 3 ? 1 : 0) + (adjacentSeparator ? 2 : 0);
+    codeCandidates.push({ code, score, index: match.index });
+  }
+  codeCandidates.sort((a, b) => b.score - a.score || a.index - b.index);
+  const dutyCode = codeCandidates[0]?.code || null;
+
+  const route = extractRouteNearDuty(text, {
+    hasDutyCode: Boolean(dutyCode),
+    hasFlightLabel: DUTY_LABELS.flight.test(text)
+  });
+  if (route && category === "unknown") category = "flight";
+  if (!route && /^[A-Z]{2,4}$/.test(work.trim()) && !DUTY_LABELS.off.test(work)) {
+    category = category === "unknown" ? "other" : category;
+  }
+  let confidence = 0.55;
+  if (dutyCode) confidence += 0.15;
+  if (route) confidence += 0.15;
+  if (category !== "unknown" && !route) confidence += 0.05;
+  if (times.length) confidence += 0.05;
+  const uncertainReasons = [];
+  if (!dutyCode && !route && category === "unknown") uncertainReasons.push("duty not identifiable");
+  if (category === "unknown") uncertainReasons.push("unlabeled duty marker");
+  if (dutyCode && dutyCode.length === 2) uncertainReasons.push("short duty code");
+  return {
+    category,
+    dutyCode,
+    route: route?.route || null,
+    routeCodes: route?.codes || [],
+    times,
+    confidence: Math.min(0.98, confidence),
+    uncertainReasons
+  };
+}
+
+function buildList(lines, tokens, context) {
+  const colorMarks = tokens.__colorMarks || [];
+  const anchors = [];
+  for (const line of lines) {
+    const ranges = dateAnchorFromLine(line, context);
+    for (const range of ranges) {
+      anchors.push({ line, range });
+    }
+  }
+  anchors.sort((a, b) => a.line.box.y - b.line.box.y || a.line.box.x - b.line.box.x);
+  const uniqueAnchors = [];
+  const seen = new Set();
+  for (const anchor of anchors) {
+    const key = `${anchor.line.box.y}:${anchor.range.start.day}:${anchor.range.start.month}:${anchor.range.end.day}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    uniqueAnchors.push(anchor);
+  }
+  if (!uniqueAnchors.length) return null;
+
+  const duties = [];
+  for (let index = 0; index < uniqueAnchors.length; index += 1) {
+    const anchor = uniqueAnchors[index];
+    const previous = uniqueAnchors[index - 1];
+    const next = uniqueAnchors[index + 1];
+    const lineHeight = Math.max(12, anchor.line.box.height);
+    const bandTop =
+      previous
+        ? (previous.line.box.y + previous.line.box.height + anchor.line.box.y) / 2
+        : anchor.line.box.y - lineHeight * 1.5;
+    const bandBottom =
+      next
+        ? (anchor.line.box.y + anchor.line.box.height + next.line.box.y) / 2
+        : anchor.line.box.y + lineHeight * 5.5;
+    const bandTokens = tokens.filter(
+      (token) =>
+        token.cy >= bandTop && token.cy <= bandBottom && token.confidence > 0.08
+    );
+    const lineTokens = bandTokens.filter((token) => token !== anchor.line);
+    const bandText = bandTokens.map((token) => token.text).join(" ");
+    const details = parseDutyDetails(bandText, {
+      date: anchor.range.start,
+      context
+    });
+    const bandMarks = colorMarks.filter((mark) => {
+      const box = mark.box || {};
+      const cy = (box.y || 0) + (box.height || 0) / 2;
+      return cy >= bandTop && cy <= bandBottom;
+    });
+    if (
+      details.category === "unknown" &&
+      !details.dutyCode &&
+      !details.route &&
+      bandTokens.length <= 1 &&
+      !bandMarks.length
+    ) {
+      continue;
+    }
+    const union = bandTokens.reduce(
+      (acc, token) => {
+        if (!acc) return { ...token.box };
+        return {
+          x: Math.min(acc.x, token.box.x),
+          y: Math.min(acc.y, token.box.y),
+          width: Math.max(acc.x + acc.width, token.box.x + token.box.width) - Math.min(acc.x, token.box.x),
+          height: Math.max(acc.y + acc.height, token.box.y + token.box.height) - Math.min(acc.y, token.box.y)
+        };
+      },
+      null
+    ) || { ...anchor.line.box };
+    const uncertainReasons = [...details.uncertainReasons];
+    if (!anchor.range.start.year) uncertainReasons.push("year is not visible");
+    if (anchor.range.start.weekdayCheck === "mismatch") uncertainReasons.push("weekday does not match date");
+    if (anchor.range.confidence < 0.55) uncertainReasons.push("uncertain date OCR");
+    const start = anchor.range.start;
+    const end = anchor.range.end;
+    const startIso = dateToIso(start);
+    const endIso = dateToIso(end);
+    if (startIso && endIso) {
+      const diff = dayDiff(start, end);
+      if (diff !== null && (diff < 0 || diff > 31)) {
+        uncertainReasons.push("implausible date range");
+      }
+    }
+    duties.push({
+      category: details.category,
+      dutyCode: details.dutyCode,
+      route: details.route,
+      routeCodes: details.routeCodes,
+      times: details.times,
+      startDate: startIso,
+      endDate: endIso || startIso,
+      dateParts: {
+        year: start.year,
+        month: start.month,
+        day: start.day,
+        endYear: end.year,
+        endMonth: end.month,
+        endDay: end.day
+      },
+      datePrecision: startIso ? "full" : start.year ? "full" : "month-day",
+      yearInferred: Boolean(start.yearInferred || end.yearInferred),
+      weekday: start.weekdayCheck ? start.weekday : weekdayFor(start),
+      confidence: Math.min(0.98, (anchor.range.confidence + details.confidence) / 2),
+      uncertain: Boolean(uncertainReasons.length),
+      uncertainReasons,
+      bbox: union,
+      evidence: {
+        rawText: bandText,
+        dateText: anchor.line.text,
+        yearInferred: Boolean(start.yearInferred || end.yearInferred),
+        weekdayCheck: start.weekdayCheck || null,
+        sourceLine: lineTokens.map((token) => token.text),
+        coloredMarks: bandMarks.map((mark) => ({ color: mark.color, box: mark.box }))
+      }
+    });
+  }
+  if (!duties.length) return null;
+  return {
+    layoutType: "list",
+    confidence: Math.min(0.95, 0.45 + duties.length * 0.08),
+    context,
+    duties,
+    partial: [],
+    evidence: {
+      dateAnchors: uniqueAnchors.length,
+      duties: duties.length,
+      weekdayRows: uniqueAnchors.filter((anchor) => anchor.range.start.weekday).length
+    },
+    warnings: []
+  };
+}
+
+export function parseLayout(ocrResult) {
+  const width = Number(ocrResult.width || 0);
+  const height = Number(ocrResult.height || 0);
+  const rawTokens = (ocrResult.tokens || []).map(normalizeToken).filter((token) => token.text);
+  rawTokens.__colorMarks = ocrResult.color_marks || [];
+  const lines = groupLines(rawTokens);
+  const context = extractContext(rawTokens);
+  const calendar = buildCalendar(lines, rawTokens, context);
+  if (calendar) {
+    const hasDate = calendar.duties.some((duty) => duty.startDate);
+    const confidence = calendar.confidence;
+    const layout = {
+      ...calendar,
+      width,
+      height,
+      tokens: rawTokens.map((token) => ({
+        text: token.text,
+        confidence: token.confidence,
+        box: token.box
+      })),
+      lines: lines.map((line) => ({
+        text: line.text,
+        confidence: line.confidence,
+        box: line.box
+      }))
+    };
+    if (!hasDate && calendar.duties.length > 0) {
+      layout.warnings.push("Date evidence is partial; confirmation is required.");
+      layout.confidence = Math.min(layout.confidence, 0.45);
+    }
+    return maybeUncertainFromCalendar(layout, calendar);
+  }
+  const list = buildList(lines, rawTokens, context);
+  if (list) {
+    return {
+      ...list,
+      width,
+      height,
+      tokens: rawTokens.map((token) => ({
+        text: token.text,
+        confidence: token.confidence,
+        box: token.box
+      })),
+      lines: lines.map((line) => ({
+        text: line.text,
+        confidence: line.confidence,
+        box: line.box
+      }))
+    };
+  }
+  const dateLike = lines.some((line) => parseDateText(line.text, context).length > 0);
+  const rosterWords = lines.some((line) =>
+    /\b(roster|schedule|flight duty|report|sign on|sign off|briefing|debriefing)\b/i.test(line.text)
+  );
+  if (dateLike || rosterWords) {
+    return {
+      layoutType: "uncertain",
+      confidence: 0.35,
+      context,
+      duties: [],
+      partial: [],
+      evidence: { dateLike, rosterWords },
+      warnings: ["Layout could not be identified with confidence."],
+      width,
+      height,
+      tokens: rawTokens.map((token) => ({ text: token.text, confidence: token.confidence, box: token.box })),
+      lines: lines.map((line) => ({ text: line.text, confidence: line.confidence, box: line.box }))
+    };
+  }
+  return {
+    layoutType: "non_roster",
+    confidence: 0.8,
+    context,
+    duties: [],
+    partial: [],
+    evidence: { dateLike: false, rosterWords: false },
+    warnings: ["No roster, date, or duty layout evidence found."],
+    width,
+    height,
+    tokens: rawTokens.map((token) => ({ text: token.text, confidence: token.confidence, box: token.box })),
+    lines: lines.map((line) => ({ text: line.text, confidence: line.confidence, box: line.box }))
+  };
+}
+
+function maybeUncertainFromCalendar(layout, calendar) {
+  if (!calendar.duties.length) {
+    return {
+      ...layout,
+      layoutType: "uncertain",
+      warnings: [...layout.warnings, "Calendar grid detected but no duty cells were readable."]
+    };
+  }
+  if (!calendar.duties.some((duty) => duty.startDate) && calendar.partial.length) {
+    return {
+      ...layout,
+      warnings: [...layout.warnings, "Calendar dates are partial; no dated offer may be confirmed."]
+    };
+  }
+  return layout;
+}
+
+export function parseDutyFromText(text, { date = null, context = {} } = {}) {
+  return parseDutyDetails(text, { date, context });
+}
+
+export function detectUntrustedRosterOverlay(tokens) {
+  return (tokens || []).filter((token) => /\b\d{6}\b/.test(token.text));
+}
+
+export function dateRangeCoversDate(duty, iso) {
+  if (!duty?.startDate || !iso) return null;
+  const end = duty.endDate || duty.startDate;
+  return compareDate(
+    { year: +iso.slice(0, 4), month: +iso.slice(5, 7), day: +iso.slice(8, 10) },
+    { year: +end.slice(0, 4), month: +end.slice(5, 7), day: +end.slice(8, 10) }
+  ) <= 0 &&
+    compareDate(
+      { year: +iso.slice(0, 4), month: +iso.slice(5, 7), day: +iso.slice(8, 10) },
+      { year: +duty.startDate.slice(0, 4), month: +duty.startDate.slice(5, 7), day: +duty.startDate.slice(8, 10) }
+    ) >= 0;
+}

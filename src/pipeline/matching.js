@@ -1,0 +1,339 @@
+import { addDays, dayDiff, formatDate, isValidDate } from "./dates.js";
+
+const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+function isoToDate(iso) {
+  if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return null;
+  const date = { year: +iso.slice(0, 4), month: +iso.slice(5, 7), day: +iso.slice(8, 10) };
+  return isValidDate(date.year, date.month, date.day) ? date : null;
+}
+
+export function eachIsoDate(startIso, endIso) {
+  const start = isoToDate(startIso);
+  const end = isoToDate(endIso || startIso);
+  if (!start || !end) return [];
+  const diff = dayDiff(start, end);
+  if (diff === null || diff < 0 || diff > 45) return [];
+  const dates = [];
+  for (let index = 0; index <= diff; index += 1) {
+    const date = addDays(start, index);
+    dates.push(formatDate(date));
+  }
+  return dates;
+}
+
+function dutyCoversIso(duty, iso) {
+  if (!duty.start_date || !duty.end_date) return false;
+  return iso >= duty.start_date && iso <= duty.end_date;
+}
+
+function displayDate(iso) {
+  const date = isoToDate(iso);
+  if (!date) return iso;
+  return `${date.day} ${MONTH_NAMES[date.month - 1]}`;
+}
+
+function describeDuty(duty) {
+  if (!duty) return "duty";
+  const bits = [];
+  if (duty.duty_code) bits.push(duty.duty_code);
+  if (duty.route) bits.push(duty.route);
+  return bits.length ? bits.join(" ") : duty.category || "duty";
+}
+
+function rangeIntersects(isoStart, isoEnd, wanted) {
+  const wantedStart = wanted.startDate;
+  const wantedEnd = wanted.endDate || wanted.startDate;
+  if (!wantedStart || !wantedEnd) return null;
+  if (!wantedStart.year || !wantedEnd.year) return "missing_year";
+  const wantedStartIso = formatDate(wantedStart);
+  const wantedEndIso = formatDate(wantedEnd);
+  if (!wantedStartIso || !wantedEndIso) return null;
+  return isoStart <= wantedEndIso && isoEnd >= wantedStartIso;
+}
+
+function wantedRouteMatches(duty, wantedRoutes) {
+  if (!wantedRoutes?.length) return null;
+  const codes = new Set(
+    (() => {
+      try {
+        return JSON.parse(duty.route_codes_json || "[]");
+      } catch {
+        return [];
+      }
+    })()
+  );
+  if (!codes.size) return null;
+  return wantedRoutes.some((route) => {
+    const wantedCodes = String(route)
+      .toUpperCase()
+      .split(/\s*(?:–|—|-|→|>|\/)\s*/)
+      .filter(Boolean);
+    return wantedCodes.some((code) => codes.has(code));
+  });
+}
+
+function evaluateIncomingAgainstRoster({ incoming, knownDuties, outgoing }) {
+  const dates = eachIsoDate(incoming.start_date, incoming.end_date);
+  if (!dates.length) {
+    return { status: "missing", dates: [], reason: "Incoming dates are incomplete." };
+  }
+  const removedRanges = outgoing
+    ? new Set(eachIsoDate(outgoing.start_date, outgoing.end_date))
+    : new Set();
+  const conflicts = [];
+  const missing = [];
+  const unknown = [];
+  let visibility = 0;
+  for (const iso of dates) {
+    const covering = knownDuties.filter((duty) => duty.id !== outgoing?.id && dutyCoversIso(duty, iso));
+    if (covering.length) {
+      const unknownDuty = covering.find((duty) => duty.category === "unknown");
+      const nonOff = covering.filter((duty) => duty.category !== "off" && duty.category !== "unknown");
+      if (nonOff.length) {
+        const duty = nonOff[0];
+        conflicts.push(
+          `${displayDate(iso)} already has ${describeDuty(duty)} on your roster`
+        );
+      } else if (unknownDuty) {
+        unknown.push(`${displayDate(iso)} is marked with an unclear duty`);
+      } else {
+        visibility += 1;
+      }
+    } else if (removedRanges.has(iso)) {
+      visibility += 1;
+    } else {
+      missing.push(displayDate(iso));
+    }
+  }
+  if (conflicts.length) {
+    return {
+      status: "conflict",
+      dates,
+      visibility,
+      reason: conflicts[0],
+      details: conflicts
+    };
+  }
+  if (missing.length) {
+    return {
+      status: "missing",
+      dates,
+      visibility,
+      reason: `${missing.slice(0, 2).join(", ")} ${missing.length === 1 ? "is" : "are"} not visible on your roster`,
+      details: missing
+    };
+  }
+  if (unknown.length) {
+    return {
+      status: "missing",
+      dates,
+      visibility,
+      reason: unknown[0],
+      details: unknown
+    };
+  }
+  return {
+    status: "fit",
+    dates,
+    visibility,
+    reason: "The incoming dates are free of known conflicting duties after removing your selected outgoing duty."
+  };
+}
+
+function evaluateReciprocal({ offer, outgoing }) {
+  let wantedDates = [];
+  let wantedRoutes = [];
+  try {
+    wantedDates = JSON.parse(offer.wanted_dates_json || "[]");
+  } catch {
+    wantedDates = [];
+  }
+  try {
+    wantedRoutes = JSON.parse(offer.wanted_routes_json || "[]");
+  } catch {
+    wantedRoutes = [];
+  }
+  const hasWanted = Boolean(offer.wanted_text || wantedDates.length || wantedRoutes.length);
+  if (!hasWanted) {
+    return {
+      status: "missing",
+      reason: "The poster did not state a compatible date or route request."
+    };
+  }
+  if (!outgoing.start_date || !outgoing.end_date) {
+    return { status: "missing", reason: "Your outgoing duty date is incomplete." };
+  }
+  if (wantedDates.length) {
+    let anyMissingYear = false;
+    let matched = false;
+    let conflict = false;
+    for (const wanted of wantedDates) {
+      const result = rangeIntersects(outgoing.start_date, outgoing.end_date, wanted);
+      if (result === "missing_year") {
+        anyMissingYear = true;
+        const wantedStart = wanted.startDate;
+        const wantedEnd = wanted.endDate || wanted.startDate;
+        if (wantedStart && wantedEnd) {
+          const outgoingStart = outgoing.start_date.slice(5);
+          const outgoingEnd = outgoing.end_date.slice(5);
+          const startKey = `${String(wantedStart.month).padStart(2, "0")}-${String(wantedStart.day).padStart(2, "0")}`;
+          const endKey = `${String(wantedEnd.month).padStart(2, "0")}-${String(wantedEnd.day).padStart(2, "0")}`;
+          if (outgoingStart <= endKey && outgoingEnd >= startKey) matched = true;
+        }
+      } else if (result === true) {
+        matched = true;
+      } else if (result === false) {
+        conflict = true;
+      }
+    }
+    if (anyMissingYear) {
+      return {
+        status: "missing",
+        reason: matched
+          ? "Your duty matches the requested month/day, but the poster did not state a year."
+          : "The requested year is not stated, so the reciprocal date cannot be confirmed."
+      };
+    }
+    if (!matched && conflict) {
+      return {
+        status: "conflict",
+        reason: "Your outgoing duty does not fall in the poster's requested dates."
+      };
+    }
+    if (!matched) {
+      return { status: "missing", reason: "The poster's requested dates could not be interpreted." };
+    }
+  }
+  if (wantedRoutes.length) {
+    const routeMatch = wantedRouteMatches(outgoing, wantedRoutes);
+    if (routeMatch === null) {
+      return { status: "missing", reason: "Your outgoing duty has no readable route to compare." };
+    }
+    if (!routeMatch) {
+      return {
+        status: "conflict",
+        reason: `Your outgoing route does not match the requested ${wantedRoutes.join(" or ")}.`
+      };
+    }
+  }
+  if (offer.wanted_text && !wantedDates.length && !wantedRoutes.length) {
+    return {
+      status: "missing",
+      reason: "The poster's request is free text without a parsed date or route."
+    };
+  }
+  return {
+    status: "fit",
+    reason: "Your outgoing duty fits the poster's stated dates and route request."
+  };
+}
+
+export function evaluateOfferForUser(db, offerId, userId) {
+  const offer = db
+    .prepare(
+      `SELECT o.*, d.*, o.id AS offer_id, d.id AS duty_row_id
+       FROM offers o LEFT JOIN duties d ON d.id = o.duty_id
+       WHERE o.id = ?`
+    )
+    .get(offerId);
+  if (!offer) return { verdict: "possible", label: "Possible — missing information", reason: "Offer not found." };
+  if (!offer.duty_row_id) {
+    return {
+      verdict: "possible",
+      label: "Possible — missing information",
+      reason: "The offer has no selected duty.",
+      dateFit: false,
+      reciprocalFit: false
+    };
+  }
+  if (!offer.start_date || !offer.end_date) {
+    return {
+      verdict: "possible",
+      label: "Possible — missing information",
+      reason: "The offered dates are not confirmed, so a fit cannot be claimed.",
+      dateFit: false,
+      reciprocalFit: false
+    };
+  }
+  const outgoingDuties = db
+    .prepare(
+      `SELECT * FROM duties WHERE owner_user_id = ? AND kind = 'roster_duty'
+       AND selected = 1 AND removed = 0 ORDER BY start_date, id`
+    )
+    .all(userId);
+  if (!outgoingDuties.length) {
+    return {
+      verdict: "possible",
+      label: "Possible — missing information",
+      reason: "Select an outgoing duty in My roster to evaluate an exchange.",
+      dateFit: false,
+      reciprocalFit: false
+    };
+  }
+  const knownDuties = db
+    .prepare(
+      `SELECT * FROM duties WHERE owner_user_id = ? AND kind = 'roster_duty' AND removed = 0`
+    )
+    .all(userId);
+  const evaluations = [];
+  for (const outgoing of outgoingDuties) {
+    const incoming = evaluateIncomingAgainstRoster({
+      incoming: offer,
+      knownDuties,
+      outgoing
+    });
+    const reciprocal = evaluateReciprocal({ offer, outgoing });
+    let verdict = "possible";
+    if (incoming.status === "conflict" || reciprocal.status === "conflict") verdict = "conflict";
+    else if (incoming.status === "fit" && reciprocal.status === "fit") verdict = "fit";
+    const reasons = [];
+    if (incoming.status === "fit") reasons.push("Your outgoing duty is removed before checking the incoming dates.");
+    else reasons.push(incoming.reason);
+    if (reciprocal.status === "fit") reasons.push(reciprocal.reason);
+    else reasons.push(reciprocal.reason);
+    evaluations.push({
+      outgoingDutyId: outgoing.id,
+      outgoing: {
+        id: outgoing.id,
+        dutyCode: outgoing.duty_code,
+        route: outgoing.route,
+        startDate: outgoing.start_date,
+        endDate: outgoing.end_date,
+        category: outgoing.category
+      },
+      dateFit: incoming.status === "fit",
+      dateFitStatus: incoming.status,
+      reciprocalFit: reciprocal.status === "fit",
+      reciprocalFitStatus: reciprocal.status,
+      verdict,
+      label:
+        verdict === "fit"
+          ? "Fits known dates and stated request"
+          : verdict === "conflict"
+            ? "Conflict"
+            : "Possible — missing information",
+      reason: reasons.join(" "),
+      reasons
+    });
+  }
+  const rank = { fit: 3, possible: 2, conflict: 1 };
+  evaluations.sort((a, b) => rank[b.verdict] - rank[a.verdict] || a.outgoingDutyId - b.outgoingDutyId);
+  return evaluations[0];
+}
+
+export function evaluateOfferAllOutgoing(db, offerId, userId) {
+  const offer = db.prepare("SELECT id FROM offers WHERE id = ?").get(offerId);
+  if (!offer) return [];
+  const outgoing = db
+    .prepare(
+      "SELECT id FROM duties WHERE owner_user_id = ? AND kind = 'roster_duty' AND selected = 1 AND removed = 0"
+    )
+    .all(userId);
+  const results = [];
+  for (const duty of outgoing) {
+    const result = evaluateOfferForUser(db, offerId, userId);
+    if (result.outgoingDutyId === duty.id) results.push(result);
+  }
+  return results;
+}

@@ -1,0 +1,72 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import dotenv from "dotenv";
+
+dotenv.config();
+
+const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const dataDir = path.resolve(rootDir, process.env.DATA_DIR || "data");
+
+function bool(value, fallback = false) {
+  if (value === undefined || value === "") return fallback;
+  return /^(1|true|yes|on)$/i.test(value);
+}
+
+function int(value, fallback, min, max) {
+  const parsed = Number.parseInt(value ?? "", 10);
+  if (!Number.isFinite(parsed)) return fallback;
+  return Math.min(max, Math.max(min, parsed));
+}
+
+export const config = {
+  rootDir,
+  dataDir,
+  mediaDir: path.join(dataDir, "media"),
+  waSessionDir: process.env.WHATSAPP_SESSION_DIR
+    ? path.resolve(process.env.WHATSAPP_SESSION_DIR)
+    : path.join(dataDir, "whatsapp-session"),
+  dbPath: path.join(dataDir, "swapmarket.sqlite"),
+  port: int(process.env.PORT, 3000, 1, 65535),
+  nodeEnv: process.env.NODE_ENV || "development",
+  demoMode: bool(process.env.DEMO_MODE, true),
+  sessionSecret: process.env.SESSION_SECRET || "local-demo-only-change-this-secret",
+  initialAdminUsername: process.env.INITIAL_ADMIN_USERNAME || "admin",
+  initialAdminPassword: process.env.INITIAL_ADMIN_PASSWORD || "local-admin-change-me",
+  initialCrewUsername: process.env.INITIAL_CREW_USERNAME || "crew",
+  initialCrewPassword: process.env.INITIAL_CREW_PASSWORD || "local-crew-change-me",
+  autoPublish: bool(process.env.AUTO_PUBLISH, false),
+  implicitSingleCropOffer: bool(process.env.IMPLICIT_SINGLE_CROP_OFFER, false),
+  attributionWindowMinutes: int(process.env.ATTRIBUTION_WINDOW_MINUTES, 5, 1, 120),
+  sourceRetentionDays: int(process.env.SOURCE_RETENTION_DAYS, 7, 1, 365),
+  offerExpiryDays: int(process.env.OFFER_EXPIRY_DAYS, 30, 1, 365),
+  maxUploadBytes: int(process.env.MAX_UPLOAD_BYTES, 15 * 1024 * 1024, 1024, 100 * 1024 * 1024),
+  maxImagePixels: int(process.env.MAX_IMAGE_PIXELS, 20_000_000, 100_000, 100_000_000),
+  maxMediaBytes: int(process.env.MAX_MEDIA_BYTES, 20 * 1024 * 1024, 1024, 100 * 1024 * 1024),
+  workerConcurrency: int(process.env.WORKER_CONCURRENCY, 1, 1, 2),
+  jobMaxAttempts: int(process.env.JOB_MAX_ATTEMPTS, 3, 1, 10),
+  parserVersion: process.env.OCR_PARSER_VERSION || "2026-12-03.1",
+  modelVersion:
+    process.env.OCR_MODEL_VERSION || "paddleocr-3.3.2+ppocrv4-hf-3cc09f3-f97b62f",
+  whatsappEnabled: bool(process.env.WHATSAPP_ENABLED, false),
+  whatsappCatchupLimit: int(process.env.WHATSAPP_CATCHUP_LIMIT, 50, 1, 500),
+  whatsappGroupName: process.env.WHATSAPP_GROUP_NAME || "B777 FO swap shop",
+  whatsappChromiumExecutable: process.env.WHATSAPP_CHROMIUM_EXECUTABLE || "",
+  maxOcrMs: int(process.env.MAX_OCR_MS, 90_000, 5_000, 300_000),
+  pythonBin: process.env.PYTHON_BIN || (process.env.NODE_ENV === "production" ? "/opt/venv/bin/python" : "python3"),
+  ocrScript: path.join(rootDir, "worker", "ocr_worker.py"),
+  cookieName: "swap_session"
+};
+
+export function ensureDataDirs() {
+  fs.mkdirSync(config.dataDir, { recursive: true, mode: 0o700 });
+  fs.mkdirSync(config.mediaDir, { recursive: true, mode: 0o700 });
+  try {
+    fs.chmodSync(config.dataDir, 0o700);
+    fs.chmodSync(config.mediaDir, 0o700);
+  } catch {
+    // Windows and some mounted volumes do not support POSIX modes.
+  }
+}
+
+ensureDataDirs();

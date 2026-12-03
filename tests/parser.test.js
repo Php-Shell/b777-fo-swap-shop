@@ -1,0 +1,198 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { parseLayout, parseDutyFromText } from "../src/pipeline/layout.js";
+import { parseDateText, extractContext, weekdayFor } from "../src/pipeline/dates.js";
+import { extractStaffIds, standaloneSixDigitValues } from "../src/pipeline/staffIds.js";
+import { classifyIntent, mentionsSingleDuty } from "../src/pipeline/intent.js";
+import { parseRouteInput } from "../src/validation.js";
+import { calendarResult, listResult, ocrResult, singleResult, token } from "./helpers.js";
+
+test("parses a light list and preserves duty code strings", () => {
+  const parsed = parseLayout(listResult());
+  assert.equal(parsed.layoutType, "list");
+  const duty = parsed.duties.find((item) => item.dutyCode === "045");
+  assert.ok(duty);
+  assert.equal(duty.dutyCode, "045");
+  assert.equal(duty.route, "FRA");
+  assert.equal(duty.startDate, "2026-12-17");
+  assert.equal(duty.category, "flight");
+});
+
+test("parses a dark list with the same semantic contract", () => {
+  const result = listResult();
+  result.variant = "inverted";
+  const parsed = parseLayout(result);
+  assert.equal(parsed.layoutType, "list");
+  assert.equal(parsed.duties.length, 4);
+});
+
+test("keeps GIG-EZE-GIG ordered including the final GIG", () => {
+  const parsed = parseLayout(listResult());
+  const duty = parsed.duties.find((item) => item.dutyCode === "112");
+  assert.ok(duty);
+  assert.equal(duty.route, "GIG–EZE–GIG");
+  assert.deepEqual(duty.routeCodes, ["GIG", "EZE", "GIG"]);
+});
+
+test("parses standalone 045 - FRA as a flight duty", () => {
+  const details = parseDutyFromText("045 - FRA");
+  assert.equal(details.dutyCode, "045");
+  assert.equal(details.route, "FRA");
+  assert.equal(details.category, "flight");
+});
+
+test("a photographed/deskewed screen uses the same parser path", () => {
+  const result = singleResult();
+  result.deskewed = true;
+  result.variant = "deskewed";
+  const parsed = parseLayout(result);
+  assert.equal(parsed.layoutType, "list");
+  const duty = parsed.duties[0];
+  assert.equal(duty.dutyCode, "045");
+  assert.equal(duty.route, "FRA");
+});
+
+test("training is an explicit category, not a flight", () => {
+  const parsed = parseLayout(listResult());
+  const duty = parsed.duties.find((item) => /TRAINING/.test(item.evidence.rawText));
+  assert.ok(duty);
+  assert.equal(duty.category, "training");
+  assert.equal(duty.uncertain, false);
+});
+
+test("an unlabeled coloured dot is unknown, never off", () => {
+  const result = ocrResult(
+    [token("FRI 18 DEC 2026", 50, 130, 250, 26)],
+    {
+      colorMarks: [
+        { box: { x: 420, y: 120, width: 34, height: 34 }, color: "#e45757" }
+      ]
+    }
+  );
+  const parsed = parseLayout(result);
+  assert.equal(parsed.layoutType, "list");
+  assert.equal(parsed.duties.length, 1);
+  assert.equal(parsed.duties[0].category, "unknown");
+  assert.notEqual(parsed.duties[0].category, "off");
+  assert.match(parsed.duties[0].evidence.rawText, /FRI 18 DEC 2026/);
+});
+
+test("headerless calendar crops keep partial evidence and no confirmed dates", () => {
+  const parsed = parseLayout(calendarResult({ includeHeader: false }));
+  assert.equal(parsed.layoutType, "calendar");
+  assert.ok(parsed.duties.length > 0);
+  assert.equal(parsed.duties.some((duty) => duty.startDate), false);
+  assert.equal(parsed.evidence.monthYearVisible, false);
+  assert.ok(parsed.warnings.some((warning) => /month\/year/i.test(warning)));
+});
+
+test("tiny full-month calendars still identify a calendar layout", () => {
+  const result = calendarResult({ includeHeader: true });
+  result.width = 760;
+  result.height = 650;
+  for (const token of result.tokens) {
+    token.confidence = Math.min(token.confidence, 0.32);
+  }
+  const parsed = parseLayout(result);
+  assert.equal(parsed.layoutType, "calendar");
+  const duty = parsed.duties.find((item) => item.dutyCode === "045");
+  assert.ok(duty);
+  assert.equal(duty.startDate, "2026-12-17");
+});
+
+test("calendar with month context maps day 1 and adjacent month cells", () => {
+  const parsed = parseLayout(calendarResult({ includeHeader: true }));
+  assert.equal(parsed.layoutType, "calendar");
+  assert.equal(parsed.duties.length, 2);
+  const duty = parsed.duties.find((item) => item.dutyCode === "045");
+  assert.ok(duty);
+  assert.equal(duty.startDate, "2026-12-17");
+  assert.equal(duty.route, "FRA");
+});
+
+test("wanted routes do not compete with the offered duty during caption selection", () => {
+  const duties = [
+    { dutyCode: "045", route: "FRA", routeCodes: ["FRA"], startDate: "2026-12-17" },
+    { dutyCode: "045", route: "MNL", routeCodes: ["MNL"], startDate: "2026-12-22" }
+  ];
+  const selected = mentionsSingleDuty("Offering 045 FRA on 17 Dec, looking for MNL.", duties);
+  assert.equal(selected.length, 1);
+  assert.equal(selected[0].route, "FRA");
+  const selected2 = mentionsSingleDuty("Want to swap my 045 FRA on 17 Dec, looking for MNL.", duties);
+  assert.equal(selected2.length, 1);
+  assert.equal(selected2[0].route, "FRA");
+});
+
+test("unrelated six-digit content is not roster evidence", () => {
+  const result = ocrResult([
+    token("CREW CAFE RECEIPT", 40, 30, 400, 32),
+    token("TOTAL 12.50", 40, 120, 260, 28),
+    token("ORDER 123456", 40, 210, 300, 32)
+  ]);
+  const parsed = parseLayout(result);
+  assert.equal(parsed.layoutType, "non_roster");
+  assert.equal(parsed.duties.length, 0);
+  const staff = extractStaffIds({ caption: "ORDER 123456", tokens: result.tokens });
+  assert.equal(staff.selected?.normalizedValue, "123456");
+});
+
+test("staff ID overlay is found anywhere in the original image", () => {
+  const result = singleResult();
+  const staff = extractStaffIds({ caption: "", tokens: result.tokens });
+  assert.equal(staff.status, "accepted");
+  assert.equal(staff.selected.normalizedValue, "004521");
+  assert.equal(staff.candidates[0].origin, "overlay");
+});
+
+test("staff IDs require exactly six contiguous standalone digits", () => {
+  assert.deepEqual(standaloneSixDigitValues("004521"), ["004521"]);
+  assert.deepEqual(standaloneSixDigitValues("A004521B"), []);
+  assert.deepEqual(standaloneSixDigitValues("1234567"), []);
+  assert.deepEqual(standaloneSixDigitValues("12345"), []);
+  assert.deepEqual(standaloneSixDigitValues("#004521"), ["004521"]);
+  const conflict = extractStaffIds({ caption: "004521 and 998877", tokens: [] });
+  assert.equal(conflict.status, "conflicting");
+  assert.equal(conflict.selected, null);
+});
+
+test("a missing year is inferred only from document context and the weekday is checked", () => {
+  const tokens = [token("DECEMBER 2026", 10, 10), token("THU 17 DEC", 10, 80)];
+  const context = extractContext(tokens);
+  const ranges = parseDateText("THU 17 DEC", context);
+  assert.equal(ranges.length, 1);
+  assert.equal(ranges[0].start.year, 2026);
+  assert.equal(ranges[0].start.yearInferred, true);
+  assert.equal(ranges[0].start.weekdayCheck, "match");
+  const noContext = parseDateText("17 DEC", {});
+  assert.equal(noContext[0].start.year, null);
+});
+
+test("date ranges are inclusive and distinct from offered routes", () => {
+  const ranges = parseDateText("17-19 Dec 2026", {});
+  assert.equal(ranges[0].start.day, 17);
+  assert.equal(ranges[0].end.day, 19);
+  assert.equal(weekdayFor({ year: 2026, month: 12, day: 17 }), "Thu");
+});
+
+test("Looking for FRA is wanted, not offered", () => {
+  const intent = classifyIntent("Looking for FRA next week", { dutyCount: 0, hasImage: false });
+  assert.equal(intent.intent, "wanted");
+});
+
+test("taken is a withdrawal only when it is an unambiguous statement", () => {
+  assert.equal(classifyIntent("Taken, no longer available.", {}).intent, "withdrawn");
+  assert.equal(classifyIntent("Not taken yet, still offering 045 FRA.", {}).intent, "offered");
+  assert.equal(classifyIntent("Is this taken?", {}).intent, "discussion");
+});
+
+test("whole-month or multi-duty captionless images are not offered for every trip", () => {
+  const intent = classifyIntent("", { dutyCount: 12, hasImage: true });
+  assert.equal(intent.intent, "unclear");
+  assert.equal(intent.evidence, "multi_duty_image_without_caption");
+});
+
+test("route validation preserves ordered repeats", () => {
+  const route = parseRouteInput("GIG - EZE - GIG");
+  assert.equal(route.route, "GIG–EZE–GIG");
+  assert.deepEqual(route.codes, ["GIG", "EZE", "GIG"]);
+});

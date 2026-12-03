@@ -1,0 +1,35 @@
+# Netlify hosts the static frontend only.
+# The Docker backend (Node + SQLite + PaddleOCR worker) must run on a separate
+# always-on HTTPS host. Set BACKEND_URL in Netlify site environment variables.
+[build]
+  publish = "public"
+  command = "echo 'Static frontend: no build required'"
+
+[build.environment]
+  NODE_VERSION = "20"
+  NPM_FLAGS = "--omit=optional --ignore-scripts --no-audit --no-fund"
+  PUPPETEER_SKIP_DOWNLOAD = "true"
+  PUPPETEER_SKIP_CHROMIUM_DOWNLOAD = "true"
+
+[[edge_functions]]
+  path = "/api/*"
+  function = "api-proxy"
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    Content-Security-Policy = "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+    X-Content-Type-Options = "nosniff"
+    X-Frame-Options = "DENY"
+    Referrer-Policy = "no-referrer"
+    Permissions-Policy = "camera=(), microphone=(), geolocation=()"
+
+[[headers]]
+  for = "/index.html"
+  [headers.values]
+    Cache-Control = "no-store"
+
+[[headers]]
+  for = "/api/*"
+  [headers.values]
+    Cache-Control = "no-store"

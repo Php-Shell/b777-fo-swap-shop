@@ -1,0 +1,1087 @@
+import fs from "node:fs";
+import path from "node:path";
+import crypto from "node:crypto";
+import express from "express";
+import multer from "multer";
+import QRCode from "qrcode";
+import { config } from "./config.js";
+import { getDb, nowIso } from "./db.js";
+import {
+  changePassword,
+  loadUser,
+  login,
+  loginRateLimit,
+  logout,
+  publicUser,
+  requireAdmin,
+  requireAuth,
+  requireCsrf
+} from "./auth.js";
+import { log } from "./logger.js";
+import { publishEvent, sseHandler } from "./sse.js";
+import { createSource, registerPersonalRoster, requeueSource } from "./ingest.js";
+import { deleteMediaFile, safeMediaPath, validateAndStoreImage } from "./media.js";
+import { maskStaffId } from "./pipeline/staffIds.js";
+import { evaluateOfferForUser } from "./pipeline/matching.js";
+import { replayDemoEvents } from "./adapters/demo.js";
+import { buildDutyEditFields, parseStaffIdInput } from "./validation.js";
+import { setDutyOverrides } from "./overrides.js";
+import { getWhatsAppAdminState, runWhatsAppCommand } from "./adapters/whatsapp/connector.js";
+
+const app = express();
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: {
+    fileSize: config.maxUploadBytes,
+    files: 1,
+    fields: 8,
+    fieldSize: 4096
+  }
+});
+
+app.disable("x-powered-by");
+app.set("trust proxy", false);
+app.use((req, res, next) => {
+  res.setHeader(
+    "Content-Security-Policy",
+    "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+  );
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Referrer-Policy", "no-referrer");
+  res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  if (config.nodeEnv === "production") {
+    res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+  }
+  if (req.path.startsWith("/api/")) res.setHeader("Cache-Control", "no-store");
+  next();
+});
+app.use(express.json({ limit: "256kb" }));
+app.use(loadUser);
+
+app.get("/api/health", (req, res) => {
+  try {
+    getDb().prepare("SELECT 1").get();
+    res.json({ ok: true, service: "b777-fo-swap-shop" });
+  } catch {
+    res.status(503).json({ ok: false });
+  }
+});
+
+app.post("/api/auth/login", loginRateLimit, login);
+app.use("/api", requireCsrf);
+
+app.get("/api/session", (req, res) => {
+  res.json({
+    ...sessionInfoResponse(req),
+    features: {
+      demoMode: config.demoMode,
+      autoPublish: config.autoPublish,
+      implicitSingleCropOffer: config.implicitSingleCropOffer,
+      whatsappEnabled: config.whatsappEnabled,
+      sourceRetentionDays: config.sourceRetentionDays
+    },
+    disclaimer:
+      "Matches are informational only. This tool never approves a swap and does not assess legality, rest, qualification, or airline approval."
+  });
+});
+
+function sessionInfoResponse(req) {
+  if (!req.user) return { user: null, csrfToken: null };
+  return { user: publicUser(req.user), csrfToken: req.session.csrfToken };
+}
+
+app.post("/api/auth/logout", requireAuth, logout);
+app.post("/api/auth/password", requireAuth, changePassword);
+
+app.get("/api/events", requireAuth, sseHandler);
+
+app.get("/api/market", requireAuth, (req, res) => {
+  const db = getDb();
+  db.prepare("UPDATE offers SET status = 'expired', updated_at = ? WHERE status = 'active' AND expires_at IS NOT NULL AND expires_at < ?").run(nowIso(), nowIso());
+  const rows = db
+    .prepare(
+      `SELECT o.id AS offer_id, o.sender_key, o.intent, o.status, o.attribution_status,
+              o.offered_dates_json, o.wanted_dates_json, o.wanted_routes_json,
+              o.wanted_text, o.conditions_text, o.confidence, o.created_at, o.updated_at,
+              d.id AS duty_id, d.category, d.duty_code, d.route, d.route_codes_json,
+              d.start_date, d.end_date, d.date_precision, d.year_inferred, d.times_json,
+              d.confidence AS duty_confidence, d.uncertain, d.evidence_json,
+              s.id AS staff_id, s.normalized_value AS staff_number
+       FROM offers o
+       LEFT JOIN duties d ON d.id = o.duty_id
+       LEFT JOIN staff_ids s ON s.id = o.staff_id_id
+       WHERE o.status = 'active' AND o.intent = 'offered'
+       ORDER BY o.updated_at DESC, o.id DESC LIMIT 200`
+    )
+    .all();
+  let offers = rows.map((row) => serializeMarketOffer(db, row, req.user.id));
+  const destination = String(req.query.destination || "").trim().toUpperCase();
+  const date = String(req.query.date || "").trim();
+  const matchFilter = String(req.query.match || "").trim();
+  if (destination) {
+    offers = offers.filter(
+      (offer) => offer.routeCodes.includes(destination) || offer.route?.includes(destination)
+    );
+  }
+  if (date) {
+    offers = offers.filter((offer) => offer.startDate && offer.endDate && date >= offer.startDate && date <= offer.endDate);
+  }
+  if (matchFilter) offers = offers.filter((offer) => offer.match?.verdict === matchFilter);
+  res.json({
+    offers,
+    total: offers.length,
+    disclaimer:
+      "Fits known dates and stated request means only what it says. No legality, rest, qualification, or airline approval is assessed."
+  });
+});
+
+function serializeMarketOffer(db, row, userId) {
+  const match = evaluateOfferForUser(db, row.offer_id, userId);
+  let wantedRoutes = [];
+  try {
+    wantedRoutes = JSON.parse(row.wanted_routes_json || "[]");
+  } catch {
+    wantedRoutes = [];
+  }
+  let routeCodes = [];
+  try {
+    routeCodes = JSON.parse(row.route_codes_json || "[]");
+  } catch {
+    routeCodes = [];
+  }
+  return {
+    offerId: row.offer_id,
+    dutyId: row.duty_id,
+    dutyCode: row.duty_code,
+    route: row.route,
+    routeCodes,
+    category: row.category,
+    startDate: row.start_date,
+    endDate: row.end_date,
+    datePrecision: row.date_precision,
+    yearInferred: Boolean(row.year_inferred),
+    times: safeJson(row.times_json, []),
+    wantedRoutes,
+    wantedDates: safeJson(row.wanted_dates_json, []),
+    wantedText: redactSixDigit(row.wanted_text),
+    conditionsText: redactSixDigit(row.conditions_text),
+    staffIdMasked: maskStaffId(row.staff_number),
+    attributionStatus: row.attribution_status,
+    freshness: row.updated_at || row.created_at,
+    confidence: row.confidence,
+    match,
+    matchDisclaimer:
+      "Informational only. Verify dates, duty codes, and approvals with the operator and your airline."
+  };
+}
+
+app.get("/api/offers/:id", requireAuth, (req, res) => {
+  const db = getDb();
+  const row = db
+    .prepare(
+      `SELECT o.id AS offer_id, o.sender_key, o.intent, o.status, o.attribution_status,
+              o.offered_dates_json, o.wanted_dates_json, o.wanted_routes_json,
+              o.wanted_text, o.conditions_text, o.confidence, o.created_at, o.updated_at,
+              d.id AS duty_id, d.category, d.duty_code, d.route, d.route_codes_json,
+              d.start_date, d.end_date, d.date_precision, d.year_inferred, d.times_json,
+              d.confidence AS duty_confidence, d.uncertain, d.evidence_json,
+              s.id AS staff_id, s.normalized_value AS staff_number
+       FROM offers o LEFT JOIN duties d ON d.id = o.duty_id
+       LEFT JOIN staff_ids s ON s.id = o.staff_id_id WHERE o.id = ?`
+    )
+    .get(Number(req.params.id));
+  if (!row || row.status !== "active") return res.status(404).json({ error: "offer_not_found" });
+  res.json({ offer: serializeMarketOffer(db, row, req.user.id) });
+});
+
+app.post("/api/uploads", requireAuth, upload.single("image"), async (req, res, next) => {
+  try {
+    const kind = req.body.kind === "personal" ? "personal" : "market";
+    if (kind === "market" && req.user.role !== "admin") {
+      return res.status(403).json({ error: "admin_required_for_market_upload" });
+    }
+    if (!req.file) return res.status(400).json({ error: "image_required" });
+    const caption = String(req.body.caption || "").slice(0, 1200);
+    if (caption.length > 1200) return res.status(400).json({ error: "caption_too_long" });
+    const media = await validateAndStoreImage(req.file.buffer);
+    const sourceKind = kind;
+    const ownerUserId = sourceKind === "personal" ? req.user.id : null;
+    const groupKey = sourceKind === "personal" ? `personal:${req.user.id}` : "manual";
+    const externalMessageId = `manual:${crypto.randomUUID()}`;
+    const created = createSource({
+      adapter: "manual",
+      groupKey,
+      groupName: sourceKind === "personal" ? "Private roster upload" : "Operator manual upload",
+      externalMessageId,
+      senderKey: sourceKind === "personal" ? `personal:${req.user.id}` : `manual-upload:${externalMessageId}`,
+      senderLabel: sourceKind === "personal" ? "Private roster" : "Operator upload",
+      occurredAt: nowIso(),
+      caption,
+      media,
+      sourceKind,
+      ownerUserId
+    });
+    if (sourceKind === "personal" && created.inserted) {
+      registerPersonalRoster(created.sourceId, req.user.id);
+    }
+    res.status(201).json({
+      sourceId: created.sourceId,
+      inserted: created.inserted,
+      status: "queued",
+      message: "Upload queued for local OCR."
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.get("/api/my-roster", requireAuth, (req, res) => {
+  const db = getDb();
+  const rosters = db
+    .prepare(
+      `SELECT pr.*, s.status AS source_status, s.media_status, s.created_at AS uploaded_at,
+              s.media_width, s.media_height
+       FROM personal_rosters pr JOIN sources s ON s.id = pr.source_id
+       WHERE pr.user_id = ? AND pr.status <> 'deleted'
+       ORDER BY pr.created_at DESC`
+    )
+    .all(req.user.id);
+  const result = rosters.map((roster) => {
+    const duties = db
+      .prepare(
+        `SELECT id, category, duty_code, route, route_codes_json, start_date, end_date,
+                date_precision, year_inferred, weekday, times_json, confidence, uncertain,
+                bbox_json, evidence_json, selected
+         FROM duties WHERE source_id = ? AND kind = 'roster_duty' AND removed = 0
+         ORDER BY COALESCE(start_date, '9999-12-31'), id`
+      )
+      .all(roster.source_id)
+      .map(serializeRosterDuty);
+    const parse = db
+      .prepare(
+        "SELECT layout_type, confidence, result_json FROM parses WHERE source_id = ? ORDER BY id DESC LIMIT 1"
+      )
+      .get(roster.source_id);
+    let warnings = [];
+    try {
+      warnings = parse ? JSON.parse(parse.result_json).warnings || [] : [];
+    } catch {
+      warnings = [];
+    }
+    return {
+      id: roster.id,
+      sourceId: roster.source_id,
+      status: roster.status,
+      sourceStatus: roster.source_status,
+      coverageStart: roster.coverage_start,
+      coverageEnd: roster.coverage_end,
+      coverageNotes: roster.coverage_notes,
+      uploadedAt: roster.uploaded_at,
+      layoutType: parse?.layout_type || null,
+      warnings,
+      imageUrl: roster.media_status === "available" ? `/api/sources/${roster.source_id}/image` : null,
+      duties
+    };
+  });
+  const selected = result.flatMap((roster) => roster.duties.filter((duty) => duty.selected));
+  res.json({
+    rosters: result,
+    selectedOutgoingCount: selected.length,
+    note: "Unknown or unpictured days are not treated as free days."
+  });
+});
+
+app.put("/api/my-roster/duties/:id", requireAuth, (req, res, next) => {
+  try {
+    const db = getDb();
+    const duty = db.prepare("SELECT * FROM duties WHERE id = ? AND kind = 'roster_duty'").get(Number(req.params.id));
+    if (!duty) return res.status(404).json({ error: "duty_not_found" });
+    if (duty.owner_user_id !== req.user.id) return res.status(403).json({ error: "owner_required" });
+    const fields = buildDutyEditFields(req.body || {});
+    if (!Object.keys(fields).length) return res.status(400).json({ error: "no_editable_fields" });
+    setDutyOverrides(duty.id, fields, req.user.id);
+    publishEvent("roster_duty_corrected", "duty", duty.id, {});
+    res.json({ ok: true });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/my-roster/duties/:id/select", requireAuth, (req, res) => {
+  const db = getDb();
+  const duty = db.prepare("SELECT * FROM duties WHERE id = ? AND kind = 'roster_duty'").get(Number(req.params.id));
+  if (!duty) return res.status(404).json({ error: "duty_not_found" });
+  if (duty.owner_user_id !== req.user.id) return res.status(403).json({ error: "owner_required" });
+  const selected = Boolean(req.body?.selected);
+  db.prepare("UPDATE duties SET selected = ?, updated_at = ? WHERE id = ?").run(
+    selected ? 1 : 0,
+    nowIso(),
+    duty.id
+  );
+  publishEvent("roster_selection_changed", "duty", duty.id, { selected });
+  res.json({ ok: true, selected });
+});
+
+app.delete("/api/my-roster/:sourceId", requireAuth, (req, res) => {
+  const db = getDb();
+  const source = db.prepare("SELECT * FROM sources WHERE id = ?").get(Number(req.params.sourceId));
+  if (!source) return res.status(404).json({ error: "source_not_found" });
+  if (source.owner_user_id !== req.user.id) return res.status(403).json({ error: "owner_required" });
+  deleteSourceAndMedia(db, source);
+  publishEvent("personal_roster_deleted", "source", source.id, {});
+  res.json({ ok: true });
+});
+
+app.get("/api/sources/:id/image", requireAuth, (req, res) => {
+  const db = getDb();
+  const source = db.prepare("SELECT * FROM sources WHERE id = ?").get(Number(req.params.id));
+  if (!source) return res.status(404).json({ error: "source_not_found" });
+  const allowed =
+    source.owner_user_id === req.user.id ||
+    (source.source_kind === "market" && req.user.role === "admin");
+  if (!allowed) return res.status(403).json({ error: "forbidden" });
+  if (source.media_status === "deleted") return res.status(410).json({ error: "media_deleted" });
+  const preview = safeMediaPath(source.media_preview_path);
+  const original = safeMediaPath(source.media_path);
+  const chosen =
+    preview && fs.existsSync(preview)
+      ? preview
+      : original && fs.existsSync(original)
+        ? original
+        : null;
+  if (!chosen) return res.status(404).json({ error: "media_unavailable" });
+  res.setHeader("Cache-Control", "private, max-age=60");
+  res.sendFile(chosen);
+});
+
+app.get("/api/admin/review", requireAdmin, (req, res) => {
+  const db = getDb();
+  const offers = db
+    .prepare(
+      `SELECT o.*, d.id AS duty_row_id, d.category, d.duty_code, d.route,
+              d.start_date, d.end_date, d.date_precision, d.year_inferred, d.times_json,
+              d.confidence AS duty_confidence, d.uncertain, d.evidence_json, d.bbox_json,
+              s.id AS staff_row_id, s.normalized_value AS staff_number, s.status AS staff_status
+       FROM offers o LEFT JOIN duties d ON d.id = o.duty_id
+       LEFT JOIN staff_ids s ON s.id = o.staff_id_id
+       WHERE o.status IN ('pending', 'needs_review') AND o.intent = 'offered'
+       ORDER BY o.created_at DESC LIMIT 100`
+    )
+    .all();
+  const items = offers.map((offer) => reviewOffer(db, offer));
+  const sources = db
+    .prepare(
+      `SELECT s.* FROM sources s
+       WHERE s.source_kind = 'market' AND s.status IN ('needs_review', 'error')
+         AND NOT EXISTS (
+           SELECT 1 FROM offers o
+           WHERE o.source_id = s.id AND o.status IN ('pending', 'needs_review') AND o.intent = 'offered'
+         )
+       ORDER BY s.created_at DESC LIMIT 60`
+    )
+    .all()
+    .map((source) => reviewSource(db, source));
+  res.json({ offers: items, sources });
+});
+
+function reviewOffer(db, offer) {
+  const source = db.prepare("SELECT * FROM sources WHERE id = ?").get(offer.source_id);
+  const parse = db
+    .prepare("SELECT * FROM parses WHERE source_id = ? ORDER BY id DESC LIMIT 1")
+    .get(offer.source_id);
+  let warnings = [];
+  let layout = parse?.layout_type || "unknown";
+  try {
+    warnings = parse ? JSON.parse(parse.result_json).warnings || [] : [];
+  } catch {
+    warnings = [];
+  }
+  const duties = db
+    .prepare(
+      `SELECT id, category, duty_code, route, start_date, end_date, date_precision,
+              year_inferred, times_json, confidence, uncertain, evidence_json, bbox_json, selected
+       FROM duties WHERE source_id = ? AND kind = 'offer_duty' ORDER BY id`
+    )
+    .all(offer.source_id)
+    .map((duty) => ({
+      id: duty.id,
+      category: duty.category,
+      dutyCode: duty.duty_code,
+      route: duty.route,
+      startDate: duty.start_date,
+      endDate: duty.end_date,
+      datePrecision: duty.date_precision,
+      yearInferred: Boolean(duty.year_inferred),
+      times: safeJson(duty.times_json, []),
+      confidence: duty.confidence,
+      uncertain: Boolean(duty.uncertain),
+      evidence: safeJson(duty.evidence_json, {}),
+      selected: Boolean(duty.selected)
+    }));
+  const staffCandidates = db
+    .prepare(
+      "SELECT id, raw_value, normalized_value, confidence, origin, status FROM staff_ids WHERE source_id = ?"
+    )
+    .all(offer.source_id)
+    .map((row) => ({ ...row, raw_value: row.raw_value }));
+  return {
+    offerId: offer.id,
+    status: offer.status,
+    intent: offer.intent,
+    confidence: offer.confidence,
+    senderKey: offer.sender_key,
+    senderLabel: source?.sender_label || null,
+    attributionStatus: offer.attribution_status,
+    attributionEvidence: safeJson(offer.attribution_evidence_json, {}),
+    wantedText: offer.wanted_text,
+    wantedRoutes: safeJson(offer.wanted_routes_json, []),
+    wantedDates: safeJson(offer.wanted_dates_json, []),
+    conditionsText: offer.conditions_text,
+    blockedReason: offer.auto_publish_blocked_reason,
+    revisionOfOfferId: offer.revision_of_offer_id,
+    duty: {
+      id: offer.duty_row_id,
+      category: offer.category,
+      dutyCode: offer.duty_code,
+      route: offer.route,
+      startDate: offer.start_date,
+      endDate: offer.end_date,
+      datePrecision: offer.date_precision,
+      yearInferred: Boolean(offer.year_inferred),
+      times: safeJson(offer.times_json, []),
+      confidence: offer.duty_confidence,
+      uncertain: Boolean(offer.uncertain),
+      evidence: safeJson(offer.evidence_json, {}),
+      bbox: safeJson(offer.bbox_json, null)
+    },
+    staff:
+      offer.staff_row_id
+        ? {
+            id: offer.staff_row_id,
+            value: offer.staff_number,
+            status: offer.staff_status
+          }
+        : null,
+    staffCandidates,
+    source: {
+      id: source?.id,
+      adapter: source?.adapter,
+      caption: source?.caption,
+      occurredAt: source?.occurred_at,
+      status: source?.status,
+      mediaStatus: source?.media_status,
+      mediaWidth: source?.media_width,
+      mediaHeight: source?.media_height,
+      layout,
+      warnings,
+      imageUrl:
+        source?.media_status === "available" ? `/api/sources/${source.id}/image` : null
+    },
+    duties
+  };
+}
+
+function reviewSource(db, source) {
+  const parse = db
+    .prepare("SELECT * FROM parses WHERE source_id = ? ORDER BY id DESC LIMIT 1")
+    .get(source.id);
+  let result = {};
+  try {
+    result = parse ? JSON.parse(parse.result_json) : {};
+  } catch {
+    result = {};
+  }
+  const duties = db
+    .prepare(
+      `SELECT id, category, duty_code, route, start_date, end_date, date_precision,
+              times_json, confidence, uncertain, evidence_json, bbox_json
+       FROM duties WHERE source_id = ? AND kind = 'offer_duty' ORDER BY id`
+    )
+    .all(source.id)
+    .map((duty) => ({
+      id: duty.id,
+      category: duty.category,
+      dutyCode: duty.duty_code,
+      route: duty.route,
+      startDate: duty.start_date,
+      endDate: duty.end_date,
+      datePrecision: duty.date_precision,
+      times: safeJson(duty.times_json, []),
+      confidence: duty.confidence,
+      uncertain: Boolean(duty.uncertain),
+      evidence: safeJson(duty.evidence_json, {}),
+      bbox: safeJson(duty.bbox_json, null)
+    }));
+  return {
+    sourceId: source.id,
+    adapter: source.adapter,
+    caption: source.caption,
+    occurredAt: source.occurred_at,
+    status: source.status,
+    layout: parse?.layout_type || "unknown",
+    warnings: result.warnings || [],
+    mediaWidth: source.media_width,
+    mediaHeight: source.media_height,
+    imageUrl: source.media_status === "available" ? `/api/sources/${source.id}/image` : null,
+    duties
+  };
+}
+
+app.put("/api/admin/duties/:id", requireAdmin, (req, res, next) => {
+  try {
+    const db = getDb();
+    const duty = db.prepare("SELECT * FROM duties WHERE id = ?").get(Number(req.params.id));
+    if (!duty) return res.status(404).json({ error: "duty_not_found" });
+    if (duty.kind !== "offer_duty") return res.status(403).json({ error: "personal_roster_owner_only" });
+    const fields = buildDutyEditFields(req.body || {});
+    if (!Object.keys(fields).length) return res.status(400).json({ error: "no_editable_fields" });
+    setDutyOverrides(duty.id, fields, req.user.id);
+    publishEvent("duty_corrected", "duty", duty.id, {});
+    res.json({ ok: true });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/admin/offers/:id/approve", requireAdmin, (req, res) => {
+  const db = getDb();
+  const offer = db
+    .prepare(
+      `SELECT o.*, d.start_date, d.end_date, d.year_inferred, d.category,
+              d.duty_code, d.route
+       FROM offers o LEFT JOIN duties d ON d.id = o.duty_id WHERE o.id = ?`
+    )
+    .get(Number(req.params.id));
+  if (!offer) return res.status(404).json({ error: "offer_not_found" });
+  if (!["pending", "needs_review"].includes(offer.status)) {
+    return res.status(409).json({ error: "offer_not_awaiting_review" });
+  }
+  if (!offer.start_date || !offer.end_date) {
+    return res.status(409).json({ error: "confirmed_date_range_required" });
+  }
+  if (offer.year_inferred) {
+    return res.status(409).json({ error: "confirm_year_before_publishing" });
+  }
+  if (offer.category === "unknown") {
+    return res.status(409).json({ error: "unknown_duty_requires_correction" });
+  }
+  if (offer.category === "flight" && !offer.duty_code && !offer.route) {
+    return res.status(409).json({ error: "duty_details_required" });
+  }
+  const staffConflict = db
+    .prepare("SELECT 1 FROM staff_ids WHERE source_id = ? AND status = 'conflicting' LIMIT 1")
+    .get(offer.source_id);
+  if (staffConflict) return res.status(409).json({ error: "resolve_staff_id_conflict_first" });
+  const timestamp = nowIso();
+  db.transaction(() => {
+    db.prepare(
+      "UPDATE offers SET status = 'active', reviewed_by = ?, reviewed_at = ?, updated_at = ?, auto_publish_blocked_reason = NULL WHERE id = ?"
+    ).run(req.user.id, timestamp, timestamp, offer.id);
+    db.prepare(
+      "INSERT INTO review_actions (actor_user_id, action, entity_type, entity_id, note, created_at) VALUES (?, 'approve', 'offer', ?, NULL, ?)"
+    ).run(req.user.id, offer.id, timestamp);
+    db.prepare(
+      "INSERT INTO audit_log (actor_user_id, action, entity_type, entity_id, meta_json, created_at) VALUES (?, 'offer_approved', 'offer', ?, '{}', ?)"
+    ).run(req.user.id, offer.id, timestamp);
+    refreshSourceReviewStatus(db, offer.source_id);
+  })();
+  publishEvent("offer_approved", "offer", offer.id, {});
+  res.json({ ok: true, status: "active" });
+});
+
+app.post("/api/admin/offers/:id/reject", requireAdmin, (req, res) => {
+  setOfferTerminal(req, res, "rejected", "reject");
+});
+app.post("/api/admin/offers/:id/withdraw", requireAdmin, (req, res) => {
+  setOfferTerminal(req, res, "withdrawn", "withdraw");
+});
+
+function setOfferTerminal(req, res, status, action) {
+  const db = getDb();
+  const offer = db.prepare("SELECT * FROM offers WHERE id = ?").get(Number(req.params.id));
+  if (!offer) return res.status(404).json({ error: "offer_not_found" });
+  const timestamp = nowIso();
+  db.transaction(() => {
+    db.prepare("UPDATE offers SET status = ?, withdrawn_at = ?, updated_at = ? WHERE id = ?").run(
+      status,
+      status === "withdrawn" ? timestamp : null,
+      timestamp,
+      offer.id
+    );
+    db.prepare(
+      "INSERT INTO review_actions (actor_user_id, action, entity_type, entity_id, note, created_at) VALUES (?, ?, 'offer', ?, NULL, ?)"
+    ).run(req.user.id, action, offer.id, timestamp);
+    refreshSourceReviewStatus(db, offer.source_id);
+  })();
+  publishEvent(`offer_${status}`, "offer", offer.id, {});
+  res.json({ ok: true, status });
+}
+
+app.post("/api/admin/offers/:id/staff-id", requireAdmin, (req, res, next) => {
+  try {
+    const db = getDb();
+    const offer = db.prepare("SELECT * FROM offers WHERE id = ?").get(Number(req.params.id));
+    if (!offer) return res.status(404).json({ error: "offer_not_found" });
+    const value = parseStaffIdInput(req.body?.value);
+    const timestamp = nowIso();
+    db.transaction(() => {
+      db.prepare(
+        "UPDATE staff_ids SET status = 'rejected' WHERE source_id = ? AND status IN ('candidate', 'conflicting', 'accepted')"
+      ).run(offer.source_id);
+      if (value) {
+        const result = db
+          .prepare(
+            `INSERT INTO staff_ids
+              (source_id, offer_id, raw_value, normalized_value, confidence, bbox_json, origin, status, created_at)
+             VALUES (?, ?, ?, ?, 1.0, NULL, 'caption', 'accepted', ?)`
+          )
+          .run(offer.source_id, offer.id, value, value, timestamp);
+        db.prepare("UPDATE offers SET staff_id_id = ?, attribution_status = 'confirmed', updated_at = ? WHERE id = ?").run(
+          Number(result.lastInsertRowid),
+          timestamp,
+          offer.id
+        );
+      } else {
+        db.prepare("UPDATE offers SET staff_id_id = NULL, updated_at = ? WHERE id = ?").run(timestamp, offer.id);
+      }
+      db.prepare(
+        "INSERT INTO review_actions (actor_user_id, action, entity_type, entity_id, note, created_at) VALUES (?, 'staff_id_correction', 'offer', ?, NULL, ?)"
+      ).run(req.user.id, offer.id, timestamp);
+    })();
+    publishEvent("offer_staff_id_corrected", "offer", offer.id, {});
+    res.json({ ok: true });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/admin/offers/:id/merge", requireAdmin, (req, res) => {
+  const db = getDb();
+  const offer = db.prepare("SELECT * FROM offers WHERE id = ?").get(Number(req.params.id));
+  const target = db.prepare("SELECT * FROM offers WHERE id = ?").get(Number(req.body?.targetOfferId));
+  if (!offer || !target) return res.status(404).json({ error: "offer_not_found" });
+  if (offer.id === target.id) return res.status(400).json({ error: "cannot_merge_into_self" });
+  if (offer.sender_key !== target.sender_key) {
+    return res.status(409).json({ error: "different_senders_cannot_be_merged" });
+  }
+  const timestamp = nowIso();
+  db.transaction(() => {
+    db.prepare("UPDATE offers SET status = 'merged', merged_into_offer_id = ?, updated_at = ? WHERE id = ?").run(
+      target.id,
+      timestamp,
+      offer.id
+    );
+    const sources = db.prepare("SELECT source_id FROM offer_sources WHERE offer_id = ?").all(offer.id);
+    for (const row of sources) {
+      db.prepare(
+        `INSERT INTO offer_sources (offer_id, source_id, relation, created_at)
+         VALUES (?, ?, 'merge', ?) ON CONFLICT DO NOTHING`
+      ).run(target.id, row.source_id, timestamp);
+    }
+    db.prepare(
+      "INSERT INTO review_actions (actor_user_id, action, entity_type, entity_id, note, created_at) VALUES (?, 'merge', 'offer', ?, ?, ?)"
+    ).run(req.user.id, offer.id, JSON.stringify({ targetOfferId: target.id }), timestamp);
+  })();
+  publishEvent("offer_merged", "offer", target.id, { mergedOfferId: offer.id });
+  res.json({ ok: true });
+});
+
+app.post("/api/admin/sources/:id/split", requireAdmin, (req, res) => {
+  const db = getDb();
+  const source = db.prepare("SELECT * FROM sources WHERE id = ?").get(Number(req.params.id));
+  if (!source) return res.status(404).json({ error: "source_not_found" });
+  if (source.source_kind !== "market") return res.status(403).json({ error: "personal_roster_owner_only" });
+  const parse = db
+    .prepare("SELECT * FROM parses WHERE source_id = ? ORDER BY id DESC LIMIT 1")
+    .get(source.id);
+  if (!parse) return res.status(409).json({ error: "no_parse_available" });
+  const duties = db
+    .prepare("SELECT * FROM duties WHERE source_id = ? AND kind = 'offer_duty' ORDER BY id")
+    .all(source.id);
+  if (!duties.length) return res.status(409).json({ error: "no_duties_to_split" });
+  const groupId = crypto.randomUUID();
+  const timestamp = nowIso();
+  db.transaction(() => {
+    db.prepare("INSERT INTO offer_groups (id, source_id, intent, created_at) VALUES (?, ?, 'offered', ?)").run(
+      groupId,
+      source.id,
+      timestamp
+    );
+    for (const duty of duties) {
+      const existing = db
+        .prepare("SELECT id FROM offers WHERE duty_id = ? AND status IN ('pending', 'needs_review')")
+        .get(duty.id);
+      if (existing) continue;
+      const offerId = Number(
+        db
+          .prepare(
+            `INSERT INTO offers
+              (source_id, parse_id, duty_id, offer_group_id, sender_key, sender_label,
+               intent, status, attribution_status, attribution_evidence_json,
+               offered_dates_json, confidence, auto_publish_blocked_reason, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, 'offered', 'needs_review', 'provisional', '{}', ?, ?, 'split_requires_selection', ?, ?)`
+          )
+          .run(
+            source.id,
+            parse.id,
+            duty.id,
+            groupId,
+            source.sender_key,
+            source.sender_label,
+            JSON.stringify([
+              {
+                start: duty.start_date,
+                end: duty.end_date,
+                precision: duty.date_precision,
+                yearInferred: Boolean(duty.year_inferred)
+              }
+            ]),
+            duty.confidence,
+            timestamp,
+            timestamp
+          ).lastInsertRowid
+      );
+      db.prepare("UPDATE duties SET offer_id = ? WHERE id = ?").run(offerId, duty.id);
+      db.prepare(
+        "INSERT INTO offer_sources (offer_id, source_id, relation, created_at) VALUES (?, ?, 'original', ?)"
+      ).run(offerId, source.id, timestamp);
+    }
+    db.prepare("UPDATE sources SET status = 'needs_review', updated_at = ? WHERE id = ?").run(timestamp, source.id);
+  })();
+  publishEvent("source_split", "source", source.id, {});
+  res.json({ ok: true });
+});
+
+app.post("/api/admin/sources/:id/promote", requireAdmin, (req, res) => {
+  const db = getDb();
+  const source = db.prepare("SELECT * FROM sources WHERE id = ?").get(Number(req.params.id));
+  const duty = db
+    .prepare("SELECT * FROM duties WHERE id = ? AND source_id = ? AND kind = 'offer_duty'")
+    .get(Number(req.body?.dutyId), Number(req.params.id));
+  if (!source || !duty) return res.status(404).json({ error: "source_or_duty_not_found" });
+  if (source.source_kind !== "market") return res.status(403).json({ error: "personal_roster_owner_only" });
+  const existingOffer = db
+    .prepare("SELECT 1 FROM offers WHERE duty_id = ? AND status IN ('pending', 'needs_review', 'active') LIMIT 1")
+    .get(duty.id);
+  if (existingOffer) return res.status(409).json({ error: "duty_already_has_offer" });
+  const parse = db
+    .prepare("SELECT * FROM parses WHERE source_id = ? ORDER BY id DESC LIMIT 1")
+    .get(source.id);
+  const timestamp = nowIso();
+  const groupId = crypto.randomUUID();
+  db.prepare("INSERT INTO offer_groups (id, source_id, intent, created_at) VALUES (?, ?, 'offered', ?)").run(
+    groupId,
+    source.id,
+    timestamp
+  );
+  const offerId = Number(
+    db
+      .prepare(
+        `INSERT INTO offers
+          (source_id, parse_id, duty_id, offer_group_id, sender_key, sender_label,
+           intent, status, attribution_status, attribution_evidence_json,
+           offered_dates_json, confidence, auto_publish_blocked_reason, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, 'offered', 'needs_review', 'provisional', '{}', ?, ?, 'manual_promotion_requires_approval', ?, ?)`
+      )
+      .run(
+        source.id,
+        parse?.id || null,
+        duty.id,
+        groupId,
+        source.sender_key,
+        source.sender_label,
+        JSON.stringify([
+          {
+            start: duty.start_date,
+            end: duty.end_date,
+            precision: duty.date_precision,
+            yearInferred: Boolean(duty.year_inferred)
+          }
+        ]),
+        duty.confidence,
+        timestamp,
+        timestamp
+      ).lastInsertRowid
+  );
+  db.prepare("UPDATE duties SET offer_id = ? WHERE id = ?").run(offerId, duty.id);
+  db.prepare("INSERT INTO offer_sources (offer_id, source_id, relation, created_at) VALUES (?, ?, 'original', ?)").run(
+    offerId,
+    source.id,
+    timestamp
+  );
+  publishEvent("offer_promoted", "offer", offerId, { sourceId: source.id });
+  res.json({ ok: true, offerId });
+});
+
+app.post("/api/admin/sources/:id/requeue", requireAdmin, (req, res) => {
+  const db = getDb();
+  const source = db.prepare("SELECT * FROM sources WHERE id = ?").get(Number(req.params.id));
+  if (!source) return res.status(404).json({ error: "source_not_found" });
+  if (source.source_kind !== "market") return res.status(403).json({ error: "personal_roster_owner_only" });
+  if (source.status !== "error") {
+    return res.status(409).json({ error: "source_not_retryable" });
+  }
+  const existingOffers = db
+    .prepare("SELECT COUNT(*) AS n FROM offers WHERE source_id = ?")
+    .get(source.id).n;
+  if (existingOffers) return res.status(409).json({ error: "source_already_has_offers" });
+  requeueSource(source.id);
+  res.json({ ok: true });
+});
+
+app.delete("/api/admin/sources/:id", requireAdmin, (req, res) => {
+  const db = getDb();
+  const source = db.prepare("SELECT * FROM sources WHERE id = ?").get(Number(req.params.id));
+  if (!source) return res.status(404).json({ error: "source_not_found" });
+  if (source.source_kind !== "market") return res.status(403).json({ error: "personal_roster_owner_only" });
+  deleteSourceAndMedia(db, source);
+  publishEvent("source_deleted", "source", source.id, {});
+  res.json({ ok: true });
+});
+
+app.get("/api/admin/connection", requireAdmin, async (req, res, next) => {
+  try {
+    const state = await getWhatsAppAdminState();
+    res.json(state);
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/admin/demo/replay", requireAdmin, async (req, res, next) => {
+  try {
+    const results = await replayDemoEvents(req.user.id);
+    publishEvent("demo_replayed", "system", null, {
+      inserted: results.filter((row) => row.inserted).length,
+      events: results.length
+    });
+    res.json({ ok: true, results });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/admin/whatsapp/ack", requireAdmin, (req, res) => {
+  if (!config.whatsappEnabled) return res.status(409).json({ error: "whatsapp_connector_disabled" });
+  const authorization = Boolean(req.body?.authorization);
+  const memberNotice = Boolean(req.body?.memberNotice);
+  if (!authorization || !memberNotice) {
+    return res.status(400).json({ error: "authorization_and_member_notice_required" });
+  }
+  const db = getDb();
+  db.prepare(
+    `UPDATE wa_state SET authorization_ack = 1, notice_ack = 1, updated_at = ? WHERE id = 1`
+  ).run(nowIso());
+  publishEvent("whatsapp_acknowledged", "system", null, {});
+  res.json({ ok: true });
+});
+
+app.post("/api/admin/whatsapp/command", requireAdmin, async (req, res, next) => {
+  try {
+    if (!config.whatsappEnabled) return res.status(409).json({ error: "whatsapp_connector_disabled" });
+    const command = String(req.body?.command || "");
+    if (!["start", "stop", "restart", "catchup"].includes(command)) {
+      return res.status(400).json({ error: "invalid_command" });
+    }
+    const result = await runWhatsAppCommand(command);
+    res.json(result);
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.get("/api/admin/whatsapp/qr", requireAdmin, async (req, res, next) => {
+  try {
+    if (!config.whatsappEnabled) return res.status(409).json({ error: "whatsapp_connector_disabled" });
+    const file = path.join(config.dataDir, "whatsapp-qr.txt");
+    if (!fs.existsSync(file)) return res.status(404).json({ error: "no_qr_available" });
+    const stats = fs.statSync(file);
+    if (Date.now() - stats.mtimeMs > 60_000) return res.status(410).json({ error: "qr_expired" });
+    const text = fs.readFileSync(file, "utf8");
+    const dataUrl = await QRCode.toDataURL(text, {
+      errorCorrectionLevel: "M",
+      margin: 2,
+      width: 320
+    });
+    res.json({ dataUrl, expiresInSeconds: 60 });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/admin/whatsapp/group", requireAdmin, (req, res) => {
+  if (!config.whatsappEnabled) return res.status(409).json({ error: "whatsapp_connector_disabled" });
+  const groupId = String(req.body?.groupId || "");
+  if (!groupId) return res.status(400).json({ error: "group_id_required" });
+  const db = getDb();
+  const group = db.prepare("SELECT * FROM wa_groups WHERE wa_group_id = ?").get(groupId);
+  if (!group) return res.status(404).json({ error: "group_not_in_eligible_matches" });
+  db.transaction(() => {
+    db.prepare("UPDATE wa_groups SET authorized = 0").run();
+    db.prepare("UPDATE wa_groups SET authorized = 1, confirmed_at = ? WHERE wa_group_id = ?").run(
+      nowIso(),
+      groupId
+    );
+    db.prepare(
+      "UPDATE wa_state SET selected_group_id = ?, selected_group_name = ?, updated_at = ? WHERE id = 1"
+    ).run(group.wa_group_id, group.display_name, nowIso());
+  })();
+  const timestamp = nowIso();
+  getDb().prepare(
+    "INSERT INTO wa_commands (command, state, created_at, updated_at) VALUES ('catchup', 'pending', ?, ?)"
+  ).run(timestamp, timestamp);
+  publishEvent("whatsapp_group_confirmed", "system", null, { groupId });
+  res.json({ ok: true });
+});
+
+function refreshSourceReviewStatus(db, sourceId) {
+  const remaining = db
+    .prepare("SELECT COUNT(*) AS n FROM offers WHERE source_id = ? AND status = 'needs_review'")
+    .get(sourceId).n;
+  if (!remaining) {
+    const source = db.prepare("SELECT status FROM sources WHERE id = ?").get(sourceId);
+    if (source && source.status === "needs_review") {
+      db.prepare("UPDATE sources SET status = 'parsed', updated_at = ? WHERE id = ?").run(nowIso(), sourceId);
+    }
+  }
+}
+
+function deleteSourceAndMedia(db, source) {
+  db.transaction(() => {
+    db.prepare("DELETE FROM sources WHERE id = ?").run(source.id);
+  })();
+  deleteMediaIfUnreferenced(db, source.media_path);
+  deleteMediaIfUnreferenced(db, source.media_preview_path);
+  db.prepare(
+    "INSERT INTO app_events (event_type, entity_type, entity_id, payload_json, created_at) VALUES ('source_removed', 'source', ?, '{}', ?)"
+  ).run(source.id, nowIso());
+}
+
+function deleteMediaIfUnreferenced(db, storedPath) {
+  if (!storedPath) return;
+  const count = db
+    .prepare(
+      "SELECT COUNT(*) AS n FROM sources WHERE media_path = ? OR media_preview_path = ?"
+    )
+    .get(storedPath, storedPath).n;
+  if (count === 0) deleteMediaFile(storedPath);
+}
+
+function serializeRosterDuty(duty) {
+  return {
+    id: duty.id,
+    category: duty.category,
+    dutyCode: duty.duty_code,
+    route: duty.route,
+    routeCodes: safeJson(duty.route_codes_json, []),
+    startDate: duty.start_date,
+    endDate: duty.end_date,
+    datePrecision: duty.date_precision,
+    yearInferred: Boolean(duty.year_inferred),
+    weekday: duty.weekday,
+    times: safeJson(duty.times_json, []),
+    confidence: duty.confidence,
+    uncertain: Boolean(duty.uncertain),
+    bbox: safeJson(duty.bbox_json, null),
+    evidence: safeJson(duty.evidence_json, {}),
+    selected: Boolean(duty.selected)
+  };
+}
+
+function safeJson(value, fallback) {
+  if (value === null || value === undefined) return fallback;
+  if (typeof value === "object") return value;
+  try {
+    return JSON.parse(value);
+  } catch {
+    return fallback;
+  }
+}
+
+function redactSixDigit(value) {
+  if (!value) return value;
+  return String(value).replace(/(?<![\p{L}\p{N}_])(\d{6,})(?![\p{L}\p{N}_])/gu, (match) => maskStaffId(match));
+}
+
+const publicDir = path.join(config.rootDir, "public");
+app.use(
+  express.static(publicDir, {
+    index: false,
+    etag: false,
+    lastModified: false,
+    maxAge: 0
+  })
+);
+app.get("/", (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  res.sendFile(path.join(publicDir, "index.html"));
+});
+app.get("/index.html", (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  res.sendFile(path.join(publicDir, "index.html"));
+});
+app.use("/api", (req, res) => res.status(404).json({ error: "not_found" }));
+
+app.use((error, req, res, next) => {
+  if (res.headersSent) return next(error);
+  if (error instanceof multer.MulterError) {
+    const status = error.code === "LIMIT_FILE_SIZE" ? 413 : 400;
+    return res.status(status).json({ error: error.code === "LIMIT_FILE_SIZE" ? "file_too_large" : "upload_error" });
+  }
+  const code = error.code || error.name || "server_error";
+  const known = new Set([
+    "empty_file",
+    "file_too_large",
+    "invalid_file_signature",
+    "invalid_image",
+    "unsupported_image_format",
+    "invalid_image_dimensions",
+    "image_pixel_limit",
+    "invalid_route",
+    "invalid_duty_code",
+    "duty_code_must_be_a_string",
+    "invalid_start_date",
+    "invalid_end_date",
+    "date_range_reversed",
+    "invalid_category",
+    "invalid_times",
+    "caption_too_long",
+    "staff_id_must_be_exactly_six_digits",
+    "invalid_credentials",
+    "password_too_short",
+    "invalid_current_password",
+    "authorization_required",
+    "connector_disabled",
+    "duty_already_has_offer",
+    "personal_roster_owner_only",
+    "unknown_duty_requires_correction",
+    "duty_details_required",
+    "source_not_retryable",
+    "source_already_has_offers"
+  ]);
+  log.error("api_error", { code, method: req.method, path: req.path });
+  if (known.has(code)) {
+    const statusMap = {
+      file_too_large: 413,
+      authorization_required: 409,
+      connector_disabled: 409,
+      duty_already_has_offer: 409,
+      personal_roster_owner_only: 403,
+      unknown_duty_requires_correction: 409,
+      duty_details_required: 409,
+      source_not_retryable: 409,
+      source_already_has_offers: 409
+    };
+    return res.status(statusMap[code] || 400).json({ error: code });
+  }
+  return res.status(500).json({ error: "server_error" });
+});
+
+const server = app.listen(config.port, () => {
+  log.info("server_started", { port: config.port, demoMode: config.demoMode, autoPublish: config.autoPublish });
+});
+process.on("SIGTERM", () => server.close(() => process.exit(0)));
+process.on("SIGINT", () => server.close(() => process.exit(0)));
+
+export { app };

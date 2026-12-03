@@ -1,0 +1,545 @@
+import fs from "node:fs";
+import path from "node:path";
+import crypto from "node:crypto";
+import { config } from "../../config.js";
+import { getDb, nowIso } from "../../db.js";
+import { log } from "../../logger.js";
+import { publishEvent } from "../../sse.js";
+import { createSource } from "../../ingest.js";
+import { validateAndStoreImage } from "../../media.js";
+import { withdrawOffers } from "../../pipeline/attribution.js";
+
+const qrFile = path.join(config.dataDir, "whatsapp-qr.txt");
+let controller = null;
+
+function normalizeGroupName(value) {
+  return String(value || "").replace(/\s+/g, " ").trim().toLowerCase();
+}
+
+function isEligibleGroupName(value) {
+  return normalizeGroupName(value) === normalizeGroupName(config.whatsappGroupName);
+}
+
+function senderPseudonym(groupId, senderId) {
+  return crypto
+    .createHmac("sha256", config.sessionSecret)
+    .update(`${groupId}:${senderId}`)
+    .digest("hex")
+    .slice(0, 20);
+}
+
+function setState(fields) {
+  const db = getDb();
+  const allowed = new Set([
+    "enabled",
+    "status",
+    "selected_group_id",
+    "selected_group_name",
+    "qr_available",
+    "qr_updated_at",
+    "disconnected_at",
+    "connected_at",
+    "last_seen_at",
+    "last_message_at",
+    "possible_gap",
+    "media_unavailable",
+    "error_code"
+  ]);
+  const entries = Object.entries(fields).filter(([key]) => allowed.has(key));
+  if (!entries.length) return;
+  const assignments = entries.map(([key]) => `${key} = ?`).join(", ");
+  db.prepare(`UPDATE wa_state SET ${assignments}, updated_at = ? WHERE id = 1`).run(
+    ...entries.map(([, value]) => value),
+    nowIso()
+  );
+  publishEvent("whatsapp_state_changed", "system", null, {
+    status: fields.status || undefined
+  });
+}
+
+function deleteQrFile() {
+  try {
+    fs.unlinkSync(qrFile);
+  } catch {
+    // ignore
+  }
+}
+
+function writeQrFile(qr) {
+  fs.mkdirSync(path.dirname(qrFile), { recursive: true, mode: 0o700 });
+  fs.writeFileSync(qrFile, qr, { mode: 0o600 });
+  setState({ qr_available: 1, qr_updated_at: nowIso() });
+  setTimeout(() => {
+    deleteQrFile();
+    setState({ qr_available: 0 });
+  }, 55_000).unref?.();
+}
+
+function createController() {
+  if (controller) return controller;
+  controller = {
+    client: null,
+    starting: false,
+    ready: false,
+    stopped: false,
+    commandTimer: null,
+    restart: async () => {
+      await controller.stop();
+      await controller.start();
+    },
+    stop: async () => {
+      if (!controller.client) {
+        setState({ status: "disconnected", disconnected_at: nowIso() });
+        return;
+      }
+      try {
+        await controller.client.destroy();
+      } catch {
+        // ignore
+      }
+      controller.client = null;
+      controller.ready = false;
+      controller.starting = false;
+      deleteQrFile();
+      setState({
+        status: "disconnected",
+        disconnected_at: nowIso(),
+        qr_available: 0,
+        possible_gap: 1
+      });
+    },
+    start: async () => {
+      if (controller.starting || controller.ready) return;
+      if (!config.whatsappEnabled) {
+        setState({ status: "disconnected", error_code: "connector_disabled" });
+        return;
+      }
+      const state = getDb().prepare("SELECT * FROM wa_state WHERE id = 1").get();
+      if (!state?.authorization_ack || !state?.notice_ack) {
+        setState({ status: "disconnected", error_code: "authorization_acknowledgement_required" });
+        throw Object.assign(new Error("authorization_required"), { code: "authorization_required" });
+      }
+      controller.starting = true;
+      setState({ status: "starting", error_code: null });
+      fs.mkdirSync(config.waSessionDir, { recursive: true, mode: 0o700 });
+      try {
+        fs.chmodSync(config.waSessionDir, 0o700);
+      } catch {
+        // best effort
+      }
+      let whatsapp;
+      try {
+        whatsapp = await import("whatsapp-web.js");
+      } catch {
+        controller.starting = false;
+        setState({
+          status: "error",
+          error_code: "whatsapp_dependency_missing",
+          disconnected_at: nowIso()
+        });
+        throw Object.assign(new Error("whatsapp_dependency_missing"), { code: "whatsapp_dependency_missing" });
+      }
+      const { Client, LocalAuth } = whatsapp.default || whatsapp;
+      const puppeteer = {
+        headless: true,
+        args: ["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"]
+      };
+      if (config.whatsappChromiumExecutable) puppeteer.executablePath = config.whatsappChromiumExecutable;
+      const client = new Client({
+        authStrategy: new LocalAuth({
+          clientId: "b777-fo-swap-shop",
+          dataPath: config.waSessionDir
+        }),
+        puppeteer
+      });
+      controller.client = client;
+      client.on("qr", (qr) => {
+        writeQrFile(qr);
+        setState({ status: "qr", qr_available: 1, error_code: null });
+        log.info("whatsapp_qr_ready");
+      });
+      client.on("authenticated", () => {
+        deleteQrFile();
+        setState({ status: "starting", qr_available: 0, error_code: null });
+      });
+      client.on("auth_failure", () => {
+        setState({
+          status: "error",
+          error_code: "authentication_failed",
+          disconnected_at: nowIso(),
+          possible_gap: 1
+        });
+      });
+      client.on("ready", async () => {
+        controller.starting = false;
+        controller.ready = true;
+        deleteQrFile();
+        setState({
+          status: "connected",
+          connected_at: nowIso(),
+          qr_available: 0,
+          error_code: null
+        });
+        log.info("whatsapp_connected");
+        try {
+          await discoverMatchingGroups(client);
+          await catchUp(client);
+        } catch (error) {
+          log.warn("whatsapp_catchup_failed", { code: error.code || error.name });
+          setState({ status: "connected", possible_gap: 1 });
+        }
+      });
+      client.on("disconnected", () => {
+        controller.ready = false;
+        setState({
+          status: "disconnected",
+          disconnected_at: nowIso(),
+          possible_gap: 1
+        });
+        log.warn("whatsapp_disconnected");
+      });
+      client.on("message", (message) => {
+        ingestWhatsAppMessage(client, message).catch((error) => {
+          log.warn("whatsapp_message_ingest_failed", { code: error.code || error.name });
+        });
+      });
+      client.on("message_revoke_everyone", (message) => {
+        handleRevokedMessage(message).catch(() => {});
+      });
+      client.on("message_revoke_me", (message) => {
+        handleRevokedMessage(message).catch(() => {});
+      });
+      if (typeof client.on === "function") {
+        client.on("message_edit", (message, newBody) => {
+          handleEditedMessage(message, newBody).catch(() => {});
+        });
+      }
+      try {
+        await client.initialize();
+      } catch (error) {
+        controller.starting = false;
+        controller.client = null;
+        setState({
+          status: "error",
+          error_code: "whatsapp_start_failed",
+          disconnected_at: nowIso()
+        });
+        throw error;
+      }
+    }
+  };
+  return controller;
+}
+
+async function discoverMatchingGroups(client) {
+  const chats = await client.getChats();
+  const db = getDb();
+  const timestamp = nowIso();
+  for (const chat of chats) {
+    if (!chat.isGroup) continue;
+    if (!isEligibleGroupName(chat.name)) continue;
+    const groupId = chat.id?._serialized;
+    if (!groupId) continue;
+    db.prepare(
+      `INSERT INTO wa_groups (wa_group_id, display_name, authorized, discovered_at)
+       VALUES (?, ?, 0, ?)
+       ON CONFLICT(wa_group_id) DO UPDATE SET display_name = excluded.display_name, discovered_at = excluded.discovered_at`
+    ).run(groupId, chat.name, timestamp);
+  }
+  publishEvent("whatsapp_groups_discovered", "system", null, {});
+}
+
+async function selectedGroupId() {
+  return getDb().prepare("SELECT selected_group_id FROM wa_state WHERE id = 1").get()?.selected_group_id || null;
+}
+
+async function catchUp(client) {
+  const groupId = await selectedGroupId();
+  if (!groupId) return;
+  const state = getDb().prepare("SELECT * FROM wa_state WHERE id = 1").get();
+  setState({ status: "catching_up" });
+  let chat;
+  try {
+    chat = await client.getChatById(groupId);
+  } catch {
+    setState({ status: "connected", possible_gap: 1, error_code: "selected_group_unavailable" });
+    return;
+  }
+  if (!chat || !chat.isGroup || !isEligibleGroupName(chat.name)) {
+    setState({ status: "connected", possible_gap: 1, error_code: "selected_group_unavailable" });
+    return;
+  }
+  let messages = [];
+  try {
+    messages = await chat.fetchMessages({ limit: config.whatsappCatchupLimit });
+  } catch {
+    setState({ status: "connected", possible_gap: 1, error_code: "catchup_unavailable" });
+    return;
+  }
+  messages.sort((a, b) => a.timestamp - b.timestamp);
+  for (const message of messages) {
+    try {
+      await ingestWhatsAppMessage(client, message);
+    } catch (error) {
+      log.warn("whatsapp_catchup_message_failed", { code: error.code || error.name });
+    }
+  }
+  const last = messages[messages.length - 1];
+  setState({
+    status: "connected",
+    last_seen_at: last ? new Date(last.timestamp * 1000).toISOString() : state?.last_seen_at || null,
+    possible_gap: messages.length >= config.whatsappCatchupLimit ? 1 : state.possible_gap
+  });
+}
+
+async function ingestWhatsAppMessage(client, message) {
+  const groupId = await selectedGroupId();
+  if (!groupId || message.from !== groupId) return;
+  if (message.isStatus) return;
+  const messageId = message.id?._serialized;
+  if (!messageId) return;
+  const db = getDb();
+  const existing = db
+    .prepare("SELECT id FROM sources WHERE adapter = 'whatsapp' AND external_message_id = ?")
+    .get(messageId);
+  if (existing) return;
+
+  const senderId =
+    message.author ||
+    (message.fromMe ? client.info?.wid?._serialized : null) ||
+    message.from ||
+    "unknown";
+  const senderKey = `wa:${senderPseudonym(groupId, senderId)}`;
+  let quotedExternalId = null;
+  if (message.hasQuotedMsg) {
+    try {
+      const quoted = await message.getQuotedMessage();
+      quotedExternalId = quoted?.id?._serialized || null;
+    } catch {
+      quotedExternalId = null;
+    }
+  }
+  let media = null;
+  let mediaStatus = "none";
+  if (message.hasMedia) {
+    mediaStatus = "unavailable";
+    try {
+      const downloaded = await message.downloadMedia();
+      if (downloaded?.data) {
+        const buffer = Buffer.from(downloaded.data, "base64");
+        if (buffer.length > config.maxMediaBytes) {
+          throw Object.assign(new Error("media_too_large"), { code: "media_too_large" });
+        }
+        media = await validateAndStoreImage(buffer, config.maxMediaBytes);
+        mediaStatus = "available";
+      }
+    } catch (error) {
+      setState({ media_unavailable: 1 });
+      log.warn("whatsapp_media_unavailable", { code: error.code || error.name });
+    }
+  }
+  const created = createSource({
+    adapter: "whatsapp",
+    groupKey: groupId,
+    groupName: getDb().prepare("SELECT display_name FROM wa_groups WHERE wa_group_id = ?").get(groupId)?.display_name || null,
+    externalMessageId: messageId,
+    senderKey,
+    senderLabel: "Group member",
+    occurredAt: new Date((message.timestamp || Date.now() / 1000) * 1000).toISOString(),
+    quotedExternalId,
+    caption: String(message.body || ""),
+    media,
+    mediaStatus,
+    possibleGap: Boolean(getDb().prepare("SELECT possible_gap FROM wa_state WHERE id = 1").get()?.possible_gap)
+  });
+  if (created.inserted) {
+    setState({
+      last_message_at: new Date((message.timestamp || Date.now() / 1000) * 1000).toISOString(),
+      last_seen_at: new Date((message.timestamp || Date.now() / 1000) * 1000).toISOString()
+    });
+  }
+}
+
+async function handleRevokedMessage(message) {
+  const groupId = await selectedGroupId();
+  if (!groupId || message.from !== groupId) return;
+  const messageId = message.id?._serialized;
+  if (!messageId) return;
+  const db = getDb();
+  const source = db
+    .prepare("SELECT * FROM sources WHERE adapter = 'whatsapp' AND external_message_id = ?")
+    .get(messageId);
+  if (!source) return;
+  db.prepare("UPDATE sources SET revoked = 1, status = 'parsed', updated_at = ? WHERE id = ?").run(
+    nowIso(),
+    source.id
+  );
+  const offers = db
+    .prepare("SELECT * FROM offers WHERE source_id = ? AND status IN ('pending', 'needs_review', 'active')")
+    .all(source.id);
+  if (offers.length) withdrawOffers(db, offers, { sourceId: source.id, reason: "whatsapp_message_revoked" });
+  publishEvent("whatsapp_message_revoked", "source", source.id, {});
+}
+
+async function handleEditedMessage(message, newBody) {
+  const groupId = await selectedGroupId();
+  if (!groupId || message.from !== groupId) return;
+  const messageId = message.id?._serialized;
+  if (!messageId) return;
+  const db = getDb();
+  const source = db
+    .prepare("SELECT * FROM sources WHERE adapter = 'whatsapp' AND external_message_id = ?")
+    .get(messageId);
+  if (!source) return;
+  db.prepare("UPDATE sources SET caption = ?, edited = 1, status = 'needs_review', updated_at = ? WHERE id = ?").run(
+    String(newBody || message.body || ""),
+    nowIso(),
+    source.id
+  );
+  db.prepare("UPDATE offers SET status = 'needs_review', auto_publish_blocked_reason = 'source_message_edited', updated_at = ? WHERE source_id = ? AND status IN ('pending', 'active')").run(
+    nowIso(),
+    source.id
+  );
+  publishEvent("whatsapp_message_edited", "source", source.id, {});
+}
+
+async function executeCommand(command) {
+  const instance = createController();
+  if (command === "start") return instance.start();
+  if (command === "stop") return instance.stop();
+  if (command === "restart") return instance.restart();
+  if (command === "catchup") {
+    if (!instance.client || !instance.ready) return instance.start();
+    return catchUp(instance.client);
+  }
+  return null;
+}
+
+async function pollCommands() {
+  const db = getDb();
+  const transaction = db.transaction(() => {
+    const command = db
+      .prepare("SELECT * FROM wa_commands WHERE state = 'pending' ORDER BY id ASC LIMIT 1")
+      .get();
+    if (!command) return null;
+    db.prepare("UPDATE wa_commands SET state = 'running', updated_at = ? WHERE id = ?").run(nowIso(), command.id);
+    return command;
+  });
+  const command = transaction.immediate();
+  if (!command) return;
+  try {
+    await executeCommand(command.command);
+    db.prepare("UPDATE wa_commands SET state = 'done', updated_at = ? WHERE id = ?").run(nowIso(), command.id);
+  } catch (error) {
+    db.prepare("UPDATE wa_commands SET state = 'error', updated_at = ? WHERE id = ?").run(
+      nowIso(),
+      command.id
+    );
+    log.error("whatsapp_command_failed", { command: command.command, code: error.code || error.name });
+  }
+}
+
+export async function startWhatsAppIfEnabled() {
+  if (!config.whatsappEnabled) return { stop: async () => {} };
+  const instance = createController();
+  const interval = setInterval(() => {
+    pollCommands().catch(() => {});
+  }, 1500);
+  interval.unref?.();
+  const heartbeat = setInterval(() => {
+    try {
+      getDb().prepare("UPDATE wa_state SET updated_at = ? WHERE id = 1").run(nowIso());
+    } catch {
+      // ignore transient database lock
+    }
+  }, 15_000);
+  heartbeat.unref?.();
+  instance.commandTimer = interval;
+  instance.heartbeat = heartbeat;
+  const state = getDb().prepare("SELECT * FROM wa_state WHERE id = 1").get();
+  if (state?.authorization_ack && state?.notice_ack && state?.selected_group_id) {
+    instance.start().catch((error) => {
+      log.warn("whatsapp_autostart_failed", { code: error.code || error.name });
+    });
+  }
+  pollCommands().catch(() => {});
+  return {
+    stop: async () => {
+      if (interval) clearInterval(interval);
+      if (heartbeat) clearInterval(heartbeat);
+      deleteQrFile();
+      await instance.stop();
+    }
+  };
+}
+
+export async function getWhatsAppAdminState() {
+  const db = getDb();
+  if (!config.whatsappEnabled) {
+    return {
+      enabled: false,
+      status: "disabled",
+      message: "WhatsApp ingestion is disabled. Set WHATSAPP_ENABLED=true only after authorization and member notice."
+    };
+  }
+  const state = db.prepare("SELECT * FROM wa_state WHERE id = 1").get();
+  const stale =
+    state &&
+    ["connected", "catching_up", "qr", "starting"].includes(state.status) &&
+    Date.now() - new Date(state.updated_at).getTime() > 90_000;
+  const effectiveStatus = stale ? "disconnected" : state?.status || "disconnected";
+  const groups = db
+    .prepare("SELECT wa_group_id, display_name, authorized, discovered_at, confirmed_at FROM wa_groups ORDER BY display_name")
+    .all();
+  let qrAvailable = false;
+  try {
+    const stats = fs.statSync(qrFile);
+    qrAvailable = Date.now() - stats.mtimeMs <= 60_000;
+  } catch {
+    qrAvailable = false;
+  }
+  return {
+    enabled: true,
+    status: effectiveStatus,
+    connectedAt: state?.connected_at || null,
+    disconnectedAt: stale ? state.updated_at : state?.disconnected_at || null,
+    lastSeenAt: state?.last_seen_at || null,
+    lastMessageAt: state?.last_message_at || null,
+    possibleGap: Boolean(state?.possible_gap) || Boolean(stale),
+    mediaUnavailable: Boolean(state?.media_unavailable),
+    authorizationAck: Boolean(state?.authorization_ack),
+    noticeAck: Boolean(state?.notice_ack),
+    selectedGroupId: state?.selected_group_id || null,
+    selectedGroupName: state?.selected_group_name || null,
+    qrAvailable,
+    errorCode: stale ? "worker_heartbeat_stale" : state?.error_code || null,
+    matchingGroups: groups.map((group) => ({
+      groupId: group.wa_group_id,
+      name: group.display_name,
+      authorized: Boolean(group.authorized),
+      discoveredAt: group.discovered_at,
+      confirmedAt: group.confirmed_at
+    })),
+    groupNameExpected: config.whatsappGroupName,
+    coverage:
+      "Catch-up is bounded and best-effort. The dashboard never claims gap-free coverage."
+  };
+}
+
+export async function runWhatsAppCommand(command) {
+  if (!config.whatsappEnabled) {
+    throw Object.assign(new Error("connector_disabled"), { code: "connector_disabled" });
+  }
+  if (command === "start" || command === "catchup") {
+    const state = getDb().prepare("SELECT * FROM wa_state WHERE id = 1").get();
+    if (!state?.authorization_ack || !state?.notice_ack) {
+      throw Object.assign(new Error("authorization_required"), { code: "authorization_required" });
+    }
+  }
+  const timestamp = nowIso();
+  const result = getDb()
+    .prepare("INSERT INTO wa_commands (command, state, created_at, updated_at) VALUES (?, 'pending', ?, ?)")
+    .run(command, timestamp, timestamp);
+  publishEvent("whatsapp_command_queued", "system", null, { command });
+  return { ok: true, queued: true, commandId: Number(result.lastInsertRowid) };
+}

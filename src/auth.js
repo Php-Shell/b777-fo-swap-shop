@@ -1,0 +1,152 @@
+import crypto from "node:crypto";
+import { config } from "./config.js";
+import { getDb, nowIso, verifyPassword } from "./db.js";
+
+const attempts = new Map();
+
+function sha256(value) {
+  return crypto.createHash("sha256").update(value).digest("hex");
+}
+
+function parseCookies(header = "") {
+  const out = {};
+  for (const part of header.split(";")) {
+    const index = part.indexOf("=");
+    if (index === -1) continue;
+    const key = part.slice(0, index).trim();
+    if (!key) continue;
+    try {
+      out[key] = decodeURIComponent(part.slice(index + 1).trim());
+    } catch {
+      out[key] = "";
+    }
+  }
+  return out;
+}
+
+export function publicUser(user) {
+  if (!user) return null;
+  return {
+    id: user.id,
+    username: user.username,
+    displayName: user.display_name,
+    role: user.role
+  };
+}
+
+export function loadUser(req, _res, next) {
+  req.user = null;
+  req.session = null;
+  const raw = parseCookies(req.headers.cookie || "")[config.cookieName];
+  if (!raw) return next();
+  const db = getDb();
+  const row = db
+    .prepare(
+      `SELECT s.id AS session_id, s.csrf_token, s.expires_at,
+              u.id, u.username, u.display_name, u.role, u.active
+       FROM sessions s JOIN users u ON u.id = s.user_id
+       WHERE s.id = ?`
+    )
+    .get(sha256(raw));
+  if (!row || row.expires_at <= nowIso() || !row.active) return next();
+  req.user = {
+    id: row.id,
+    username: row.username,
+    display_name: row.display_name,
+    role: row.role,
+    active: row.active
+  };
+  req.session = { id: row.session_id, csrfToken: row.csrf_token };
+  return next();
+}
+
+export function requireAuth(req, res, next) {
+  if (!req.user) return res.status(401).json({ error: "authentication_required" });
+  return next();
+}
+
+export function requireAdmin(req, res, next) {
+  if (!req.user) return res.status(401).json({ error: "authentication_required" });
+  if (req.user.role !== "admin") return res.status(403).json({ error: "admin_required" });
+  return next();
+}
+
+export function requireCsrf(req, res, next) {
+  if (["GET", "HEAD", "OPTIONS"].includes(req.method)) return next();
+  const token = req.get("x-csrf-token") || "";
+  if (!req.session || !token || token !== req.session.csrfToken) {
+    return res.status(403).json({ error: "invalid_csrf_token" });
+  }
+  return next();
+}
+
+export function loginRateLimit(req, res, next) {
+  const key = req.ip || "unknown";
+  const now = Date.now();
+  const entry = attempts.get(key) || { count: 0, reset: now + 60_000 };
+  if (now > entry.reset) {
+    entry.count = 0;
+    entry.reset = now + 60_000;
+  }
+  entry.count += 1;
+  attempts.set(key, entry);
+  if (entry.count > 12) {
+    return res.status(429).json({ error: "too_many_login_attempts" });
+  }
+  return next();
+}
+
+export function login(req, res) {
+  const username = String(req.body?.username || "").trim().toLowerCase();
+  const password = String(req.body?.password || "");
+  if (!username || !password) return res.status(400).json({ error: "missing_credentials" });
+  const db = getDb();
+  const user = db.prepare("SELECT * FROM users WHERE lower(username) = ? AND active = 1").get(username);
+  if (!user || !verifyPassword(password, user.password_hash)) {
+    return res.status(401).json({ error: "invalid_credentials" });
+  }
+  const rawToken = crypto.randomBytes(32).toString("base64url");
+  const csrfToken = crypto.randomBytes(24).toString("base64url");
+  const expires = new Date(Date.now() + 12 * 60 * 60 * 1000).toISOString();
+  db.prepare(
+    "INSERT INTO sessions (id, user_id, csrf_token, expires_at, created_at) VALUES (?, ?, ?, ?, ?)"
+  ).run(sha256(rawToken), user.id, csrfToken, expires, nowIso());
+  db.prepare("DELETE FROM sessions WHERE expires_at <= ?").run(nowIso());
+  const secure = config.nodeEnv === "production" ? "; Secure" : "";
+  res.setHeader(
+    "Set-Cookie",
+    `${config.cookieName}=${encodeURIComponent(rawToken)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=43200${secure}`
+  );
+  return res.json({ user: publicUser(user), csrfToken });
+}
+
+export function logout(req, res) {
+  if (req.session) getDb().prepare("DELETE FROM sessions WHERE id = ?").run(req.session.id);
+  const secure = config.nodeEnv === "production" ? "; Secure" : "";
+  res.setHeader(
+    "Set-Cookie",
+    `${config.cookieName}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${secure}`
+  );
+  return res.json({ ok: true });
+}
+
+export function changePassword(req, res) {
+  const current = String(req.body?.currentPassword || "");
+  const next = String(req.body?.newPassword || "");
+  if (next.length < 12) return res.status(400).json({ error: "password_too_short" });
+  const db = getDb();
+  const user = db.prepare("SELECT * FROM users WHERE id = ?").get(req.user.id);
+  if (!user || !verifyPassword(current, user.password_hash)) {
+    return res.status(401).json({ error: "invalid_current_password" });
+  }
+  const salt = crypto.randomBytes(16).toString("hex");
+  const hash = crypto.scryptSync(next, salt, 64).toString("hex");
+  db.prepare("UPDATE users SET password_hash = ? WHERE id = ?").run(`scrypt$${salt}$${hash}`, req.user.id);
+  db.prepare("DELETE FROM sessions WHERE user_id = ? AND id <> ?").run(req.user.id, req.session.id);
+  return res.json({ ok: true });
+}
+
+export function sessionInfo(req, res) {
+  if (!req.user) return res.json({ user: null, csrfToken: null });
+  return res.json({ user: publicUser(req.user), csrfToken: req.session.csrfToken });
+}

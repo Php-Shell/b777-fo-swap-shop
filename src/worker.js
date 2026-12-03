@@ -1,0 +1,87 @@
+import { config } from "./config.js";
+import { getDb, nowIso } from "./db.js";
+import { log } from "./logger.js";
+import {
+  claimJob,
+  cleanupRetention,
+  completeJob,
+  failJob,
+  recoverStaleJobs
+} from "./queue.js";
+import { processSource } from "./pipeline/process.js";
+import { publishEvent } from "./sse.js";
+import { startWhatsAppIfEnabled } from "./adapters/whatsapp/connector.js";
+
+let stopping = false;
+const active = new Set();
+
+async function runWorker(slot) {
+  while (!stopping) {
+    const job = claimJob();
+    if (!job) {
+      await new Promise((resolve) => setTimeout(resolve, 900));
+      continue;
+    }
+    active.add(job.id);
+    try {
+      const result = await processSource(job.source_id);
+      completeJob(job.id);
+      publishEvent("source_processed", "source", job.source_id, {
+        layout: result.layout,
+        duties: result.duties,
+        offers: result.offers,
+        needsReview: Boolean(result.needsReview)
+      });
+    } catch (error) {
+      const code = error.code || error.name || "processing_failed";
+      failJob(job, code);
+    } finally {
+      active.delete(job.id);
+    }
+    void slot;
+  }
+}
+
+async function retentionLoop() {
+  while (!stopping) {
+    try {
+      cleanupRetention({
+        retentionDays: config.sourceRetentionDays,
+        mediaDir: config.mediaDir
+      });
+    } catch (error) {
+      log.warn("retention_loop_error", { code: error.code || error.name });
+    }
+    await new Promise((resolve) => setTimeout(resolve, 60 * 60 * 1000));
+  }
+}
+
+async function main() {
+  const db = getDb();
+  recoverStaleJobs();
+  db.prepare("UPDATE wa_state SET status = 'disconnected', updated_at = ? WHERE id = 1").run(nowIso());
+  log.info("worker_started", { concurrency: config.workerConcurrency, parser: config.parserVersion });
+  const loops = [];
+  for (let slot = 0; slot < config.workerConcurrency; slot += 1) {
+    loops.push(runWorker(slot));
+  }
+  loops.push(retentionLoop());
+  const whatsapp = await startWhatsAppIfEnabled();
+  void whatsapp;
+
+  const shutdown = async (signal) => {
+    if (stopping) return;
+    stopping = true;
+    log.info("worker_stopping", { signal });
+    await whatsapp?.stop?.();
+    process.exit(0);
+  };
+  process.on("SIGINT", () => shutdown("SIGINT"));
+  process.on("SIGTERM", () => shutdown("SIGTERM"));
+  await Promise.allSettled(loops);
+}
+
+main().catch((error) => {
+  log.error("worker_fatal", { code: error.code || error.name });
+  process.exit(1);
+});

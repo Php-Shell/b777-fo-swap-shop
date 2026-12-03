@@ -1,0 +1,250 @@
+export function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(props || {})) {
+    if (value === undefined || value === null) continue;
+    if (key === "class") node.className = value;
+    else if (key === "text") node.textContent = value;
+    else if (key === "dataset") Object.assign(node.dataset, value);
+    else if (key.startsWith("on") && typeof value === "function") {
+      node.addEventListener(key.slice(2).toLowerCase(), value);
+    } else if (key === "value" || key === "checked" || key === "disabled" || key === "required" || key === "selected") {
+      node[key] = value;
+    } else if (key === "attrs") {
+      for (const [attribute, attributeValue] of Object.entries(value)) {
+        if (attributeValue !== false && attributeValue !== null && attributeValue !== undefined) {
+          node.setAttribute(attribute, String(attributeValue));
+        }
+      }
+    } else {
+      node.setAttribute(key, String(value));
+    }
+  }
+  append(node, children);
+  return node;
+}
+
+function append(node, children) {
+  for (const child of children.flat(Infinity)) {
+    if (child === null || child === undefined || child === false) continue;
+    if (Array.isArray(child)) append(node, child);
+    else if (child instanceof Node) node.appendChild(child);
+    else node.appendChild(document.createTextNode(String(child)));
+  }
+}
+
+export function clear(node) {
+  while (node.firstChild) node.removeChild(node.firstChild);
+}
+
+export function toast(message, type = "info", timeout = 4200) {
+  const stack = document.getElementById("toastStack");
+  if (!stack) return;
+  const node = el("div", { class: `toast ${type === "error" ? "error" : ""}`, text: message });
+  stack.appendChild(node);
+  setTimeout(() => node.remove(), timeout);
+}
+
+const ERROR_MESSAGES = {
+  network_error: "Network error. Check the local server or Netlify proxy.",
+  backend_not_configured: "Netlify has no BACKEND_URL configured yet.",
+  backend_url_invalid: "The configured BACKEND_URL is invalid.",
+  backend_url_must_use_https: "The Netlify BACKEND_URL must use HTTPS.",
+  backend_unreachable: "Netlify could not reach the backend API.",
+  authentication_required: "Please sign in again.",
+  admin_required: "Admin access is required.",
+  owner_required: "This private roster belongs to another user.",
+  authorization_required: "Complete the authorization and member-notice acknowledgements first.",
+  personal_roster_owner_only: "Private rosters are visible only to their owner.",
+  duty_already_has_offer: "This duty already has an offer in review.",
+  source_not_retryable: "Only failed sources can be retried.",
+  source_already_has_offers: "This source already produced offers; delete it instead of retrying.",
+  unknown_duty_requires_correction: "Correct the unknown duty category and fields before publishing.",
+  duty_details_required: "A flight offer needs at least a duty code or ordered route before publishing.",
+  authorization_and_member_notice_required: "Both authorization and member notice are required.",
+  whatsapp_connector_disabled: "WhatsApp ingestion is disabled in this deployment.",
+  whatsapp_dependency_missing: "The optional WhatsApp connector is not installed in this image.",
+  no_qr_available: "No current QR is available. Start the connector and wait for a fresh QR.",
+  qr_expired: "The QR expired. Start again for a fresh code.",
+  group_id_required: "Select an eligible group.",
+  group_not_in_eligible_matches: "That group was not in the eligible matching set.",
+  confirmed_date_range_required: "Confirm a full start and end date before publishing.",
+  confirm_year_before_publishing: "The year was inferred. Confirm it before publishing.",
+  resolve_staff_id_conflict_first: "Resolve the conflicting staff IDs before publishing.",
+  offer_not_awaiting_review: "This offer is no longer awaiting review.",
+  capacity: "Upload a smaller file.",
+  file_too_large: "The image is larger than the configured limit.",
+  invalid_file_signature: "The file signature is not a supported JPEG, PNG, or WebP image.",
+  invalid_image: "The image could not be decoded.",
+  image_pixel_limit: "The decoded pixel count exceeds the limit.",
+  invalid_route: "Enter ordered 3-letter airport codes, e.g. GIG-EZE-GIG.",
+  invalid_duty_code: "Duty codes must be 2–4 digits and are kept as text.",
+  duty_code_must_be_a_string: "Duty codes must be submitted as text so leading zeroes survive.",
+  invalid_start_date: "Use a valid start date.",
+  invalid_end_date: "Use a valid end date.",
+  date_range_reversed: "The end date is before the start date.",
+  staff_id_must_be_exactly_six_digits: "A staff ID must be exactly six standalone digits.",
+  caption_too_long: "The caption is too long.",
+  no_editable_fields: "No editable fields were provided.",
+  media_deleted: "The source image has passed retention and was removed.",
+  media_unavailable: "The media is unavailable.",
+  too_many_login_attempts: "Too many attempts. Wait a minute and try again.",
+  invalid_credentials: "Incorrect username or password."
+};
+
+export function errorText(error) {
+  if (!error) return "Something went wrong.";
+  return ERROR_MESSAGES[error.code] || error.message || "Something went wrong.";
+}
+
+export function setFormError(node, error) {
+  if (!node) return;
+  node.textContent = error ? errorText(error) : "";
+}
+
+export function formatDate(iso) {
+  if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return "Date needs confirmation";
+  const date = new Date(`${iso}T00:00:00Z`);
+  return new Intl.DateTimeFormat("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC"
+  }).format(date);
+}
+
+export function formatShortDate(iso) {
+  if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return "Date needs confirmation";
+  const date = new Date(`${iso}T00:00:00Z`);
+  return new Intl.DateTimeFormat("en-GB", {
+    day: "numeric",
+    month: "short",
+    timeZone: "UTC"
+  }).format(date);
+}
+
+export function formatDateRange(start, end) {
+  if (!start) return "Date needs confirmation";
+  if (!end || end === start) return formatDate(start);
+  return `${formatShortDate(start)} – ${formatDate(end)}`;
+}
+
+export function formatWantedDates(dates) {
+  if (!Array.isArray(dates) || !dates.length) return "";
+  return dates
+    .map((range) => {
+      if (range.start && /^\d{4}-\d{2}-\d{2}$/.test(range.start)) {
+        return formatDateRange(range.start, range.end);
+      }
+      if (range.startDate) {
+        const start = range.startDate;
+        const end = range.endDate || start;
+        const startText = `${start.day} ${monthName(start.month)}${start.year ? ` ${start.year}` : " (year not stated)"}`;
+        if (end.day !== start.day || end.month !== start.month) {
+          return `${startText} – ${end.day} ${monthName(end.month)}`;
+        }
+        return startText;
+      }
+      return "";
+    })
+    .filter(Boolean)
+    .join("; ");
+}
+
+function monthName(month) {
+  return ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][
+    Math.max(0, Math.min(11, Number(month) - 1))
+  ];
+}
+
+export function relativeTime(iso) {
+  if (!iso) return "";
+  const then = new Date(iso).getTime();
+  if (!Number.isFinite(then)) return "";
+  const seconds = Math.round((Date.now() - then) / 1000);
+  if (seconds < 45) return "just now";
+  if (seconds < 90) return "1 min ago";
+  if (seconds < 3600) return `${Math.round(seconds / 60)} min ago`;
+  if (seconds < 86400) return `${Math.round(seconds / 3600)} h ago`;
+  return `${Math.round(seconds / 86400)} d ago`;
+}
+
+export function formatDateTime(iso) {
+  if (!iso) return "—";
+  const date = new Date(iso);
+  if (!Number.isFinite(date.getTime())) return "—";
+  return new Intl.DateTimeFormat("en-GB", {
+    dateStyle: "medium",
+    timeStyle: "short"
+  }).format(date);
+}
+
+export function badge(text, kind = "neutral") {
+  return el("span", { class: `badge ${kind}`, text });
+}
+
+export function matchBadge(verdict) {
+  if (verdict === "fit") return badge("Fits known dates and stated request", "fit");
+  if (verdict === "conflict") return badge("Conflict", "conflict");
+  return badge("Possible — missing information", "possible");
+}
+
+export function overlayBox(container, image, bbox, sourceWidth, sourceHeight) {
+  if (!bbox || !sourceWidth || !sourceHeight) return;
+  const box = el("div", { class: "bbox-highlight", attrs: { "aria-hidden": "true" } });
+  box.style.left = `${Math.max(0, (bbox.x / sourceWidth) * 100)}%`;
+  box.style.top = `${Math.max(0, (bbox.y / sourceHeight) * 100)}%`;
+  box.style.width = `${Math.min(100, (bbox.width / sourceWidth) * 100)}%`;
+  box.style.height = `${Math.min(100, (bbox.height / sourceHeight) * 100)}%`;
+  container.appendChild(box);
+}
+
+export function drawCrop(image, canvas, bbox, sourceWidth, sourceHeight) {
+  const draw = () => {
+    const naturalWidth = image.naturalWidth || sourceWidth;
+    const naturalHeight = image.naturalHeight || sourceHeight;
+    if (!naturalWidth || !naturalHeight) return;
+    const scaleX = naturalWidth / (sourceWidth || naturalWidth);
+    const scaleY = naturalHeight / (sourceHeight || naturalHeight);
+    let sx = 0;
+    let sy = 0;
+    let sw = naturalWidth;
+    let sh = naturalHeight;
+    if (bbox && bbox.width > 0 && bbox.height > 0) {
+      const padding = Math.max(12, bbox.height * 0.7);
+      sx = Math.max(0, (bbox.x - padding) * scaleX);
+      sy = Math.max(0, (bbox.y - padding) * scaleY);
+      const right = Math.min(naturalWidth, (bbox.x + bbox.width + padding) * scaleX);
+      const bottom = Math.min(naturalHeight, (bbox.y + bbox.height + padding) * scaleY);
+      sw = Math.max(1, right - sx);
+      sh = Math.max(1, bottom - sy);
+    }
+    const maxWidth = 720;
+    const maxHeight = 480;
+    const ratio = Math.min(maxWidth / sw, maxHeight / sh, 1.7);
+    canvas.width = Math.max(1, Math.round(sw * ratio));
+    canvas.height = Math.max(1, Math.round(sh * ratio));
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(image, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+  };
+  if (image.complete && image.naturalWidth) draw();
+  else image.addEventListener("load", draw, { once: true });
+}
+
+export function selectOptions(options, selected) {
+  return options.map((option) =>
+    el(
+      "option",
+      {
+        value: option.value,
+        selected: String(selected || "") === String(option.value)
+      },
+      option.label
+    )
+  );
+}
+
+export function confirmAction(message) {
+  return window.confirm(message);
+}
