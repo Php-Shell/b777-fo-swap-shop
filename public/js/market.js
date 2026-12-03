@@ -120,15 +120,19 @@ function offerCard(offer) {
       { class: "offer-duty" },
       el("span", { id: titleId, class: offer.dutyCode ? "duty-code" : "route", text: dutyTitle }),
       offer.route && offer.dutyCode ? el("span", { class: "route", text: offer.route }) : null
-    ),
-    matchBadge(offer.match?.verdict)
+    )
   );
   card.appendChild(top);
   card.appendChild(
     el(
       "div",
-      { class: "offer-date" },
-      el("span", { text: formatDateRange(offer.startDate, offer.endDate) })
+      { class: "offer-status-row" },
+      el(
+        "div",
+        { class: "offer-date" },
+        el("span", { text: formatDateRange(offer.startDate, offer.endDate) })
+      ),
+      matchBadge(offer.match?.verdict)
     )
   );
   const meta = el("div", { class: "offer-meta" });

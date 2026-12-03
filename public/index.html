@@ -16,6 +16,7 @@
         <span class="brand-mark" aria-hidden="true">777</span>
         <div>
           <h1>B777 FO Swap Market</h1>
+          <p class="brand-sub">Private duty swaps for B777 first officers</p>
         </div>
       </div>
       <div class="header-actions" id="headerActions" hidden>
@@ -33,8 +34,8 @@
         <p class="eyebrow">Authorised crew only</p>
         <h2 id="loginTitle">Sign in</h2>
         <p class="muted">
-          This demo runs locally. A shared deployment needs crew authentication, HTTPS, role checks,
-          and an agreed retention policy.
+          Invitation-only market for B777 first officers. Sign in with your crew account, or redeem
+          an invitation to join.
         </p>
         <form id="loginForm" class="stack">
           <label>
@@ -109,7 +110,7 @@
       <nav class="tabs" aria-label="Sections">
         <button class="tab" type="button" data-view="market" aria-current="page">Market</button>
         <button class="tab" type="button" data-view="roster">My roster</button>
-        <button class="tab admin-only" type="button" data-view="review">Review &amp; connection</button>
+        <button class="tab admin-only" type="button" data-view="review"><span class="tab-long">Review &amp; connection</span><span class="tab-short">Review</span></button>
       </nav>
 
       <main id="main">
@@ -172,10 +173,6 @@
                 <option value="recent">Updated in 24h</option>
               </select>
             </label>
-            <label class="checkline">
-              <input type="checkbox" id="filterCompensation" />
-              <span>Compensation offered <span class="info-dot" tabindex="0" aria-label="Show only posts that mention money or compensation." data-tip="Matches captions containing money emojis or the words compensate/compensation.">i</span></span>
-            </label>
             <label>
               <span>Matches <span class="info-dot" tabindex="0" aria-label="Filter by the computed match result." data-tip="Fits means both the date check and the poster's request check pass. Possible means information is missing. Conflict means a known clash.">i</span></span>
               <select id="filterMatch">
@@ -184,6 +181,10 @@
                 <option value="possible">Possible — missing information</option>
                 <option value="conflict">Conflict</option>
               </select>
+            </label>
+            <label class="checkline filter-check">
+              <input type="checkbox" id="filterCompensation" />
+              <span>Compensation offered <span class="info-dot" tabindex="0" aria-label="Show only posts that mention money or compensation." data-tip="Matches captions containing money emojis or the words compensate/compensation.">i</span></span>
             </label>
           </div>
           <div class="market-summary" id="marketSummary" aria-live="polite"></div>
