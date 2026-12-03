@@ -43,6 +43,7 @@ export async function refreshMarket(showToast = false) {
   const list = document.getElementById("marketList");
   try {
     const data = await api.get("/api/market");
+    if (editingOfferId) return;
     offers = data.offers || [];
     render();
     if (showToast) toast(`Market refreshed: ${offers.length} open offer${offers.length === 1 ? "" : "s"}.`);
@@ -98,7 +99,11 @@ function render() {
 }
 
 function offerCard(offer) {
-  const card = el("article", { class: "offer-card", attrs: { "aria-labelledby": `offer-${offer.offerId}-title` } });
+  const card = el("article", {
+    class: "offer-card",
+    dataset: { offerId: String(offer.offerId) },
+    attrs: { "aria-labelledby": `offer-${offer.offerId}-title` }
+  });
   const titleId = `offer-${offer.offerId}-title`;
   const dutyTitle = offer.dutyCode
     ? offer.dutyCode
@@ -225,7 +230,9 @@ async function openOfferEditor(card, offer) {
   try {
     const data = await api.get(`/api/admin/offers/${offer.offerId}`);
     const detail = data.offer;
-    const existing = card.querySelector(".offer-edit-form");
+    const targetCard =
+      document.querySelector(`.offer-card[data-offer-id="${offer.offerId}"]`) || card;
+    const existing = targetCard.querySelector(".offer-edit-form");
     if (existing) existing.remove();
     const form = el("form", { class: "offer-edit-form stack" });
     const start = el("input", { type: "date", value: detail.startDate || "", attrs: { "aria-label": "Start date" } });
@@ -296,7 +303,7 @@ async function openOfferEditor(card, offer) {
         save.disabled = false;
       }
     });
-    card.appendChild(form);
+    targetCard.appendChild(form);
     form.scrollIntoView({ behavior: "smooth", block: "nearest" });
   } catch (error) {
     editingOfferId = null;
