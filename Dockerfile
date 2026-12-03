@@ -28,6 +28,7 @@ RUN apt-get update \
       chromium \
       ca-certificates \
       tini \
+      gosu \
       fonts-liberation \
       fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/*
@@ -55,7 +56,6 @@ RUN mkdir -p /data \
 COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN chmod 0755 /usr/local/bin/entrypoint.sh
 
-USER node
 EXPOSE 3000
 ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/entrypoint.sh"]
 CMD ["node", "src/server.js"]

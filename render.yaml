@@ -1,0 +1,78 @@
+services:
+  - type: web
+    name: b777-fo-swap-shop-api
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    dockerCommand: /app/docker/render-start.sh
+    plan: 1c-2g
+    region: frankfurt
+    healthCheckPath: /api/health
+    autoDeployTrigger: commit
+    disk:
+      name: swap-data
+      mountPath: /data
+      sizeGB: 5
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DEMO_MODE
+        value: "false"
+      - key: DATA_DIR
+        value: /data
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: INITIAL_ADMIN_USERNAME
+        sync: false
+      - key: INITIAL_ADMIN_PASSWORD
+        sync: false
+      - key: AUTO_PUBLISH
+        value: "false"
+      - key: IMPLICIT_SINGLE_CROP_OFFER
+        value: "false"
+      - key: ATTRIBUTION_WINDOW_MINUTES
+        value: "5"
+      - key: SOURCE_RETENTION_DAYS
+        value: "7"
+      - key: OFFER_EXPIRY_DAYS
+        value: "30"
+      - key: MAX_UPLOAD_BYTES
+        value: "15728640"
+      - key: MAX_IMAGE_PIXELS
+        value: "20000000"
+      - key: MAX_MEDIA_BYTES
+        value: "20971520"
+      - key: WORKER_CONCURRENCY
+        value: "1"
+      - key: JOB_MAX_ATTEMPTS
+        value: "3"
+      - key: OCR_PARSER_VERSION
+        value: "2026-12-03.1"
+      - key: OCR_MODEL_VERSION
+        value: "paddleocr-3.3.2+ppocrv4-hf-3cc09f3-f97b62f"
+      - key: WHATSAPP_ENABLED
+        value: "false"
+      - key: WHATSAPP_CATCHUP_LIMIT
+        value: "50"
+      - key: WHATSAPP_GROUP_NAME
+        value: B777 FO swap shop
+      - key: WHATSAPP_SESSION_DIR
+        value: /data/whatsapp-session
+      - key: WHATSAPP_CHROMIUM_EXECUTABLE
+        value: /usr/bin/chromium
+      - key: PYTHON_BIN
+        value: /opt/venv/bin/python
+      - key: OCR_MODEL_ROOT
+        value: /models/ocr
+      - key: PADDLEOCR_DET_MODEL_DIR
+        value: /models/ocr/det
+      - key: PADDLEOCR_REC_MODEL_DIR
+        value: /models/ocr/rec
+      - key: PADDLE_PDX_CACHE_HOME
+        value: /models/paddlex-cache
+      - key: PADDLE_PDX_LOCAL_FONT_FILE_PATH
+        value: /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
+      - key: PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK
+        value: "True"
+      - key: HOME
+        value: /models
