@@ -42,6 +42,7 @@ import { replayDemoEvents } from "./adapters/demo.js";
 import { buildDutyEditFields, parseStaffIdInput } from "./validation.js";
 import { setDutyOverrides } from "./overrides.js";
 import { detectCompensation, extractWantedDetails } from "./pipeline/intent.js";
+import { dedupeMarketRows } from "./pipeline/marketDedupe.js";
 import { getWhatsAppAdminState, runWhatsAppCommand } from "./adapters/whatsapp/connector.js";
 
 const app = express();
@@ -153,6 +154,7 @@ app.get("/api/market", requireAuth, (req, res) => {
               d.start_date, d.end_date, d.date_precision, d.year_inferred, d.times_json,
               d.confidence AS duty_confidence, d.uncertain, d.evidence_json,
               o.compensation_flag, src.caption AS source_caption,
+              src.occurred_at AS source_occurred_at,
               s.id AS staff_id, s.normalized_value AS staff_number
        FROM offers o
        LEFT JOIN duties d ON d.id = o.duty_id
@@ -163,7 +165,8 @@ app.get("/api/market", requireAuth, (req, res) => {
     )
     .all();
   const verified = isVerifiedCrew(db, req.user.id);
-  let offers = rows.map((row) => serializeMarketOffer(db, row, req.user.id, { verified }));
+  const uniqueRows = dedupeMarketRows(rows);
+  let offers = uniqueRows.map((row) => serializeMarketOffer(db, row, req.user.id, { verified }));
   const destination = String(req.query.destination || "").trim().toUpperCase();
   const date = String(req.query.date || "").trim();
   const matchFilter = String(req.query.match || "").trim();
@@ -271,6 +274,7 @@ app.get("/api/offers/:id", requireAuth, (req, res) => {
               d.start_date, d.end_date, d.date_precision, d.year_inferred, d.times_json,
               d.confidence AS duty_confidence, d.uncertain, d.evidence_json,
               o.compensation_flag, src.caption AS source_caption,
+              src.occurred_at AS source_occurred_at,
               s.id AS staff_id, s.normalized_value AS staff_number
        FROM offers o LEFT JOIN duties d ON d.id = o.duty_id
        JOIN sources src ON src.id = o.source_id

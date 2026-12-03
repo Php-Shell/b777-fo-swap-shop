@@ -5,6 +5,7 @@ import { parseDateText, extractContext, weekdayFor } from "../src/pipeline/dates
 import { extractStaffIds, standaloneSixDigitValues } from "../src/pipeline/staffIds.js";
 import { classifyIntent, mentionsSingleDuty } from "../src/pipeline/intent.js";
 import { parseRouteInput } from "../src/validation.js";
+import { dedupeMarketRows } from "../src/pipeline/marketDedupe.js";
 import { applyYearInference } from "../src/pipeline/yearInference.js";
 import { trimContextDuties } from "../src/pipeline/context.js";
 import { calendarResult, listResult, ocrResult, singleResult, token } from "./helpers.js";
@@ -285,4 +286,24 @@ test("route validation preserves ordered repeats", () => {
   const route = parseRouteInput("GIG - EZE - GIG");
   assert.equal(route.route, "GIG–EZE–GIG");
   assert.deepEqual(route.codes, ["GIG", "EZE", "GIG"]);
+});
+
+test("market dedupe keeps only the freshest identical trip for the same staff number", () => {
+  const base = {
+    staff_number: "123456",
+    duty_code: "045",
+    route: "FRA",
+    start_date: "2026-12-17",
+    end_date: "2026-12-19"
+  };
+  const rows = dedupeMarketRows([
+    { ...base, id: 1, source_occurred_at: "2026-12-02T10:00:00Z" },
+    { ...base, id: 2, source_occurred_at: "2026-12-03T10:00:00Z" },
+    { ...base, id: 3, route: "MNL", source_occurred_at: "2026-12-03T11:00:00Z" },
+    { ...base, id: 4, staff_number: null, source_occurred_at: "2026-12-03T12:00:00Z" }
+  ]);
+  assert.equal(rows.filter((row) => row.staff_number === "123456" && row.route === "FRA").length, 1);
+  assert.equal(rows.find((row) => row.staff_number === "123456" && row.route === "FRA").id, 2);
+  assert.equal(rows.filter((row) => row.route === "MNL").length, 1);
+  assert.equal(rows.filter((row) => row.staff_number === null).length, 1);
 });
