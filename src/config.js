@@ -38,7 +38,7 @@ export const config = {
   smtpSecure: bool(process.env.SMTP_SECURE, false),
   smtpUser: process.env.SMTP_USER || "",
   smtpPass: process.env.SMTP_PASS || "",
-  mailFrom: process.env.MAIL_FROM || process.env.SMTP_USER || "B777 FO Swap Shop <no-reply@example.com>",
+  mailFrom: process.env.MAIL_FROM || process.env.SMTP_USER || "B777 FO Swap Market <no-reply@example.com>",
   initialAdminPassword: process.env.INITIAL_ADMIN_PASSWORD || "local-admin-change-me",
   initialCrewUsername: process.env.INITIAL_CREW_USERNAME || "crew",
   initialCrewPassword: process.env.INITIAL_CREW_PASSWORD || "local-crew-change-me",

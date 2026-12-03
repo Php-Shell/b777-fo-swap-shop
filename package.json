@@ -2,7 +2,7 @@
   "name": "b777-fo-swap-shop",
   "version": "1.0.0",
   "private": true,
-  "description": "Private, local-first duty-swap market for a B777 first-officer crew group",
+  "description": "B777 FO Swap Market: private, local-first duty-swap market for a B777 first-officer crew group",
   "type": "module",
   "engines": {
     "node": ">=22"

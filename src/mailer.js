@@ -24,7 +24,7 @@ export async function sendInvitationEmail({ to, code, referralId, inviterName })
   const registrationUrl = config.appPublicUrl;
   const signupUrl = `${registrationUrl}/`;
   const text = [
-    `${inviterName || "A B777 FO Swap Shop member"} invited you to B777 FO Swap Shop.`,
+    `${inviterName || "A B777 FO Swap Market member"} invited you to B777 FO Swap Market.`,
     "",
     `Referral ID: ${referralId}`,
     `Invitation code: ${code}`,
@@ -38,7 +38,7 @@ export async function sendInvitationEmail({ to, code, referralId, inviterName })
     await getTransporter().sendMail({
       from: config.mailFrom,
       to,
-      subject: "B777 FO Swap Shop invitation",
+      subject: "B777 FO Swap Market invitation",
       text
     });
     return { sent: true };
