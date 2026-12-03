@@ -501,6 +501,12 @@ button:focus-visible {
   color: #48606a;
 }
 
+.badge.compensation {
+  background: #fff3cf;
+  color: #7a4b00;
+  border: 1px solid #ecd28c;
+}
+
 .offer-meta {
   display: grid;
   gap: 0.5rem;

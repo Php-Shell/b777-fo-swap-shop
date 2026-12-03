@@ -154,7 +154,48 @@ function numericDayTokens(tokens, headerBox) {
   return out;
 }
 
-function buildCalendar(lines, tokens, context) {
+function inferCalendarContext(cells, headerWeekdays, referenceDate) {
+  const reference = new Date(referenceDate);
+  if (!Number.isFinite(reference.getTime())) return null;
+  if (headerWeekdays.length < 5 || headerWeekdays[0] === undefined) return null;
+  const refYear = reference.getUTCFullYear();
+  const refMonth = reference.getUTCMonth() + 1;
+  const candidates = [];
+  for (const delta of [-1, 0, 1]) {
+    const first = new Date(Date.UTC(refYear, refMonth - 1 + delta, 1));
+    const year = first.getUTCFullYear();
+    const month = first.getUTCMonth() + 1;
+    const dayOneWeekday = first.getUTCDay();
+    const offset = (dayOneWeekday - headerWeekdays[0] + 7) % 7;
+    for (const rowOffset of [0, 1, 2, 3]) {
+      let matches = 0;
+      let misses = 0;
+      for (const cell of cells) {
+        const token = cell.dayTokens[0];
+        if (!token || !isValidDate(year, month, token.day)) {
+          misses += 1;
+          continue;
+        }
+        const weekday = new Date(Date.UTC(year, month - 1, token.day)).getUTCDay();
+        const expectedCol = headerWeekdays.indexOf(weekday);
+        const expectedRow = Math.floor((offset + token.day - 1) / 7) - rowOffset;
+        if (expectedCol === cell.col && expectedRow === cell.row) matches += 1;
+        else misses += 1;
+      }
+      if (matches >= 5 && matches > misses * 3) {
+        const origin = addDays(
+          { year, month, day: 1 },
+          -(offset + rowOffset * 7)
+        );
+        candidates.push({ year, month, matches, misses, rowOffset, origin });
+      }
+    }
+  }
+  candidates.sort((a, b) => b.matches - a.matches || a.misses - b.misses);
+  return candidates[0] || null;
+}
+
+function buildCalendar(lines, tokens, context, referenceDate = null) {
   const header = findWeekdayHeader(lines);
   if (!header) return null;
   const columns = clusterCenters(header.headers.map((item) => item.x), Math.max(20, (header.line.box.width || 200) / 14));
@@ -237,8 +278,24 @@ function buildCalendar(lines, tokens, context) {
     cellByKey.get(key).dayTokens.push(token);
   }
 
-  let origin = null;
-  if (context.year && context.month) {
+  const headerWeekdays = columns.map((column) => {
+    const match = header.headers[colIndexFor(column.center)];
+    return match ? match.weekday : null;
+  });
+  let inferredOrigin = null;
+  if ((!context.year || !context.month) && referenceDate) {
+    const inferred = inferCalendarContext(cells, headerWeekdays, referenceDate);
+    if (inferred) {
+      context.year = inferred.year;
+      context.month = inferred.month;
+      context.calendarSpan = true;
+      context.inferredFromReference = true;
+      context.evidence = "message_timestamp_grid";
+      inferredOrigin = inferred.origin;
+    }
+  }
+  let origin = inferredOrigin;
+  if (!origin && context.year && context.month) {
     const dayOne = cells.find((cell) => cell.dayTokens.some((token) => token.day === 1));
     if (dayOne) {
       const first = dayOne.dayTokens.find((token) => token.day === 1);
@@ -262,10 +319,6 @@ function buildCalendar(lines, tokens, context) {
                 : true
           );
           const weekday = new Date(Date.UTC(context.year, context.month - 1, token.day)).getUTCDay();
-          const headerWeekdays = columns.map((column) => {
-            const match = header.headers[colIndexFor(column.center)];
-            return match ? match.weekday : null;
-          });
           const expectedCol = headerWeekdays.findIndex((value) => value === weekday);
           if (expectedCol >= 0 && expectedCol === cell.col) {
             validations.push({ cell, token });
@@ -351,7 +404,7 @@ function buildCalendar(lines, tokens, context) {
       const markArea = Math.max(1, (box.width || 0) * (box.height || 0));
       return overlapArea > Math.min(120, markArea * 0.25);
     });
-    const details = parseDutyDetails(combined, { date, context });
+    const details = parseDutyDetails(combined, { date, context, calendarCell: true });
     const hasEvidence = Boolean(
       details.dutyCode || details.route || details.category !== "unknown" || mark || cellText
     );
@@ -374,7 +427,7 @@ function buildCalendar(lines, tokens, context) {
         ? { year: date.year, month: date.month, day: date.day }
         : { year: null, month: context.month || null, day: cell.day || null },
       datePrecision: date ? (date.year ? "full" : "month-day") : cell.day ? "day-only" : "none",
-      yearInferred: false,
+      yearInferred: Boolean(context.inferredFromReference),
       weekday: date ? weekdayFor(date) : null,
       confidence: Math.min(0.9, Math.max(0.25, details.confidence * (date ? 1 : 0.65))),
       uncertain: Boolean(uncertainReasons.length),
@@ -406,11 +459,13 @@ function buildCalendar(lines, tokens, context) {
       rows: rowCenters.length,
       dayTokens: dayTokens.length,
       origin: origin ? formatDate(origin) : null,
-      monthYearVisible: Boolean(context.year && context.month),
+      monthYearVisible: Boolean(context.year && context.month && !context.inferredFromReference),
+      monthYearInferred: Boolean(context.inferredFromReference),
       coloredMarks: marks.length
     },
     warnings: [
       ...(!context.year || !context.month ? ["Calendar month/year is not visible; dates are partial."] : []),
+      ...(context.inferredFromReference ? ["Calendar month/year inferred from the WhatsApp message date and weekday grid."] : []),
       ...(!origin && context.year && context.month ? ["Could not anchor calendar grid to day 1."] : [])
     ]
   };
@@ -453,7 +508,7 @@ function dateAnchorFromLine(line, context) {
   });
 }
 
-function parseDutyDetails(rawText, { date = null, endDate = null, context = {} } = {}) {
+function parseDutyDetails(rawText, { date = null, endDate = null, context = {}, calendarCell = false } = {}) {
   let text = String(rawText || "").replace(/\s+/g, " ").trim();
   if (!text) {
     return {
@@ -509,7 +564,7 @@ function parseDutyDetails(rawText, { date = null, endDate = null, context = {} }
 
   const route = extractRouteNearDuty(text, {
     hasDutyCode: Boolean(dutyCode),
-    hasFlightLabel: DUTY_LABELS.flight.test(text)
+    hasFlightLabel: calendarCell || DUTY_LABELS.flight.test(text)
   });
   if (route && category === "unknown") category = "flight";
   if (!route && /^[A-Z]{2,4}$/.test(work.trim()) && !DUTY_LABELS.off.test(work)) {
@@ -669,14 +724,14 @@ function buildList(lines, tokens, context) {
   };
 }
 
-export function parseLayout(ocrResult) {
+export function parseLayout(ocrResult, { referenceDate = null } = {}) {
   const width = Number(ocrResult.width || 0);
   const height = Number(ocrResult.height || 0);
   const rawTokens = (ocrResult.tokens || []).map(normalizeToken).filter((token) => token.text);
   rawTokens.__colorMarks = ocrResult.color_marks || [];
   const lines = groupLines(rawTokens);
   const context = extractContext(rawTokens);
-  const calendar = buildCalendar(lines, rawTokens, context);
+  const calendar = buildCalendar(lines, rawTokens, context, referenceDate);
   if (calendar) {
     const hasDate = calendar.duties.some((duty) => duty.startDate);
     const confidence = calendar.confidence;

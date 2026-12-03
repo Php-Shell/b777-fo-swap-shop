@@ -19,7 +19,7 @@ export function initMarket() {
   initialized = true;
   const refresh = document.getElementById("refreshMarket");
   refresh.addEventListener("click", () => refreshMarket(true));
-  for (const id of ["filterDate", "filterDestination", "filterStatus", "filterMatch"]) {
+  for (const id of ["filterDate", "filterDestination", "filterStatus", "filterMatch", "filterCompensation"]) {
     document.getElementById(id).addEventListener("input", render);
     document.getElementById(id).addEventListener("change", render);
   }
@@ -45,6 +45,7 @@ function filtered() {
   const destination = document.getElementById("filterDestination").value.trim().toUpperCase();
   const status = document.getElementById("filterStatus").value;
   const match = document.getElementById("filterMatch").value;
+  const compensationOnly = document.getElementById("filterCompensation").checked;
   const now = Date.now();
   return offers.filter((offer) => {
     if (date && !(offer.startDate && offer.endDate && date >= offer.startDate && date <= offer.endDate)) {
@@ -55,6 +56,7 @@ function filtered() {
     }
     if (status === "recent" && now - new Date(offer.freshness).getTime() > 86_400_000) return false;
     if (match && offer.match?.verdict !== match) return false;
+    if (compensationOnly && !offer.compensation) return false;
     return true;
   });
 }
@@ -113,6 +115,12 @@ function offerCard(offer) {
     )
   );
   const meta = el("div", { class: "offer-meta" });
+  if (offer.compensation) {
+    meta.appendChild(el("div", { class: "action-row" }, badge("💰 Compensation offered", "compensation")));
+  }
+  if (offer.posterNote) {
+    meta.appendChild(el("div", {}, el("strong", { text: "Poster note: " }), el("span", { text: offer.posterNote })));
+  }
   const wantBits = [];
   if (offer.wantedText) wantBits.push(offer.wantedText);
   const wantedDates = formatWantedDates(offer.wantedDates);

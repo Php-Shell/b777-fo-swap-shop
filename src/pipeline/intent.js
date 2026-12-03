@@ -126,3 +126,12 @@ export function mentionsSingleDuty(caption, duties) {
   const best = scored.filter((item) => item.score === bestScore).map((item) => item.duty);
   return best.length === 1 ? best : [];
 }
+
+export function detectCompensation(text) {
+  const value = String(text || "");
+  const matched = value.match(/[💰💵💶💷💸🤑]|compensat(?:e|ed|es|ion|ing|ory)?/gi) || [];
+  return {
+    offered: matched.length > 0,
+    terms: [...new Set(matched.map((item) => item.toLowerCase()))]
+  };
+}

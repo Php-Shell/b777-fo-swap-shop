@@ -159,6 +159,7 @@ app.get("/api/market", requireAuth, (req, res) => {
   const destination = String(req.query.destination || "").trim().toUpperCase();
   const date = String(req.query.date || "").trim();
   const matchFilter = String(req.query.match || "").trim();
+  const compensationFilter = String(req.query.compensation || "").trim();
   if (destination) {
     offers = offers.filter(
       (offer) => offer.routeCodes.includes(destination) || offer.route?.includes(destination)
@@ -168,6 +169,7 @@ app.get("/api/market", requireAuth, (req, res) => {
     offers = offers.filter((offer) => offer.startDate && offer.endDate && date >= offer.startDate && date <= offer.endDate);
   }
   if (matchFilter) offers = offers.filter((offer) => offer.match?.verdict === matchFilter);
+  if (compensationFilter === "1") offers = offers.filter((offer) => offer.compensation);
   res.json({
     offers,
     total: offers.length,
@@ -206,6 +208,8 @@ function serializeMarketOffer(db, row, userId) {
     wantedDates: safeJson(row.wanted_dates_json, []),
     wantedText: redactSixDigit(row.wanted_text),
     conditionsText: redactSixDigit(row.conditions_text),
+    posterNote: redactSixDigit(row.source_caption || "").slice(0, 400),
+    compensation: Boolean(row.compensation_flag),
     staffIdMasked: maskStaffId(row.staff_number),
     attributionStatus: row.attribution_status,
     freshness: row.updated_at || row.created_at,
@@ -226,8 +230,10 @@ app.get("/api/offers/:id", requireAuth, (req, res) => {
               d.id AS duty_id, d.category, d.duty_code, d.route, d.route_codes_json,
               d.start_date, d.end_date, d.date_precision, d.year_inferred, d.times_json,
               d.confidence AS duty_confidence, d.uncertain, d.evidence_json,
+              o.compensation_flag, src.caption AS source_caption,
               s.id AS staff_id, s.normalized_value AS staff_number
        FROM offers o LEFT JOIN duties d ON d.id = o.duty_id
+       JOIN sources src ON src.id = o.source_id
        LEFT JOIN staff_ids s ON s.id = o.staff_id_id WHERE o.id = ?`
     )
     .get(Number(req.params.id));
@@ -519,6 +525,7 @@ function reviewOffer(db, offer) {
     wantedRoutes: safeJson(offer.wanted_routes_json, []),
     wantedDates: safeJson(offer.wanted_dates_json, []),
     conditionsText: offer.conditions_text,
+    compensation: Boolean(offer.compensation_flag),
     blockedReason: offer.auto_publish_blocked_reason,
     revisionOfOfferId: offer.revision_of_offer_id,
     duty: {

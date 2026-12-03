@@ -1,0 +1,1 @@
+ALTER TABLE offers ADD COLUMN compensation_flag INTEGER NOT NULL DEFAULT 0;

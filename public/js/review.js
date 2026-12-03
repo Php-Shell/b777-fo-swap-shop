@@ -159,7 +159,8 @@ function reviewOfferCard(offer) {
       badge(offer.status.replaceAll("_", " "), offer.status === "pending" ? "possible" : "neutral"),
       badge(offer.intent, "neutral"),
       offer.staff ? badge(`Staff ${offer.staff.value}`, "neutral") : badge("No staff ID", "possible"),
-      offer.attributionStatus === "conflicting" ? badge("Attribution conflict", "conflict") : null
+      offer.attributionStatus === "conflicting" ? badge("Attribution conflict", "conflict") : null,
+      offer.compensation ? badge("💰 Compensation offered", "compensation") : null
     )
   );
   grid.appendChild(visual);

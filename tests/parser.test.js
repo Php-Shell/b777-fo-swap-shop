@@ -101,6 +101,17 @@ test("tiny full-month calendars still identify a calendar layout", () => {
   assert.equal(duty.startDate, "2026-12-17");
 });
 
+test("headerless calendar can infer month and year from a message date with grid validation", () => {
+  const result = calendarResult({ includeHeader: false });
+  const parsed = parseLayout(result, { referenceDate: "2026-12-03T12:00:00.000Z" });
+  assert.equal(parsed.layoutType, "calendar");
+  const duty = parsed.duties.find((item) => item.dutyCode === "045");
+  assert.ok(duty);
+  assert.equal(duty.startDate, "2026-12-17");
+  assert.equal(duty.yearInferred, true);
+  assert.equal(parsed.evidence.monthYearInferred, true);
+});
+
 test("calendar with month context maps day 1 and adjacent month cells", () => {
   const parsed = parseLayout(calendarResult({ includeHeader: true }));
   assert.equal(parsed.layoutType, "calendar");

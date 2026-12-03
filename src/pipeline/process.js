@@ -6,7 +6,7 @@ import { publishEvent } from "../sse.js";
 import { runOcrCached } from "../ocr.js";
 import { parseLayout } from "./layout.js";
 import { extractStaffIds } from "./staffIds.js";
-import { classifyIntent, extractWantedDetails, mentionsSingleDuty } from "./intent.js";
+import { classifyIntent, detectCompensation, extractWantedDetails, mentionsSingleDuty } from "./intent.js";
 import { decideDuplicate, linkOfferSource } from "./dedupe.js";
 import {
   attachStaffCandidates,
@@ -57,7 +57,9 @@ async function processImageSource(source, ocrRunner) {
   db.prepare(
     "UPDATE sources SET media_width = ?, media_height = ?, updated_at = ? WHERE id = ?"
   ).run(ocrResult.width || source.media_width, ocrResult.height || source.media_height, nowIso(), source.id);
-  const parsed = parseLayout(ocrResult);
+  const parsed = parseLayout(ocrResult, {
+    referenceDate: config.inferYearFromMessageDate ? source.occurred_at : null
+  });
   applyYearInference(parsed, source.occurred_at, { enabled: config.inferYearFromMessageDate });
   const timestamp = nowIso();
   const parseInsert = db
@@ -214,6 +216,13 @@ function persistMarketSource(source, parsed, parseId, ocrResult) {
   }
 
   const wanted = extractWantedDetails(source.caption, { context: parsed.context || {} });
+  const compensation = detectCompensation(source.caption);
+  wanted.compensation = compensation.offered;
+  if (compensation.offered) {
+    wanted.conditions = [wanted.conditions, "Compensation offered"]
+      .filter(Boolean)
+      .join("; ");
+  }
   parsed.duties.forEach((duty, index) => {
     upsertDuty({
       source,
@@ -309,9 +318,9 @@ function createWantedRecord({ source, parseId, wanted, timestamp }) {
           (source_id, parse_id, duty_id, offer_group_id, sender_key, sender_label,
            intent, status, attribution_status, attribution_evidence_json,
            offered_dates_json, wanted_dates_json, wanted_routes_json, wanted_text,
-           conditions_text, confidence, auto_publish_blocked_reason, expires_at, created_at, updated_at)
+           conditions_text, compensation_flag, confidence, auto_publish_blocked_reason, expires_at, created_at, updated_at)
          VALUES (?, ?, NULL, NULL, ?, ?, 'wanted', 'needs_review', 'provisional', '{}',
-           '[]', ?, ?, ?, ?, 0.35, 'wanted_posts_are_not_offers', ?, ?, ?)`
+           '[]', ?, ?, ?, ?, ?, 0.35, 'wanted_posts_are_not_offers', ?, ?, ?)`
       )
       .run(
         source.id,
@@ -322,6 +331,7 @@ function createWantedRecord({ source, parseId, wanted, timestamp }) {
         json(wanted.routes),
         wanted.text,
         wanted.conditions,
+        wanted.compensation ? 1 : 0,
         offerExpiryIso(),
         timestamp,
         timestamp
@@ -452,9 +462,9 @@ function createOfferCandidates({
           (source_id, parse_id, duty_id, offer_group_id, sender_key, sender_label,
            intent, status, attribution_status, attribution_evidence_json,
            offered_dates_json, wanted_dates_json, wanted_routes_json, wanted_text,
-           conditions_text, confidence, auto_publish_blocked_reason,
+           conditions_text, compensation_flag, confidence, auto_publish_blocked_reason,
            revision_of_offer_id, expires_at, created_at, updated_at)
-         VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         source.id,
@@ -476,6 +486,7 @@ function createOfferCandidates({
         json(wanted.routes),
         wanted.text,
         wanted.conditions,
+        wanted.compensation ? 1 : 0,
         duty.confidence,
         dutyReasons.join("; ") || (status === "pending" ? "automatic_publishing_disabled" : null),
         dedupe.action === "revision" ? dedupe.offer.id : null,

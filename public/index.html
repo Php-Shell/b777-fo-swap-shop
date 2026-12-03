@@ -130,6 +130,7 @@
               <li><strong>Conflict:</strong> a known duty already overlaps the incoming date, or your outgoing duty does not match the stated request.</li>
               <li><strong>Freshness:</strong> when the offer was last updated. <strong>Staff ID</strong> is masked in the Market.</li>
               <li><strong>Open offers</strong> shows all active approved offers. <strong>Updated in 24h</strong> is a freshness filter, not a different offer status.</li>
+              <li><strong>Compensation offered</strong> is detected from 💰 💵 💶 💷 💸 🤑 or the words compensate/compensation. It is a signal, not a legal or financial agreement.</li>
             </ul>
           </details>
           <div class="filters" role="group" aria-label="Market filters">
@@ -147,6 +148,10 @@
                 <option value="active">Open offers</option>
                 <option value="recent">Updated in 24h</option>
               </select>
+            </label>
+            <label class="checkline">
+              <input type="checkbox" id="filterCompensation" />
+              <span>Compensation offered <span class="info-dot" tabindex="0" aria-label="Show only posts that mention money or compensation." data-tip="Matches captions containing money emojis or the words compensate/compensation.">i</span></span>
             </label>
             <label>
               <span>Matches <span class="info-dot" tabindex="0" aria-label="Filter by the computed match result." data-tip="Fits means both the date check and the poster's request check pass. Possible means information is missing. Conflict means a known clash.">i</span></span>
