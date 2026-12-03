@@ -17,6 +17,7 @@ const {
   resetPasswordWithCode,
   revokeInvite
 } = await import("../src/accounts.js");
+const { buildInvitationEmailText } = await import("../src/mailer.js");
 
 initializeDatabase();
 
@@ -74,6 +75,40 @@ test("work-email invitations bind the staff number to the account", () => {
     password: "password-long-enough"
   });
   assert.equal(user.staff_number, "777777");
+});
+
+test("invitation email highlights the code and puts the referral at the end", () => {
+  const text = buildInvitationEmailText({
+    code: "B777-ABCD-EFGH",
+    referralId: "9EB3588E",
+    inviterName: "Operations admin",
+    staffNumber: "123456"
+  });
+  const lines = text.split("\n");
+  const codeIndex = lines.indexOf("B777-ABCD-EFGH");
+  const ignoreIndex = lines.findIndex((line) => line.includes("ignore this email"));
+  assert.equal(lines[codeIndex - 1], "Invitation code:");
+  assert.ok(codeIndex < ignoreIndex);
+  assert.equal(lines.at(-1), "You've been invited by referral 9EB3588E.");
+  assert.equal(text.includes("Referral ID:"), false);
+  assert.match(text, /staff number 123456/);
+});
+
+test("registration does not require a display name", () => {
+  const admin = adminUser();
+  const { code } = createInvite({
+    createdBy: admin.id,
+    label: "No display name",
+    maxUses: 1,
+    expiresInDays: 7
+  });
+  const user = registerWithInvite({
+    inviteCode: code,
+    username: "999901",
+    password: "password-long-enough"
+  });
+  assert.equal(user.display_name, "999901");
+  assert.equal(user.staff_number, "999901");
 });
 
 test("database refuses accounts without a valid six-digit staff number", () => {

@@ -48,7 +48,7 @@ export const config = {
   initialAdminPassword: process.env.INITIAL_ADMIN_PASSWORD || "local-admin-change-me",
   initialCrewUsername: process.env.INITIAL_CREW_USERNAME || "crew",
   initialCrewPassword: process.env.INITIAL_CREW_PASSWORD || "local-crew-change-me",
-  initialCrewStaffNumber: staffNumber(process.env.INITIAL_CREW_STAFF_NUMBER, "100001"),
+  initialCrewStaffNumber: staffNumber(process.env.INITIAL_CREW_STAFF_NUMBER, "123456"),
   autoPublish: bool(process.env.AUTO_PUBLISH, false),
   implicitSingleCropOffer: bool(process.env.IMPLICIT_SINGLE_CROP_OFFER, false),
   implicitSingleDutyPostOffer: bool(process.env.IMPLICIT_SINGLE_DUTY_POST_OFFER, false),

@@ -210,7 +210,8 @@ export function revokeInvite(id, actorUserId) {
 export function registerWithInvite({ inviteCode, username, displayName, password }) {
   const db = getDb();
   const normalizedUsername = validateUsername(username);
-  const name = validateDisplayName(displayName);
+  const suppliedName = String(displayName ?? "").trim();
+  const name = validateDisplayName(suppliedName || normalizedUsername);
   const validPassword = validatePassword(password);
   const normalizedCode = normalizeCode(inviteCode);
   if (!normalizedCode) throw accountError("invalid_invite_code");

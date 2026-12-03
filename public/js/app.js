@@ -116,7 +116,6 @@ function bindLogin() {
       const session = await api.post("/api/auth/register", {
         inviteCode: document.getElementById("registerInviteCode").value,
         username: document.getElementById("registerUsername").value,
-        displayName: document.getElementById("registerDisplayName").value,
         password
       });
       setCsrfToken(session.csrfToken);

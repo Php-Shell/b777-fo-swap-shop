@@ -19,24 +19,29 @@ function getTransporter() {
   return transporter;
 }
 
-export async function sendInvitationEmail({ to, code, referralId, inviterName, staffNumber }) {
-  if (!isMailConfigured()) return { sent: false, reason: "not_configured" };
-  const registrationUrl = config.appPublicUrl;
-  const signupUrl = `${registrationUrl}/`;
+export function buildInvitationEmailText({ code, referralId, inviterName, staffNumber }) {
+  const signupUrl = `${config.appPublicUrl}/`;
   const registrationLine = staffNumber
     ? `This invitation is for staff number ${staffNumber}. Register with ${staffNumber} as your username.`
     : "Open the sign-in page, choose Have an invitation code?, and register with your six-digit staff number as your username.";
-  const text = [
+  const lines = [
     `${inviterName || "A B777 FO Swap Market member"} invited you to B777 FO Swap Market.`,
     "",
-    `Referral ID: ${referralId}`,
-    `Invitation code: ${code}`,
+    "Invitation code:",
+    code,
     "",
     registrationLine,
     signupUrl,
     "",
     "If you did not expect this invitation, ignore this email."
-  ].join("\n");
+  ];
+  if (referralId) lines.push(`You've been invited by referral ${referralId}.`);
+  return lines.join("\n");
+}
+
+export async function sendInvitationEmail({ to, code, referralId, inviterName, staffNumber }) {
+  if (!isMailConfigured()) return { sent: false, reason: "not_configured" };
+  const text = buildInvitationEmailText({ code, referralId, inviterName, staffNumber });
   try {
     await getTransporter().sendMail({
       from: config.mailFrom,
