@@ -88,6 +88,51 @@ function writeQrFile(qr) {
   }, 55_000).unref?.();
 }
 
+const RECONNECT_BASE_MS = 15_000;
+const RECONNECT_MAX_MS = 5 * 60_000;
+const RECONNECT_MAX_ATTEMPTS = 10;
+
+function clearReconnectTimer() {
+  if (controller?.reconnectTimer) {
+    clearTimeout(controller.reconnectTimer);
+    controller.reconnectTimer = null;
+  }
+}
+
+function scheduleWhatsAppReconnect() {
+  if (!controller || controller.manualStop || controller.reconnectTimer) return;
+  if (!config.whatsappEnabled) return;
+  const state = getDb()
+    .prepare("SELECT authorization_ack, notice_ack FROM wa_state WHERE id = 1")
+    .get();
+  if (!state?.authorization_ack || !state?.notice_ack) return;
+  if (controller.reconnectAttempts >= RECONNECT_MAX_ATTEMPTS) {
+    setState({ status: "disconnected", error_code: "reconnect_exhausted" });
+    log.warn("whatsapp_reconnect_exhausted", { attempts: controller.reconnectAttempts });
+    return;
+  }
+  const attempt = controller.reconnectAttempts + 1;
+  const delayMs = Math.min(
+    RECONNECT_BASE_MS * 2 ** controller.reconnectAttempts,
+    RECONNECT_MAX_MS
+  );
+  controller.reconnectAttempts = attempt;
+  controller.reconnectTimer = setTimeout(async () => {
+    controller.reconnectTimer = null;
+    if (controller.manualStop || controller.ready || controller.starting || !config.whatsappEnabled) {
+      return;
+    }
+    try {
+      await controller.start();
+    } catch (error) {
+      log.warn("whatsapp_reconnect_failed", { code: error.code || error.name });
+      scheduleWhatsAppReconnect();
+    }
+  }, delayMs);
+  controller.reconnectTimer.unref?.();
+  log.info("whatsapp_reconnect_scheduled", { attempt, delayMs });
+}
+
 function createController() {
   if (controller) return controller;
   controller = {
@@ -95,12 +140,18 @@ function createController() {
     starting: false,
     ready: false,
     stopped: false,
+    manualStop: false,
+    reconnectTimer: null,
+    reconnectAttempts: 0,
     commandTimer: null,
     restart: async () => {
       await controller.stop();
       await controller.start();
     },
     stop: async () => {
+      controller.manualStop = true;
+      controller.reconnectAttempts = 0;
+      clearReconnectTimer();
       if (!controller.client) {
         setState({ status: "disconnected", disconnected_at: nowIso() });
         return;
@@ -122,6 +173,8 @@ function createController() {
       });
     },
     start: async () => {
+      controller.manualStop = false;
+      clearReconnectTimer();
       if (controller.starting || controller.ready) return;
       if (!config.whatsappEnabled) {
         setState({ status: "disconnected", error_code: "connector_disabled" });
@@ -133,6 +186,14 @@ function createController() {
         throw Object.assign(new Error("authorization_required"), { code: "authorization_required" });
       }
       controller.starting = true;
+      if (controller.client) {
+        try {
+          await controller.client.destroy();
+        } catch {
+          // ignore
+        }
+        controller.client = null;
+      }
       setState({ status: "starting", error_code: null });
       fs.mkdirSync(config.waSessionDir, { recursive: true, mode: 0o700 });
       try {
@@ -187,6 +248,8 @@ function createController() {
       client.on("ready", async () => {
         controller.starting = false;
         controller.ready = true;
+        controller.reconnectAttempts = 0;
+        clearReconnectTimer();
         deleteQrFile();
         setState({
           status: "connected",
@@ -206,14 +269,20 @@ function createController() {
           setState({ status: "connected", possible_gap: 1 });
         }
       });
-      client.on("disconnected", () => {
+      client.on("disconnected", (reason) => {
         controller.ready = false;
         setState({
           status: "disconnected",
           disconnected_at: nowIso(),
           possible_gap: 1
         });
-        log.warn("whatsapp_disconnected");
+        log.warn("whatsapp_disconnected", {
+          reason: String(reason || "unknown"),
+          manual: Boolean(controller.manualStop)
+        });
+        if (!controller.manualStop && !controller.starting) {
+          scheduleWhatsAppReconnect();
+        }
       });
       client.on("message", (message) => {
         ingestWhatsAppMessage(client, message).catch((error) => {
