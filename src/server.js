@@ -444,7 +444,8 @@ app.get("/api/admin/review", requireAdmin, (req, res) => {
               s.id AS staff_row_id, s.normalized_value AS staff_number, s.status AS staff_status
        FROM offers o LEFT JOIN duties d ON d.id = o.duty_id
        LEFT JOIN staff_ids s ON s.id = o.staff_id_id
-       WHERE o.status IN ('pending', 'needs_review') AND o.intent = 'offered'
+       WHERE o.status IN ('pending', 'needs_review')
+         AND (o.intent = 'offered' OR (o.intent = 'unclear' AND o.duty_id IS NOT NULL))
        ORDER BY o.created_at DESC LIMIT 100`
     )
     .all();
@@ -455,7 +456,8 @@ app.get("/api/admin/review", requireAdmin, (req, res) => {
        WHERE s.source_kind = 'market' AND s.status IN ('needs_review', 'error')
          AND NOT EXISTS (
            SELECT 1 FROM offers o
-           WHERE o.source_id = s.id AND o.status IN ('pending', 'needs_review') AND o.intent = 'offered'
+           WHERE o.source_id = s.id AND o.status IN ('pending', 'needs_review')
+             AND (o.intent = 'offered' OR (o.intent = 'unclear' AND o.duty_id IS NOT NULL))
          )
        ORDER BY s.created_at DESC LIMIT 60`
     )
@@ -655,7 +657,7 @@ app.post("/api/admin/offers/:id/approve", requireAdmin, (req, res) => {
   const timestamp = nowIso();
   db.transaction(() => {
     db.prepare(
-      "UPDATE offers SET status = 'active', reviewed_by = ?, reviewed_at = ?, updated_at = ?, auto_publish_blocked_reason = NULL WHERE id = ?"
+      "UPDATE offers SET status = 'active', intent = 'offered', reviewed_by = ?, reviewed_at = ?, updated_at = ?, auto_publish_blocked_reason = NULL WHERE id = ?"
     ).run(req.user.id, timestamp, timestamp, offer.id);
     db.prepare(
       "INSERT INTO review_actions (actor_user_id, action, entity_type, entity_id, note, created_at) VALUES (?, 'approve', 'offer', ?, NULL, ?)"
