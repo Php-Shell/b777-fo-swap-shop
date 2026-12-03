@@ -160,7 +160,7 @@ app.get("/api/market", requireAuth, (req, res) => {
        LEFT JOIN duties d ON d.id = o.duty_id
        JOIN sources src ON src.id = o.source_id
        LEFT JOIN staff_ids s ON s.id = o.staff_id_id
-       WHERE o.status = 'active' AND o.intent = 'offered'
+       WHERE o.status = 'active' AND o.intent = 'offered' AND src.archived_at IS NULL
        ORDER BY o.updated_at DESC, o.id DESC LIMIT 200`
     )
     .all();
@@ -552,7 +552,8 @@ app.get("/api/admin/review", requireAdmin, (req, res) => {
               s.id AS staff_row_id, s.normalized_value AS staff_number, s.status AS staff_status
        FROM offers o LEFT JOIN duties d ON d.id = o.duty_id
        LEFT JOIN staff_ids s ON s.id = o.staff_id_id
-       WHERE o.status IN ('pending', 'needs_review')
+       JOIN sources src ON src.id = o.source_id
+       WHERE o.status IN ('pending', 'needs_review') AND src.archived_at IS NULL
          AND (o.intent = 'offered' OR (o.intent = 'unclear' AND o.duty_id IS NOT NULL))
        ORDER BY o.created_at DESC LIMIT 100`
     )
@@ -561,7 +562,7 @@ app.get("/api/admin/review", requireAdmin, (req, res) => {
   const sources = db
     .prepare(
       `SELECT s.* FROM sources s
-       WHERE s.source_kind = 'market' AND s.status IN ('needs_review', 'error')
+       WHERE s.source_kind = 'market' AND s.archived_at IS NULL AND s.status IN ('needs_review', 'error')
          AND NOT EXISTS (
            SELECT 1 FROM offers o
            WHERE o.source_id = s.id AND o.status IN ('pending', 'needs_review')
@@ -896,6 +897,10 @@ app.post("/api/admin/undo-last", requireAdmin, (req, res) => {
         entry.entity_id
       );
       if (entry.source_id) refreshSourceReviewStatus(db, entry.source_id);
+    } else if (entry.entity_type === "source") {
+      db.prepare(
+        "UPDATE sources SET archived_at = NULL, status = ?, updated_at = ? WHERE id = ?"
+      ).run(payload.status || "needs_review", timestamp, entry.entity_id);
     } else if (entry.entity_type === "split" && entry.source_id) {
       const before = new Set(payload.beforeOfferIds || []);
       const offers = db.prepare("SELECT id FROM offers WHERE source_id = ?").all(entry.source_id);
@@ -914,7 +919,7 @@ app.post("/api/admin/undo-last", requireAdmin, (req, res) => {
     }
     db.prepare("UPDATE undo_actions SET undone_at = ? WHERE id = ?").run(timestamp, entry.id);
   })();
-  if (entry.entity_type !== "split") refreshSourceReviewStatus(db, entry.source_id);
+  if (!["split", "source"].includes(entry.entity_type)) refreshSourceReviewStatus(db, entry.source_id);
   publishEvent("action_reverted", "system", null, { action: entry.action });
   res.json({ ok: true, action: entry.action });
 });
@@ -1264,7 +1269,21 @@ app.delete("/api/admin/sources/:id", requireAdmin, (req, res) => {
   const source = db.prepare("SELECT * FROM sources WHERE id = ?").get(Number(req.params.id));
   if (!source) return res.status(404).json({ error: "source_not_found" });
   if (source.source_kind !== "market") return res.status(403).json({ error: "personal_roster_owner_only" });
-  deleteSourceAndMedia(db, source);
+  const timestamp = nowIso();
+  db.transaction(() => {
+    db.prepare("UPDATE sources SET archived_at = ?, status = 'deleted', updated_at = ? WHERE id = ?").run(
+      timestamp,
+      timestamp,
+      source.id
+    );
+    recordUndo(db, {
+      action: "delete_source",
+      entityType: "source",
+      entityId: source.id,
+      sourceId: source.id,
+      payload: { status: source.status }
+    });
+  })();
   publishEvent("source_deleted", "source", source.id, {});
   res.json({ ok: true });
 });
