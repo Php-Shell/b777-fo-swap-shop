@@ -59,6 +59,17 @@ function setState(fields) {
   });
 }
 
+function clearStaleChromiumLocks() {
+  const profileDir = path.join(config.waSessionDir, "session-b777-fo-swap-shop");
+  for (const name of ["SingletonLock", "SingletonSocket", "SingletonCookie"]) {
+    try {
+      fs.rmSync(path.join(profileDir, name), { force: true });
+    } catch {
+      // ignore stale or missing lock files
+    }
+  }
+}
+
 function deleteQrFile() {
   try {
     fs.unlinkSync(qrFile);
@@ -129,6 +140,7 @@ function createController() {
       } catch {
         // best effort
       }
+      clearStaleChromiumLocks();
       let whatsapp;
       try {
         whatsapp = await import("whatsapp-web.js");
