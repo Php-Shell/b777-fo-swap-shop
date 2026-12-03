@@ -21,6 +21,7 @@ const CATEGORY_OPTIONS = [
   { value: "flight", label: "Flight" },
   { value: "off", label: "Off" },
   { value: "training", label: "Training" },
+  { value: "sim", label: "SIM" },
   { value: "other", label: "Other duty" },
   { value: "unknown", label: "Unknown" }
 ];

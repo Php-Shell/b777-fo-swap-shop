@@ -885,7 +885,17 @@ app.post("/api/admin/sources/:id/split", requireAdmin, (req, res) => {
   if (!parse) return res.status(409).json({ error: "no_parse_available" });
   const duties = db
     .prepare("SELECT * FROM duties WHERE source_id = ? AND kind = 'offer_duty' ORDER BY id")
-    .all(source.id);
+    .all(source.id)
+    .filter((duty) => {
+      if (duty.category === "unknown") return false;
+      let rawText = "";
+      try {
+        rawText = JSON.parse(duty.evidence_json || "{}").rawText || "";
+      } catch {
+        rawText = "";
+      }
+      return !/^\s*flight\s+[A-Z]{3}\s*$/i.test(rawText);
+    });
   if (!duties.length) return res.status(409).json({ error: "no_duties_to_split" });
   const groupId = crypto.randomUUID();
   const timestamp = nowIso();

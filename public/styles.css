@@ -1295,6 +1295,11 @@ label > span:first-child {
   color: #594377;
 }
 
+.calendar-duty.sim {
+  background: #ffe4bd;
+  color: #7a4300;
+}
+
 .calendar-duty.unknown {
   background: #fff2d7;
   color: #7a5200;

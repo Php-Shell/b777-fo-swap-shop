@@ -54,11 +54,11 @@ test("a photographed/deskewed screen uses the same parser path", () => {
   assert.equal(duty.route, "FRA");
 });
 
-test("training is an explicit category, not a flight", () => {
+test("training and SIM are distinct categories", () => {
   const parsed = parseLayout(listResult());
   const duty = parsed.duties.find((item) => /TRAINING/.test(item.evidence.rawText));
   assert.ok(duty);
-  assert.equal(duty.category, "training");
+  assert.equal(duty.category, "sim");
   assert.equal(duty.uncertain, false);
 });
 

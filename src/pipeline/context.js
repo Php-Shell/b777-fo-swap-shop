@@ -1,6 +1,6 @@
 export function trimContextDuties(parsed) {
   const duties = parsed.duties || [];
-  const context = new Set(["off", "training"]);
+  const context = new Set(["off", "training", "sim"]);
   const indices = duties
     .map((duty, index) => (context.has(duty.category) ? -1 : index))
     .filter((index) => index >= 0);

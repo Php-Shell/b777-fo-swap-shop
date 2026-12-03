@@ -20,6 +20,7 @@ const CATEGORY_OPTIONS = [
   { value: "flight", label: "Flight" },
   { value: "off", label: "Off" },
   { value: "training", label: "Training" },
+  { value: "sim", label: "SIM" },
   { value: "other", label: "Other duty" },
   { value: "unknown", label: "Unknown" }
 ];
@@ -441,6 +442,8 @@ function renderCalendar(data) {
             ? "OFF"
             : duty.category === "training"
               ? "TRG"
+              : duty.category === "sim"
+                ? "SIM"
               : [duty.dutyCode, duty.route].filter(Boolean).join(" ") || duty.category;
         const chip = el("span", {
           class: `calendar-duty ${duty.category || "unknown"} ${duty.selected ? "selected" : ""} ${duty.uncertain ? "uncertain" : ""}`,

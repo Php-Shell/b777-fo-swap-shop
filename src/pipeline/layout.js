@@ -15,7 +15,8 @@ import { extractRouteNearDuty, extractRoutesFromText } from "./routes.js";
 
 const DUTY_LABELS = {
   off: /\b(OFF|DO|DAY OFF|REST|REST DAY|LEAVE|VACATION|VAC|HOLIDAY|ROSTERED OFF)\b/i,
-  training: /\b(TRG|TRAINING|SIM|SIMULATOR|COURSE|CBT|SEP|LPC|OPC|CHECK RIDE)\b/i,
+  sim: /\b(SIM|SIMULATOR|SIM SESSION)\b/i,
+  training: /\b(TRG|TRAINING|COURSE|CBT|SEP|LPC|OPC|CHECK RIDE)\b/i,
   flight: /\b(FLT|FLIGHT|DUTY|FERRY|POSITION|DH|DEADHEAD|CHECK)\b/i,
   other: /\b(GND|GROUND|STANDBY|SBY|STBY|RESERVE|RES|ADMIN|MEETING|MEDICAL|APT|OFFICE)\b/i
 };
@@ -404,7 +405,20 @@ function buildCalendar(lines, tokens, context, referenceDate = null) {
       const markArea = Math.max(1, (box.width || 0) * (box.height || 0));
       return overlapArea > Math.min(120, markArea * 0.25);
     });
+    if (/^\s*flight\s+[A-Z]{3}\s*$/i.test(cellText)) {
+      continue;
+    }
     const details = parseDutyDetails(combined, { date, context, calendarCell: true });
+    if (
+      mark &&
+      (details.category === "unknown" || details.category === "other") &&
+      isOrangeMark(mark.color)
+    ) {
+      details.category = "sim";
+      details.uncertainReasons = (details.uncertainReasons || []).filter(
+        (reason) => reason !== "unlabeled duty marker"
+      );
+    }
     const hasEvidence = Boolean(
       details.dutyCode || details.route || details.category !== "unknown" || mark || cellText
     );
@@ -469,6 +483,16 @@ function buildCalendar(lines, tokens, context, referenceDate = null) {
       ...(!origin && context.year && context.month ? ["Could not anchor calendar grid to day 1."] : [])
     ]
   };
+}
+
+function isOrangeMark(color) {
+  const match = String(color || "").match(/^#([0-9a-f]{6})$/i);
+  if (!match) return false;
+  const value = Number.parseInt(match[1], 16);
+  const r = (value >> 16) & 255;
+  const g = (value >> 8) & 255;
+  const b = value & 255;
+  return r >= 145 && g >= 70 && g <= 205 && b <= 135 && r > g * 1.05 && g > b * 1.05;
 }
 
 function cellBox(cell) {
@@ -541,6 +565,7 @@ function parseDutyDetails(rawText, { date = null, endDate = null, context = {}, 
   }
   let category = "unknown";
   if (DUTY_LABELS.off.test(work)) category = "off";
+  else if (DUTY_LABELS.sim.test(work)) category = "sim";
   else if (DUTY_LABELS.training.test(work)) category = "training";
   else if (DUTY_LABELS.flight.test(work)) category = "flight";
   else if (DUTY_LABELS.other.test(work)) category = "other";

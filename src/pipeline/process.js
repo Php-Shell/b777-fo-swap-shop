@@ -318,7 +318,7 @@ function chooseOfferDuties(caption, parsed, intentResult) {
   const withIndex = duties.map((duty, index) => ({ ...duty, sourceIndex: index }));
   const mentioned = mentionsSingleDuty(caption, withIndex);
   if (mentioned.length === 1) return mentioned;
-  const contextOnly = (category) => category === "off" || category === "training";
+  const contextOnly = (category) => category === "off" || category === "training" || category === "sim";
   const nonContext = withIndex.filter((duty) => !contextOnly(duty.category));
   if (nonContext.length === 1) return nonContext;
   if (withIndex.length === 1) return withIndex;
@@ -410,7 +410,7 @@ function createOfferCandidates({
     if (!duty.startDate || !duty.endDate) dutyReasons.push("confirmed_date_range_missing");
     if (duty.uncertain) dutyReasons.push("uncertain_extraction");
     if (duty.category === "unknown") dutyReasons.push("unknown_duty");
-    if (duty.category === "off" || duty.category === "training") dutyReasons.push("context_duty");
+    if (duty.category === "off" || duty.category === "training" || duty.category === "sim") dutyReasons.push("context_duty");
     if (intentResult.intent === "unclear") dutyReasons.push("offer_intent_unclear");
     if (intentResult.intent === "discussion") dutyReasons.push("discussion_not_offer");
     if (duty.category === "flight" && !duty.dutyCode && !duty.route) {
@@ -435,6 +435,7 @@ function createOfferCandidates({
       duty.category !== "unknown" &&
       duty.category !== "off" &&
       duty.category !== "training" &&
+      duty.category !== "sim" &&
       !duty.uncertain &&
       !dutyReasons.length
     ) {
