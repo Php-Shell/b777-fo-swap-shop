@@ -54,19 +54,38 @@ export function initializeDatabase(dbPath = config.dbPath) {
   return db;
 }
 
+const REFERRAL_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+function generateReferralId(db) {
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    let value = "";
+    for (let index = 0; index < 8; index += 1) {
+      value += REFERRAL_ALPHABET[crypto.randomInt(0, REFERRAL_ALPHABET.length)];
+    }
+    if (!db.prepare("SELECT 1 FROM users WHERE referral_id = ? LIMIT 1").get(value)) return value;
+  }
+  throw new Error("referral_id_generation_failed");
+}
+
 function seedBasics(db) {
   const count = db.prepare("SELECT COUNT(*) AS n FROM users").get().n;
   if (count === 0) {
     const insert = db.prepare(
-      "INSERT INTO users (username, display_name, role, password_hash, active, created_at) VALUES (?, ?, ?, ?, 1, ?)"
+      `INSERT INTO users
+        (username, display_name, role, password_hash, active, created_at,
+         staff_number, referral_id, referred_by_user_id)
+       VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?)`
     );
     db.transaction(() => {
-      insert.run(
+      const admin = insert.run(
         config.initialAdminUsername,
         "Operations admin",
         "admin",
         hashPassword(config.initialAdminPassword),
-        nowIso()
+        nowIso(),
+        config.initialAdminStaffNumber,
+        generateReferralId(db),
+        null
       );
       if (config.demoMode) {
         insert.run(
@@ -74,7 +93,10 @@ function seedBasics(db) {
           "Demo first officer",
           "crew",
           hashPassword(config.initialCrewPassword),
-          nowIso()
+          nowIso(),
+          config.initialCrewStaffNumber,
+          generateReferralId(db),
+          Number(admin.lastInsertRowid)
         );
       }
     })();

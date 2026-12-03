@@ -41,6 +41,54 @@ function errorCode(fn) {
   return null;
 }
 
+test("seed accounts always have a six-digit staff number", () => {
+  const users = getDb().prepare("SELECT username, staff_number FROM users").all();
+  assert.ok(users.length >= 1);
+  for (const user of users) {
+    assert.match(user.staff_number || "", /^\d{6}$/);
+  }
+  assert.equal(adminUser().staff_number, "000000");
+});
+
+test("work-email invitations bind the staff number to the account", () => {
+  const admin = adminUser();
+  const { code, invite } = createInvite({
+    createdBy: admin.id,
+    label: "Bound staff number",
+    maxUses: 1,
+    expiresInDays: 7,
+    staffNumber: "777777"
+  });
+  assert.equal(invite.staffNumber, "777777");
+  assert.equal(errorCode(() => registerWithInvite({
+    inviteCode: code,
+    username: "888888",
+    displayName: "Wrong Number",
+    password: "password-long-enough"
+  })), "invite_staff_number_mismatch");
+  assert.equal(getDb().prepare("SELECT uses FROM invites WHERE id = ?").get(invite.id).uses, 0);
+  const user = registerWithInvite({
+    inviteCode: code,
+    username: "777777",
+    displayName: "Bound Crew",
+    password: "password-long-enough"
+  });
+  assert.equal(user.staff_number, "777777");
+});
+
+test("database refuses accounts without a valid six-digit staff number", () => {
+  const db = getDb();
+  const insert = db.prepare(
+    `INSERT INTO users
+      (username, display_name, role, password_hash, active, created_at, staff_number, referral_id)
+     VALUES (?, ?, 'crew', 'x', 1, ?, ?, ?)`
+  );
+  const before = db.prepare("SELECT COUNT(*) AS n FROM users").get().n;
+  assert.throws(() => insert.run("999998", "No Staff", nowIso(), null, "BADSTF01"), /staff_number_required/);
+  assert.throws(() => insert.run("999999", "Bad Staff", nowIso(), "12AB56", "BADSTF02"), /staff_number_required/);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM users").get().n, before);
+});
+
 test("invitation codes create crew accounts and are consumed", () => {
   const admin = adminUser();
   const { code, invite } = createInvite({

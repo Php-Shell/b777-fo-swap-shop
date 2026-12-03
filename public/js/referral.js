@@ -52,12 +52,15 @@ async function sendInvite(event) {
       ? "Invitation sent"
       : "Invitation created";
     document.getElementById("inviteFriendCode").textContent = response.code;
+    const binding = response.staffNumber
+      ? ` This invitation is bound to staff number ${response.staffNumber}.`
+      : "";
     document.getElementById("inviteFriendDelivery").textContent =
-      response.emailSent
+      (response.emailSent
         ? "The invitation email was sent. The code is also shown once here."
         : response.delivery === "not_configured"
           ? "Email delivery is not configured. Copy this code and share it privately."
-          : "Email delivery failed. Copy this code and share it privately.";
+          : "Email delivery failed. Copy this code and share it privately.") + binding;
     result.hidden = false;
     toast(response.emailSent ? "Invitation email sent." : "Invitation created. Share the code manually.");
   } catch (error) {

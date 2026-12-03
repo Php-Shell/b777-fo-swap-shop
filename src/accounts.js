@@ -3,6 +3,7 @@ import { getDb, hashPassword, nowIso } from "./db.js";
 
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const USERNAME_PATTERN = /^\d{6}$/;
+const STAFF_NUMBER_PATTERN = /^\d{6}$/;
 
 export function normalizeUsername(value) {
   return String(value || "").trim().toLowerCase();
@@ -22,6 +23,14 @@ export function validateUsername(value) {
     throw accountError("invalid_username");
   }
   return username;
+}
+
+export function validateStaffNumber(value) {
+  const staffNumber = String(value || "").trim();
+  if (!STAFF_NUMBER_PATTERN.test(staffNumber)) {
+    throw accountError("invalid_staff_number");
+  }
+  return staffNumber;
 }
 
 export function validatePassword(value) {
@@ -87,12 +96,19 @@ function inviteStatus(invite, timestamp = nowIso()) {
   return "active";
 }
 
-export function createInvite({ createdBy, label = "", maxUses = 1, expiresInDays = 7 }) {
+export function createInvite({
+  createdBy,
+  label = "",
+  maxUses = 1,
+  expiresInDays = 7,
+  staffNumber = null
+}) {
   const db = getDb();
   const uses = Number.parseInt(maxUses, 10);
   const days = Number.parseInt(expiresInDays, 10);
   if (!Number.isInteger(uses) || uses < 1 || uses > 20) throw accountError("invalid_invite_uses");
   if (!Number.isInteger(days) || days < 1 || days > 90) throw accountError("invalid_invite_expiry");
+  const boundStaffNumber = staffNumber ? validateStaffNumber(staffNumber) : null;
   const cleanLabel = String(label || "").trim().slice(0, 80);
   const timestamp = nowIso();
   const expiresAt = new Date(Date.now() + days * 86_400_000).toISOString();
@@ -101,10 +117,21 @@ export function createInvite({ createdBy, label = "", maxUses = 1, expiresInDays
   const result = db
     .prepare(
       `INSERT INTO invites
-        (code_hash, code_hint, label, role, max_uses, uses, expires_at, created_by, referral_id, created_at)
-       VALUES (?, ?, ?, 'crew', ?, 0, ?, ?, ?, ?)`
+        (code_hash, code_hint, label, role, max_uses, uses, expires_at, created_by,
+         referral_id, staff_number, created_at)
+       VALUES (?, ?, ?, 'crew', ?, 0, ?, ?, ?, ?, ?)`
     )
-    .run(codeHash(code), codeHint(code), cleanLabel, uses, expiresAt, createdBy, referralId, timestamp);
+    .run(
+      codeHash(code),
+      codeHint(code),
+      cleanLabel,
+      uses,
+      expiresAt,
+      createdBy,
+      referralId,
+      boundStaffNumber,
+      timestamp
+    );
   const inviteId = Number(result.lastInsertRowid);
   db.prepare(
     "INSERT INTO audit_log (actor_user_id, action, entity_type, entity_id, meta_json, created_at) VALUES (?, 'invite_created', 'invite', ?, ?, ?)"
@@ -151,6 +178,7 @@ function serializeInvite(row) {
     id: row.id,
     codeHint: row.code_hint,
     referralId: row.referral_id,
+    staffNumber: row.staff_number || null,
     label: row.label,
     role: row.role,
     maxUses: row.max_uses,
@@ -194,9 +222,14 @@ export function registerWithInvite({ inviteCode, username, displayName, password
     if (invite.revoked_at) throw accountError("invite_revoked");
     if (invite.expires_at <= timestamp) throw accountError("invite_expired");
     if (invite.uses >= invite.max_uses) throw accountError("invite_exhausted");
+    const boundStaffNumber = invite.staff_number ? validateStaffNumber(invite.staff_number) : null;
+    if (boundStaffNumber && normalizedUsername !== boundStaffNumber) {
+      throw accountError("invite_staff_number_mismatch");
+    }
+    const staffNumber = boundStaffNumber || normalizedUsername;
     const existing = db
       .prepare("SELECT id FROM users WHERE lower(username) = ? OR staff_number = ?")
-      .get(normalizedUsername, normalizedUsername);
+      .get(normalizedUsername, staffNumber);
     if (existing) throw accountError("username_taken");
     const userReferralId = generateReferralId(db);
     const userResult = db
@@ -211,7 +244,7 @@ export function registerWithInvite({ inviteCode, username, displayName, password
         name,
         hashPassword(validPassword),
         timestamp,
-        normalizedUsername,
+        staffNumber,
         userReferralId,
         invite.created_by || null,
         timestamp

@@ -550,6 +550,34 @@
 
     <div class="toast-stack" id="toastStack" aria-live="polite" aria-atomic="false"></div>
 
+    <div class="modal-backdrop" id="staffNumberGate" hidden>
+      <section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="staffNumberGateTitle">
+        <p class="eyebrow">Account setup</p>
+        <h2 id="staffNumberGateTitle">Add your staff number</h2>
+        <p class="muted">
+          Every crew account must be linked to a six-digit staff number before using the market.
+          Use the number from your company records.
+        </p>
+        <form id="staffNumberGateForm" class="stack">
+          <label>
+            Staff number (6 digits)
+            <input
+              id="gateStaffNumber"
+              inputmode="numeric"
+              pattern="[0-9]{6}"
+              maxlength="6"
+              autocomplete="off"
+              placeholder="123456"
+              required
+            />
+          </label>
+          <button class="button primary" type="submit">Save and continue</button>
+          <p class="form-error" id="gateStaffNumberError" role="alert"></p>
+          <button class="text-button" id="gateSignOut" type="button">Sign out</button>
+        </form>
+      </section>
+    </div>
+
     <div class="modal-backdrop" id="inviteModal" hidden>
       <section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="inviteModalTitle">
         <div class="section-heading compact">

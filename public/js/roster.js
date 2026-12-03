@@ -44,7 +44,10 @@ export function initRoster() {
   rosterList.addEventListener("change", markDirty, true);
   api.get("/api/session").then((session) => {
     const node = document.getElementById("accountUsername");
-    if (node && session.user) node.textContent = `${session.user.displayName} (@${session.user.username})`;
+    const staffNumber = session.account?.staffNumber || session.user?.staffNumber;
+    if (node && session.user) {
+      node.textContent = /^\d{6}$/.test(staffNumber || "") ? staffNumber : "Staff number required";
+    }
   }).catch(() => {});
   refreshRoster();
 }
@@ -86,7 +89,9 @@ async function saveStaffNumber(event) {
   setFormError(errorNode, null);
   const input = document.getElementById("profileStaffNumber");
   try {
-    await api.put("/api/auth/profile", { staffNumber: input.value.trim() });
+    const result = await api.put("/api/auth/profile", { staffNumber: input.value.trim() });
+    const accountNode = document.getElementById("accountUsername");
+    if (accountNode && result.staffNumber) accountNode.textContent = result.staffNumber;
     toast("Staff number saved.");
     refreshRoster();
   } catch (error) {

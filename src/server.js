@@ -18,6 +18,7 @@ import {
   requireAdmin,
   requireAuth,
   requireCsrf,
+  requireSession,
   resetRateLimit
 } from "./auth.js";
 import {
@@ -137,8 +138,8 @@ function sessionInfoResponse(req) {
   return { user: publicUser(req.user), csrfToken: req.session.csrfToken };
 }
 
-app.post("/api/auth/logout", requireAuth, logout);
-app.post("/api/auth/password", requireAuth, changePassword);
+app.post("/api/auth/logout", requireSession, logout);
+app.post("/api/auth/password", requireSession, changePassword);
 
 app.get("/api/events", requireAuth, sseHandler);
 
@@ -199,16 +200,16 @@ function getAccountProfile(db, userId) {
     )
     .get(userId);
   if (!row) return null;
+  const staffNumberValid = /^\d{6}$/.test(row.staff_number || "");
   const verified = Boolean(
-    /^\d{6}$/.test(row.staff_number || "") &&
-      row.referral_id &&
-      /^\d{6}$/.test(row.referrer_staff_number || "")
+    staffNumberValid && row.referral_id && /^\d{6}$/.test(row.referrer_staff_number || "")
   );
   return {
     username: row.username,
     displayName: row.display_name,
     role: row.role,
     staffNumber: row.staff_number || null,
+    staffNumberRequired: !staffNumberValid,
     referralId: row.referral_id || null,
     referrerStaffNumber: row.referrer_staff_number || null,
     referrerName: row.referrer_name || null,
@@ -289,10 +290,14 @@ app.post("/api/referrals/invite", requireAuth, async (req, res, next) => {
   try {
     const target = String(req.body?.target || "").trim();
     let email = null;
+    let staffNumber = null;
     if (/^\d{6}$/.test(target)) {
+      staffNumber = target;
       email = `s${target}@emirates.com`;
     } else if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(target) && target.length <= 254) {
       email = target;
+      const workEmail = target.match(/^s(\d{6})@emirates\.com$/i);
+      if (workEmail) staffNumber = workEmail[1];
     } else {
       return res.status(400).json({ error: "staff_number_or_email_required" });
     }
@@ -300,13 +305,15 @@ app.post("/api/referrals/invite", requireAuth, async (req, res, next) => {
       createdBy: req.user.id,
       label: "Friend invitation",
       maxUses: 1,
-      expiresInDays: 14
+      expiresInDays: 14,
+      staffNumber
     });
     const mail = await sendInvitationEmail({
       to: email,
       code: created.code,
       referralId: created.invite.referralId,
-      inviterName: req.user.display_name
+      inviterName: req.user.display_name,
+      staffNumber
     });
     publishEvent("referral_invitation_created", "invite", created.invite.id, {
       delivered: mail.sent
@@ -315,6 +322,7 @@ app.post("/api/referrals/invite", requireAuth, async (req, res, next) => {
       ok: true,
       code: created.code,
       referralId: created.invite.referralId,
+      staffNumber,
       emailSent: mail.sent,
       delivery: mail.sent ? "sent" : mail.reason || "not_configured",
       mailConfigured: isMailConfigured()
@@ -324,7 +332,7 @@ app.post("/api/referrals/invite", requireAuth, async (req, res, next) => {
   }
 });
 
-app.put("/api/auth/profile", requireAuth, (req, res, next) => {
+app.put("/api/auth/profile", requireSession, (req, res, next) => {
   try {
     const staffNumber = String(req.body?.staffNumber || "").trim();
     if (!/^\d{6}$/.test(staffNumber)) {
@@ -1520,7 +1528,8 @@ app.post("/api/admin/invites", requireAdmin, (req, res, next) => {
       createdBy: req.user.id,
       label: req.body?.label,
       maxUses: req.body?.maxUses,
-      expiresInDays: req.body?.expiresInDays
+      expiresInDays: req.body?.expiresInDays,
+      staffNumber: req.body?.staffNumber
     });
     publishEvent("invite_created", "invite", created.invite.id, {});
     res.status(201).json(created);
@@ -1810,7 +1819,10 @@ app.use((error, req, res, next) => {
     "missing_credentials",
     "invalid_setting_value",
     "invalid_settings",
-    "staff_number_taken"
+    "staff_number_taken",
+    "staff_number_required",
+    "invalid_staff_number",
+    "invite_staff_number_mismatch"
   ]);
   log.error("api_error", { code, method: req.method, path: req.path });
   if (known.has(code)) {
@@ -1841,7 +1853,10 @@ app.use((error, req, res, next) => {
       missing_credentials: 400,
       invalid_setting_value: 400,
       invalid_settings: 400,
-      staff_number_taken: 409
+      staff_number_taken: 409,
+      staff_number_required: 403,
+      invalid_staff_number: 400,
+      invite_staff_number_mismatch: 409
     };
     return res.status(statusMap[code] || 400).json({ error: code });
   }

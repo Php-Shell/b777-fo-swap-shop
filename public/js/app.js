@@ -12,6 +12,7 @@ import { initReferral, setReferralAccount } from "./referral.js";
 import { initInfoBubbles } from "./info.js";
 
 let currentUser = null;
+let staffGateBound = false;
 let currentView = "market";
 let eventSource = null;
 let refreshTimer = null;
@@ -41,6 +42,8 @@ async function boot() {
   initInfoBubbles();
   bindLogin();
   bindOnboarding();
+  bindStaffGate();
+  bindStaffNumberInputs();
   document.getElementById("logoutButton").addEventListener("click", logout);
   window.addEventListener("session-expired", handleSessionExpired);
   window.addEventListener("roster-selection-changed", () => {
@@ -189,6 +192,12 @@ function enterApp(session) {
   document.querySelectorAll(".tab").forEach((tab) => {
     tab.onclick = () => setView(tab.dataset.view);
   });
+  const staffNumber = session.account?.staffNumber || session.user?.staffNumber;
+  if (!hasValidStaffNumber(staffNumber)) {
+    showStaffNumberGate();
+    return;
+  }
+  hideStaffNumberGate();
   startPolling();
   if (!modulesInitialized) {
     initMarket();
@@ -213,11 +222,71 @@ function enterApp(session) {
 }
 
 function showLogin() {
+  hideStaffNumberGate();
   document.getElementById("appShell").hidden = true;
   document.getElementById("headerActions").hidden = true;
   document.getElementById("loginShell").hidden = false;
   setAuthMode("login");
   closeEvents();
+}
+
+function hasValidStaffNumber(value) {
+  return /^\d{6}$/.test(String(value || ""));
+}
+
+function bindStaffNumberInputs() {
+  for (const id of ["registerUsername", "profileStaffNumber", "gateStaffNumber"]) {
+    const input = document.getElementById(id);
+    if (!input) continue;
+    input.addEventListener("input", () => {
+      const digits = input.value.replace(/\D/g, "").slice(0, 6);
+      if (input.value !== digits) input.value = digits;
+    });
+  }
+}
+
+function bindStaffGate() {
+  if (staffGateBound) return;
+  staffGateBound = true;
+  const form = document.getElementById("staffNumberGateForm");
+  const input = document.getElementById("gateStaffNumber");
+  const errorNode = document.getElementById("gateStaffNumberError");
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    setFormError(errorNode, null);
+    const staffNumber = input.value.trim();
+    if (!hasValidStaffNumber(staffNumber)) {
+      errorNode.textContent = "Enter exactly six digits.";
+      input.focus();
+      return;
+    }
+    const button = form.querySelector("button[type='submit']");
+    button.disabled = true;
+    try {
+      await api.put("/api/auth/profile", { staffNumber });
+      window.location.reload();
+    } catch (error) {
+      setFormError(errorNode, error);
+      button.disabled = false;
+      input.focus();
+    }
+  });
+  document.getElementById("gateSignOut").addEventListener("click", logout);
+}
+
+function showStaffNumberGate() {
+  const modal = document.getElementById("staffNumberGate");
+  const input = document.getElementById("gateStaffNumber");
+  const errorNode = document.getElementById("gateStaffNumberError");
+  setFormError(errorNode, null);
+  input.value = "";
+  modal.hidden = false;
+  setTimeout(() => input.focus(), 60);
+}
+
+function hideStaffNumberGate() {
+  const modal = document.getElementById("staffNumberGate");
+  if (modal) modal.hidden = true;
 }
 
 function setView(view) {

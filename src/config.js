@@ -19,6 +19,11 @@ function int(value, fallback, min, max) {
   return Math.min(max, Math.max(min, parsed));
 }
 
+function staffNumber(value, fallback) {
+  const normalized = String(value ?? "").trim();
+  return /^\d{6}$/.test(normalized) ? normalized : fallback;
+}
+
 export const config = {
   rootDir,
   dataDir,
@@ -32,6 +37,7 @@ export const config = {
   demoMode: bool(process.env.DEMO_MODE, true),
   sessionSecret: process.env.SESSION_SECRET || "local-demo-only-change-this-secret",
   initialAdminUsername: process.env.INITIAL_ADMIN_USERNAME || "admin",
+  initialAdminStaffNumber: staffNumber(process.env.INITIAL_ADMIN_STAFF_NUMBER, "000000"),
   appPublicUrl: process.env.APP_PUBLIC_URL || "https://b777-fo-swap-shop.netlify.app",
   smtpHost: process.env.SMTP_HOST || "smtp.gmail.com",
   smtpPort: int(process.env.SMTP_PORT, 587, 1, 65535),
@@ -42,6 +48,7 @@ export const config = {
   initialAdminPassword: process.env.INITIAL_ADMIN_PASSWORD || "local-admin-change-me",
   initialCrewUsername: process.env.INITIAL_CREW_USERNAME || "crew",
   initialCrewPassword: process.env.INITIAL_CREW_PASSWORD || "local-crew-change-me",
+  initialCrewStaffNumber: staffNumber(process.env.INITIAL_CREW_STAFF_NUMBER, "100001"),
   autoPublish: bool(process.env.AUTO_PUBLISH, false),
   implicitSingleCropOffer: bool(process.env.IMPLICIT_SINGLE_CROP_OFFER, false),
   implicitSingleDutyPostOffer: bool(process.env.IMPLICIT_SINGLE_DUTY_POST_OFFER, false),

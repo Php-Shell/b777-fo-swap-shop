@@ -19,17 +19,20 @@ function getTransporter() {
   return transporter;
 }
 
-export async function sendInvitationEmail({ to, code, referralId, inviterName }) {
+export async function sendInvitationEmail({ to, code, referralId, inviterName, staffNumber }) {
   if (!isMailConfigured()) return { sent: false, reason: "not_configured" };
   const registrationUrl = config.appPublicUrl;
   const signupUrl = `${registrationUrl}/`;
+  const registrationLine = staffNumber
+    ? `This invitation is for staff number ${staffNumber}. Register with ${staffNumber} as your username.`
+    : "Open the sign-in page, choose Have an invitation code?, and register with your six-digit staff number as your username.";
   const text = [
     `${inviterName || "A B777 FO Swap Market member"} invited you to B777 FO Swap Market.`,
     "",
     `Referral ID: ${referralId}`,
     `Invitation code: ${code}`,
     "",
-    "Open the sign-in page, choose Have an invitation code?, and register with your six-digit staff number as your username.",
+    registrationLine,
     signupUrl,
     "",
     "If you did not expect this invitation, ignore this email."

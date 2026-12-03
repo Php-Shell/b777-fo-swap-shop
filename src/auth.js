@@ -52,8 +52,13 @@ export function publicUser(user) {
     id: user.id,
     username: user.username,
     displayName: user.display_name,
-    role: user.role
+    role: user.role,
+    staffNumber: user.staff_number || null
   };
+}
+
+function hasValidStaffNumber(user) {
+  return /^\d{6}$/.test(String(user?.staff_number || ""));
 }
 
 export function loadUser(req, _res, next) {
@@ -65,7 +70,7 @@ export function loadUser(req, _res, next) {
   const row = db
     .prepare(
       `SELECT s.id AS session_id, s.csrf_token, s.expires_at,
-              u.id, u.username, u.display_name, u.role, u.active
+              u.id, u.username, u.display_name, u.role, u.active, u.staff_number
        FROM sessions s JOIN users u ON u.id = s.user_id
        WHERE s.id = ?`
     )
@@ -76,19 +81,31 @@ export function loadUser(req, _res, next) {
     username: row.username,
     display_name: row.display_name,
     role: row.role,
-    active: row.active
+    active: row.active,
+    staff_number: row.staff_number
   };
   req.session = { id: row.session_id, csrfToken: row.csrf_token };
   return next();
 }
 
+export function requireSession(req, res, next) {
+  if (!req.user) return res.status(401).json({ error: "authentication_required" });
+  return next();
+}
+
 export function requireAuth(req, res, next) {
   if (!req.user) return res.status(401).json({ error: "authentication_required" });
+  if (!hasValidStaffNumber(req.user)) {
+    return res.status(403).json({ error: "staff_number_required" });
+  }
   return next();
 }
 
 export function requireAdmin(req, res, next) {
   if (!req.user) return res.status(401).json({ error: "authentication_required" });
+  if (!hasValidStaffNumber(req.user)) {
+    return res.status(403).json({ error: "staff_number_required" });
+  }
   if (req.user.role !== "admin") return res.status(403).json({ error: "admin_required" });
   return next();
 }
