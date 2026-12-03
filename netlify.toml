@@ -6,7 +6,7 @@
   command = "echo 'Static frontend: no build required'"
 
 [build.environment]
-  NODE_VERSION = "20"
+  NODE_VERSION = "22"
   NPM_FLAGS = "--omit=optional --ignore-scripts --no-audit --no-fund"
   PUPPETEER_SKIP_DOWNLOAD = "true"
   PUPPETEER_SKIP_CHROMIUM_DOWNLOAD = "true"

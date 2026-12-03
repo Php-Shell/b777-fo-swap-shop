@@ -247,7 +247,7 @@ Copy `.env.example` to `.env` only if you want overrides; `docker compose up --b
 
 ## Local development without Docker
 
-Node 20+ and a local Python with the pinned worker requirements are needed for OCR:
+Node 22+ and a local Python with the pinned worker requirements are needed for OCR:
 
 ```sh
 npm install
