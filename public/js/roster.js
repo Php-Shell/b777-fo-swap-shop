@@ -13,6 +13,8 @@ import {
 
 let initialized = false;
 let loading = false;
+let lastRosterData = null;
+let calendarMonthKey = null;
 
 const CATEGORY_OPTIONS = [
   { value: "flight", label: "Flight" },
@@ -29,6 +31,8 @@ export function initRoster() {
   document.getElementById("personalUploadForm").addEventListener("submit", uploadRoster);
   document.getElementById("changePasswordForm").addEventListener("submit", changePassword);
   document.getElementById("staffNumberForm").addEventListener("submit", saveStaffNumber);
+  document.getElementById("calendarPrev").addEventListener("click", () => shiftCalendar(-1));
+  document.getElementById("calendarNext").addEventListener("click", () => shiftCalendar(1));
   api.get("/api/session").then((session) => {
     const node = document.getElementById("accountUsername");
     if (node && session.user) node.textContent = `${session.user.displayName} (@${session.user.username})`;
@@ -159,6 +163,8 @@ async function uploadRoster(event) {
 }
 
 function renderRosters(data) {
+  lastRosterData = data;
+  renderCalendar(data);
   const container = document.getElementById("rosterList");
   clear(container);
   const rosters = data.rosters || [];
@@ -365,6 +371,91 @@ function dutyRow(roster, duty) {
     row.appendChild(el("p", { class: "warning-line", text: "No defensible date is visible. Set the date before relying on a fit." }));
   }
   return row;
+}
+
+function shiftCalendar(amount) {
+  if (!lastRosterData) return;
+  const months = rosterMonths(lastRosterData);
+  if (!months.length) return;
+  const current = calendarMonthKey || months[months.length - 1];
+  let index = months.indexOf(current);
+  if (index === -1) index = months.length - 1;
+  calendarMonthKey = months[Math.max(0, Math.min(months.length - 1, index + amount))];
+  renderCalendar(lastRosterData);
+}
+
+function rosterMonths(data) {
+  const keys = new Set();
+  for (const roster of data?.rosters || []) {
+    for (const duty of roster.duties || []) {
+      if (duty.startDate) keys.add(duty.startDate.slice(0, 7));
+    }
+  }
+  return [...keys].sort();
+}
+
+function renderCalendar(data) {
+  const container = document.getElementById("rosterCalendar");
+  const label = document.getElementById("calendarMonthLabel");
+  if (!container) return;
+  clear(container);
+  const duties = [];
+  const partial = [];
+  for (const roster of data?.rosters || []) {
+    for (const duty of roster.duties || []) {
+      if (duty.startDate) duties.push(duty);
+      else partial.push(duty);
+    }
+  }
+  const months = rosterMonths(data);
+  if (!months.length) {
+    label.textContent = "No dated duties";
+    container.appendChild(el("p", { class: "empty-state", text: "Upload a roster with visible dates to build the monthly calendar." }));
+  } else {
+    if (!calendarMonthKey || !months.includes(calendarMonthKey)) {
+      const current = new Date().toISOString().slice(0, 7);
+      calendarMonthKey = months.includes(current) ? current : months[months.length - 1];
+    }
+    const [year, month] = calendarMonthKey.split("-").map(Number);
+    label.textContent = new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric", timeZone: "UTC" }).format(
+      new Date(Date.UTC(year, month - 1, 1))
+    );
+    const grid = el("div", { class: "roster-calendar" });
+    for (const name of ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]) {
+      grid.appendChild(el("div", { class: "calendar-weekday", text: name }));
+    }
+    const first = new Date(Date.UTC(year, month - 1, 1));
+    const offset = (first.getUTCDay() + 6) % 7;
+    const start = new Date(first.getTime() - offset * 86_400_000);
+    for (let index = 0; index < 42; index += 1) {
+      const date = new Date(start.getTime() + index * 86_400_000);
+      const iso = date.toISOString().slice(0, 10);
+      const inMonth = date.getUTCMonth() === month - 1;
+      const day = el("div", { class: `calendar-day ${inMonth ? "" : "outside"}` });
+      day.appendChild(el("div", { class: "calendar-day-number", text: String(date.getUTCDate()) }));
+      for (const duty of duties) {
+        const end = duty.endDate || duty.startDate;
+        if (iso < duty.startDate || iso > end) continue;
+        const text =
+          duty.category === "off"
+            ? "OFF"
+            : duty.category === "training"
+              ? "TRG"
+              : [duty.dutyCode, duty.route].filter(Boolean).join(" ") || duty.category;
+        const chip = el("span", {
+          class: `calendar-duty ${duty.category || "unknown"} ${duty.selected ? "selected" : ""} ${duty.uncertain ? "uncertain" : ""}`,
+          text,
+          attrs: { title: `${text} • ${duty.startDate}${duty.endDate && duty.endDate !== duty.startDate ? ` to ${duty.endDate}` : ""}` }
+        });
+        day.appendChild(chip);
+      }
+      grid.appendChild(day);
+    }
+    container.appendChild(grid);
+  }
+  if (partial.length) {
+    container.appendChild(el("p", { class: "warning-line", text: `${partial.length} parsed dut${partial.length === 1 ? "y has" : "ies have"} no confirmed date. Correct them in the timeline below.` }));
+  }
 }
 
 function statusLabel(status) {

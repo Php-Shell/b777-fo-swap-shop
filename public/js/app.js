@@ -27,8 +27,8 @@ const VIEW_LOADERS = {
 };
 
 const allowedViews = () => {
-  if (currentUser?.role === "admin") return new Set(["market", "roster", "review"]);
-  return new Set(["market", "roster"]);
+  if (currentUser?.role === "admin") return new Set(["onboarding", "market", "roster", "review"]);
+  return new Set(["onboarding", "market", "roster"]);
 };
 
 boot();
@@ -36,6 +36,7 @@ boot();
 async function boot() {
   enhancePasswordFields();
   bindLogin();
+  bindOnboarding();
   document.getElementById("logoutButton").addEventListener("click", logout);
   window.addEventListener("session-expired", handleSessionExpired);
   window.addEventListener("roster-selection-changed", () => {
@@ -199,6 +200,7 @@ function enterApp(session) {
   const requested = location.hash.replace(/^#/, "");
   const initial = allowedViews().has(requested) ? requested : "market";
   setView(initial);
+  maybeShowOnboarding();
   connectEvents();
   window.__swapFeatures = session.features || {};
 }
@@ -233,6 +235,54 @@ function startPolling() {
     if (!currentUser || document.hidden) return;
     VIEW_LOADERS[currentView]?.();
   }, 15000);
+}
+
+function bindOnboarding() {
+  document.getElementById("onboardingUploadForm").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const errorNode = document.getElementById("onboardingError");
+    setFormError(errorNode, null);
+    const files = [...document.getElementById("onboardingImages").files];
+    const caption = document.getElementById("onboardingCaption").value;
+    if (!files.length) {
+      setFormError(errorNode, { code: "image_required" });
+      return;
+    }
+    const button = event.currentTarget.querySelector("button[type='submit']");
+    button.disabled = true;
+    try {
+      for (const file of files) {
+        const form = new FormData();
+        form.append("kind", "personal");
+        form.append("image", file);
+        form.append("caption", caption);
+        await api.upload("/api/uploads", form);
+      }
+      localStorage.setItem("swap_onboarding_dismissed", "1");
+      toast("Roster queued. Review the parsed duties in My roster.");
+      setView("roster");
+      refreshRoster();
+    } catch (error) {
+      setFormError(errorNode, error);
+    } finally {
+      button.disabled = false;
+    }
+  });
+  document.getElementById("onboardingSkip").addEventListener("click", () => {
+    localStorage.setItem("swap_onboarding_dismissed", "1");
+    setView("market");
+  });
+}
+
+async function maybeShowOnboarding() {
+  try {
+    const data = await api.get("/api/my-roster");
+    if (!(data.rosters || []).length && localStorage.getItem("swap_onboarding_dismissed") !== "1") {
+      setView("onboarding");
+    }
+  } catch {
+    // keep the current view if roster lookup is temporarily unavailable
+  }
 }
 
 function scheduleRefresh(delay = 600) {

@@ -114,6 +114,26 @@
       </nav>
 
       <main id="main">
+        <section class="view" id="view-onboarding" aria-labelledby="onboardingTitle" hidden>
+          <div class="onboarding-card">
+            <p class="eyebrow">First step</p>
+            <h2 id="onboardingTitle">Upload your roster</h2>
+            <p class="muted">Before browsing the swap market, upload your monthly roster so the matcher knows which known duties you already have. It will run local OCR, show the parsed duties in My roster, and let you correct anything uncertain.</p>
+            <p class="notice">Company rosters are normally published between the <strong>15th and 18th</strong> of each month. Upload the new version when it arrives so your matching stays current.</p>
+            <form class="stack" id="onboardingUploadForm">
+              <label class="file-field">
+                <span>Roster screenshot(s)</span>
+                <input id="onboardingImages" type="file" accept="image/jpeg,image/png,image/webp" multiple required />
+              </label>
+              <label>Optional caption<textarea id="onboardingCaption" rows="2" maxlength="1200" placeholder="December 2026 roster"></textarea></label>
+              <button class="button primary" type="submit">Upload and start OCR</button>
+              <p class="form-error" id="onboardingError" role="alert"></p>
+            </form>
+            <div class="button-row">
+              <button class="text-button" id="onboardingSkip" type="button">Browse Market for now</button>
+            </div>
+          </div>
+        </section>
         <section class="view" id="view-market" aria-labelledby="marketTitle">
           <div class="section-heading">
             <div>
@@ -237,6 +257,13 @@
             <button class="button secondary" type="submit">Update password</button>
             <p class="form-error" id="changePasswordError" role="alert"></p>
           </form>
+          <section class="upload-card stack" id="rosterCalendarCard">
+            <div class="section-heading compact">
+              <div><h3>Monthly calendar</h3><p class="fine-print">Parsed duties grouped by month. Correct uncertain rows below.</p></div>
+              <div class="button-row"><strong id="calendarMonthLabel" class="fine-print"></strong><button class="button ghost small" id="calendarPrev" type="button">←</button><button class="button ghost small" id="calendarNext" type="button">→</button></div>
+            </div>
+            <div id="rosterCalendar"></div>
+          </section>
           <div id="rosterList" class="stack"></div>
         </section>
 
