@@ -2,7 +2,6 @@ import { api } from "./api.js";
 import {
   badge,
   clear,
-  confirmAction,
   drawCrop,
   el,
   errorText,
@@ -32,6 +31,16 @@ export function initReview() {
   if (initialized) return;
   initialized = true;
   document.getElementById("refreshAdmin").addEventListener("click", () => refreshReview(true));
+  document.getElementById("undoLastActionButton").addEventListener("click", async () => {
+    try {
+      const result = await api.post("/api/admin/undo-last", {});
+      reviewDirty = false;
+      toast(`Reverted last action: ${result.action}.`);
+      refreshReview();
+    } catch (error) {
+      toast(errorText(error), "error");
+    }
+  });
   const list = document.getElementById("reviewList");
   const markDirty = () => {
     reviewDirty = true;
@@ -128,6 +137,9 @@ function renderReview(data) {
   const sources = data.sources || [];
   const queue = data.queue || { status: "idle" };
   updateQueueStatus(queue);
+  const undoButton = document.getElementById("undoLastActionButton");
+  undoButton.hidden = !data.undo;
+  if (data.undo) undoButton.textContent = `Revert last action (${data.undo.action})`;
   document.getElementById("reviewCount").textContent = String(offers.length + sources.length);
   if (!offers.length && !sources.length) {
     const working = Number(queue.pending || 0) + Number(queue.running || 0) > 0;
@@ -595,8 +607,7 @@ async function approveOffer(offerId) {
   refreshReview();
 }
 
-async function terminalOffer(offerId, action, message) {
-  if (!confirmAction(message)) return;
+async function terminalOffer(offerId, action, _message) {
   try {
     await api.post(`/api/admin/offers/${offerId}/${action}`, {});
     reviewDirty = false;

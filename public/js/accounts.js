@@ -2,7 +2,6 @@ import { api } from "./api.js";
 import {
   badge,
   clear,
-  confirmAction,
   el,
   errorText,
   formatDateTime,
@@ -94,7 +93,6 @@ function renderInvites(invites) {
                 class: "button danger small",
                 type: "button",
                 onclick: async () => {
-                  if (!confirmAction("Revoke this invitation code?")) return;
                   try {
                     await api.post(`/api/admin/invites/${invite.id}/revoke`, {});
                     toast("Invitation revoked.");

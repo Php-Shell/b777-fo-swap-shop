@@ -571,7 +571,10 @@ app.get("/api/admin/review", requireAdmin, (req, res) => {
     )
     .all()
     .map((source) => reviewSource(db, source));
-  res.json({ offers: items, sources, queue: getQueueStatus() });
+  const undo = db
+    .prepare("SELECT id, action, created_at FROM undo_actions WHERE undone_at IS NULL ORDER BY id DESC LIMIT 1")
+    .get();
+  res.json({ offers: items, sources, queue: getQueueStatus(), undo: undo || null });
 });
 
 function reviewOffer(db, offer) {
@@ -849,6 +852,73 @@ app.put("/api/admin/offers/:id", requireAdmin, (req, res, next) => {
   }
 });
 
+function recordUndo(db, { action, entityType, entityId, sourceId = null, payload = {} }) {
+  db.prepare(
+    `INSERT INTO undo_actions (action, entity_type, entity_id, source_id, payload_json, created_at)
+     VALUES (?, ?, ?, ?, ?, ?)`
+  ).run(action, entityType, entityId, sourceId, JSON.stringify(payload), nowIso());
+}
+
+app.get("/api/admin/undo-status", requireAdmin, (req, res) => {
+  const row = getDb()
+    .prepare("SELECT id, action, created_at FROM undo_actions WHERE undone_at IS NULL ORDER BY id DESC LIMIT 1")
+    .get();
+  res.json({ undo: row || null });
+});
+
+app.post("/api/admin/undo-last", requireAdmin, (req, res) => {
+  const db = getDb();
+  const entry = db
+    .prepare("SELECT * FROM undo_actions WHERE undone_at IS NULL ORDER BY id DESC LIMIT 1")
+    .get();
+  if (!entry) return res.status(409).json({ error: "nothing_to_revert" });
+  let payload = {};
+  try {
+    payload = JSON.parse(entry.payload_json || "{}");
+  } catch {
+    payload = {};
+  }
+  const timestamp = nowIso();
+  db.transaction(() => {
+    if (entry.entity_type === "offer" && payload.offer) {
+      const o = payload.offer;
+      db.prepare(
+        `UPDATE offers SET status = ?, withdrawn_at = ?, reviewed_by = ?, reviewed_at = ?,
+           auto_publish_blocked_reason = ?, merged_into_offer_id = ?, updated_at = ? WHERE id = ?`
+      ).run(
+        o.status,
+        o.withdrawn_at || null,
+        o.reviewed_by || null,
+        o.reviewed_at || null,
+        o.auto_publish_blocked_reason || null,
+        o.merged_into_offer_id || null,
+        timestamp,
+        entry.entity_id
+      );
+      if (entry.source_id) refreshSourceReviewStatus(db, entry.source_id);
+    } else if (entry.entity_type === "split" && entry.source_id) {
+      const before = new Set(payload.beforeOfferIds || []);
+      const offers = db.prepare("SELECT id FROM offers WHERE source_id = ?").all(entry.source_id);
+      for (const offer of offers) {
+        if (!before.has(offer.id) && !["active", "withdrawn"].includes(
+          db.prepare("SELECT status FROM offers WHERE id = ?").get(offer.id)?.status
+        )) {
+          db.prepare("DELETE FROM offers WHERE id = ?").run(offer.id);
+        }
+      }
+      db.prepare("UPDATE sources SET status = ?, updated_at = ? WHERE id = ?").run(
+        payload.sourceStatus || "needs_review",
+        timestamp,
+        entry.source_id
+      );
+    }
+    db.prepare("UPDATE undo_actions SET undone_at = ? WHERE id = ?").run(timestamp, entry.id);
+  })();
+  if (entry.entity_type !== "split") refreshSourceReviewStatus(db, entry.source_id);
+  publishEvent("action_reverted", "system", null, { action: entry.action });
+  res.json({ ok: true, action: entry.action });
+});
+
 app.post("/api/admin/offers/:id/approve", requireAdmin, (req, res) => {
   const db = getDb();
   const offer = db
@@ -879,7 +949,24 @@ app.post("/api/admin/offers/:id/approve", requireAdmin, (req, res) => {
     .get(offer.source_id);
   if (staffConflict) return res.status(409).json({ error: "resolve_staff_id_conflict_first" });
   const timestamp = nowIso();
+  const previousOffer = db.prepare("SELECT * FROM offers WHERE id = ?").get(offer.id);
   db.transaction(() => {
+    recordUndo(db, {
+      action: "approve",
+      entityType: "offer",
+      entityId: offer.id,
+      sourceId: offer.source_id,
+      payload: {
+        offer: {
+          status: previousOffer.status,
+          withdrawn_at: previousOffer.withdrawn_at,
+          reviewed_by: previousOffer.reviewed_by,
+          reviewed_at: previousOffer.reviewed_at,
+          auto_publish_blocked_reason: previousOffer.auto_publish_blocked_reason,
+          merged_into_offer_id: previousOffer.merged_into_offer_id
+        }
+      }
+    });
     db.prepare(
       "UPDATE offers SET status = 'active', intent = 'offered', reviewed_by = ?, reviewed_at = ?, updated_at = ?, auto_publish_blocked_reason = NULL WHERE id = ?"
     ).run(req.user.id, timestamp, timestamp, offer.id);
@@ -909,6 +996,22 @@ function setOfferTerminal(req, res, status, action) {
   if (!offer) return res.status(404).json({ error: "offer_not_found" });
   const timestamp = nowIso();
   db.transaction(() => {
+    recordUndo(db, {
+      action,
+      entityType: "offer",
+      entityId: offer.id,
+      sourceId: offer.source_id,
+      payload: {
+        offer: {
+          status: offer.status,
+          withdrawn_at: offer.withdrawn_at,
+          reviewed_by: offer.reviewed_by,
+          reviewed_at: offer.reviewed_at,
+          auto_publish_blocked_reason: offer.auto_publish_blocked_reason,
+          merged_into_offer_id: offer.merged_into_offer_id
+        }
+      }
+    });
     db.prepare("UPDATE offers SET status = ?, withdrawn_at = ?, updated_at = ? WHERE id = ?").run(
       status,
       status === "withdrawn" ? timestamp : null,
@@ -1019,7 +1122,16 @@ app.post("/api/admin/sources/:id/split", requireAdmin, (req, res) => {
   if (!duties.length) return res.status(409).json({ error: "no_duties_to_split" });
   const groupId = crypto.randomUUID();
   const timestamp = nowIso();
+  const beforeOffers = db.prepare("SELECT id FROM offers WHERE source_id = ?").all(source.id).map((row) => row.id);
+  const beforeStatus = source.status;
   db.transaction(() => {
+    recordUndo(db, {
+      action: "split",
+      entityType: "split",
+      entityId: source.id,
+      sourceId: source.id,
+      payload: { beforeOfferIds: beforeOffers, sourceStatus: beforeStatus }
+    });
     db.prepare("INSERT INTO offer_groups (id, source_id, intent, created_at) VALUES (?, ?, 'offered', ?)").run(
       groupId,
       source.id,

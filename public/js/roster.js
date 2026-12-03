@@ -2,7 +2,6 @@ import { api } from "./api.js";
 import {
   badge,
   clear,
-  confirmAction,
   el,
   errorText,
   formatDate,
@@ -235,7 +234,6 @@ function rosterCard(roster) {
         class: "button danger small",
         type: "button",
         onclick: async () => {
-          if (!confirmAction("Delete this private roster and its source image?")) return;
           try {
             await api.del(`/api/my-roster/${roster.sourceId}`);
             rosterDirty = false;

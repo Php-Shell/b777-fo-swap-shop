@@ -281,7 +281,10 @@
                 <p class="eyebrow">Human in the loop</p>
                 <h3 id="reviewQueueTitle">Review queue <span class="info-dot" tabindex="0" aria-label="Admin-only human review before offers reach the Market." data-tip="Admin-only. Check the crop, date range, route, staff ID, and warnings before approving an offer. Users never see this screen.">i</span></h3>
               </div>
-              <span class="count-chip" id="reviewCount">0</span>
+              <div class="button-row">
+                <button class="button ghost small" id="undoLastActionButton" type="button" hidden>Revert last action</button>
+                <span class="count-chip" id="reviewCount">0</span>
+              </div>
             </div>
             <p class="notice">
               Approve only after checking the crop, duty code, dates, route, and staff attribution.
