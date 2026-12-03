@@ -49,13 +49,20 @@ async function saveOne(input) {
   let value;
   if (input.type === "checkbox") {
     value = input.checked;
-  } else {
+  } else if (input.type === "number") {
     if (!input.checkValidity() || input.value === "") {
       input.value = String(current[key] ?? "");
       setFormError(document.getElementById("settingsError"), { code: "invalid_setting_value" });
       return;
     }
     value = Number(input.value);
+  } else {
+    value = input.value.trim();
+    if (!value) {
+      input.value = String(current[key] ?? "");
+      setFormError(document.getElementById("settingsError"), { code: "invalid_setting_value" });
+      return;
+    }
   }
   const previous = current[key];
   saving = true;

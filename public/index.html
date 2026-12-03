@@ -114,7 +114,7 @@
           <div class="section-heading">
             <div>
               <p class="eyebrow">Duty swaps</p>
-              <h2 id="marketTitle">Market</h2>
+              <h2 id="marketTitle">Market <span class="info-dot" tabindex="0" aria-label="The Market shows only approved active offers. Users never need WhatsApp access." data-tip="Only offers an admin has approved are shown. Crew users do not need WhatsApp or the admin Review & connection screen.">i</span></h2>
             </div>
             <button class="button ghost small" id="refreshMarket" type="button">Refresh</button>
           </div>
@@ -122,24 +122,34 @@
             Matches are explainable hints only. This tool never approves a swap and does not assess
             legality, rest, qualification, or airline approval.
           </p>
+          <details class="help-panel">
+            <summary>How the Market and matching labels work</summary>
+            <ul>
+              <li><strong>Fits known dates and stated request:</strong> the incoming dates fit your known roster after removing your selected outgoing duty, and your outgoing duty matches the poster's stated date/route wants.</li>
+              <li><strong>Possible — missing information:</strong> one side is not visible, such as an unknown day, an incomplete request, or a date not present on your roster.</li>
+              <li><strong>Conflict:</strong> a known duty already overlaps the incoming date, or your outgoing duty does not match the stated request.</li>
+              <li><strong>Freshness:</strong> when the offer was last updated. <strong>Staff ID</strong> is masked in the Market.</li>
+              <li><strong>Open offers</strong> shows all active approved offers. <strong>Updated in 24h</strong> is a freshness filter, not a different offer status.</li>
+            </ul>
+          </details>
           <div class="filters" role="group" aria-label="Market filters">
             <label>
-              Date
+              <span>Date <span class="info-dot" tabindex="0" aria-label="Show offers whose inclusive date range contains this date." data-tip="Show offers whose inclusive start-to-end range contains the selected date.">i</span></span>
               <input type="date" id="filterDate" />
             </label>
             <label>
-              Destination
+              <span>Destination <span class="info-dot" tabindex="0" aria-label="Filter by an airport code in the ordered route." data-tip="Matches any airport code in the offer's ordered route. Use a 3-letter code such as FRA.">i</span></span>
               <input type="search" id="filterDestination" placeholder="e.g. FRA" maxlength="3" />
             </label>
             <label>
-              Status
+              <span>Status <span class="info-dot" tabindex="0" aria-label="Open offers versus recently updated offers." data-tip="Open offers shows every active approved offer. Updated in 24h is a freshness filter, not a lifecycle status.">i</span></span>
               <select id="filterStatus">
                 <option value="active">Open offers</option>
                 <option value="recent">Updated in 24h</option>
               </select>
             </label>
             <label>
-              Matches
+              <span>Matches <span class="info-dot" tabindex="0" aria-label="Filter by the computed match result." data-tip="Fits means both the date check and the poster's request check pass. Possible means information is missing. Conflict means a known clash.">i</span></span>
               <select id="filterMatch">
                 <option value="">All matches</option>
                 <option value="fit">Fits known dates and request</option>
@@ -156,7 +166,7 @@
           <div class="section-heading">
             <div>
               <p class="eyebrow">Private to you</p>
-              <h2 id="rosterTitle">My roster</h2>
+              <h2 id="rosterTitle">My roster <span class="info-dot" tabindex="0" aria-label="Private roster uploads and outgoing duty selection." data-tip="Your uploaded roster is private to you. Admins cannot inspect another user's private roster.">i</span></h2>
             </div>
             <button class="button ghost small" id="refreshRoster" type="button">Refresh</button>
           </div>
@@ -164,6 +174,15 @@
             Your uploads are private. Unknown or unpictured days are not treated as free days.
             Select one or more duties you are willing to exchange.
           </p>
+          <details class="help-panel">
+            <summary>How private rosters and outgoing selection work</summary>
+            <ul>
+              <li>Upload screenshots or photos of your roster. They are parsed by the local OCR worker and reviewed only by you.</li>
+              <li>Correct dates, duty codes, routes, and categories before trusting a match. Corrections survive OCR reruns.</li>
+              <li>Your selected outgoing duty is temporarily removed when the incoming duty is checked, so a same-date reciprocal swap is not incorrectly marked as a clash.</li>
+              <li>Unknown or unpictured days are not treated as free days. They produce “Possible — missing information”, not a confirmed fit.</li>
+            </ul>
+          </details>
           <form class="upload-card stack" id="personalUploadForm">
             <h3>Upload roster images</h3>
             <label class="file-field">
@@ -213,7 +232,7 @@
             <div class="section-heading compact">
               <div>
                 <p class="eyebrow">Human in the loop</p>
-                <h3 id="reviewQueueTitle">Review queue</h3>
+                <h3 id="reviewQueueTitle">Review queue <span class="info-dot" tabindex="0" aria-label="Admin-only human review before offers reach the Market." data-tip="Admin-only. Check the crop, date range, route, staff ID, and warnings before approving an offer. Users never see this screen.">i</span></h3>
               </div>
               <span class="count-chip" id="reviewCount">0</span>
             </div>
@@ -228,7 +247,7 @@
             <div class="section-heading compact">
               <div>
                 <p class="eyebrow">Live controls</p>
-                <h3 id="runtimeSettingsTitle">Runtime settings</h3>
+                <h3 id="runtimeSettingsTitle">Runtime settings <span class="info-dot" tabindex="0" aria-label="Settings save live and apply without redeploy." data-tip="Changes are stored in SQLite and picked up by the worker within a few seconds. Code changes still auto-deploy through GitHub.">i</span></h3>
               </div>
               <span class="count-chip" id="settingsSaveStatus">Not loaded</span>
             </div>
@@ -262,6 +281,10 @@
                   <input type="checkbox" data-setting="whatsapp_daily_catchup" />
                   <span><strong>Daily backfill</strong><br /><span class="fine-print">Re-read the previous day while connected. Bounded and deduplicated.</span></span>
                 </label>
+                <label>
+                  Expected WhatsApp group name
+                  <input type="text" maxlength="120" data-setting="whatsapp_group_name" placeholder="B777 FO swap shop" />
+                </label>
                 <div class="field-grid">
                   <label>Reconnect catch-up limit<input type="number" min="1" max="500" data-setting="whatsapp_catchup_limit" /></label>
                   <label>Daily backfill hours<input type="number" min="1" max="168" data-setting="whatsapp_daily_lookback_hours" /></label>
@@ -276,7 +299,7 @@
             <div class="section-heading compact">
               <div>
                 <p class="eyebrow">Ingestion</p>
-                <h3 id="connectionTitle">Connection</h3>
+                <h3 id="connectionTitle">Connection <span class="info-dot" tabindex="0" aria-label="Admin-only WhatsApp and ingestion controls." data-tip="The WhatsApp connector is optional, off by default, and only processes the confirmed group. Closing browser tabs does not stop the worker.">i</span></h3>
               </div>
             </div>
 
@@ -332,9 +355,12 @@
                   <img id="waQr" alt="Short-lived WhatsApp device-link QR code" />
                   <p class="fine-print">Short-lived QR. Do not share or photograph it.</p>
                 </div>
+                <div class="button-row">
+                  <button class="button ghost small" id="waRefreshGroupsButton" type="button">Refresh matching groups</button>
+                </div>
                 <div id="waGroupsWrap" class="stack" hidden>
                   <h5>Matching groups</h5>
-                  <p class="muted">Only groups named exactly “B777 FO swap shop” (case-insensitive) are listed.</p>
+                  <p class="muted">Only groups whose names match the configured expected name (case-insensitive) are listed. Change the expected name above if needed.</p>
                   <div id="waGroups"></div>
                   <button class="button primary" id="waConfirmGroupButton" type="button">Confirm selected group</button>
                 </div>
@@ -346,7 +372,7 @@
             <div class="section-heading compact">
               <div>
                 <p class="eyebrow">Referral-only access</p>
-                <h3 id="accountsTitle">Crew accounts &amp; invitations</h3>
+                <h3 id="accountsTitle">Crew accounts &amp; invitations <span class="info-dot" tabindex="0" aria-label="Referral-only account management." data-tip="New crew accounts require a valid one-time invitation code. Reset codes are one-time and expire.">i</span></h3>
               </div>
             </div>
             <p class="notice">

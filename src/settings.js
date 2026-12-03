@@ -50,6 +50,14 @@ const DEFINITIONS = {
     help: "Master switch for the optional connector. Authorization and member notice are still required.",
     default: config.whatsappEnabled
   },
+  whatsapp_group_name: {
+    configKey: "whatsappGroupName",
+    type: "string",
+    max: 120,
+    label: "Expected WhatsApp group name",
+    help: "Case-insensitive exact name. Change this if your group has a different title, then refresh matching groups.",
+    default: config.whatsappGroupName
+  },
   whatsapp_daily_catchup: {
     configKey: "whatsappDailyCatchup",
     type: "boolean",
@@ -94,6 +102,13 @@ function parseValue(definition, raw) {
   if (definition.type === "boolean") {
     return /^(1|true|yes|on)$/i.test(String(raw));
   }
+  if (definition.type === "string") {
+    const value = String(raw || "").replace(/\s+/g, " ").trim();
+    if (!value || (definition.max && value.length > definition.max)) {
+      throw Object.assign(new Error("invalid_setting_value"), { code: "invalid_setting_value" });
+    }
+    return value;
+  }
   const value = Number.parseInt(raw, 10);
   if (!Number.isInteger(value)) {
     throw Object.assign(new Error("invalid_setting_value"), { code: "invalid_setting_value" });
@@ -105,7 +120,7 @@ function parseValue(definition, raw) {
 }
 
 function serializeValue(value) {
-  return typeof value === "boolean" ? String(value) : String(value);
+  return String(value);
 }
 
 export function applySettingsFromDb(db = getDb()) {

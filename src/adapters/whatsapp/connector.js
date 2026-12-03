@@ -453,6 +453,7 @@ async function executeCommand(command) {
   if (command === "restart") return instance.restart();
   if (command === "catchup") {
     if (!instance.client || !instance.ready) return instance.start();
+    await discoverMatchingGroups(instance.client);
     return catchUp(instance.client);
   }
   return null;

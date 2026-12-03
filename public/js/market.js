@@ -156,6 +156,13 @@ function offerCard(offer) {
     )
   );
   matchBox.appendChild(el("div", { class: "reason", text: match.reason || "No match reason available." }));
+  matchBox.appendChild(
+    el("div", {
+      class: "fine-print",
+      text:
+        "Date fit uses your known roster after removing your selected outgoing duty. Requested duty checks the poster's stated dates and route. Unknown days are not treated as free."
+    })
+  );
   matchBox.appendChild(el("div", { class: "fine-print", text: offer.matchDisclaimer }));
   card.appendChild(matchBox);
   card.appendChild(

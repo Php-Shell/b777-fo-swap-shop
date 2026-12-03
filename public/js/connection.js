@@ -21,6 +21,7 @@ export function initConnection() {
   document.getElementById("waAckForm").addEventListener("submit", saveAcknowledgement);
   document.getElementById("waStartButton").addEventListener("click", () => command("start"));
   document.getElementById("waStopButton").addEventListener("click", () => command("stop"));
+  document.getElementById("waRefreshGroupsButton").addEventListener("click", () => command("catchup"));
   document.getElementById("waConfirmGroupButton").addEventListener("click", confirmGroup);
   refreshConnection();
   pollTimer = setInterval(() => {
@@ -53,10 +54,12 @@ function renderConnection(state) {
     document.getElementById("waGroupsWrap").hidden = true;
     document.getElementById("waStartButton").disabled = true;
     document.getElementById("waStopButton").disabled = true;
+    document.getElementById("waRefreshGroupsButton").disabled = true;
     return;
   }
   document.getElementById("waStartButton").disabled = false;
   document.getElementById("waStopButton").disabled = false;
+  document.getElementById("waRefreshGroupsButton").disabled = false;
   statusNode.appendChild(
     el(
       "div",
@@ -86,6 +89,14 @@ function renderConnection(state) {
   }
   if (state.errorCode) {
     statusNode.appendChild(el("p", { class: "warning-line", text: `State note: ${state.errorCode}` }));
+  }
+  if (state.status === "connected" && (state.matchingGroups || []).length === 0) {
+    statusNode.appendChild(
+      el("p", {
+        class: "warning-line",
+        text: `Connected, but no group matched “${state.groupNameExpected}”. Check the exact group title under Runtime settings, then click Refresh matching groups.`
+      })
+    );
   }
   statusNode.appendChild(el("p", { class: "fine-print", text: state.coverage }));
   statusNode.appendChild(
