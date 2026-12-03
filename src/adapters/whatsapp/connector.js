@@ -8,6 +8,7 @@ import { publishEvent } from "../../sse.js";
 import { createSource } from "../../ingest.js";
 import { validateAndStoreImage } from "../../media.js";
 import { withdrawOffers } from "../../pipeline/attribution.js";
+import { applySettingsFromDb } from "../../settings.js";
 
 const qrFile = path.join(config.dataDir, "whatsapp-qr.txt");
 let controller = null;
@@ -320,6 +321,8 @@ async function catchUp(client, { lookbackHours = null, reason = "reconnect" } = 
 }
 
 async function runDailyCatchup() {
+  if (!config.whatsappDailyCatchup) return;
+  if (!config.whatsappEnabled) return;
   if (!controller?.client || !controller.ready) return;
   if (!(await selectedGroupId())) return;
   try {
@@ -480,7 +483,6 @@ async function pollCommands() {
 }
 
 export async function startWhatsAppIfEnabled() {
-  if (!config.whatsappEnabled) return { stop: async () => {} };
   const instance = createController();
   const interval = setInterval(() => {
     pollCommands().catch(() => {});
@@ -496,16 +498,30 @@ export async function startWhatsAppIfEnabled() {
   heartbeat.unref?.();
   instance.commandTimer = interval;
   instance.heartbeat = heartbeat;
-  let dailyTimer = null;
-  if (config.whatsappDailyCatchup) {
-    dailyTimer = setInterval(() => {
-      runDailyCatchup().catch(() => {});
-    }, 24 * 60 * 60 * 1000);
-    dailyTimer.unref?.();
-    instance.dailyTimer = dailyTimer;
-  }
+  const dailyTimer = setInterval(() => {
+    runDailyCatchup().catch(() => {});
+  }, 24 * 60 * 60 * 1000);
+  dailyTimer.unref?.();
+  instance.dailyTimer = dailyTimer;
+  const settingsWatch = setInterval(() => {
+    try {
+      applySettingsFromDb();
+      if (!config.whatsappEnabled && instance.client) {
+        instance.stop().catch(() => {});
+      }
+    } catch {
+      // transient SQLite lock; retry next tick
+    }
+  }, 3000);
+  settingsWatch.unref?.();
+  instance.settingsWatch = settingsWatch;
   const state = getDb().prepare("SELECT * FROM wa_state WHERE id = 1").get();
-  if (state?.authorization_ack && state?.notice_ack && state?.selected_group_id) {
+  if (
+    config.whatsappEnabled &&
+    state?.authorization_ack &&
+    state?.notice_ack &&
+    state?.selected_group_id
+  ) {
     instance.start().catch((error) => {
       log.warn("whatsapp_autostart_failed", { code: error.code || error.name });
     });
@@ -516,6 +532,7 @@ export async function startWhatsAppIfEnabled() {
       if (interval) clearInterval(interval);
       if (heartbeat) clearInterval(heartbeat);
       if (dailyTimer) clearInterval(dailyTimer);
+      if (instance.settingsWatch) clearInterval(instance.settingsWatch);
       deleteQrFile();
       await instance.stop();
     }

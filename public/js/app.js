@@ -5,6 +5,7 @@ import { initRoster, refreshRoster } from "./roster.js";
 import { initReview, refreshReview } from "./review.js";
 import { initConnection, refreshConnection } from "./connection.js";
 import { initAccounts, refreshAccounts } from "./accounts.js";
+import { initSettings, refreshSettings } from "./settings.js";
 
 let currentUser = null;
 let currentView = "market";
@@ -18,6 +19,7 @@ const VIEW_LOADERS = {
   review: () => {
     refreshReview();
     refreshAccounts();
+    refreshSettings(true);
     refreshConnection();
   }
 };
@@ -42,6 +44,7 @@ async function boot() {
     if (currentView === "review" && currentUser?.role === "admin") {
       refreshReview();
       refreshAccounts(true);
+      refreshSettings(true);
       refreshConnection(true);
     }
   });
@@ -183,6 +186,7 @@ function enterApp(session) {
     if (session.user.role === "admin") {
       initReview();
       initAccounts();
+      initSettings();
       initConnection();
     }
     modulesInitialized = true;

@@ -224,6 +224,54 @@
             <div id="reviewList" class="review-list"></div>
           </section>
 
+          <section class="admin-block" aria-labelledby="runtimeSettingsTitle">
+            <div class="section-heading compact">
+              <div>
+                <p class="eyebrow">Live controls</p>
+                <h3 id="runtimeSettingsTitle">Runtime settings</h3>
+              </div>
+              <span class="count-chip" id="settingsSaveStatus">Not loaded</span>
+            </div>
+            <p class="notice">
+              Changes save to the database immediately and apply without a redeploy. The worker picks them up within a few seconds.
+            </p>
+            <form id="runtimeSettingsForm" class="connection-grid">
+              <section class="panel" aria-labelledby="publishingSettingsTitle">
+                <h4 id="publishingSettingsTitle">Publishing &amp; review</h4>
+                <label class="checkline">
+                  <input type="checkbox" data-setting="auto_publish" />
+                  <span><strong>Auto-publish clear offers</strong><br /><span class="fine-print">Clean, fully attributed offers go directly to Market. Uncertain offers still go to Review.</span></span>
+                </label>
+                <label class="checkline">
+                  <input type="checkbox" data-setting="implicit_single_crop_offer" />
+                  <span><strong>Allow captionless single-crop offers</strong><br /><span class="fine-print">Treat a captionless single-duty crop as an offer.</span></span>
+                </label>
+                <div class="field-grid">
+                  <label>Attribution window (minutes)<input type="number" min="1" max="120" data-setting="attribution_window_minutes" /></label>
+                  <label>Source image retention (days)<input type="number" min="1" max="365" data-setting="source_retention_days" /></label>
+                  <label>Offer expiry (days)<input type="number" min="1" max="365" data-setting="offer_expiry_days" /></label>
+                </div>
+              </section>
+              <section class="panel" aria-labelledby="whatsappSettingsTitle">
+                <h4 id="whatsappSettingsTitle">WhatsApp &amp; backfill</h4>
+                <label class="checkline">
+                  <input type="checkbox" data-setting="whatsapp_enabled" />
+                  <span><strong>WhatsApp ingestion enabled</strong><br /><span class="fine-print">Master switch. Authorization and member notice are still required.</span></span>
+                </label>
+                <label class="checkline">
+                  <input type="checkbox" data-setting="whatsapp_daily_catchup" />
+                  <span><strong>Daily backfill</strong><br /><span class="fine-print">Re-read the previous day while connected. Bounded and deduplicated.</span></span>
+                </label>
+                <div class="field-grid">
+                  <label>Reconnect catch-up limit<input type="number" min="1" max="500" data-setting="whatsapp_catchup_limit" /></label>
+                  <label>Daily backfill hours<input type="number" min="1" max="168" data-setting="whatsapp_daily_lookback_hours" /></label>
+                  <label>Daily message cap<input type="number" min="10" max="1000" data-setting="whatsapp_daily_catchup_limit" /></label>
+                </div>
+              </section>
+            </form>
+            <p class="form-error" id="settingsError" role="alert"></p>
+          </section>
+
           <section class="admin-block" aria-labelledby="connectionTitle">
             <div class="section-heading compact">
               <div>

@@ -29,6 +29,7 @@ import {
   resetPasswordWithCode,
   revokeInvite
 } from "./accounts.js";
+import { applySettingsFromDb, getSettings, updateSettings } from "./settings.js";
 import { log } from "./logger.js";
 import { publishEvent, sseHandler } from "./sse.js";
 import { createSource, registerPersonalRoster, requeueSource } from "./ingest.js";
@@ -879,6 +880,20 @@ app.delete("/api/admin/sources/:id", requireAdmin, (req, res) => {
   res.json({ ok: true });
 });
 
+app.get("/api/admin/settings", requireAdmin, (req, res) => {
+  res.json({ settings: getSettings() });
+});
+
+app.put("/api/admin/settings", requireAdmin, (req, res, next) => {
+  try {
+    const settings = updateSettings(req.body || {}, req.user.id);
+    publishEvent("settings_updated", "system", null, {});
+    res.json({ settings, applied: "immediately" });
+  } catch (error) {
+    next(error);
+  }
+});
+
 app.get("/api/admin/users", requireAdmin, (req, res) => {
   res.json({ users: listUsers() });
 });
@@ -948,7 +963,6 @@ app.post("/api/admin/demo/replay", requireAdmin, async (req, res, next) => {
 });
 
 app.post("/api/admin/whatsapp/ack", requireAdmin, (req, res) => {
-  if (!config.whatsappEnabled) return res.status(409).json({ error: "whatsapp_connector_disabled" });
   const authorization = Boolean(req.body?.authorization);
   const memberNotice = Boolean(req.body?.memberNotice);
   if (!authorization || !memberNotice) {
@@ -1159,7 +1173,9 @@ app.use((error, req, res, next) => {
     "user_inactive",
     "invalid_reset_code",
     "too_many_attempts",
-    "missing_credentials"
+    "missing_credentials",
+    "invalid_setting_value",
+    "invalid_settings"
   ]);
   log.error("api_error", { code, method: req.method, path: req.path });
   if (known.has(code)) {
@@ -1187,13 +1203,16 @@ app.use((error, req, res, next) => {
       user_inactive: 409,
       invalid_reset_code: 400,
       too_many_attempts: 429,
-      missing_credentials: 400
+      missing_credentials: 400,
+      invalid_setting_value: 400,
+      invalid_settings: 400
     };
     return res.status(statusMap[code] || 400).json({ error: code });
   }
   return res.status(500).json({ error: "server_error" });
 });
 
+applySettingsFromDb();
 const server = app.listen(config.port, () => {
   log.info("server_started", { port: config.port, demoMode: config.demoMode, autoPublish: config.autoPublish });
 });

@@ -11,6 +11,7 @@ import {
 import { processSource } from "./pipeline/process.js";
 import { publishEvent } from "./sse.js";
 import { startWhatsAppIfEnabled } from "./adapters/whatsapp/connector.js";
+import { applySettingsFromDb } from "./settings.js";
 
 let stopping = false;
 const active = new Set();
@@ -58,6 +59,15 @@ async function retentionLoop() {
 
 async function main() {
   const db = getDb();
+  applySettingsFromDb();
+  const settingsTimer = setInterval(() => {
+    try {
+      applySettingsFromDb();
+    } catch {
+      // transient SQLite lock; retry next tick
+    }
+  }, 3000);
+  settingsTimer.unref?.();
   recoverStaleJobs();
   db.prepare("UPDATE wa_state SET status = 'disconnected', updated_at = ? WHERE id = 1").run(nowIso());
   log.info("worker_started", { concurrency: config.workerConcurrency, parser: config.parserVersion });

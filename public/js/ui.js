@@ -100,6 +100,8 @@ const ERROR_MESSAGES = {
   password_too_short: "Use a password with at least 12 characters.",
   password_too_long: "That password is too long.",
   invalid_current_password: "Your current password is incorrect.",
+  invalid_setting_value: "That setting value is outside the allowed range.",
+  invalid_settings: "The settings payload is invalid.",
   invalid_invite_uses: "Invitation uses must be between 1 and 20.",
   invalid_invite_expiry: "Invitation expiry must be between 1 and 90 days.",
   invite_not_found: "Invitation not found.",
