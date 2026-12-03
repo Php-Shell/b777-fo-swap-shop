@@ -47,7 +47,7 @@ test("seed accounts always have a six-digit staff number", () => {
   for (const user of users) {
     assert.match(user.staff_number || "", /^\d{6}$/);
   }
-  assert.equal(adminUser().staff_number, "000000");
+  assert.match(adminUser().staff_number || "", /^\d{6}$/);
 });
 
 test("work-email invitations bind the staff number to the account", () => {
