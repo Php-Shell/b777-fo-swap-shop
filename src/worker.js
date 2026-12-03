@@ -25,6 +25,7 @@ async function runWorker(slot) {
     }
     active.add(job.id);
     try {
+      applySettingsFromDb();
       const result = await processSource(job.source_id);
       completeJob(job.id);
       publishEvent("source_processed", "source", job.source_id, {

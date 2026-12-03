@@ -147,9 +147,11 @@ app.get("/api/market", requireAuth, (req, res) => {
               d.id AS duty_id, d.category, d.duty_code, d.route, d.route_codes_json,
               d.start_date, d.end_date, d.date_precision, d.year_inferred, d.times_json,
               d.confidence AS duty_confidence, d.uncertain, d.evidence_json,
+              o.compensation_flag, src.caption AS source_caption,
               s.id AS staff_id, s.normalized_value AS staff_number
        FROM offers o
        LEFT JOIN duties d ON d.id = o.duty_id
+       JOIN sources src ON src.id = o.source_id
        LEFT JOIN staff_ids s ON s.id = o.staff_id_id
        WHERE o.status = 'active' AND o.intent = 'offered'
        ORDER BY o.updated_at DESC, o.id DESC LIMIT 200`
