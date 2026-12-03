@@ -365,6 +365,17 @@ function reviewOfferCard(offer) {
   const splitButton = el("button", { class: "button ghost small", type: "button" }, "Split source duties");
   splitButton.addEventListener("click", () => splitSource(offer.source.id));
   buttons.appendChild(splitButton);
+  buttons.appendChild(
+    el(
+      "button",
+      {
+        class: "button danger small",
+        type: "button",
+        onclick: () => deleteSource(offer.source.id)
+      },
+      "Delete source"
+    )
+  );
   form.appendChild(buttons);
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -521,16 +532,7 @@ function reviewSourceCard(source) {
         {
           class: "button danger small",
           type: "button",
-          onclick: async () => {
-            if (!confirmAction("Delete this source and its image?")) return;
-            try {
-              await api.del(`/api/admin/sources/${source.sourceId}`);
-              toast("Source removed.");
-              refreshReview();
-            } catch (error) {
-              toast(errorText(error), "error");
-            }
-          }
+          onclick: () => deleteSource(source.sourceId)
         },
         "Delete source"
       )
@@ -578,6 +580,18 @@ async function terminalOffer(offerId, action, message) {
     toast(`Offer ${action === "withdraw" ? "withdrawn" : "rejected"}.`);
     window.dispatchEvent(new CustomEvent("data-changed", { detail: { reason: `offer-${action}` } }));
     refreshReview();
+  } catch (error) {
+    toast(errorText(error), "error");
+  }
+}
+
+async function deleteSource(sourceId) {
+  if (!confirmAction("Delete this source and its image?")) return;
+  try {
+    await api.del(`/api/admin/sources/${sourceId}`);
+    reviewDirty = false;
+    toast("Source removed.");
+    await refreshReview();
   } catch (error) {
     toast(errorText(error), "error");
   }
