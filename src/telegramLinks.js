@@ -74,6 +74,24 @@ export function isAdminTelegramChat(chatId) {
   return link?.role === "admin";
 }
 
+export function userForTelegramChat(chatId) {
+  return (
+    getDb()
+      .prepare(
+        `SELECT u.id, u.username, u.role, u.display_name
+         FROM telegram_links l JOIN users u ON u.id = l.user_id
+         WHERE l.chat_id = ?`
+      )
+      .get(String(chatId)) || null
+  );
+}
+
+export function telegramChatForUser(userId) {
+  return (
+    getDb().prepare("SELECT chat_id FROM telegram_links WHERE user_id = ?").get(userId)?.chat_id || null
+  );
+}
+
 export function linkChatToUser(chatId, code, telegramUsername) {
   const db = getDb();
   const timestamp = nowIso();

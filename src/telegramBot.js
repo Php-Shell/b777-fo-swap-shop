@@ -1,11 +1,18 @@
 import { getDb, nowIso } from "./db.js";
 import { log } from "./logger.js";
 import { getTelegramUpdates, sendTelegramMessageTo } from "./telegram.js";
-import { isTelegramConfigured } from "./telegram.js";
-import { isAdminTelegramChat, linkChatToUser, unlinkTelegramChat } from "./telegramLinks.js";
+import { isTelegramConfigured, downloadTelegramFile } from "./telegram.js";
+import {
+  isAdminTelegramChat,
+  linkChatToUser,
+  unlinkTelegramChat,
+  userForTelegramChat
+} from "./telegramLinks.js";
 import { getWhatsAppAdminState, runWhatsAppCommand } from "./adapters/whatsapp/connector.js";
 import { config } from "./config.js";
 import { minimumVisibleDutyDate } from "./marketTime.js";
+import { validateAndStoreImage } from "./media.js";
+import { createSource, registerPersonalRoster } from "./ingest.js";
 
 const OFFSET_KEY = "update_offset";
 const lastCommandAt = new Map();
@@ -25,6 +32,7 @@ function helpText(admin = false) {
   if (admin) {
     lines.push("", "Admin commands:", "/status market and connector status", "/review open Review & connection", "/qr request a fresh WhatsApp QR");
   }
+  lines.push("", "Send one roster image to add it to your private roster. Only you can see it.");
   lines.push("", "Create the link code in Settings → Telegram alerts in the web app.");
   return lines.join("\n");
 }
@@ -90,6 +98,108 @@ async function buildStatusText() {
 }
 
 
+function pickImageFile(message) {
+  if (Array.isArray(message.photo) && message.photo.length) {
+    const largest = message.photo[message.photo.length - 1];
+    return { fileId: largest.file_id, fileSize: largest.file_size || null };
+  }
+  const doc = message.document;
+  if (doc && typeof doc.mime_type === "string" && doc.mime_type.startsWith("image/")) {
+    return { fileId: doc.file_id, fileSize: doc.file_size || null };
+  }
+  return null;
+}
+
+function isForwarded(message) {
+  return Boolean(
+    message.forward_origin ||
+      message.forward_from ||
+      message.forward_from_chat ||
+      message.forward_date ||
+      message.via_bot
+  );
+}
+
+const IMAGE_ERROR_MESSAGES = {
+  file_too_large: "That image is too large. Send a smaller screenshot.",
+  invalid_file_signature: "That file is not a supported image.",
+  unsupported_image_format: "Send a JPEG, PNG, or WebP image.",
+  invalid_image: "That image could not be read. Try a clearer screenshot.",
+  invalid_image_dimensions: "That image could not be read. Try a clearer screenshot.",
+  image_pixel_limit: "That image has too many pixels. Send a smaller screenshot.",
+  empty_file: "That image was empty. Please try again."
+};
+
+async function handleRosterUpload(message, chatId, isPrivate) {
+  if (!isPrivate) {
+    await reply(chatId, "Roster uploads are only accepted in a private chat.");
+    return;
+  }
+  const user = userForTelegramChat(chatId);
+  if (!user) {
+    await reply(
+      chatId,
+      "Connect this chat to your account first. Open Settings → Telegram alerts in the web app, press Connect Telegram, then send /start <code>."
+    );
+    return;
+  }
+  if (isForwarded(message)) {
+    await reply(chatId, "Please send the roster image directly from your gallery. Forwarded messages are not accepted.");
+    return;
+  }
+  const media = pickImageFile(message);
+  if (!media) {
+    await reply(chatId, "Send one roster image as a photo or image file. Other file types are not accepted.");
+    return;
+  }
+  if (media.fileSize && media.fileSize > config.maxUploadBytes) {
+    await reply(chatId, "That image is too large. Send a smaller screenshot.");
+    return;
+  }
+  const download = await downloadTelegramFile(media.fileId);
+  if (!download.ok) {
+    await reply(
+      chatId,
+      download.reason === "file_too_large"
+        ? "That image is too large. Send a smaller screenshot."
+        : "I could not download that image. Please try again."
+    );
+    return;
+  }
+  let stored;
+  try {
+    stored = await validateAndStoreImage(download.buffer);
+  } catch (error) {
+    await reply(chatId, IMAGE_ERROR_MESSAGES[error.code] || "That image could not be read. Try a clearer screenshot.");
+    return;
+  }
+  const caption = String(message.caption || "").slice(0, 1200);
+  const occurredAt = message.date ? new Date(message.date * 1000).toISOString() : nowIso();
+  const created = createSource({
+    adapter: "manual",
+    groupKey: `personal:${user.id}`,
+    groupName: "Private roster upload",
+    externalMessageId: `telegram:${chatId}:${message.message_id}`,
+    senderKey: `personal:${user.id}`,
+    senderLabel: "Private roster",
+    occurredAt,
+    caption,
+    media: stored,
+    sourceKind: "personal",
+    ownerUserId: user.id
+  });
+  if (created.inserted) {
+    registerPersonalRoster(created.sourceId, user.id);
+    await reply(
+      chatId,
+      "Roster received. I am reading it now and will reply when it is ready. Only you can see this roster."
+    );
+    log.info("telegram_roster_queued", { userId: user.id, sourceId: created.sourceId });
+  } else {
+    await reply(chatId, "I already have that roster image. No need to send it again.");
+  }
+}
+
 function readOffset() {
   const row = getDb()
     .prepare("SELECT value FROM telegram_bot_state WHERE key = ?")
@@ -108,13 +218,19 @@ function saveOffset(offset) {
 
 async function handleUpdate(update) {
   const message = update?.message;
-  if (!message?.text || !message.chat) return;
+  if (!message?.chat) return;
   const chatId = String(message.chat.id);
   const isPrivate = message.chat.type === "private";
   const text = String(message.text || "").trim();
-  const [rawCommand, ...args] = text.split(/\s+/);
+  const [rawCommand, ...args] = text ? text.split(/\s+/) : [""];
   const command = String(rawCommand || "").split("@")[0].toLowerCase();
   const username = message.from?.username || "";
+
+  const hasImage = Array.isArray(message.photo) || message.document;
+  if (!command.startsWith("/") && (hasImage || isForwarded(message))) {
+    await handleRosterUpload(message, chatId, isPrivate);
+    return;
+  }
 
   if (command === "/stop") {
     if (!isPrivate) {

@@ -11,7 +11,9 @@ process.env.SESSION_SECRET = "telegram-admin-test-secret";
 process.env.TELEGRAM_CHAT_ID = "2010594025";
 
 const { initializeDatabase, getDb, nowIso, closeDb } = await import("../src/db.js");
-const { isAdminTelegramChat } = await import("../src/telegramLinks.js");
+const { isAdminTelegramChat, userForTelegramChat, telegramChatForUser } = await import(
+  "../src/telegramLinks.js"
+);
 
 initializeDatabase();
 
@@ -61,4 +63,18 @@ test("a crew account in the admin chat is not treated as admin", () => {
   link(crewId, "2010594025");
 
   assert.equal(isAdminTelegramChat("2010594025"), false);
+});
+
+test("chat lookups resolve the linked account both ways", () => {
+  const db = getDb();
+  const crewId = db.prepare("SELECT id FROM users WHERE username = 'crewuser'").get().id;
+  db.prepare("DELETE FROM telegram_links WHERE user_id = ? OR chat_id = ?").run(crewId, "2010594025");
+  link(crewId, "999999");
+
+  const crew = userForTelegramChat("999999");
+  assert.equal(crew.username, "crewuser");
+  assert.equal(crew.role, "crew");
+  assert.equal(telegramChatForUser(crew.id), "999999");
+  assert.equal(userForTelegramChat("000000"), null);
+  assert.equal(telegramChatForUser(999999), null);
 });

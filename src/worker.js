@@ -16,7 +16,13 @@ import { minimumVisibleDutyDate } from "./marketTime.js";
 import { sendReviewAlertEmail } from "./mailer.js";
 import { startTelegramBot } from "./telegramBot.js";
 import { notifyExpiringMatches, notifyNewMatches } from "./matchAlerts.js";
-import { buildReviewAlertTelegramText, sendTelegramMessage } from "./telegram.js";
+import { telegramChatForUser } from "./telegramLinks.js";
+import {
+  buildPersonalRosterCompleteTelegramText,
+  buildReviewAlertTelegramText,
+  sendTelegramMessage,
+  sendTelegramMessageTo
+} from "./telegram.js";
 
 let stopping = false;
 const active = new Set();
@@ -69,6 +75,36 @@ function notifyReviewNeeded(db, sourceId, result) {
     });
 }
 
+function notifyPersonalRosterComplete(db, sourceId, result) {
+  if (!result?.personal) return;
+  const source = db.prepare("SELECT owner_user_id FROM sources WHERE id = ?").get(sourceId);
+  if (!source?.owner_user_id) return;
+  const chatId = telegramChatForUser(source.owner_user_id);
+  if (!chatId) return;
+  const inserted = db
+    .prepare(
+      `INSERT INTO telegram_roster_notices (source_id, chat_id, notified_at)
+       VALUES (?, ?, ?) ON CONFLICT(source_id, chat_id) DO NOTHING`
+    )
+    .run(sourceId, chatId, nowIso());
+  if (!inserted.changes) return;
+  const text = buildPersonalRosterCompleteTelegramText({
+    duties: result.duties || 0,
+    needsReview: ["non_roster", "uncertain"].includes(result.layout) || !result.duties
+  });
+  sendTelegramMessageTo(chatId, text)
+    .then((outcome) => {
+      log.info("personal_roster_telegram", {
+        sourceId,
+        sent: outcome.sent,
+        reason: outcome.reason || null
+      });
+    })
+    .catch((error) => {
+      log.warn("personal_roster_telegram_failed", { sourceId, code: error.code || error.name });
+    });
+}
+
 async function runWorker(slot) {
   while (!stopping) {
     const job = claimJob();
@@ -82,6 +118,7 @@ async function runWorker(slot) {
       const result = await processSource(job.source_id);
       completeJob(job.id);
       notifyReviewNeeded(getDb(), job.source_id, result);
+      notifyPersonalRosterComplete(getDb(), job.source_id, result);
       void notifyNewMatches(getDb(), job.source_id).catch((error) => {
         log.warn("match_alerts_failed", { sourceId: job.source_id, code: error.code || error.name });
       });

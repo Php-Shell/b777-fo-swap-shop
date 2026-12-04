@@ -71,6 +71,53 @@ export async function getTelegramBotUsername() {
   }
 }
 
+export async function downloadTelegramFile(fileId, maxBytes = config.maxUploadBytes) {
+  if (!isTelegramConfigured()) return { ok: false, reason: "not_configured" };
+  if (!fileId) return { ok: false, reason: "missing_file_id" };
+  let filePath;
+  try {
+    const infoUrl = new URL(`https://api.telegram.org/bot${config.telegramBotToken}/getFile`);
+    infoUrl.searchParams.set("file_id", String(fileId));
+    const infoResponse = await fetch(infoUrl, { signal: AbortSignal.timeout(10_000) });
+    if (!infoResponse.ok) return { ok: false, reason: `telegram_http_${infoResponse.status}` };
+    const info = await infoResponse.json();
+    if (!info.ok || !info.result?.file_path) return { ok: false, reason: "file_unavailable" };
+    if (info.result.file_size && info.result.file_size > maxBytes) {
+      return { ok: false, reason: "file_too_large" };
+    }
+    filePath = info.result.file_path;
+  } catch (error) {
+    return { ok: false, reason: error.code || error.name || "telegram_file_info_failed" };
+  }
+  try {
+    const response = await fetch(
+      `https://api.telegram.org/file/bot${config.telegramBotToken}/${filePath}`,
+      { signal: AbortSignal.timeout(20_000) }
+    );
+    if (!response.ok) return { ok: false, reason: `telegram_http_${response.status}` };
+    const length = Number(response.headers.get("content-length") || 0);
+    if (length && length > maxBytes) return { ok: false, reason: "file_too_large" };
+    const buffer = Buffer.from(await response.arrayBuffer());
+    if (buffer.length > maxBytes) return { ok: false, reason: "file_too_large" };
+    return { ok: true, buffer };
+  } catch (error) {
+    return { ok: false, reason: error.code || error.name || "telegram_download_failed" };
+  }
+}
+
+export function buildPersonalRosterCompleteTelegramText({ duties, needsReview }) {
+  const lines = ["Private roster processed"];
+  if (needsReview || !duties) {
+    lines.push("I could not read the roster confidently. Open My roster to check and correct any duty.");
+  } else {
+    lines.push(`Found ${duties} ${duties === 1 ? "duty" : "duties"}.`);
+    lines.push("Open My roster to select the duties you want to offer.");
+  }
+  lines.push("Unknown or unpictured days are not treated as free days.");
+  lines.push("", `${config.appPublicUrl}/#roster`);
+  return lines.join("\n");
+}
+
 export async function getTelegramUpdates(offset) {
   if (!isTelegramConfigured()) return null;
   const url = new URL(`https://api.telegram.org/bot${config.telegramBotToken}/getUpdates`);
