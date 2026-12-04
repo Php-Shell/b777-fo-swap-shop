@@ -15,6 +15,7 @@ import { applySettingsFromDb } from "./settings.js";
 import { minimumVisibleDutyDate } from "./marketTime.js";
 import { sendReviewAlertEmail } from "./mailer.js";
 import { startTelegramBot } from "./telegramBot.js";
+import { notifyExpiringMatches, notifyNewMatches } from "./matchAlerts.js";
 import { buildReviewAlertTelegramText, sendTelegramMessage } from "./telegram.js";
 
 let stopping = false;
@@ -81,6 +82,9 @@ async function runWorker(slot) {
       const result = await processSource(job.source_id);
       completeJob(job.id);
       notifyReviewNeeded(getDb(), job.source_id, result);
+      void notifyNewMatches(getDb(), job.source_id).catch((error) => {
+        log.warn("match_alerts_failed", { sourceId: job.source_id, code: error.code || error.name });
+      });
       publishEvent("source_processed", "source", job.source_id, {
         layout: result.layout,
         duties: result.duties,
@@ -122,6 +126,9 @@ async function retentionLoop() {
   while (!stopping) {
     try {
       expireOutdatedOffers();
+      void notifyExpiringMatches(getDb()).catch((error) => {
+        log.warn("expiry_alerts_failed", { code: error.code || error.name });
+      });
       cleanupRetention({
         retentionDays: config.sourceRetentionDays,
         mediaDir: config.mediaDir

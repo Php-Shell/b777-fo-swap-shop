@@ -97,7 +97,9 @@ async function handleUpdate(update) {
       invalid_code: "That link code is invalid. Create a new one in Settings → Telegram alerts.",
       code_used: "That link code was already used. Create a new one in Settings → Telegram alerts.",
       code_expired: "That link code expired. Create a new one in Settings → Telegram alerts.",
-      chat_already_linked: "This Telegram chat is already linked to another account."
+      chat_already_linked: "This Telegram chat is already linked to another account.",
+      admin_chat_mismatch: "Admin account links can only be completed in the configured admin chat.",
+      admin_chat_reserved: "This chat is reserved for the admin account."
     };
     await reply(chatId, messages[result.error] || "Could not connect this chat. Create a new link code in Settings.");
     return;

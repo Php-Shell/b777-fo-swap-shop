@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { config } from "./config.js";
 import { getDb, nowIso } from "./db.js";
 import { getTelegramBotUsername, isTelegramConfigured } from "./telegram.js";
 
@@ -61,6 +62,18 @@ export function unlinkTelegramChat(chatId) {
   return getDb().prepare("DELETE FROM telegram_links WHERE chat_id = ?").run(chatId).changes;
 }
 
+export function isAdminTelegramChat(chatId) {
+  const configChatId = String(config.telegramChatId || "");
+  if (!configChatId || String(chatId) !== configChatId) return false;
+  const link = getDb()
+    .prepare(
+      `SELECT u.role FROM telegram_links l JOIN users u ON u.id = l.user_id
+       WHERE l.chat_id = ?`
+    )
+    .get(String(chatId));
+  return link?.role === "admin";
+}
+
 export function linkChatToUser(chatId, code, telegramUsername) {
   const db = getDb();
   const timestamp = nowIso();
@@ -70,6 +83,14 @@ export function linkChatToUser(chatId, code, telegramUsername) {
     if (!row) return { ok: false, error: "invalid_code" };
     if (row.used_at) return { ok: false, error: "code_used" };
     if (row.expires_at <= timestamp) return { ok: false, error: "code_expired" };
+    const user = db.prepare("SELECT role FROM users WHERE id = ?").get(row.user_id);
+    const configChatId = String(config.telegramChatId || "");
+    if (user?.role === "admin" && String(chatId) !== configChatId) {
+      return { ok: false, error: "admin_chat_mismatch" };
+    }
+    if (configChatId && String(chatId) === configChatId && user?.role !== "admin") {
+      return { ok: false, error: "admin_chat_reserved" };
+    }
     const existingChat = db.prepare("SELECT user_id FROM telegram_links WHERE chat_id = ?").get(chatId);
     if (existingChat && existingChat.user_id !== row.user_id) {
       return { ok: false, error: "chat_already_linked" };

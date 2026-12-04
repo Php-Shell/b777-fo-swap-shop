@@ -4,6 +4,31 @@ const clients = new Set();
 let lastEventId = 0;
 let timer = null;
 
+const PUBLIC_EVENT_TYPES = new Set([
+  "offer_approved",
+  "offer_updated",
+  "offer_merged",
+  "offer_repost_merged",
+  "offer_promoted",
+  "offer_staff_id_corrected",
+  "offer_active",
+  "offer_withdrawn",
+  "offer_expired",
+  "late_staff_id_attached",
+  "outdated_offers_expired"
+]);
+
+export function isPublicEvent(data) {
+  if (!data?.type) return false;
+  if (PUBLIC_EVENT_TYPES.has(data.type)) return true;
+  if (data.type === "offer_created" && data.payload?.status === "active") return true;
+  return false;
+}
+
+function visibleTo(client, data) {
+  return client.role === "admin" || isPublicEvent(data);
+}
+
 function send(client, event, data, id) {
   if (id) client.res.write(`id: ${id}\n`);
   client.res.write(`event: ${event}\n`);
@@ -36,6 +61,7 @@ function poll() {
       payload
     };
     for (const client of clients) {
+      if (!visibleTo(client, data)) continue;
       try {
         send(client, "update", data, row.id);
       } catch {
@@ -73,7 +99,7 @@ export function sseHandler(req, res) {
   res.setHeader("X-Accel-Buffering", "no");
   res.flushHeaders?.();
   ensureTimer();
-  const client = { res };
+  const client = { res, role: req.user?.role === "admin" ? "admin" : "crew" };
   clients.add(client);
   res.write(": connected\n\n");
   send(client, "hello", { now: nowIso() });
