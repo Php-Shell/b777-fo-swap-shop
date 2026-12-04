@@ -89,53 +89,99 @@ function personCard(node, data) {
       el("p", { class: "referral-invite", text: inviteBits.join(" · ") })
     );
   }
-  card.appendChild(identity);
-
   const badges = el("div", { class: "referral-badges" });
   if (node.id === data.currentUserId) badges.appendChild(badge("You", "neutral"));
   badges.appendChild(badge(node.role === "admin" ? "Admin" : "Crew", node.role === "admin" ? "possible" : "neutral"));
   if (node.verified) badges.appendChild(badge("Verified", "fit"));
   if (!node.active) badges.appendChild(badge("Inactive", "conflict"));
-  card.appendChild(badges);
+  identity.appendChild(badges);
+  card.appendChild(identity);
   return card;
+}
+
+function centerTreeRoot() {
+  const tree = document.getElementById("referralTree");
+  const root = tree?.querySelector(".referral-tree-root > .referral-tree-node");
+  if (!tree || !root) return;
+  if (tree.scrollWidth <= tree.clientWidth + 2) return;
+  const treeRect = tree.getBoundingClientRect();
+  const rootRect = root.getBoundingClientRect();
+  const rootCenter = rootRect.left + rootRect.width / 2 - treeRect.left + tree.scrollLeft;
+  tree.scrollLeft = Math.max(0, rootCenter - tree.clientWidth / 2);
+}
+
+function drawBuses() {
+  for (const children of document.querySelectorAll("#referralTree .referral-children")) {
+    if (children.closest(".is-collapsed")) continue;
+    const cards = Array.from(children.children)
+      .map((li) => li.querySelector(":scope > .referral-node-wrap > .referral-person"))
+      .filter(Boolean);
+    if (!cards.length) continue;
+    const containerRect = children.getBoundingClientRect();
+    if (!containerRect.width) continue;
+    const first = cards[0].getBoundingClientRect();
+    const last = cards[cards.length - 1].getBoundingClientRect();
+    const start = first.left + first.width / 2 - containerRect.left;
+    const end = last.left + last.width / 2 - containerRect.left;
+    children.style.setProperty("--bus-left", `${Math.round(start)}px`);
+    children.style.setProperty("--bus-width", `${Math.max(0, Math.round(end - start))}px`);
+  }
 }
 
 function treeNode(node, data, depth) {
   const li = el("li", {
-    class: "referral-tree-node",
+    class: `referral-tree-node${node.children?.length ? " has-children" : ""}`,
     dataset: { userId: String(node.id) },
     attrs: { role: "treeitem", "aria-level": String(depth) }
   });
-  if (!node.children?.length) {
-    const row = el(
-      "div",
-      { class: "referral-row" },
-      el("span", {
-        class: "referral-chevron referral-chevron-placeholder",
-        attrs: { "aria-hidden": "true" }
-      }),
-      personCard(node, data)
-    );
-    li.appendChild(row);
-    return li;
+  const wrap = el("div", { class: "referral-node-wrap" }, personCard(node, data));
+  if (node.children?.length) {
+    const toggle = el("button", {
+      class: "referral-toggle",
+      type: "button",
+      attrs: {
+        "aria-expanded": "true",
+        "aria-label": `Collapse referrals for ${node.displayName}`,
+        title: "Collapse referrals"
+      }
+    });
+    toggle.innerHTML = chevronSvg();
+    const children = el("ul", { class: "referral-children", attrs: { role: "group" } });
+    for (const child of node.children) children.appendChild(treeNode(child, data, depth + 1));
+    toggle.addEventListener("click", () => {
+      const collapsed = li.classList.toggle("is-collapsed");
+      toggle.setAttribute("aria-expanded", collapsed ? "false" : "true");
+      toggle.setAttribute(
+        "aria-label",
+        `${collapsed ? "Expand" : "Collapse"} referrals for ${node.displayName}`
+      );
+      toggle.setAttribute("title", collapsed ? "Expand referrals" : "Collapse referrals");
+      if (!collapsed) requestAnimationFrame(drawBuses);
+    });
+    wrap.appendChild(toggle);
+    li.append(wrap, children);
+  } else {
+    li.appendChild(wrap);
   }
-  const details = el("details", { class: "referral-branch" });
-  details.open = true;
-  const summary = el("summary", { class: "referral-summary" });
-  const chevron = el("span", { class: "referral-chevron", attrs: { "aria-hidden": "true" } });
-  chevron.innerHTML = chevronSvg();
-  summary.append(chevron, personCard(node, data));
-  details.appendChild(summary);
-  const children = el("ul", { class: "referral-children", attrs: { role: "group" } });
-  for (const child of node.children) children.appendChild(treeNode(child, data, depth + 1));
-  details.appendChild(children);
-  li.appendChild(details);
   return li;
 }
 
 function renderTree(data) {
   const container = document.getElementById("referralTree");
   if (!container) return;
+  const signature = JSON.stringify(data);
+  if (container.dataset.treeSignature === signature) {
+    if (!container.closest("[hidden]")) {
+      requestAnimationFrame(() => {
+        drawBuses();
+        centerTreeRoot();
+      });
+    }
+    return;
+  }
+  container.dataset.treeSignature = signature;
+  const previousScroll = container.scrollLeft;
+  const hadRendered = container.dataset.treeRendered === "1";
   clear(container);
   const count = document.getElementById("referralTreeCount");
   if (count) count.textContent = String(data.stats?.total || 0);
@@ -157,6 +203,16 @@ function renderTree(data) {
   const list = el("ul", { class: "referral-tree-root", attrs: { role: "group" } });
   for (const root of data.roots) list.appendChild(treeNode(root, data, 1));
   container.appendChild(list);
+  container.dataset.treeRendered = "1";
+  requestAnimationFrame(() => {
+    drawBuses();
+    if (hadRendered && previousScroll > 0) container.scrollLeft = previousScroll;
+    else centerTreeRoot();
+  });
+  setTimeout(() => {
+    drawBuses();
+    if (!(hadRendered && previousScroll > 0)) centerTreeRoot();
+  }, 140);
 }
 
 export async function refreshReferralTree(showToast = false) {
@@ -185,5 +241,9 @@ export function initReferralTree() {
   document
     .getElementById("refreshReferralTree")
     ?.addEventListener("click", () => refreshReferralTree(true));
+  window.addEventListener("resize", () => requestAnimationFrame(() => {
+    drawBuses();
+    centerTreeRoot();
+  }));
   refreshReferralTree();
 }

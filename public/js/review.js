@@ -1,4 +1,5 @@
 import { api } from "./api.js";
+import { enhanceDatePicker } from "./datepicker.js";
 import { renderFreezeCard } from "./freeze.js";
 import {
   badge,
@@ -171,6 +172,34 @@ function renderReview(data) {
   for (const source of sources) list.appendChild(reviewSourceCard(source));
 }
 
+function formatDateField(iso) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(iso || ""))) return "";
+  const [year, month, day] = iso.split("-");
+  return `${day}/${month}/${year}`;
+}
+
+function parseDateField(value) {
+  const text = String(value || "").trim();
+  if (!text) return { iso: null, error: null };
+  const match = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(text);
+  if (!match) return { iso: null, error: "Use DD/MM/YYYY dates." };
+  const day = Number(match[1]);
+  const month = Number(match[2]);
+  const year = Number(match[3]);
+  const date = new Date(year, month - 1, day);
+  if (
+    date.getFullYear() !== year ||
+    date.getMonth() !== month - 1 ||
+    date.getDate() !== day
+  ) {
+    return { iso: null, error: "That date is invalid. Use DD/MM/YYYY." };
+  }
+  return {
+    iso: `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`,
+    error: null
+  };
+}
+
 function reviewOfferCard(offer) {
   const card = el("article", { class: "review-card", dataset: { sourceId: String(offer.sourceId || offer.source?.id || "") } });
   const grid = el("div", { class: "review-grid" });
@@ -228,8 +257,26 @@ function reviewOfferCard(offer) {
   }
 
   const form = el("form", { class: "stack" });
-  const start = el("input", { type: "date", value: offer.duty.startDate || "", attrs: { "aria-label": "Start date" } });
-  const end = el("input", { type: "date", value: offer.duty.endDate || "", attrs: { "aria-label": "End date" } });
+  const start = el("input", {
+    type: "text",
+    value: formatDateField(offer.duty.startDate),
+    attrs: {
+      "aria-label": "Start date",
+      "data-date-picker": "",
+      "data-date-range": "review-edit",
+      "data-date-role": "from"
+    }
+  });
+  const end = el("input", {
+    type: "text",
+    value: formatDateField(offer.duty.endDate),
+    attrs: {
+      "aria-label": "End date",
+      "data-date-picker": "",
+      "data-date-range": "review-edit",
+      "data-date-role": "to"
+    }
+  });
   const code = el("input", {
     type: "text",
     inputmode: "numeric",
@@ -252,8 +299,8 @@ function reviewOfferCard(offer) {
     class: `field-grid ${offer.duty.uncertain || !offer.duty.startDate || offer.duty.yearInferred ? "uncertain-fields" : ""}`
   });
   fieldGrid.append(
-    el("label", {}, "Start", start),
-    el("label", {}, "End", end),
+    el("label", { class: "date-field" }, "Start", start),
+    el("label", { class: "date-field" }, "End", end),
     el("label", {}, "Code", code),
     el("label", {}, "Route", route),
     el("label", {}, "Category", category)
@@ -438,6 +485,8 @@ function reviewOfferCard(offer) {
     }
   });
   fields.appendChild(form);
+  enhanceDatePicker(start);
+  enhanceDatePicker(end);
 
   if (offer.duties?.length > 1) {
     fields.appendChild(
@@ -624,9 +673,13 @@ function reviewSourceCard(source) {
 }
 
 async function persistReviewEdits(offer, fields) {
+  const startDate = parseDateField(fields.start.value);
+  const endDate = parseDateField(fields.end.value);
+  if (startDate.error) throw new Error(startDate.error);
+  if (endDate.error) throw new Error(endDate.error);
   await api.put(`/api/admin/offers/${offer.offerId}`, {
-    start_date: fields.start.value || null,
-    end_date: fields.end.value || null,
+    start_date: startDate.iso,
+    end_date: endDate.iso,
     duty_code: fields.code.value.trim(),
     route: fields.route.value.trim(),
     category: fields.category.value,

@@ -4760,3 +4760,222 @@ html[data-theme="dark"] .freeze-card {
 .referral-chevron-placeholder {
   visibility: hidden;
 }
+
+/* Pyramidal referral tree layout. */
+.referral-tree-root,
+.referral-children {
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 1.25rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.referral-tree-root {
+  min-width: min-content;
+}
+
+.referral-tree-node {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  position: relative;
+}
+
+.referral-tree-root > .referral-tree-node {
+  padding-top: 0;
+}
+
+.referral-tree-root > .referral-tree-node::before {
+  display: none;
+}
+
+.referral-node-wrap {
+  position: relative;
+  z-index: 1;
+}
+
+.referral-tree-node.has-children > .referral-node-wrap::after {
+  content: "";
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  width: 1px;
+  height: 1.6rem;
+  background: var(--line);
+}
+
+.referral-children {
+  position: relative;
+  margin: 1.6rem 0 0;
+  padding: 0;
+  border-left: 0;
+}
+
+.referral-children::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: var(--bus-left, 0);
+  width: var(--bus-width, 100%);
+  height: 1px;
+  background: var(--line);
+}
+
+.referral-children > .referral-tree-node {
+  padding-top: 1.6rem;
+}
+
+.referral-children > .referral-tree-node::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 1px;
+  height: 1.6rem;
+  background: var(--line);
+}
+
+.referral-tree-node.is-collapsed > .referral-children {
+  display: none;
+}
+
+.referral-children > li::before {
+  content: none;
+}
+
+.referral-person {
+  min-width: 18rem;
+  max-width: 24rem;
+}
+
+.referral-toggle {
+  position: absolute;
+  right: -0.55rem;
+  bottom: -0.55rem;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--muted);
+  box-shadow: var(--shadow-sm);
+  cursor: pointer;
+  transition:
+    background 160ms var(--ease),
+    color 160ms var(--ease),
+    border-color 160ms var(--ease);
+}
+
+.referral-toggle:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+  border-color: var(--line-strong);
+}
+
+.referral-toggle svg {
+  width: 14px;
+  height: 14px;
+  transform: rotate(90deg);
+  transition: transform 180ms var(--ease);
+}
+
+.referral-toggle[aria-expanded="false"] svg {
+  transform: rotate(0deg);
+}
+
+@media (max-width: 620px) {
+  .referral-tree {
+    overflow-x: auto;
+  }
+
+  .referral-tree-root,
+  .referral-children {
+    gap: 0.8rem;
+  }
+
+  .referral-person {
+    min-width: 16rem;
+    max-width: 20rem;
+    width: auto;
+  }
+}
+
+
+/* Review date fields use the same DD/MM/YYYY picker. */
+.review-fields .field-grid .date-field {
+  grid-column: span 2;
+}
+
+@media (max-width: 620px) {
+  .review-fields .field-grid .date-field {
+    grid-column: 1 / -1;
+  }
+}
+
+.referral-person {
+  width: 18rem;
+  min-width: 18rem;
+  max-width: 18rem;
+  align-items: flex-start;
+}
+
+.referral-badges {
+  justify-content: flex-start;
+  max-width: none;
+  margin-top: 0.25rem;
+}
+
+@media (max-width: 620px) {
+  .referral-person {
+    width: 16rem;
+    min-width: 16rem;
+    max-width: 16rem;
+  }
+}
+
+/* Compact pyramid cards so the full generation row fits. */
+.referral-person {
+  width: 13rem;
+  min-width: 13rem;
+  max-width: 13rem;
+  padding: 0.5rem 0.55rem;
+  gap: 0.5rem;
+}
+
+.referral-avatar {
+  width: 2.2rem;
+  height: 2.2rem;
+}
+
+.referral-name-row strong {
+  font-size: 0.8rem;
+}
+
+.referral-meta {
+  gap: 0.3rem 0.4rem;
+  font-size: 0.6rem;
+}
+
+.referral-invite {
+  font-size: 0.6rem;
+}
+
+.referral-badges .badge {
+  padding: 0.1rem 0.34rem;
+  font-size: 0.52rem;
+}
+
+@media (max-width: 620px) {
+  .referral-person {
+    width: 13rem;
+    min-width: 13rem;
+    max-width: 13rem;
+  }
+}
