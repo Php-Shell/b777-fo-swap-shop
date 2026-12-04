@@ -1,6 +1,7 @@
 let initialized = false;
 let tooltip = null;
 let current = null;
+let pinned = false;
 
 export function initInfoBubbles() {
   if (initialized) return;
@@ -17,20 +18,40 @@ export function initInfoBubbles() {
   window.addEventListener("resize", () => {
     if (current) position(current);
   });
-  window.addEventListener("scroll", hide, { passive: true });
+  window.addEventListener(
+    "scroll",
+    () => {
+      if (!pinned) hide();
+      else if (current) position(current);
+    },
+    { passive: true }
+  );
 }
 
 function bind(dot) {
   const text = dot.getAttribute("data-tip") || dot.getAttribute("aria-label") || "";
   if (text) dot.setAttribute("aria-label", text);
-  dot.addEventListener("pointerenter", () => show(dot));
-  dot.addEventListener("pointerleave", hide);
-  dot.addEventListener("focus", () => show(dot));
-  dot.addEventListener("blur", hide);
+  dot.addEventListener("pointerenter", (event) => {
+    if (event.pointerType === "mouse") show(dot);
+  });
+  dot.addEventListener("pointerleave", (event) => {
+    if (event.pointerType === "mouse" && !pinned) hide();
+  });
+  dot.addEventListener("focus", () => {
+    if (!pinned) show(dot);
+  });
+  dot.addEventListener("blur", () => {
+    if (!pinned) hide();
+  });
   dot.addEventListener("click", (event) => {
+    event.preventDefault();
     event.stopPropagation();
-    if (current === dot && !tooltip.hidden) hide();
-    else show(dot);
+    if (pinned && current === dot) {
+      hide();
+    } else {
+      pinned = true;
+      show(dot);
+    }
   });
   dot.addEventListener("keydown", (event) => {
     if (event.key === "Escape") hide();
@@ -70,4 +91,5 @@ function position(dot) {
 function hide() {
   if (tooltip) tooltip.hidden = true;
   current = null;
+  pinned = false;
 }

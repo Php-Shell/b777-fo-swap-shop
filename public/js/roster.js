@@ -68,6 +68,9 @@ export function initRoster() {
   };
   rosterList.addEventListener("input", markDirty, true);
   rosterList.addEventListener("change", markDirty, true);
+  const settingsView = document.getElementById("view-settings");
+  settingsView.addEventListener("input", markDirty, true);
+  settingsView.addEventListener("change", markDirty, true);
   api.get("/api/session").then((session) => {
     const node = document.getElementById("accountUsername");
     const staffNumber = session.account?.staffNumber || session.user?.staffNumber;
@@ -196,6 +199,7 @@ async function saveStaffNumber(event) {
     const result = await api.put("/api/auth/profile", { staffNumber: input.value.trim() });
     const accountNode = document.getElementById("accountUsername");
     if (accountNode && result.staffNumber) accountNode.textContent = result.staffNumber;
+    rosterDirty = false;
     toast("Staff number saved.");
     refreshRoster();
   } catch (error) {
@@ -235,7 +239,7 @@ function isEditingRoster() {
   return Boolean(
     active &&
       active.closest &&
-      active.closest("#view-roster") &&
+      active.closest("#view-roster, #view-settings") &&
       ["INPUT", "SELECT", "TEXTAREA"].includes(active.tagName)
   );
 }
@@ -453,14 +457,7 @@ function rosterCard(roster) {
   card.appendChild(head);
 
   if (roster.imageUrl) {
-    card.appendChild(
-      el("img", {
-        class: "roster-image",
-        src: roster.imageUrl,
-        alt: "Private roster screenshot for owner review",
-        loading: "lazy"
-      })
-    );
+    card.appendChild(buildRosterImage(roster));
   }
   if (roster.warnings?.length) {
     card.appendChild(
@@ -530,6 +527,185 @@ function rosterCard(roster) {
   return card;
 }
 
+function buildRosterImage(roster) {
+  const viewport = el("div", {
+    class: "roster-image-viewport",
+    attrs: { role: "group", "aria-label": "Roster screenshot. Pinch or use the zoom buttons, then drag to pan." }
+  });
+  const image = el("img", {
+    class: "roster-image",
+    src: roster.imageUrl,
+    alt: "Private roster screenshot for owner review",
+    loading: "lazy",
+    draggable: "false"
+  });
+  const controls = el("div", { class: "roster-zoom-controls" });
+  let scale = 1;
+  let offsetX = 0;
+  let offsetY = 0;
+  const pointers = new Map();
+  let panStart = null;
+  let pinchStart = null;
+
+  const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+  const apply = () => {
+    image.style.transform = `translate(${offsetX}px, ${offsetY}px) scale(${scale})`;
+  };
+  const panBounds = () => ({
+    x: Math.max(0, (viewport.clientWidth * (scale - 1)) / 2),
+    y: Math.max(0, (viewport.clientHeight * (scale - 1)) / 2)
+  });
+  const clampPan = () => {
+    const bounds = panBounds();
+    offsetX = clamp(offsetX, -bounds.x, bounds.x);
+    offsetY = clamp(offsetY, -bounds.y, bounds.y);
+  };
+  const setScale = (next) => {
+    scale = clamp(next, 1, 4);
+    if (scale === 1) {
+      offsetX = 0;
+      offsetY = 0;
+    } else {
+      clampPan();
+    }
+    apply();
+  };
+  const reset = () => {
+    scale = 1;
+    offsetX = 0;
+    offsetY = 0;
+    apply();
+  };
+  const distanceBetweenPointers = () => {
+    const values = [...pointers.values()];
+    if (values.length < 2) return 0;
+    return Math.hypot(values[0].x - values[1].x, values[0].y - values[1].y);
+  };
+
+  const zoomOut = el("button", {
+    class: "roster-zoom-button",
+    type: "button",
+    text: "−",
+    attrs: { "aria-label": "Zoom out" }
+  });
+  const zoomIn = el("button", {
+    class: "roster-zoom-button",
+    type: "button",
+    text: "+",
+    attrs: { "aria-label": "Zoom in" }
+  });
+  const resetButton = el("button", {
+    class: "roster-zoom-button reset",
+    type: "button",
+    text: "Reset",
+    attrs: { "aria-label": "Reset roster zoom" }
+  });
+  zoomOut.addEventListener("click", () => setScale(scale / 1.3));
+  zoomIn.addEventListener("click", () => setScale(scale * 1.3));
+  resetButton.addEventListener("click", reset);
+  controls.append(zoomOut, zoomIn, resetButton);
+  controls.addEventListener("pointerdown", (event) => event.stopPropagation());
+  controls.addEventListener("wheel", (event) => event.stopPropagation());
+
+  viewport.addEventListener(
+    "pointerdown",
+    (event) => {
+      if (event.target.closest(".roster-zoom-controls")) return;
+      try {
+        viewport.setPointerCapture(event.pointerId);
+      } catch {
+        // ignore unsupported capture
+      }
+      pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      if (pointers.size === 1) {
+        const point = [...pointers.values()][0];
+        panStart = { x: point.x, y: point.y, offsetX, offsetY };
+        pinchStart = null;
+      } else if (pointers.size === 2) {
+        pinchStart = {
+          distance: distanceBetweenPointers(),
+          scale,
+          offsetX,
+          offsetY
+        };
+        panStart = null;
+      }
+      viewport.classList.add("dragging");
+      event.preventDefault();
+    },
+    { passive: false }
+  );
+
+  viewport.addEventListener(
+    "pointermove",
+    (event) => {
+      if (!pointers.has(event.pointerId)) return;
+      pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      if (pointers.size === 1 && panStart) {
+        offsetX = panStart.offsetX + (event.clientX - panStart.x);
+        offsetY = panStart.offsetY + (event.clientY - panStart.y);
+        clampPan();
+        apply();
+      } else if (pointers.size === 2 && pinchStart) {
+        const distance = distanceBetweenPointers();
+        if (pinchStart.distance > 0) {
+          scale = clamp(pinchStart.scale * (distance / pinchStart.distance), 1, 4);
+          offsetX = pinchStart.offsetX;
+          offsetY = pinchStart.offsetY;
+          if (scale === 1) {
+            offsetX = 0;
+            offsetY = 0;
+          } else {
+            clampPan();
+          }
+          apply();
+        }
+      }
+      event.preventDefault();
+    },
+    { passive: false }
+  );
+
+  const endPointer = (event) => {
+    pointers.delete(event.pointerId);
+    if (pointers.size === 1) {
+      const point = [...pointers.values()][0];
+      panStart = { x: point.x, y: point.y, offsetX, offsetY };
+      pinchStart = null;
+    } else {
+      panStart = null;
+      pinchStart = null;
+    }
+    if (!pointers.size) viewport.classList.remove("dragging");
+  };
+  viewport.addEventListener("pointerup", endPointer);
+  viewport.addEventListener("pointercancel", endPointer);
+  viewport.addEventListener("pointerleave", (event) => {
+    if (event.buttons === 0) endPointer(event);
+  });
+  viewport.addEventListener(
+    "wheel",
+    (event) => {
+      if (event.target.closest(".roster-zoom-controls")) return;
+      event.preventDefault();
+      setScale(scale * (event.deltaY < 0 ? 1.12 : 0.89));
+    },
+    { passive: false }
+  );
+  image.addEventListener("load", apply);
+
+  viewport.append(image, controls);
+  return el(
+    "div",
+    { class: "roster-image-wrap" },
+    viewport,
+    el("p", {
+      class: "fine-print",
+      text: "Pinch or use +/− to zoom. Drag with one finger to pan."
+    })
+  );
+}
+
 function dutyRow(roster, duty) {
   const row = el("div", {
     class: `duty-row ${duty.uncertain ? "uncertain" : ""} ${duty.selected ? "selected" : ""} ${
@@ -591,7 +767,7 @@ function dutyRow(roster, duty) {
   const route = el("input", {
     type: "text",
     value: duty.route || "",
-    placeholder: "GIG-EZE-GIG",
+    placeholder: "e.g. GIG-EZE-GIG",
     attrs: { "aria-label": "Ordered route" }
   });
   const category = el(

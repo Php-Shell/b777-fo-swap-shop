@@ -234,7 +234,7 @@ function reviewOfferCard(offer) {
   const route = el("input", {
     type: "text",
     value: offer.duty.route || "",
-    placeholder: "GIG-EZE-GIG",
+    placeholder: "e.g. GIG-EZE-GIG",
     attrs: { "aria-label": "Ordered route" }
   });
   const category = el(

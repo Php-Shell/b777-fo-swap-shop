@@ -19,57 +19,111 @@
 }
 
 .layoverloop-banner {
-  display: flex;
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  justify-content: space-between;
   gap: 1rem;
-  padding: 0.72rem 0.9rem;
+  padding: 1.05rem 1.15rem;
   margin: 0 0 1rem;
-  background: linear-gradient(180deg, #fdf9ee, #fbf4e2);
-  border: 1px solid #eadfbf;
-  border-left: 3px solid rgb(184, 150, 12);
-  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 93% 8%, rgba(184, 150, 12, 0.2), transparent 32%),
+    linear-gradient(135deg, #fffdf7, #fbf0cf);
+  border: 1px solid #e5d197;
+  border-left: 4px solid rgb(184, 150, 12);
+  border-radius: calc(var(--radius-sm) + 2px);
   color: var(--ink);
   text-decoration: none;
   transition:
-    border-color 150ms ease,
-    background 150ms ease;
+    border-color 160ms ease,
+    box-shadow 160ms ease,
+    transform 160ms ease;
+}
+
+.layoverloop-banner::after {
+  content: "";
+  position: absolute;
+  right: -2.5rem;
+  bottom: -5rem;
+  width: 13rem;
+  height: 13rem;
+  border: 1px dashed rgba(184, 150, 12, 0.38);
+  border-radius: 50%;
+  transform: rotate(-14deg);
+  pointer-events: none;
 }
 
 .layoverloop-banner:hover {
-  border-color: #d8c58a;
-  background: #fbf4e2;
+  border-color: #cdb36b;
+  box-shadow: 0 14px 30px -24px rgba(138, 105, 0, 0.65);
+  transform: translateY(-1px);
 }
 
 .layoverloop-banner-copy {
+  position: relative;
+  z-index: 1;
   display: grid;
-  gap: 0.08rem;
+  gap: 0.18rem;
   min-width: 0;
 }
 
-.layoverloop-banner .layoverloop-logo {
-  font-size: 1.12rem;
-  line-height: 1.2;
+.layoverloop-kicker {
+  font-size: 0.62rem;
+  font-weight: 750;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #8a6b08;
 }
 
-.layoverloop-banner .fine-print {
-  font-size: 0.72rem;
+.layoverloop-banner .layoverloop-logo {
+  font-size: 1.55rem;
+  line-height: 1.1;
+}
+
+.layoverloop-headline {
+  font-family: "Fraunces", Georgia, "Times New Roman", serif;
+  font-size: clamp(1.15rem, 2.3vw, 1.45rem);
+  font-weight: 600;
+  letter-spacing: -0.035em;
+  line-height: 1.15;
+  color: #000;
+}
+
+.layoverloop-copy {
+  max-width: 44rem;
+  color: var(--ink-2);
+  font-size: 0.79rem;
+  line-height: 1.45;
+}
+
+.layoverloop-meta {
+  margin-top: 0.14rem;
+  color: #7b6108;
+  font-size: 0.61rem;
+  font-weight: 750;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
 }
 
 .layoverloop-cta {
+  position: relative;
+  z-index: 1;
   flex: 0 0 auto;
-  font-size: 0.74rem;
-  font-weight: 750;
-  color: #6d5707;
-  border: 1px solid #dcc98f;
+  padding: 0.56rem 0.88rem;
+  border: 1px solid rgb(184, 150, 12);
   border-radius: 999px;
-  padding: 0.28rem 0.62rem;
-  background: rgba(255, 255, 255, 0.65);
+  background: rgb(184, 150, 12);
+  color: #fff;
+  font-size: 0.76rem;
+  font-weight: 750;
+  white-space: nowrap;
+  box-shadow: 0 10px 20px -14px rgba(120, 92, 0, 0.9);
 }
 
 .layoverloop-banner:hover .layoverloop-cta {
-  background: #fff;
-  border-color: #c9b26e;
+  background: #9d7f0b;
+  border-color: #9d7f0b;
 }
 
 .app-footer {
@@ -446,6 +500,36 @@ a {
   flex: 0 1 auto;
 }
 
+.icon-button {
+  padding: 0.42rem;
+  min-width: 2.35rem;
+}
+
+.icon-button img {
+  display: block;
+  width: 18px;
+  height: 18px;
+  opacity: 0.78;
+}
+
+.icon-button:hover img {
+  opacity: 1;
+}
+
+.header-actions .button.icon-button[aria-pressed="true"] {
+  background: var(--brand);
+  border-color: var(--brand);
+}
+
+.header-actions .button.icon-button[aria-pressed="true"] img {
+  filter: invert(1);
+  opacity: 1;
+}
+
+.empty-state .button {
+  justify-self: start;
+}
+
 .user-chip {
   font-size: 0.78rem;
   font-weight: 600;
@@ -650,6 +734,19 @@ a {
 
 .filters .filter-check input {
   margin-top: 0;
+}
+
+.date-range {
+  display: flex;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.date-range input {
+  min-width: 0;
+  padding-left: 0.5rem;
+  padding-right: 0.5rem;
+  font-size: 0.8rem;
 }
 
 label {
@@ -1179,13 +1276,71 @@ input[type="radio"] {
   align-items: flex-start;
 }
 
-.roster-image {
-  width: 100%;
-  max-height: 22rem;
-  object-fit: contain;
+.roster-image-wrap {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.roster-image-viewport {
+  position: relative;
+  height: 22rem;
+  overflow: hidden;
+  touch-action: none;
   background: var(--paper-2);
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
+  cursor: grab;
+}
+
+.roster-image-viewport.dragging {
+  cursor: grabbing;
+}
+
+.roster-image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  object-fit: contain;
+  transform-origin: center center;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.roster-zoom-controls {
+  position: absolute;
+  right: 0.5rem;
+  bottom: 0.5rem;
+  display: flex;
+  gap: 0.28rem;
+  padding: 0.25rem;
+  background: rgba(255, 255, 255, 0.88);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  backdrop-filter: blur(6px);
+}
+
+.roster-zoom-button {
+  min-width: 2rem;
+  height: 2rem;
+  padding: 0 0.45rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--ink);
+  font-size: 1rem;
+  line-height: 1;
+  font-weight: 650;
+}
+
+.roster-zoom-button:hover {
+  border-color: var(--brand-3);
+  color: var(--brand);
+}
+
+.roster-zoom-button.reset {
+  font-size: 0.68rem;
+  font-weight: 650;
 }
 
 .duty-table {
@@ -2212,14 +2367,28 @@ hr {
   }
 }
 
+@media (min-width: 640px) and (max-width: 900px) {
+  .filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .filters .date-range-label {
+    grid-column: 1 / -1;
+  }
+}
+
 @media (max-width: 620px) {
+  .filters .date-range-label {
+    grid-column: 1 / -1;
+  }
+
   .layoverloop-banner {
+    grid-template-columns: 1fr;
     align-items: flex-start;
-    flex-wrap: wrap;
   }
 
   .layoverloop-cta {
-    margin-left: auto;
+    justify-self: start;
   }
 
   .app-footer-inner {
@@ -2239,6 +2408,10 @@ hr {
 
   .market-heading-actions {
     justify-content: flex-start;
+  }
+
+  .roster-image-viewport {
+    height: 18rem;
   }
 
   .app-header {

@@ -31,18 +31,11 @@ export function initMarket() {
   initialized = true;
   const refresh = document.getElementById("refreshMarket");
   refresh.addEventListener("click", () => refreshMarket(true));
-  for (const id of ["filterDate", "filterDestination", "filterStatus", "filterMatch", "filterCompensation"]) {
+  for (const id of ["filterDateFrom", "filterDateTo", "filterDestination", "filterStatus", "filterMatch", "filterCompensation"]) {
     document.getElementById(id).addEventListener("input", render);
     document.getElementById(id).addEventListener("change", render);
   }
-  document.getElementById("resetMarketFilters").addEventListener("click", () => {
-    document.getElementById("filterDate").value = "";
-    document.getElementById("filterDestination").value = "";
-    document.getElementById("filterStatus").value = "active";
-    document.getElementById("filterMatch").value = "";
-    document.getElementById("filterCompensation").checked = false;
-    render();
-  });
+  document.getElementById("resetMarketFilters").addEventListener("click", resetMarketFilters);
   refreshMarket();
 }
 
@@ -62,15 +55,29 @@ export async function refreshMarket(showToast = false) {
   }
 }
 
+function resetMarketFilters() {
+  document.getElementById("filterDateFrom").value = "";
+  document.getElementById("filterDateTo").value = "";
+  document.getElementById("filterDestination").value = "";
+  document.getElementById("filterStatus").value = "active";
+  document.getElementById("filterMatch").value = "";
+  document.getElementById("filterCompensation").checked = false;
+  render();
+}
+
 function filtered() {
-  const date = document.getElementById("filterDate").value;
+  const from = document.getElementById("filterDateFrom").value;
+  const to = document.getElementById("filterDateTo").value;
   const destination = document.getElementById("filterDestination").value.trim().toUpperCase();
   const status = document.getElementById("filterStatus").value;
   const match = document.getElementById("filterMatch").value;
   const compensationOnly = document.getElementById("filterCompensation").checked;
   const now = Date.now();
   return offers.filter((offer) => {
-    if (date && !(offer.startDate && offer.endDate && date >= offer.startDate && date <= offer.endDate)) {
+    if (from && (!offer.startDate || !offer.endDate || offer.endDate < from)) {
+      return false;
+    }
+    if (to && (!offer.startDate || !offer.endDate || offer.startDate > to)) {
       return false;
     }
     if (destination && !offer.routeCodes?.includes(destination) && !offer.route?.includes(destination)) {
@@ -88,19 +95,45 @@ function render() {
   const summary = document.getElementById("marketSummary");
   clear(list);
   const visible = filtered();
-  summary.textContent = `${visible.length} of ${offers.length} open offer${offers.length === 1 ? "" : "s"} shown.`;
+  if (!offers.length) {
+    summary.textContent = "";
+  } else {
+    summary.textContent = `${visible.length} of ${offers.length} open offer${
+      offers.length === 1 ? "" : "s"
+    } shown.`;
+  }
   if (!visible.length) {
-    list.appendChild(
-      el(
-        "div",
-        { class: "empty-state" },
-        el("strong", { text: "No offers match these filters." }),
-        el("p", {
-          text:
-            "Offers stay hidden until an operator approves them. Missing information is marked as uncertain, not guessed."
-        })
-      )
+    const from = document.getElementById("filterDateFrom").value;
+    const to = document.getElementById("filterDateTo").value;
+    const reversed = Boolean(from && to && from > to);
+    const empty = el(
+      "div",
+      { class: "empty-state" },
+      el("strong", {
+        text: !offers.length
+          ? "No open offers right now."
+          : reversed
+            ? "The date range is reversed."
+            : "No offers match these filters."
+      }),
+      el("p", {
+        text: !offers.length
+          ? "New group offers are processed automatically and appear here when approved. You do not need to refresh."
+          : reversed
+            ? "The From date is after the To date. Reset the filters or choose a valid window."
+            : "Try a wider date range, another destination, or clear one of the filters."
+      })
     );
+    if (offers.length) {
+      const clear = el("button", { class: "button ghost small", type: "button" }, "Reset filters");
+      clear.addEventListener("click", resetMarketFilters);
+      empty.appendChild(clear);
+    } else {
+      const refresh = el("button", { class: "button ghost small", type: "button" }, "Refresh now");
+      refresh.addEventListener("click", () => refreshMarket(true));
+      empty.appendChild(refresh);
+    }
+    list.appendChild(empty);
     return;
   }
   for (const offer of visible) list.appendChild(offerCard(offer));
@@ -224,7 +257,7 @@ function offerCard(offer) {
     el("span", { text: `Updated ${relativeTime(offer.freshness)}` }),
     el("span", { text: `Offer #${offer.offerId}` }),
     offer.attributionStatus === "provisional"
-      ? el("span", { class: "warning-line", text: "Attribution provisional" })
+      ? el("span", { class: "warning-line", text: "Staff ID not yet verified" })
       : null
   );
   if (window.__swapUser?.role === "admin") {
@@ -247,7 +280,9 @@ function offerCard(offer) {
 function fitChip(label, fit, status) {
   if (fit) return badge(`${label}: fit`, "fit");
   if (status === "conflict") return badge(`${label}: conflict`, "conflict");
-  return badge(`${label}: not confirmed`, "possible");
+  return label === "Date fit"
+    ? badge("Date fit: check roster", "possible")
+    : badge("Requested duty: check details", "possible");
 }
 
 async function openOfferEditor(card, offer) {

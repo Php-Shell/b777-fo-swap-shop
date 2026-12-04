@@ -26,6 +26,7 @@ let modulesInitialized = false;
 const VIEW_LOADERS = {
   market: () => refreshMarket(),
   roster: () => refreshRoster(),
+  settings: () => refreshRoster(),
   review: () => {
     refreshReview();
     refreshStats(true);
@@ -36,8 +37,10 @@ const VIEW_LOADERS = {
 };
 
 const allowedViews = () => {
-  if (currentUser?.role === "admin") return new Set(["onboarding", "market", "roster", "review"]);
-  return new Set(["onboarding", "market", "roster"]);
+  if (currentUser?.role === "admin") {
+    return new Set(["onboarding", "market", "roster", "settings", "review"]);
+  }
+  return new Set(["onboarding", "market", "roster", "settings"]);
 };
 
 boot();
@@ -51,6 +54,9 @@ async function boot() {
   bindStaffGate();
   bindStaffNumberInputs();
   document.getElementById("logoutButton").addEventListener("click", logout);
+  document.getElementById("settingsButton").addEventListener("click", () => setView("settings"));
+  document.getElementById("openSettingsLink").addEventListener("click", () => setView("settings"));
+  document.getElementById("backToRosterFromSettings").addEventListener("click", () => setView("roster"));
   window.addEventListener("session-expired", handleSessionExpired);
   window.addEventListener("roster-selection-changed", () => {
     refreshMarket();
@@ -164,7 +170,7 @@ function bindLogin() {
       localStorage.setItem("lastUsername", document.getElementById("registerUsername").value.trim());
       const fullSession = await api.get("/api/session");
       enterApp({ ...fullSession, user: session.user });
-      toast("Crew account created. You can add Face ID or fingerprint in My roster.");
+      toast("Crew account created. You can add Face ID or fingerprint in Settings.");
     } catch (error) {
       setFormError(errorNode, error);
     } finally {
@@ -341,6 +347,10 @@ function setView(view) {
   for (const tab of document.querySelectorAll(".tab")) {
     if (tab.dataset.view === view) tab.setAttribute("aria-current", "page");
     else tab.removeAttribute("aria-current");
+  }
+  const settingsButton = document.getElementById("settingsButton");
+  if (settingsButton) {
+    settingsButton.setAttribute("aria-pressed", view === "settings" ? "true" : "false");
   }
   if (location.hash !== `#${view}`) history.replaceState(null, "", `#${view}`);
   VIEW_LOADERS[view]?.();

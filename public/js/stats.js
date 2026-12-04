@@ -63,7 +63,7 @@ function renderStats(data) {
   const rows = data.signupsByMonth || [];
   const max = Math.max(1, ...rows.map((row) => row.count));
   if (!rows.length) {
-    signup.appendChild(el("p", { class: "fine-print", text: "No account signups yet." }));
+    signup.appendChild(el("p", { class: "fine-print", text: "No crew signups yet." }));
   } else {
     for (const row of rows) {
       const label = new Date(`${row.month}-01T00:00:00Z`);
@@ -117,6 +117,6 @@ function renderStats(data) {
     tbody.appendChild(tr);
   }
   if (!data.users?.length) {
-    tbody.appendChild(el("tr", {}, el("td", { colspan: "9", class: "muted", text: "No accounts yet." })));
+    tbody.appendChild(el("tr", {}, el("td", { colspan: "9", class: "muted", text: "No crew accounts yet. Invited crew will appear here." })));
   }
 }

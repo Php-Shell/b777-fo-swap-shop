@@ -43,6 +43,9 @@
         </button>
         <span class="user-chip" id="userChip"></span>
         <button class="button ghost small" id="logoutButton" type="button">Sign out</button>
+        <button class="button ghost small icon-button" id="settingsButton" type="button" aria-label="Settings" title="Settings" aria-pressed="false">
+          <img src="/icons-gear.svg" alt="" width="18" height="18" />
+        </button>
       </div>
     </header>
 
@@ -155,12 +158,15 @@
           </div>
         </section>
         <section class="view" id="view-market" aria-labelledby="marketTitle">
-          <a class="layoverloop-banner" href="https://layoverloop.app" target="_blank" rel="noopener">
+          <a class="layoverloop-banner" href="https://layoverloop.app/download" target="_blank" rel="noopener">
             <span class="layoverloop-banner-copy">
+              <span class="layoverloop-kicker">From the crew behind this market</span>
               <span class="layoverloop-logo"><span>Layover</span><span class="loop">Loop</span></span>
-              <span class="fine-print">Free layover tips and places from crew, for crew.</span>
+              <span class="layoverloop-headline">Your next favorite layover app.</span>
+              <span class="layoverloop-copy">Just tips from colleagues who have been to your next layover before you.</span>
+              <span class="layoverloop-meta">Free forever · No subscription · Anonymous · No AI</span>
             </span>
-            <span class="layoverloop-cta">Open LayoverLoop</span>
+            <span class="layoverloop-cta">Download for free</span>
           </a>
           <div class="section-heading">
             <div>
@@ -182,18 +188,22 @@
             <summary>How the Market and matching labels work</summary>
             <ul>
               <li><strong>Fits known dates and stated request:</strong> the incoming dates fit your remaining known roster, and your outgoing duty matches the poster's dates and route.</li>
-              <li><strong>Possible — missing information:</strong> some information is missing, such as an unknown day or an incomplete request.</li>
+              <li><strong>Possible — upload or check your roster:</strong> we still need roster details, or the poster's request is incomplete.</li>
               <li><strong>Conflict:</strong> a known duty overlaps the incoming date, or your outgoing duty does not match the request.</li>
               <li><strong>Freshness:</strong> when the offer was last updated. Staff IDs are masked unless your account is referral-verified.</li>
               <li><strong>Open offers:</strong> all active approved offers. <strong>Updated in 24h</strong> is a freshness filter, not another offer status.</li>
               <li><strong>Compensation offered:</strong> found from money emojis or the words compensate/compensation. Treat it as a signal, not an agreement.</li>
               <li><strong>Expires soon:</strong> the duty starts within 48 hours. Offers leave the Market 24 hours before the duty starts, using Dubai time.</li>
+              <li><strong>Date range:</strong> shows offers whose duty dates overlap the window. Leave either side blank for an open-ended range.</li>
             </ul>
           </details>
           <div class="filters" role="group" aria-label="Market filters">
-            <label>
-              <span>Date <span class="info-dot" tabindex="0" aria-label="Show offers whose inclusive date range contains this date." data-tip="Show offers whose inclusive start-to-end range contains the selected date.">i</span></span>
-              <input type="date" id="filterDate" />
+            <label class="date-range-label">
+              <span>Date range <span class="info-dot" tabindex="0" aria-label="Filter by a date window." data-tip="Shows offers whose duty dates overlap this window. Leave either side blank for an open-ended range.">i</span></span>
+              <span class="date-range">
+                <input type="date" id="filterDateFrom" aria-label="From date" />
+                <input type="date" id="filterDateTo" aria-label="To date" />
+              </span>
             </label>
             <label>
               <span>Destination <span class="info-dot" tabindex="0" aria-label="Filter by an airport code in the ordered route." data-tip="Matches any airport code in the offer's ordered route. Use a 3-letter code such as FRA.">i</span></span>
@@ -211,7 +221,7 @@
               <select id="filterMatch">
                 <option value="">All matches</option>
                 <option value="fit">Fits known dates and request</option>
-                <option value="possible">Possible — missing information</option>
+                <option value="possible">Possible — upload or check your roster</option>
                 <option value="conflict">Conflict</option>
               </select>
             </label>
@@ -245,21 +255,14 @@
               <li>Upload roster screenshots or photos. The local OCR worker parses them; only you can review them.</li>
               <li>Correct dates, duty codes, routes, and categories before trusting a match. Corrections stay after OCR runs again.</li>
               <li>Your outgoing duty is removed for the check. That keeps a same-date exchange from clashing with the duty you are trading away.</li>
-              <li>Unknown or unpictured days are not free days. They show as "Possible — missing information", not a confirmed fit.</li>
+              <li>Unknown or unpictured days are not free days. They show as "Possible — upload or check your roster", not a confirmed fit.</li>
+              <li>Use the +/− controls or pinch to zoom into a roster image, then drag with one finger to pan.</li>
             </ul>
           </details>
-          <section class="upload-card stack" id="referralCard">
-            <h3>Crew verification</h3>
-            <div class="notice" id="referralInfo">Loading referral details.</div>
-            <form class="stack" id="staffNumberForm">
-              <label>
-                Staff number (6 digits)
-                <input id="profileStaffNumber" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" placeholder="123456" />
-              </label>
-              <button class="button secondary" type="submit">Save staff number</button>
-              <p class="form-error" id="profileError" role="alert"></p>
-            </form>
-          </section>
+          <p class="fine-print">
+            Crew verification, password, and biometric sign-in are in
+            <button class="text-button" id="openSettingsLink" type="button">Settings</button>.
+          </p>
           <form class="upload-card stack" id="personalUploadForm">
             <h3>Upload roster images</h3>
             <label class="file-field">
@@ -273,6 +276,41 @@
             <button class="button primary" type="submit">Upload for private review</button>
             <p class="form-error" id="personalUploadError" role="alert"></p>
           </form>
+          <section class="upload-card stack" id="rosterCalendarCard">
+            <div class="section-heading compact">
+              <div><h3>Monthly calendar</h3><p class="fine-print">Parsed duties grouped by month. Click a duty to edit the trip; changes save automatically.</p></div>
+              <div class="button-row"><strong id="calendarMonthLabel" class="fine-print"></strong><button class="button ghost small" id="calendarPrev" type="button">←</button><button class="button ghost small" id="calendarNext" type="button">→</button></div>
+            </div>
+            <div id="rosterCalendar"></div>
+          </section>
+          <div id="rosterList" class="stack"></div>
+        </section>
+
+        <section class="view" id="view-settings" aria-labelledby="settingsTitle" hidden>
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">Your account</p>
+              <h2 id="settingsTitle">Settings <span class="info-dot" tabindex="0" aria-label="Account and sign-in settings." data-tip="Crew verification, your password, and biometric sign-in live here. Roster uploads and duty edits stay in My roster.">i</span></h2>
+            </div>
+            <button class="button ghost small" id="backToRosterFromSettings" type="button">Back to My roster</button>
+          </div>
+          <p class="notice">
+            Manage your crew verification, password, and biometric sign-in here. Roster uploads and
+            duty corrections stay in My roster.
+          </p>
+
+          <section class="upload-card stack" id="referralCard">
+            <h3>Crew verification</h3>
+            <div class="notice" id="referralInfo">Loading referral details.</div>
+            <form class="stack" id="staffNumberForm">
+              <label>
+                Staff number (6 digits)
+                <input id="profileStaffNumber" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" placeholder="123456" />
+              </label>
+              <button class="button secondary" type="submit">Save staff number</button>
+              <p class="form-error" id="profileError" role="alert"></p>
+            </form>
+          </section>
           <form class="upload-card stack" id="changePasswordForm">
             <h3>My account</h3>
             <p class="muted">Logged in as <strong id="accountUsername">Not set</strong>. Change your password here; other sessions are signed out.</p>
@@ -307,14 +345,6 @@
             <p class="fine-print" id="biometricHint">Password sign-in stays available. Sessions expire after 48 hours.</p>
             <p class="form-error" id="biometricError" role="alert"></p>
           </section>
-          <section class="upload-card stack" id="rosterCalendarCard">
-            <div class="section-heading compact">
-              <div><h3>Monthly calendar</h3><p class="fine-print">Parsed duties grouped by month. Click a duty to edit the trip; changes save automatically.</p></div>
-              <div class="button-row"><strong id="calendarMonthLabel" class="fine-print"></strong><button class="button ghost small" id="calendarPrev" type="button">←</button><button class="button ghost small" id="calendarNext" type="button">→</button></div>
-            </div>
-            <div id="rosterCalendar"></div>
-          </section>
-          <div id="rosterList" class="stack"></div>
         </section>
 
         <section class="view" id="view-review" aria-labelledby="reviewTitle" hidden>
@@ -612,9 +642,9 @@
 
     <footer class="app-footer">
       <div class="app-footer-inner">
-        <a class="app-footer-brand" href="https://layoverloop.app" target="_blank" rel="noopener">
+        <a class="app-footer-brand" href="https://layoverloop.app/download" target="_blank" rel="noopener">
           <span class="layoverloop-logo"><span>Layover</span><span class="loop">Loop</span></span>
-          <span class="app-footer-tagline">Free layover tips and places from crew, for crew.</span>
+          <span class="app-footer-tagline">Your next favorite layover app. Free forever, anonymous, no AI.</span>
         </a>
         <span class="app-footer-meta">B777 FO Swap Market · Private crew tool</span>
       </div>

@@ -263,10 +263,17 @@ export function evaluateOfferForUser(db, offerId, userId) {
     )
     .all(userId);
   if (!outgoingDuties.length) {
+    const hasRoster = db
+      .prepare(
+        "SELECT 1 FROM duties WHERE owner_user_id = ? AND kind = 'roster_duty' AND removed = 0 LIMIT 1"
+      )
+      .get(userId);
     return {
       verdict: "possible",
       label: "Possible — missing information",
-      reason: "Upload your roster to see which duties would potentially fit.",
+      reason: hasRoster
+        ? "Select an outgoing duty in My roster to check this offer."
+        : "Upload your roster to see which duties would potentially fit.",
       dateFit: false,
       reciprocalFit: false
     };
