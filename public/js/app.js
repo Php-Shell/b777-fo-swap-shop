@@ -1,4 +1,9 @@
 import { api, setCsrfToken } from "./api.js";
+import {
+  biometricsSupported,
+  loginWithBiometric
+} from "./webauthn.js";
+import { initInstallBanner } from "./install.js";
 import { setFormError, toast } from "./ui.js";
 import { initMarket, refreshMarket } from "./market.js";
 import { initRoster, refreshRoster } from "./roster.js";
@@ -38,6 +43,7 @@ const allowedViews = () => {
 boot();
 
 async function boot() {
+  initInstallBanner();
   enhancePasswordFields();
   initInfoBubbles();
   bindLogin();
@@ -99,6 +105,38 @@ function setAuthMode(mode) {
 }
 
 function bindLogin() {
+  const usernameInput = document.getElementById("loginUsername");
+  const remembered = localStorage.getItem("lastUsername");
+  if (usernameInput && remembered && !usernameInput.value) usernameInput.value = remembered;
+  const biometricButton = document.getElementById("biometricLoginButton");
+  const biometricHint = document.getElementById("biometricLoginHint");
+  if (biometricsSupported()) {
+    biometricButton.hidden = false;
+    biometricHint.hidden = false;
+  }
+  biometricButton.addEventListener("click", async () => {
+    const errorNode = document.getElementById("loginError");
+    setFormError(errorNode, null);
+    const username = document.getElementById("loginUsername").value.trim();
+    if (!username) {
+      errorNode.textContent = "Enter your staff number first.";
+      document.getElementById("loginUsername").focus();
+      return;
+    }
+    biometricButton.disabled = true;
+    try {
+      const session = await loginWithBiometric(username);
+      setCsrfToken(session.csrfToken);
+      currentUser = session.user;
+      localStorage.setItem("lastUsername", username);
+      const fullSession = await api.get("/api/session");
+      enterApp({ ...fullSession, user: session.user });
+    } catch (error) {
+      setFormError(errorNode, error);
+    } finally {
+      biometricButton.disabled = false;
+    }
+  });
   document.getElementById("showRegisterButton").addEventListener("click", () => setAuthMode("register"));
   document.getElementById("showResetButton").addEventListener("click", () => setAuthMode("reset"));
   document.getElementById("backToLoginFromRegister").addEventListener("click", () => setAuthMode("login"));
@@ -123,9 +161,10 @@ function bindLogin() {
       });
       setCsrfToken(session.csrfToken);
       currentUser = session.user;
+      localStorage.setItem("lastUsername", document.getElementById("registerUsername").value.trim());
       const fullSession = await api.get("/api/session");
       enterApp({ ...fullSession, user: session.user });
-      toast("Crew account created. Welcome.");
+      toast("Crew account created. You can add Face ID or fingerprint in My roster.");
     } catch (error) {
       setFormError(errorNode, error);
     } finally {
@@ -167,12 +206,11 @@ function bindLogin() {
     const button = event.currentTarget.querySelector("button[type='submit']");
     button.disabled = true;
     try {
-      const session = await api.login(
-        document.getElementById("loginUsername").value.trim(),
-        document.getElementById("loginPassword").value
-      );
+      const username = document.getElementById("loginUsername").value.trim();
+      const session = await api.login(username, document.getElementById("loginPassword").value);
       setCsrfToken(session.csrfToken);
       currentUser = session.user;
+      localStorage.setItem("lastUsername", username);
       const fullSession = await api.get("/api/session");
       enterApp({ ...fullSession, user: session.user });
     } catch (error) {

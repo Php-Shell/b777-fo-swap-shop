@@ -118,7 +118,16 @@ const ERROR_MESSAGES = {
   user_not_found: "Account not found.",
   user_inactive: "That account is inactive.",
   invalid_reset_code: "That reset code is invalid or expired.",
-  invalid_credentials: "Incorrect username or password."
+  invalid_credentials: "Incorrect username or password.",
+  biometric_not_registered: "No biometric sign-in is saved for this staff number. Use your password or add biometrics in My roster.",
+  biometric_cancelled: "Biometric sign-in was cancelled. Try again or use your password.",
+  biometric_failed: "Biometric sign-in failed. Try again or use your password.",
+  webauthn_not_supported: "This browser does not support biometric sign-in. Use your password.",
+  webauthn_challenge_expired: "The sign-in request expired. Try again.",
+  webauthn_verification_failed: "Biometric verification failed. Try again or use your password.",
+  webauthn_credential_exists: "This device is already registered for biometric sign-in.",
+  webauthn_origin_not_allowed: "Biometric sign-in is not configured for this address.",
+  credential_not_found: "That biometric credential no longer exists. Refresh and try again."
 };
 
 export function errorText(error) {

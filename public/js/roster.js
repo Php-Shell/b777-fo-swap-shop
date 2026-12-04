@@ -9,6 +9,12 @@ import {
   setFormError,
   toast
 } from "./ui.js";
+import {
+  addBiometric,
+  biometricsSupported,
+  listBiometrics,
+  removeBiometric
+} from "./webauthn.js";
 
 let initialized = false;
 let loading = false;
@@ -53,6 +59,8 @@ export function initRoster() {
       closeDutyEditor();
     }
   });
+  document.getElementById("addBiometricButton").addEventListener("click", addBiometricCredential);
+  loadBiometrics();
   const rosterList = document.getElementById("rosterList");
   const markDirty = () => {
     rosterDirty = true;
@@ -68,6 +76,84 @@ export function initRoster() {
     }
   }).catch(() => {});
   refreshRoster();
+}
+
+async function loadBiometrics() {
+  const list = document.getElementById("biometricList");
+  const addButton = document.getElementById("addBiometricButton");
+  const hint = document.getElementById("biometricHint");
+  const errorNode = document.getElementById("biometricError");
+  if (!list || !addButton) return;
+  if (!biometricsSupported()) {
+    addButton.disabled = true;
+    hint.textContent = "This browser does not support biometric sign-in. Password sign-in stays available.";
+    list.appendChild(el("p", { class: "fine-print", text: "Biometric sign-in is not available in this browser." }));
+    return;
+  }
+  try {
+    const credentials = await listBiometrics();
+    clear(list);
+    clear(errorNode);
+    if (!credentials.length) {
+      list.appendChild(el("p", { class: "fine-print", text: "No biometric sign-in saved yet." }));
+      return;
+    }
+    for (const credential of credentials) {
+      const label =
+        credential.deviceType === "multiDevice" || credential.backedUp
+          ? "Synced passkey"
+          : "Device passkey";
+      const remove = el("button", { class: "button danger small", type: "button" }, "Remove");
+      remove.addEventListener("click", async () => {
+        remove.disabled = true;
+        try {
+          await removeBiometric(credential.id);
+          toast("Biometric sign-in removed.");
+          await loadBiometrics();
+        } catch (error) {
+          setFormError(errorNode, error);
+          remove.disabled = false;
+        }
+      });
+      list.appendChild(
+        el(
+          "div",
+          { class: "account-item" },
+          el(
+            "div",
+            { class: "account-meta" },
+            el("strong", { text: label }),
+            el("span", {
+              class: "fine-print",
+              text: `Added ${formatDateTime(credential.createdAt)}${
+                credential.lastUsedAt ? ` · Last used ${formatDateTime(credential.lastUsedAt)}` : " · Not used yet"
+              }`
+            })
+          ),
+          remove
+        )
+      );
+    }
+  } catch (error) {
+    clear(list);
+    list.appendChild(el("p", { class: "fine-print", text: errorText(error) }));
+  }
+}
+
+async function addBiometricCredential() {
+  const button = document.getElementById("addBiometricButton");
+  const errorNode = document.getElementById("biometricError");
+  setFormError(errorNode, null);
+  button.disabled = true;
+  try {
+    await addBiometric();
+    toast("Biometric sign-in added. You can use it at the sign-in screen.");
+    await loadBiometrics();
+  } catch (error) {
+    setFormError(errorNode, error);
+  } finally {
+    button.disabled = false;
+  }
 }
 
 function renderAccount(account) {

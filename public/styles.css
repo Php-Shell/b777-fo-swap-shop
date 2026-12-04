@@ -160,6 +160,97 @@ a {
   top: 0;
 }
 
+.install-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.9rem;
+  padding: 0.65rem max(1rem, calc((100% - var(--shell)) / 2));
+  background: linear-gradient(90deg, var(--brand), var(--brand-2));
+  color: #fff;
+  font-size: 0.8rem;
+  line-height: 1.4;
+}
+
+.install-banner-text {
+  display: grid;
+  gap: 0.08rem;
+  min-width: 0;
+}
+
+.install-banner-text strong {
+  font-size: 0.84rem;
+  font-weight: 700;
+}
+
+.install-banner-text span {
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.install-banner-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  flex: 0 0 auto;
+}
+
+.install-banner .button.primary {
+  background: #fff;
+  color: var(--brand);
+  border-color: #fff;
+  box-shadow: none;
+}
+
+.install-banner .button.primary:hover {
+  background: #eef7f8;
+}
+
+.install-banner .button.ghost {
+  background: transparent;
+  color: #fff;
+  border-color: rgba(255, 255, 255, 0.4);
+}
+
+.install-banner .button.ghost:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+}
+
+.market-heading-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.market-live-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.32rem;
+  color: var(--ok);
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.market-live-help {
+  margin: -0.25rem 0 0.85rem;
+}
+
+.filter-footer {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.filter-footer .filter-check {
+  grid-column: auto;
+  padding-top: 0;
+}
+
 .app-header {
   width: min(var(--shell), calc(100% - 2rem));
   margin: 0 auto;
@@ -1994,6 +2085,21 @@ hr {
 }
 
 @media (max-width: 620px) {
+  .install-banner {
+    align-items: flex-start;
+    flex-wrap: wrap;
+    padding: 0.7rem 1rem;
+  }
+
+  .install-banner-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+
+  .market-heading-actions {
+    justify-content: flex-start;
+  }
+
   .app-header {
     align-items: flex-start;
     flex-wrap: wrap;

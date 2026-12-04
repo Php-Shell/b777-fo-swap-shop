@@ -35,6 +35,14 @@ export function initMarket() {
     document.getElementById(id).addEventListener("input", render);
     document.getElementById(id).addEventListener("change", render);
   }
+  document.getElementById("resetMarketFilters").addEventListener("click", () => {
+    document.getElementById("filterDate").value = "";
+    document.getElementById("filterDestination").value = "";
+    document.getElementById("filterStatus").value = "active";
+    document.getElementById("filterMatch").value = "";
+    document.getElementById("filterCompensation").checked = false;
+    render();
+  });
   refreshMarket();
 }
 
@@ -169,10 +177,12 @@ function offerCard(offer) {
       {},
       el("strong", { text: "Staff ID: " }),
       el("span", { text: offer.staffIdMasked || "Not shown" }),
-      el("span", {
-        class: "fine-print",
-        text: offer.staffIdVisible ? "  Visible to referral-verified crew" : "  Masked. Referral verification required."
-      })
+      offer.staffIdVisible
+        ? null
+        : el("span", {
+            class: "fine-print",
+            text: "  Masked. Referral verification required."
+          })
     )
   );
   card.appendChild(meta);

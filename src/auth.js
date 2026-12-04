@@ -124,7 +124,7 @@ export function createSessionForUser(res, user) {
   const rawToken = crypto.randomBytes(32).toString("base64url");
   const csrfToken = crypto.randomBytes(24).toString("base64url");
   const timestamp = nowIso();
-  const expires = new Date(Date.now() + 12 * 60 * 60 * 1000).toISOString();
+  const expires = new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString();
   db.transaction(() => {
     db.prepare(
       "INSERT INTO sessions (id, user_id, csrf_token, expires_at, created_at) VALUES (?, ?, ?, ?, ?)"
@@ -133,9 +133,9 @@ export function createSessionForUser(res, user) {
     db.prepare("UPDATE users SET last_login_at = ? WHERE id = ?").run(timestamp, user.id);
   })();
   const secure = config.nodeEnv === "production" ? "; Secure" : "";
-  res.setHeader(
+  res.append(
     "Set-Cookie",
-    `${config.cookieName}=${encodeURIComponent(rawToken)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=43200${secure}`
+    `${config.cookieName}=${encodeURIComponent(rawToken)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=172800${secure}`
   );
   return { user: publicUser({ ...user, last_login_at: timestamp }), csrfToken };
 }
@@ -156,7 +156,7 @@ export function login(req, res) {
 export function logout(req, res) {
   if (req.session) getDb().prepare("DELETE FROM sessions WHERE id = ?").run(req.session.id);
   const secure = config.nodeEnv === "production" ? "; Secure" : "";
-  res.setHeader(
+  res.append(
     "Set-Cookie",
     `${config.cookieName}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${secure}`
   );

@@ -45,6 +45,14 @@ import { setDutyOverrides } from "./overrides.js";
 import { detectCompensation, extractWantedDetails } from "./pipeline/intent.js";
 import { dedupeMarketRows } from "./pipeline/marketDedupe.js";
 import { getWhatsAppAdminState, runWhatsAppCommand } from "./adapters/whatsapp/connector.js";
+import {
+  deleteBiometricCredential,
+  listBiometricCredentials,
+  webauthnLoginOptions,
+  webauthnLoginVerify,
+  webauthnRegisterOptions,
+  webauthnRegisterVerify
+} from "./webauthn.js";
 
 const app = express();
 const upload = multer({
@@ -114,7 +122,13 @@ app.post("/api/auth/reset-password", resetRateLimit, async (req, res, next) => {
     next(error);
   }
 });
+app.post("/api/auth/webauthn/login/options", loginRateLimit, webauthnLoginOptions);
+app.post("/api/auth/webauthn/login/verify", loginRateLimit, webauthnLoginVerify);
 app.use("/api", requireCsrf);
+app.post("/api/auth/webauthn/register/options", requireAuth, webauthnRegisterOptions);
+app.post("/api/auth/webauthn/register/verify", requireAuth, webauthnRegisterVerify);
+app.get("/api/auth/webauthn/credentials", requireAuth, listBiometricCredentials);
+app.delete("/api/auth/webauthn/credentials/:id", requireAuth, deleteBiometricCredential);
 
 app.get("/api/session", (req, res) => {
   const account = req.user ? getAccountProfile(getDb(), req.user.id) : null;
@@ -1876,7 +1890,13 @@ app.use((error, req, res, next) => {
     "staff_number_taken",
     "staff_number_required",
     "invalid_staff_number",
-    "invite_staff_number_mismatch"
+    "invite_staff_number_mismatch",
+    "biometric_not_registered",
+    "credential_not_found",
+    "webauthn_origin_not_allowed",
+    "webauthn_challenge_expired",
+    "webauthn_verification_failed",
+    "webauthn_credential_exists"
   ]);
   log.error("api_error", { code, method: req.method, path: req.path });
   if (known.has(code)) {
@@ -1910,7 +1930,13 @@ app.use((error, req, res, next) => {
       staff_number_taken: 409,
       staff_number_required: 403,
       invalid_staff_number: 400,
-      invite_staff_number_mismatch: 409
+      invite_staff_number_mismatch: 409,
+      biometric_not_registered: 404,
+      credential_not_found: 404,
+      webauthn_origin_not_allowed: 400,
+      webauthn_challenge_expired: 400,
+      webauthn_verification_failed: 400,
+      webauthn_credential_exists: 409
     };
     return res.status(statusMap[code] || 400).json({ error: code });
   }

@@ -4,13 +4,30 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="light" />
-    <meta name="theme-color" content="#0f3d3a" />
+    <meta name="theme-color" content="#123c50" />
     <title>B777 FO Swap Market</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/icons/icon-180.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="B777 Swap" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <link rel="stylesheet" href="/styles.css" />
+    <script src="/js/install-capture.js" defer></script>
   </head>
   <body>
     <a class="skip-link" href="#main">Skip to content</a>
+    <div class="install-banner" id="installBanner" hidden>
+      <div class="install-banner-text">
+        <strong>Install B777 FO Swap Market</strong>
+        <span id="installBannerMessage">Open it full-screen from your home screen.</span>
+      </div>
+      <div class="install-banner-actions">
+        <button class="button primary small" id="installAppButton" type="button" hidden>Install</button>
+        <button class="button ghost small" id="dismissInstallBanner" type="button">Not now</button>
+      </div>
+    </div>
     <header class="app-header">
       <div class="brand">
         <span class="brand-mark" aria-hidden="true">777</span>
@@ -35,7 +52,8 @@
         <h2 id="loginTitle">Sign in</h2>
         <p class="muted">
           Invitation-only market for B777 first officers. Sign in with your crew account, or redeem
-          an invitation to join.
+          an invitation to join. Sessions expire after 48 hours; use your password or saved
+          biometrics to return.
         </p>
         <form id="loginForm" class="stack">
           <label>
@@ -47,6 +65,12 @@
             <input id="loginPassword" name="password" type="password" autocomplete="current-password" required />
           </label>
           <button class="button primary" type="submit">Sign in</button>
+          <button class="button secondary" id="biometricLoginButton" type="button" hidden>
+            Use Face ID / fingerprint
+          </button>
+          <p class="fine-print" id="biometricLoginHint" hidden>
+            Enter your staff number first, then use your saved biometrics or device passkey.
+          </p>
           <p class="form-error" id="loginError" role="alert"></p>
         </form>
         <div class="auth-links">
@@ -136,8 +160,13 @@
               <p class="eyebrow">Duty swaps</p>
               <h2 id="marketTitle">Market <span class="info-dot" tabindex="0" aria-label="The Market shows only approved active offers. Users never need WhatsApp access." data-tip="Only offers an admin has approved are shown. Crew users do not need WhatsApp or the admin Review & connection screen.">i</span></h2>
             </div>
-            <button class="button ghost small" id="refreshMarket" type="button">Refresh</button>
+            <div class="market-heading-actions">
+              <span class="market-live-note"><span class="status-dot connected"></span> Live</span>
+              <button class="button ghost small" id="refreshMarket" type="button">Refresh</button>
+              <span class="info-dot" tabindex="0" aria-label="Live market updates" data-tip="New group offers are processed automatically. This list updates on its own, so you do not need to refresh.">i</span>
+            </div>
           </div>
+          <p class="fine-print market-live-help">New group offers are processed automatically; this list updates live.</p>
           <p class="notice">
             Matches are hints, not approvals. This tool does not check legality, rest,
             qualification, or airline approval.
@@ -148,7 +177,7 @@
               <li><strong>Fits known dates and stated request:</strong> the incoming dates fit your remaining known roster, and your outgoing duty matches the poster's dates and route.</li>
               <li><strong>Possible — missing information:</strong> some information is missing, such as an unknown day or an incomplete request.</li>
               <li><strong>Conflict:</strong> a known duty overlaps the incoming date, or your outgoing duty does not match the request.</li>
-              <li><strong>Freshness:</strong> when the offer was last updated. Staff IDs are masked in the Market.</li>
+              <li><strong>Freshness:</strong> when the offer was last updated. Staff IDs are masked unless your account is referral-verified.</li>
               <li><strong>Open offers:</strong> all active approved offers. <strong>Updated in 24h</strong> is a freshness filter, not another offer status.</li>
               <li><strong>Compensation offered:</strong> found from money emojis or the words compensate/compensation. Treat it as a signal, not an agreement.</li>
             </ul>
@@ -178,10 +207,13 @@
                 <option value="conflict">Conflict</option>
               </select>
             </label>
-            <label class="checkline filter-check">
-              <input type="checkbox" id="filterCompensation" />
-              <span>Compensation offered <span class="info-dot" tabindex="0" aria-label="Show only posts that mention money or compensation." data-tip="Matches captions containing money emojis or the words compensate/compensation.">i</span></span>
-            </label>
+            <div class="filter-footer">
+              <label class="checkline filter-check">
+                <input type="checkbox" id="filterCompensation" />
+                <span>Compensation offered <span class="info-dot" tabindex="0" aria-label="Show only posts that mention money or compensation." data-tip="Matches captions containing money emojis or the words compensate/compensation.">i</span></span>
+              </label>
+              <button class="text-button" id="resetMarketFilters" type="button">Reset filters</button>
+            </div>
           </div>
           <div class="market-summary" id="marketSummary" aria-live="polite"></div>
           <div class="card-grid" id="marketList"></div>
@@ -253,6 +285,20 @@
             <button class="button secondary" type="submit">Update password</button>
             <p class="form-error" id="changePasswordError" role="alert"></p>
           </form>
+          <section class="upload-card stack" id="biometricCard">
+            <div class="section-heading compact">
+              <div>
+                <h3>Biometric sign-in</h3>
+                <p class="fine-print">Use Face ID, fingerprint, Windows Hello, or a device passkey instead of your password.</p>
+              </div>
+            </div>
+            <div id="biometricList" class="account-list"></div>
+            <div class="button-row">
+              <button class="button secondary" id="addBiometricButton" type="button">Add biometric sign-in</button>
+            </div>
+            <p class="fine-print" id="biometricHint">Password sign-in stays available. Sessions expire after 48 hours.</p>
+            <p class="form-error" id="biometricError" role="alert"></p>
+          </section>
           <section class="upload-card stack" id="rosterCalendarCard">
             <div class="section-heading compact">
               <div><h3>Monthly calendar</h3><p class="fine-print">Parsed duties grouped by month. Click a duty to edit the trip; changes save automatically.</p></div>
