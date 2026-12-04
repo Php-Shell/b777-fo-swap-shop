@@ -503,6 +503,23 @@
             <div id="reviewList" class="review-list"></div>
           </section>
 
+          <section class="admin-block referral-panel" aria-labelledby="referralTreeTitle">
+            <div class="section-heading compact">
+              <div>
+                <p class="eyebrow">Crew network</p>
+                <h3 id="referralTreeTitle">Referral tree</h3>
+                <p class="fine-print">Trace every registration from the first admin down through referral and invitation codes.</p>
+              </div>
+              <div class="button-row">
+                <span class="count-chip" id="referralTreeCount">0</span>
+                <button class="button ghost small" id="refreshReferralTree" type="button">Refresh</button>
+              </div>
+            </div>
+            <p class="fine-print" id="referralTreeSummary">Loading the crew network…</p>
+            <div id="referralTree" class="referral-tree" role="tree" aria-label="Referral hierarchy"></div>
+            <p class="form-error" id="referralTreeError" role="alert"></p>
+          </section>
+
           <section class="admin-block" aria-labelledby="statsTitle">
             <div class="section-heading compact">
               <div>

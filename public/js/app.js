@@ -21,6 +21,7 @@ import { initConnection, refreshConnection } from "./connection.js";
 import { initAccounts, refreshAccounts } from "./accounts.js";
 import { initSettings, refreshSettings } from "./settings.js";
 import { initStats, refreshStats } from "./stats.js";
+import { initReferralTree, refreshReferralTree } from "./referralTree.js";
 import { enhancePasswordFields } from "./passwords.js";
 import { initReferral, setReferralAccount } from "./referral.js";
 import { initInfoBubbles } from "./info.js";
@@ -45,6 +46,7 @@ const VIEW_LOADERS = {
   },
   review: () => {
     refreshReview();
+    refreshReferralTree();
     refreshStats(true);
     refreshAccounts();
     refreshSettings(true);
@@ -170,6 +172,7 @@ async function boot() {
     scheduleRefresh(80);
     if (currentView === "review" && currentUser?.role === "admin") {
       refreshReview();
+      refreshReferralTree();
       refreshStats(true);
       refreshAccounts(true);
       refreshSettings(true);
@@ -365,6 +368,7 @@ function enterApp(session) {
     initReferral();
     if (session.user.role === "admin") {
       initReview();
+      initReferralTree();
       initStats();
       initAccounts();
       initSettings();

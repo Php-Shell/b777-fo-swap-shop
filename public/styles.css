@@ -4524,3 +4524,300 @@ html[data-theme="dark"] .freeze-card {
     animation: none !important;
   }
 }
+
+/* Referral hierarchy tree. */
+.referral-panel {
+  margin-top: 1rem;
+}
+
+.referral-tree {
+  margin-top: 0.8rem;
+  overflow-x: auto;
+  padding: 0.2rem 0.1rem 0.5rem;
+}
+
+.referral-tree-root,
+.referral-children {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.referral-tree-root {
+  display: grid;
+  gap: 0.6rem;
+  min-width: min-content;
+}
+
+.referral-tree-node {
+  position: relative;
+}
+
+.referral-person {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  min-width: 21rem;
+  max-width: 42rem;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  transition:
+    border-color 160ms var(--ease),
+    box-shadow 160ms var(--ease);
+}
+
+.referral-person:hover {
+  border-color: var(--line-strong);
+  box-shadow: var(--shadow);
+}
+
+.referral-person.is-admin {
+  border-color: #d9c28a;
+  box-shadow:
+    inset 3px 0 0 var(--gold),
+    var(--shadow-sm);
+}
+
+.referral-person.is-inactive {
+  opacity: 0.68;
+}
+
+.referral-avatar {
+  width: 2.7rem;
+  height: 2.7rem;
+  flex: 0 0 auto;
+  border-radius: 50%;
+}
+
+.referral-avatar svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.referral-avatar.is-admin {
+  box-shadow:
+    0 0 0 2px var(--gold),
+    0 0 0 4px rgba(216, 180, 90, 0.16);
+}
+
+.referral-identity {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 0.18rem;
+}
+
+.referral-name-row {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.referral-name-row strong {
+  color: var(--ink);
+  font-size: 0.9rem;
+}
+
+.referral-username {
+  color: var(--muted);
+  font-size: 0.68rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.referral-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.8rem;
+  color: var(--muted);
+  font-size: 0.67rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.referral-invite {
+  margin: 0;
+  color: var(--brand-2);
+  font-size: 0.67rem;
+}
+
+.referral-badges {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.3rem;
+  max-width: 9rem;
+}
+
+.referral-badges .badge {
+  padding: 0.14rem 0.42rem;
+  font-size: 0.6rem;
+}
+
+.referral-summary {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.35rem;
+  cursor: pointer;
+  list-style: none;
+}
+
+.referral-summary::-webkit-details-marker {
+  display: none;
+}
+
+.referral-summary .referral-person {
+  flex: 1;
+}
+
+.referral-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.45rem;
+  height: 1.45rem;
+  margin-top: 0.8rem;
+  color: var(--muted);
+  transition: transform 160ms var(--ease);
+}
+
+.referral-chevron svg {
+  width: 16px;
+  height: 16px;
+}
+
+.referral-branch[open] > .referral-summary .referral-chevron {
+  transform: rotate(90deg);
+}
+
+.referral-children {
+  display: grid;
+  gap: 0.55rem;
+  margin: 0.5rem 0 0 1.55rem;
+  padding-left: 1.15rem;
+  border-left: 1px solid var(--line);
+}
+
+.referral-children > li {
+  position: relative;
+}
+
+.referral-children > li::before {
+  content: "";
+  position: absolute;
+  left: -1.15rem;
+  top: 1.55rem;
+  width: 0.95rem;
+  height: 1px;
+  background: var(--line);
+}
+
+@media (max-width: 620px) {
+  .referral-tree {
+    overflow-x: visible;
+  }
+
+  .referral-person {
+    min-width: 0;
+    width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .referral-avatar {
+    width: 2.4rem;
+    height: 2.4rem;
+  }
+
+  .referral-badges {
+    justify-content: flex-start;
+    max-width: none;
+  }
+
+  .referral-children {
+    margin-left: 0.9rem;
+    padding-left: 0.85rem;
+  }
+
+  .referral-children > li::before {
+    left: -0.85rem;
+    width: 0.7rem;
+  }
+}
+
+.referral-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.35rem;
+}
+
+.referral-row .referral-person {
+  flex: 1;
+}
+
+.referral-chevron-placeholder {
+  visibility: hidden;
+}
+
+/* Custom checkmark for consent and filter checkboxes. */
+.checkline input[type="checkbox"] {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 1.3rem;
+  height: 1.3rem;
+  min-height: 1.3rem;
+  flex: 0 0 auto;
+  margin: 0;
+  border: 1.5px solid var(--line-strong);
+  border-radius: 7px;
+  background-color: var(--surface);
+  background-image: none;
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 0.82rem;
+  box-shadow: inset 0 1px 1px rgba(7, 35, 48, 0.04);
+  cursor: pointer;
+  transition:
+    background-color 160ms var(--ease),
+    border-color 160ms var(--ease),
+    box-shadow 160ms var(--ease),
+    transform 140ms var(--ease);
+}
+
+.checkline input[type="checkbox"]:hover {
+  border-color: var(--gold);
+}
+
+.checkline input[type="checkbox"]:checked {
+  background-color: #0f3345;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23e8c87a' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E");
+  border-color: #0f3345;
+  box-shadow:
+    0 2px 8px -3px rgba(15, 51, 69, 0.5),
+    inset 0 1px 0 rgba(255, 255, 255, 0.15);
+}
+
+.checkline input[type="checkbox"]:checked:hover {
+  border-color: var(--gold);
+}
+
+.checkline input[type="checkbox"]:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--focus);
+}
+
+.checkline input[type="checkbox"]:active {
+  transform: scale(0.94);
+}
+
+html[data-theme="dark"] .checkline input[type="checkbox"] {
+  background-color: var(--surface-2);
+  border-color: var(--line-strong);
+}
+
+html[data-theme="dark"] .checkline input[type="checkbox"]:checked {
+  background-color: #0f3345;
+  border-color: #0f3345;
+}

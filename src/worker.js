@@ -18,6 +18,7 @@ import { startTelegramBot } from "./telegramBot.js";
 import { notifyExpiringMatches, notifyNewMatches, sendPendingDigests } from "./matchAlerts.js";
 import { notifyWatchMatches } from "./watchlist.js";
 import { detectFreezePublication } from "./freeze.js";
+import { notifyFreezeTransition } from "./freezeAlerts.js";
 import { telegramChatForUser } from "./telegramLinks.js";
 import {
   buildMarketPostResultTelegramText,
@@ -252,6 +253,18 @@ async function retentionLoop() {
   }
 }
 
+async function freezeLoop() {
+  while (!stopping) {
+    try {
+      detectFreezePublication(getDb());
+      await notifyFreezeTransition(getDb());
+    } catch (error) {
+      log.warn("freeze_loop_error", { code: error.code || error.name });
+    }
+    await new Promise((resolve) => setTimeout(resolve, 5 * 60 * 1000));
+  }
+}
+
 async function main() {
   const db = getDb();
   applySettingsFromDb();
@@ -271,6 +284,7 @@ async function main() {
     loops.push(runWorker(slot));
   }
   loops.push(retentionLoop());
+  loops.push(freezeLoop());
   const whatsapp = await startWhatsAppIfEnabled();
   void whatsapp;
   void startTelegramBot();

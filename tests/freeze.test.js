@@ -100,3 +100,20 @@ test("the freeze window resets in the following month", () => {
   assert.equal(status.inWindow, false);
   assert.equal(status.month, "2027-01");
 });
+
+test("freeze Telegram alerts explain activation and clearing", async () => {
+  const { buildFreezeActiveTelegramText, buildFreezeClearedTelegramText } = await import(
+    "../src/freezeAlerts.js"
+  );
+  const active = buildFreezeActiveTelegramText({
+    startAt: "2026-12-07T08:00:00.000Z",
+    month: "2026-12"
+  });
+  assert.match(active, /Roster freeze is active/);
+  assert.match(active, /exactly identical in days/);
+  const published = buildFreezeClearedTelegramText({ month: "2026-12" }, "published");
+  assert.match(published, /Roster publication detected/);
+  assert.match(published, /December 2026/);
+  const closed = buildFreezeClearedTelegramText({ month: "2026-12" }, "window_closed");
+  assert.match(closed, /Freeze window closed/);
+});

@@ -19,6 +19,7 @@ import {
 import { getWhatsAppAdminState, runWhatsAppCommand } from "./adapters/whatsapp/connector.js";
 import { config } from "./config.js";
 import { minimumVisibleDutyDate } from "./marketTime.js";
+import { freezeStatus } from "./freeze.js";
 import { validateAndStoreImage } from "./media.js";
 import { createSource, registerPersonalRoster } from "./ingest.js";
 import { postPersonalRosterToMarket } from "./telegramPosts.js";
@@ -160,6 +161,12 @@ async function buildStatusText() {
          )`
     )
     .get().n;
+  const freeze = freezeStatus(db);
+  const freezeLabel = freeze.active
+    ? "active until the roster publication"
+    : freeze.publication
+      ? "cleared by roster publication"
+      : `not active (next ${new Date(freeze.nextStartAt).toLocaleDateString("en-GB", { timeZone: "Asia/Dubai" })})`;
   const lines = [
     "B777 FO Swap Market status",
     "",
@@ -167,6 +174,7 @@ async function buildStatusText() {
     `Queue: ${queue.running} running, ${queue.pending} pending, ${queue.failed} failed`,
     `Active offers: ${activeOffers}`,
     `Awaiting review: ${reviewOffers + reviewSources}`,
+    `Freeze: ${freezeLabel}`,
     "",
     `Open Review & connection: ${config.appPublicUrl}/#review`
   ];

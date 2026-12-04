@@ -1839,6 +1839,104 @@ app.get("/api/admin/stats", requireAdmin, (req, res) => {
   });
 });
 
+app.get("/api/admin/referral-tree", requireAdmin, (req, res) => {
+  const db = getDb();
+  const rows = db
+    .prepare(
+      `SELECT u.id, u.username, u.display_name, u.role, u.active, u.staff_number,
+              u.referral_id, u.referred_by_user_id, u.created_at,
+              ref.display_name AS referrer_name, ref.staff_number AS referrer_staff_number,
+              inv.referral_id AS invite_referral_id, inv.code_hint AS invite_code_hint,
+              inv.label AS invite_label, inviter.display_name AS inviter_name
+       FROM users u
+       LEFT JOIN users ref ON ref.id = u.referred_by_user_id
+       LEFT JOIN invite_redemptions ir ON ir.id = (
+         SELECT r.id FROM invite_redemptions r WHERE r.user_id = u.id
+         ORDER BY r.created_at ASC, r.id ASC LIMIT 1
+       )
+       LEFT JOIN invites inv ON inv.id = ir.invite_id
+       LEFT JOIN users inviter ON inviter.id = inv.created_by
+       ORDER BY u.created_at ASC, u.id ASC`
+    )
+    .all();
+  const nodes = new Map();
+  for (const row of rows) {
+    nodes.set(row.id, {
+      id: row.id,
+      username: row.username,
+      displayName: row.display_name,
+      role: row.role,
+      active: Boolean(row.active),
+      staffNumber: row.staff_number || null,
+      referralId: row.referral_id || null,
+      referredByUserId: row.referred_by_user_id || null,
+      referrerName: row.referrer_name || null,
+      createdAt: row.created_at,
+      verified: Boolean(
+        /^\d{6}$/.test(row.staff_number || "") &&
+          row.referral_id &&
+          /^\d{6}$/.test(row.referrer_staff_number || "")
+      ),
+      invite:
+        row.invite_referral_id || row.invite_code_hint
+          ? {
+              referralId: row.invite_referral_id || null,
+              codeHint: row.invite_code_hint || null,
+              label: row.invite_label || "",
+              inviterName: row.inviter_name || null
+            }
+          : null,
+      children: []
+    });
+  }
+  const wouldCycle = (node) => {
+    const seen = new Set([node.id]);
+    let current = node.referredByUserId;
+    while (current) {
+      if (seen.has(current)) return true;
+      seen.add(current);
+      current = nodes.get(current)?.referredByUserId || null;
+    }
+    return false;
+  };
+  const roots = [];
+  for (const node of nodes.values()) {
+    const parent = node.referredByUserId ? nodes.get(node.referredByUserId) : null;
+    if (parent && !wouldCycle(node)) {
+      parent.children.push(node);
+    } else {
+      node.referredByUserId = null;
+      roots.push(node);
+    }
+  }
+  const sortTree = (list) => {
+    list.sort(
+      (a, b) => String(a.createdAt).localeCompare(String(b.createdAt)) || a.id - b.id
+    );
+    for (const node of list) sortTree(node.children);
+  };
+  sortTree(roots);
+  let maxDepth = 0;
+  const walk = (list, depth) => {
+    for (const node of list) {
+      maxDepth = Math.max(maxDepth, depth);
+      walk(node.children, depth + 1);
+    }
+  };
+  walk(roots, 1);
+  res.json({
+    roots,
+    currentUserId: req.user.id,
+    stats: {
+      total: nodes.size,
+      roots: roots.length,
+      maxDepth,
+      verified: [...nodes.values()].filter((node) => node.verified).length,
+      inviteLinked: [...nodes.values()].filter((node) => node.invite).length
+    }
+  });
+});
+
 app.get("/api/admin/users", requireAdmin, (req, res) => {
   res.json({ users: listUsers() });
 });
