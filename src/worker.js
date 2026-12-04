@@ -12,6 +12,7 @@ import { processSource } from "./pipeline/process.js";
 import { publishEvent } from "./sse.js";
 import { startWhatsAppIfEnabled } from "./adapters/whatsapp/connector.js";
 import { applySettingsFromDb } from "./settings.js";
+import { minimumVisibleDutyDate } from "./marketTime.js";
 
 let stopping = false;
 const active = new Set();
@@ -44,9 +45,31 @@ async function runWorker(slot) {
   }
 }
 
+function expireOutdatedOffers() {
+  const db = getDb();
+  const timestamp = nowIso();
+  const minDutyDate = minimumVisibleDutyDate();
+  const result = db
+    .prepare(
+      `UPDATE offers SET status = 'expired', updated_at = ?
+       WHERE status = 'active' AND (
+         duty_id IS NULL OR NOT EXISTS (
+           SELECT 1 FROM duties d
+           WHERE d.id = offers.duty_id AND d.start_date IS NOT NULL AND d.start_date >= ?
+         )
+       )`
+    )
+    .run(timestamp, minDutyDate);
+  if (result.changes) {
+    log.info("outdated_offers_expired", { count: result.changes, minDutyDate });
+    publishEvent("outdated_offers_expired", "system", null, { count: result.changes });
+  }
+}
+
 async function retentionLoop() {
   while (!stopping) {
     try {
+      expireOutdatedOffers();
       cleanupRetention({
         retentionDays: config.sourceRetentionDays,
         mediaDir: config.mediaDir

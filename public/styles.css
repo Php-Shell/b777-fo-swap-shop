@@ -1,3 +1,116 @@
+@font-face {
+  font-family: "Fraunces";
+  src: url("/fonts/Fraunces-600.ttf") format("truetype");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+
+.layoverloop-logo {
+  font-family: "Fraunces", Georgia, "Times New Roman", serif;
+  font-weight: 600;
+  letter-spacing: -0.035em;
+  color: #101820;
+  white-space: nowrap;
+}
+
+.layoverloop-logo .loop {
+  color: rgb(184, 150, 12);
+}
+
+.layoverloop-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.72rem 0.9rem;
+  margin: 0 0 1rem;
+  background: linear-gradient(180deg, #fdf9ee, #fbf4e2);
+  border: 1px solid #eadfbf;
+  border-left: 3px solid rgb(184, 150, 12);
+  border-radius: var(--radius-sm);
+  color: var(--ink);
+  text-decoration: none;
+  transition:
+    border-color 150ms ease,
+    background 150ms ease;
+}
+
+.layoverloop-banner:hover {
+  border-color: #d8c58a;
+  background: #fbf4e2;
+}
+
+.layoverloop-banner-copy {
+  display: grid;
+  gap: 0.08rem;
+  min-width: 0;
+}
+
+.layoverloop-banner .layoverloop-logo {
+  font-size: 1.12rem;
+  line-height: 1.2;
+}
+
+.layoverloop-banner .fine-print {
+  font-size: 0.72rem;
+}
+
+.layoverloop-cta {
+  flex: 0 0 auto;
+  font-size: 0.74rem;
+  font-weight: 750;
+  color: #6d5707;
+  border: 1px solid #dcc98f;
+  border-radius: 999px;
+  padding: 0.28rem 0.62rem;
+  background: rgba(255, 255, 255, 0.65);
+}
+
+.layoverloop-banner:hover .layoverloop-cta {
+  background: #fff;
+  border-color: #c9b26e;
+}
+
+.app-footer {
+  width: min(var(--shell), calc(100% - 2rem));
+  margin: 2rem auto 0;
+  padding: 1.1rem 0 1.8rem;
+  border-top: 1px solid var(--line);
+}
+
+.app-footer-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.9rem 1.4rem;
+  flex-wrap: wrap;
+}
+
+.app-footer-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  text-decoration: none;
+  color: var(--muted);
+}
+
+.app-footer-brand .layoverloop-logo {
+  font-size: 1.02rem;
+}
+
+.app-footer-tagline {
+  font-size: 0.71rem;
+  color: var(--muted);
+}
+
+.app-footer-meta {
+  font-size: 0.68rem;
+  color: var(--muted);
+  letter-spacing: 0.02em;
+}
+
 :root {
   --ink: #10222e;
   --ink-2: #334b5b;
@@ -932,6 +1045,21 @@ input[type="radio"] {
 .badge.conflict {
   background: var(--danger-soft);
   color: var(--danger);
+}
+
+.badge.expiring {
+  background: var(--amber-soft);
+  color: var(--amber);
+  border-color: #e2bd75;
+}
+
+.badge.expiring::before {
+  content: "";
+  width: 0.42rem;
+  height: 0.42rem;
+  border-radius: 50%;
+  background: currentColor;
+  flex: 0 0 auto;
 }
 
 .badge.neutral {
@@ -2085,6 +2213,19 @@ hr {
 }
 
 @media (max-width: 620px) {
+  .layoverloop-banner {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .layoverloop-cta {
+    margin-left: auto;
+  }
+
+  .app-footer-inner {
+    align-items: flex-start;
+  }
+
   .install-banner {
     align-items: flex-start;
     flex-wrap: wrap;

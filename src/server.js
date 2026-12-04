@@ -44,6 +44,7 @@ import { buildDutyEditFields, parseStaffIdInput } from "./validation.js";
 import { setDutyOverrides } from "./overrides.js";
 import { detectCompensation, extractWantedDetails } from "./pipeline/intent.js";
 import { dedupeMarketRows } from "./pipeline/marketDedupe.js";
+import { isDutyExpiringSoon, isDutyVisible, minimumVisibleDutyDate } from "./marketTime.js";
 import { getWhatsAppAdminState, runWhatsAppCommand } from "./adapters/whatsapp/connector.js";
 import {
   deleteBiometricCredential,
@@ -159,6 +160,8 @@ app.get("/api/events", requireAuth, sseHandler);
 
 app.get("/api/market", requireAuth, (req, res) => {
   const db = getDb();
+  const now = new Date();
+  const minDutyDate = minimumVisibleDutyDate(now);
   db.prepare("UPDATE offers SET status = 'expired', updated_at = ? WHERE status = 'active' AND expires_at IS NOT NULL AND expires_at < ?").run(nowIso(), nowIso());
   const rows = db
     .prepare(
@@ -176,12 +179,13 @@ app.get("/api/market", requireAuth, (req, res) => {
        JOIN sources src ON src.id = o.source_id
        LEFT JOIN staff_ids s ON s.id = o.staff_id_id
        WHERE o.status = 'active' AND o.intent = 'offered' AND src.archived_at IS NULL
+         AND d.start_date IS NOT NULL AND d.start_date >= ?
        ORDER BY o.updated_at DESC, o.id DESC LIMIT 200`
     )
-    .all();
+    .all(minDutyDate);
   const verified = isVerifiedCrew(db, req.user.id);
   const uniqueRows = dedupeMarketRows(rows);
-  let offers = uniqueRows.map((row) => serializeMarketOffer(db, row, req.user.id, { verified }));
+  let offers = uniqueRows.map((row) => serializeMarketOffer(db, row, req.user.id, { verified, now }));
   const destination = String(req.query.destination || "").trim().toUpperCase();
   const date = String(req.query.date || "").trim();
   const matchFilter = String(req.query.match || "").trim();
@@ -235,7 +239,7 @@ function isVerifiedCrew(db, userId) {
   return Boolean(getAccountProfile(db, userId)?.verified);
 }
 
-function serializeMarketOffer(db, row, userId, { verified = false } = {}) {
+function serializeMarketOffer(db, row, userId, { verified = false, now = new Date() } = {}) {
   const match = evaluateOfferForUser(db, row.offer_id, userId);
   let wantedRoutes = [];
   try {
@@ -267,6 +271,7 @@ function serializeMarketOffer(db, row, userId, { verified = false } = {}) {
     conditionsText: redactSixDigit(row.conditions_text),
     posterNote: redactSixDigit(row.source_caption || "").slice(0, 400),
     compensation: Boolean(row.compensation_flag),
+    expiresSoon: isDutyExpiringSoon(row.start_date, now),
     staffIdMasked: verified && row.staff_number ? row.staff_number : maskStaffId(row.staff_number),
     staffIdVisible: Boolean(verified && row.staff_number),
     attributionStatus: row.attribution_status,
@@ -296,8 +301,16 @@ app.get("/api/offers/:id", requireAuth, (req, res) => {
        LEFT JOIN staff_ids s ON s.id = o.staff_id_id WHERE o.id = ?`
     )
     .get(Number(req.params.id));
-  if (!row || row.status !== "active") return res.status(404).json({ error: "offer_not_found" });
-  res.json({ offer: serializeMarketOffer(db, row, req.user.id, { verified: isVerifiedCrew(db, req.user.id) }) });
+  const now = new Date();
+  if (!row || row.status !== "active" || !isDutyVisible(row.start_date, now)) {
+    return res.status(404).json({ error: "offer_not_found" });
+  }
+  res.json({
+    offer: serializeMarketOffer(db, row, req.user.id, {
+      verified: isVerifiedCrew(db, req.user.id),
+      now
+    })
+  });
 });
 
 app.post("/api/referrals/invite", requireAuth, async (req, res, next) => {
@@ -1536,10 +1549,13 @@ app.get("/api/admin/stats", requireAdmin, (req, res) => {
     .get().n;
   const activeOffers = db
     .prepare(
-      `SELECT COUNT(*) AS n FROM offers o JOIN sources s ON s.id = o.source_id
-       WHERE o.status = 'active' AND o.intent = 'offered' AND s.archived_at IS NULL`
+      `SELECT COUNT(*) AS n FROM offers o
+       JOIN sources s ON s.id = o.source_id
+       LEFT JOIN duties d ON d.id = o.duty_id
+       WHERE o.status = 'active' AND o.intent = 'offered' AND s.archived_at IS NULL
+         AND d.start_date IS NOT NULL AND d.start_date >= ?`
     )
-    .get().n;
+    .get(minimumVisibleDutyDate()).n;
   const reviewOffers = db
     .prepare(
       `SELECT COUNT(*) AS n FROM offers o JOIN sources s ON s.id = o.source_id

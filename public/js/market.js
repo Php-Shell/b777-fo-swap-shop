@@ -140,7 +140,18 @@ function offerCard(offer) {
         { class: "offer-date" },
         el("span", { text: formatDateRange(offer.startDate, offer.endDate) })
       ),
-      matchBadge(offer.match?.verdict)
+      el(
+        "div",
+        { class: "action-row" },
+        offer.expiresSoon
+          ? (() => {
+              const pill = badge("Expires soon", "expiring");
+              pill.title = "This duty starts within 48 hours. The offer is removed 24 hours before the duty, using Dubai time.";
+              return pill;
+            })()
+          : null,
+        matchBadge(offer.match?.verdict)
+      )
     )
   );
   const meta = el("div", { class: "offer-meta" });
