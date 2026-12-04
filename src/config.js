@@ -48,6 +48,7 @@ export const config = {
   alertEmail: process.env.ALERT_EMAIL || process.env.SMTP_USER || "",
   telegramBotToken: process.env.TELEGRAM_BOT_TOKEN || "",
   telegramChatId: process.env.TELEGRAM_CHAT_ID || "",
+  telegramDigestHour: int(process.env.TELEGRAM_DIGEST_HOUR, 8, 0, 23),
   initialAdminPassword: process.env.INITIAL_ADMIN_PASSWORD || "local-admin-change-me",
   initialCrewUsername: process.env.INITIAL_CREW_USERNAME || "crew",
   initialCrewPassword: process.env.INITIAL_CREW_PASSWORD || "local-crew-change-me",

@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import {
   minimumVisibleDutyDate,
   isDutyVisible,
-  isDutyExpiringSoon
+  isDutyExpiringSoon,
+  inQuietHours,
+  parseClock
 } from "../src/marketTime.js";
 
 const now = new Date("2026-12-04T06:00:00.000Z"); // 10:00 in Dubai
@@ -26,4 +28,23 @@ test("duties within 48 hours are marked as expiring soon", () => {
   assert.equal(isDutyExpiringSoon("2026-12-05", now), false);
   assert.equal(isDutyExpiringSoon("2026-12-06", now), true);
   assert.equal(isDutyExpiringSoon("2026-12-07", now), false);
+});
+
+test("quiet hours are evaluated in Dubai time and can cross midnight", () => {
+  const lateDubai = new Date("2026-12-04T19:00:00.000Z"); // 23:00 Dubai
+  const earlyDubai = new Date("2026-12-04T02:30:00.000Z"); // 06:30 Dubai
+  const middayDubai = new Date("2026-12-04T08:00:00.000Z"); // 12:00 Dubai
+  assert.equal(inQuietHours("22:00", "07:00", lateDubai), true);
+  assert.equal(inQuietHours("22:00", "07:00", earlyDubai), true);
+  assert.equal(inQuietHours("22:00", "07:00", middayDubai), false);
+  assert.equal(inQuietHours(null, null, lateDubai), false);
+  assert.equal(inQuietHours("13:00", "15:00", middayDubai), false);
+  assert.equal(inQuietHours("13:00", "15:00", new Date("2026-12-04T09:30:00.000Z")), true);
+});
+
+test("quiet clock parsing rejects invalid times", () => {
+  assert.equal(parseClock("22:00"), 22 * 60);
+  assert.equal(parseClock("07:05"), 7 * 60 + 5);
+  assert.equal(parseClock("24:00"), null);
+  assert.equal(parseClock("7:00"), null);
 });

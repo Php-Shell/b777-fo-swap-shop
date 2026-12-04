@@ -33,3 +33,26 @@ export function isDutyExpiringSoon(startDate, now = new Date()) {
   if (!isDutyVisible(startDate, now)) return false;
   return startOfDubaiDay(startDate).getTime() <= now.getTime() + 2 * DAY_MS;
 }
+
+export function dubaiHour(date = new Date()) {
+  return new Date(date.getTime() + DUBAI_OFFSET_MS).getUTCHours();
+}
+
+export function dubaiMinutes(date = new Date()) {
+  const shifted = new Date(date.getTime() + DUBAI_OFFSET_MS);
+  return shifted.getUTCHours() * 60 + shifted.getUTCMinutes();
+}
+
+export function parseClock(value) {
+  const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(String(value || "").trim());
+  if (!match) return null;
+  return Number(match[1]) * 60 + Number(match[2]);
+}
+
+export function inQuietHours(quietStart, quietEnd, now = new Date()) {
+  const start = parseClock(quietStart);
+  const end = parseClock(quietEnd);
+  if (start === null || end === null || start === end) return false;
+  const minutes = dubaiMinutes(now);
+  return start < end ? minutes >= start && minutes < end : minutes >= start || minutes < end;
+}

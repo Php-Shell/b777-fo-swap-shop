@@ -1,9 +1,18 @@
 import { config } from "./config.js";
-import { isDutyExpiringSoon, isDutyVisible } from "./marketTime.js";
+import {
+  dubaiDateKey,
+  dubaiHour,
+  inQuietHours,
+  isDutyExpiringSoon,
+  isDutyVisible
+} from "./marketTime.js";
 import { evaluateOfferForUser } from "./pipeline/matching.js";
 import { log } from "./logger.js";
 import { sendTelegramMessageTo } from "./telegram.js";
-import { nowIso } from "./db.js";
+import { getDb, nowIso } from "./db.js";
+
+const DIGEST_STATE_KEY = "telegram_digest_date";
+const MAX_DIGEST_ITEMS = 15;
 
 function formatDate(iso) {
   if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return "date needs confirmation";
@@ -49,7 +58,52 @@ export function buildExpiryTelegramText(offer) {
   ].join("\n");
 }
 
-export async function notifyNewMatches(db, sourceId) {
+export function buildDigestTelegramText(items) {
+  const lines = ["Your swap matches"];
+  for (const item of items.slice(0, MAX_DIGEST_ITEMS)) {
+    const summary = offerSummary(item);
+    const expiring = item.kind === "expiry" || isDutyExpiringSoon(item.start_date);
+    lines.push(`• ${expiring ? "Expiring · " : ""}${summary.route} · ${summary.dates}`);
+  }
+  if (items.length > MAX_DIGEST_ITEMS) {
+    lines.push(`…and ${items.length - MAX_DIGEST_ITEMS} more`);
+  }
+  lines.push("", `Open Market: ${config.appPublicUrl}/#market`);
+  return lines.join("\n");
+}
+
+export function deliveryMode(link, now = new Date()) {
+  if (link.alerts_mode === "off") return "off";
+  if (link.alerts_mode === "digest") return "digest";
+  if (inQuietHours(link.quiet_start, link.quiet_end, now)) return "digest";
+  return "instant";
+}
+
+function readState(db, key) {
+  return db.prepare("SELECT value FROM telegram_bot_state WHERE key = ?").get(key)?.value ?? null;
+}
+
+function writeState(db, key, value) {
+  db.prepare(
+    `INSERT INTO telegram_bot_state (key, value) VALUES (?, ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value`
+  ).run(key, String(value));
+}
+
+function queueDigest(db, userId, offerId, kind, timestamp) {
+  db.prepare(
+    `INSERT OR IGNORE INTO telegram_match_digest (user_id, offer_id, kind, queued_at)
+     VALUES (?, ?, ?, ?)`
+  ).run(userId, offerId, kind, timestamp);
+}
+
+function dropDigest(db, userId, offerId, kind) {
+  db.prepare(
+    "DELETE FROM telegram_match_digest WHERE user_id = ? AND offer_id = ? AND kind = ?"
+  ).run(userId, offerId, kind);
+}
+
+export async function notifyNewMatches(db, sourceId, now = new Date()) {
   const source = db.prepare("SELECT source_kind FROM sources WHERE id = ?").get(sourceId);
   if (source?.source_kind !== "market") return { sent: 0 };
   const offers = db
@@ -60,17 +114,19 @@ export async function notifyNewMatches(db, sourceId) {
          AND d.start_date IS NOT NULL`
     )
     .all(sourceId)
-    .filter((offer) => isDutyVisible(offer.start_date));
+    .filter((offer) => isDutyVisible(offer.start_date, now));
   if (!offers.length) return { sent: 0 };
   const users = db
     .prepare(
-      `SELECT l.user_id, l.chat_id, l.alerts_mode
-       FROM telegram_links l
-       WHERE l.alerts_mode = 'instant'`
+      `SELECT l.user_id, l.chat_id, l.alerts_mode, l.quiet_start, l.quiet_end
+       FROM telegram_links l`
     )
     .all();
   let sent = 0;
+  let queued = 0;
   for (const user of users) {
+    const mode = deliveryMode(user, now);
+    if (mode === "off") continue;
     const selected = db
       .prepare(
         "SELECT COUNT(*) AS n FROM duties WHERE owner_user_id = ? AND kind = 'roster_duty' AND selected = 1 AND removed = 0"
@@ -96,9 +152,14 @@ export async function notifyNewMatches(db, sourceId) {
           user.user_id,
           offer.id,
           timestamp,
-          isDutyExpiringSoon(offer.start_date) ? timestamp : null
+          isDutyExpiringSoon(offer.start_date, now) ? timestamp : null
         );
       if (inserted.changes !== 1) continue;
+      if (mode === "digest") {
+        queueDigest(db, user.user_id, offer.id, "new", timestamp);
+        queued += 1;
+        continue;
+      }
       const outcome = await sendTelegramMessageTo(user.chat_id, buildMatchTelegramText(offer));
       if (!outcome.sent) {
         db.prepare("DELETE FROM telegram_match_alerts WHERE user_id = ? AND offer_id = ?").run(
@@ -115,27 +176,30 @@ export async function notifyNewMatches(db, sourceId) {
       sent += 1;
     }
   }
-  return { sent };
+  return { sent, queued };
 }
 
-export async function notifyExpiringMatches(db) {
-  if (!config.telegramBotToken || !config.telegramChatId) return { sent: 0 };
+export async function notifyExpiringMatches(db, now = new Date()) {
+  if (!config.telegramBotToken || !config.telegramChatId) return { sent: 0, queued: 0 };
   const rows = db
     .prepare(
-      `SELECT a.user_id, a.offer_id, l.chat_id, d.route, d.duty_code, d.start_date, d.end_date
+      `SELECT a.user_id, a.offer_id, l.chat_id, l.alerts_mode, l.quiet_start, l.quiet_end,
+              d.route, d.duty_code, d.start_date, d.end_date
        FROM telegram_match_alerts a
        JOIN telegram_links l ON l.user_id = a.user_id
        JOIN offers o ON o.id = a.offer_id
        JOIN duties d ON d.id = o.duty_id
        WHERE a.expiry_sent_at IS NULL
-         AND l.alerts_mode = 'instant'
          AND o.status = 'active'
          AND d.start_date IS NOT NULL`
     )
     .all()
-    .filter((row) => isDutyExpiringSoon(row.start_date) && isDutyVisible(row.start_date));
+    .filter((row) => isDutyExpiringSoon(row.start_date, now) && isDutyVisible(row.start_date, now));
   let sent = 0;
+  let queued = 0;
   for (const row of rows) {
+    const mode = deliveryMode(row, now);
+    if (mode === "off") continue;
     const timestamp = nowIso();
     const marked = db
       .prepare(
@@ -143,6 +207,11 @@ export async function notifyExpiringMatches(db) {
       )
       .run(timestamp, row.user_id, row.offer_id);
     if (marked.changes !== 1) continue;
+    if (mode === "digest") {
+      queueDigest(db, row.user_id, row.offer_id, "expiry", timestamp);
+      queued += 1;
+      continue;
+    }
     const outcome = await sendTelegramMessageTo(row.chat_id, buildExpiryTelegramText(row));
     if (!outcome.sent) {
       db.prepare(
@@ -157,5 +226,58 @@ export async function notifyExpiringMatches(db) {
     }
     sent += 1;
   }
+  return { sent, queued };
+}
+
+export async function sendPendingDigests(db = getDb(), now = new Date()) {
+  if (!config.telegramBotToken || !config.telegramChatId) return { sent: 0 };
+  if (dubaiHour(now) < config.telegramDigestHour) return { sent: 0 };
+  const today = dubaiDateKey(now);
+  if (readState(db, DIGEST_STATE_KEY) === today) return { sent: 0 };
+
+  db.prepare(
+    "DELETE FROM telegram_match_digest WHERE offer_id IN (SELECT id FROM offers WHERE status <> 'active')"
+  ).run();
+  const rows = db
+    .prepare(
+      `SELECT g.user_id, g.offer_id, g.kind, l.chat_id, l.alerts_mode,
+              d.route, d.duty_code, d.start_date, d.end_date
+       FROM telegram_match_digest g
+       JOIN telegram_links l ON l.user_id = g.user_id
+       JOIN offers o ON o.id = g.offer_id
+       JOIN duties d ON d.id = o.duty_id
+       ORDER BY g.user_id, g.queued_at`
+    )
+    .all();
+
+  const byUser = new Map();
+  for (const row of rows) {
+    if (!isDutyVisible(row.start_date, now)) {
+      dropDigest(db, row.user_id, row.offer_id, row.kind);
+      continue;
+    }
+    if (!byUser.has(row.user_id)) byUser.set(row.user_id, []);
+    byUser.get(row.user_id).push(row);
+  }
+
+  let sent = 0;
+  for (const [userId, items] of byUser) {
+    const link = items[0];
+    if (link.alerts_mode === "off") {
+      for (const item of items) dropDigest(db, userId, item.offer_id, item.kind);
+      continue;
+    }
+    const outcome = await sendTelegramMessageTo(link.chat_id, buildDigestTelegramText(items));
+    if (!outcome.sent) {
+      log.warn("telegram_digest_failed", {
+        userId,
+        reason: outcome.reason || null
+      });
+      continue;
+    }
+    for (const item of items) dropDigest(db, userId, item.offer_id, item.kind);
+    sent += 1;
+  }
+  writeState(db, DIGEST_STATE_KEY, today);
   return { sent };
 }

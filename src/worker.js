@@ -15,7 +15,7 @@ import { applySettingsFromDb } from "./settings.js";
 import { minimumVisibleDutyDate } from "./marketTime.js";
 import { sendReviewAlertEmail } from "./mailer.js";
 import { startTelegramBot } from "./telegramBot.js";
-import { notifyExpiringMatches, notifyNewMatches } from "./matchAlerts.js";
+import { notifyExpiringMatches, notifyNewMatches, sendPendingDigests } from "./matchAlerts.js";
 import { telegramChatForUser } from "./telegramLinks.js";
 import {
   buildMarketPostResultTelegramText,
@@ -218,6 +218,9 @@ async function retentionLoop() {
       expireOutdatedOffers();
       void notifyExpiringMatches(getDb()).catch((error) => {
         log.warn("expiry_alerts_failed", { code: error.code || error.name });
+      });
+      void sendPendingDigests(getDb()).catch((error) => {
+        log.warn("digest_alerts_failed", { code: error.code || error.name });
       });
       cleanupRetention({
         retentionDays: config.sourceRetentionDays,

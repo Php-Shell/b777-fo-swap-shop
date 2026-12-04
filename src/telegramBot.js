@@ -28,6 +28,11 @@ function helpText(admin = false) {
     "",
     "/start <code> connect this Telegram chat to your crew account",
     "/stop disconnect this chat",
+    "/preferences show your alert settings",
+    "/mute pause alerts",
+    "/unmute resume alerts",
+    "/mode instant|digest|off choose alert style",
+    "/quiet 22:00-07:00 set quiet hours, or /quiet off",
     "/help show this message"
   ];
   if (admin) {
@@ -242,6 +247,40 @@ async function handleCallback(query) {
   log.info("telegram_market_post_queued", { userId: user.id, sourceId: result.marketSourceId });
 }
 
+function digestClock() {
+  return `${String(config.telegramDigestHour).padStart(2, "0")}:00`;
+}
+
+function modeText(mode) {
+  if (mode === "digest") {
+    return `Alerts: daily digest. Matches are collected and sent at ${digestClock()} Dubai time.`;
+  }
+  if (mode === "off") {
+    return "Alerts: off. Use /unmute to turn them back on.";
+  }
+  return "Alerts: instant. Matches arrive as they are published, except during quiet hours.";
+}
+
+function quietText(link) {
+  if (!link.quiet_start || !link.quiet_end) {
+    return "Quiet hours: off. Set your own with /quiet 22:00-07:00.";
+  }
+  return `Quiet hours: ${link.quiet_start}–${link.quiet_end} Dubai time. Change them with /quiet 22:00-07:00 or turn off with /quiet off.`;
+}
+
+function preferencesText(link) {
+  return [
+    "Your alert settings",
+    "",
+    modeText(link.alerts_mode || "instant"),
+    quietText(link),
+    "",
+    `Digest time: ${digestClock()} Dubai time.`,
+    "",
+    "Commands: /mute, /unmute, /mode instant|digest|off, /quiet 22:00-07:00, /quiet off"
+  ].join("\n");
+}
+
 function readOffset() {
   const row = getDb()
     .prepare("SELECT value FROM telegram_bot_state WHERE key = ?")
@@ -331,6 +370,77 @@ async function handleUpdate(update) {
       admin_chat_reserved: "This chat is reserved for the admin account."
     };
     await reply(chatId, messages[result.error] || "Could not connect this chat. Create a new link code in Settings.");
+    return;
+  }
+
+  if (["/preferences", "/mute", "/unmute", "/mode", "/quiet"].includes(command)) {
+    if (!isPrivate) {
+      await reply(chatId, "Alert settings are only available in a private chat.");
+      return;
+    }
+    const db = getDb();
+    const link = db.prepare("SELECT * FROM telegram_links WHERE chat_id = ?").get(chatId);
+    if (!link) {
+      await reply(
+        chatId,
+        "Connect this chat to your account first. Open Settings → Telegram alerts in the web app, press Connect Telegram, then send /start <code>."
+      );
+      return;
+    }
+    if (command === "/mute") {
+      db.prepare("UPDATE telegram_links SET alerts_mode = 'off' WHERE chat_id = ?").run(chatId);
+      await reply(chatId, "Alerts paused. Use /unmute to turn them back on.");
+      return;
+    }
+    if (command === "/unmute") {
+      db.prepare("UPDATE telegram_links SET alerts_mode = 'instant' WHERE chat_id = ?").run(chatId);
+      await reply(chatId, modeText("instant"));
+      return;
+    }
+    if (command === "/mode") {
+      const mode = String(args[0] || "").toLowerCase();
+      if (!["instant", "digest", "off"].includes(mode)) {
+        await reply(chatId, "Use /mode instant, /mode digest, or /mode off.");
+        return;
+      }
+      db.prepare("UPDATE telegram_links SET alerts_mode = ? WHERE chat_id = ?").run(mode, chatId);
+      await reply(chatId, modeText(mode));
+      return;
+    }
+    if (command === "/quiet") {
+      const value = String(args[0] || "").toLowerCase();
+      if (!value) {
+        await reply(chatId, quietText(link));
+        return;
+      }
+      if (value === "off") {
+        db.prepare(
+          "UPDATE telegram_links SET quiet_start = NULL, quiet_end = NULL WHERE chat_id = ?"
+        ).run(chatId);
+        await reply(chatId, "Quiet hours off. Alerts will arrive as they are published.");
+        return;
+      }
+      const match = /^([01]\d|2[0-3]):([0-5]\d)-([01]\d|2[0-3]):([0-5]\d)$/.exec(value);
+      if (!match) {
+        await reply(chatId, "Use /quiet 22:00-07:00 or /quiet off.");
+        return;
+      }
+      const start = `${match[1]}:${match[2]}`;
+      const end = `${match[3]}:${match[4]}`;
+      if (start === end) {
+        await reply(chatId, "Quiet hours need a start and end that differ.");
+        return;
+      }
+      db.prepare(
+        "UPDATE telegram_links SET quiet_start = ?, quiet_end = ? WHERE chat_id = ?"
+      ).run(start, end, chatId);
+      await reply(
+        chatId,
+        `Quiet hours set to ${start}–${end} Dubai time. Fits are collected into the next digest.`
+      );
+      return;
+    }
+    await reply(chatId, preferencesText(link));
     return;
   }
 

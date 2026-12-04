@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildExpiryTelegramText, buildMatchTelegramText } from "../src/matchAlerts.js";
+import { buildExpiryTelegramText, buildMatchTelegramText, buildDigestTelegramText, deliveryMode } from "../src/matchAlerts.js";
 import {
   buildMarketPostResultTelegramText,
   buildPersonalRosterCompleteTelegramText
@@ -52,4 +52,31 @@ test("review market post messages explain the admin check", () => {
   const text = buildMarketPostResultTelegramText({ published: false, activeOffers: 0, sourceId: 8 });
   assert.match(text, /needs review/);
   assert.match(text, /admin will check/);
+});
+
+test("digest lists matches with routes, dates, and a Market link", () => {
+  const text = buildDigestTelegramText([
+    { route: "BCN", start_date: "2027-01-12", end_date: "2027-01-14", kind: "new" },
+    { route: "045", start_date: "2027-01-20", end_date: "2027-01-20", kind: "expiry" }
+  ]);
+  assert.match(text, /Your swap matches/);
+  assert.match(text, /BCN · 12 Jan 2027 – 14 Jan 2027/);
+  assert.match(text, /Expiring · 045/);
+  assert.match(text, /#market/);
+  assert.equal(text.includes("123456"), false);
+});
+
+test("delivery mode honours off, digest, and quiet hours", () => {
+  const midday = new Date("2026-12-04T08:00:00.000Z"); // 12:00 Dubai
+  const night = new Date("2026-12-04T19:00:00.000Z"); // 23:00 Dubai
+  assert.equal(deliveryMode({ alerts_mode: "off" }, midday), "off");
+  assert.equal(deliveryMode({ alerts_mode: "digest" }, midday), "digest");
+  assert.equal(
+    deliveryMode({ alerts_mode: "instant", quiet_start: "22:00", quiet_end: "07:00" }, midday),
+    "instant"
+  );
+  assert.equal(
+    deliveryMode({ alerts_mode: "instant", quiet_start: "22:00", quiet_end: "07:00" }, night),
+    "digest"
+  );
 });

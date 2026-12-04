@@ -6,7 +6,7 @@
 - Phase 3 complete: admin `/status`, `/review`, `/qr` with `isAdminTelegramChat` guards and tests.
 - Phase 4 complete: private roster upload from Telegram with acknowledgment and completion notices.
 - Phase 5 complete: captioned images stay private first, then a "Post to Market" button creates a market source under normal review rules.
-- Phase 6 next: digest, quiet hours, `/mute`, `/unmute`, `/preferences`.
+- Phase 6 complete: instant alerts by default, 22:00–07:00 Dubai quiet hours, `/mute`, `/unmute`, `/mode`, `/quiet`, `/preferences`, and an 08:00 Dubai digest.
 
 ## Goal
 Turn the existing Telegram bot from an admin-only outbound alert channel into an optional, linked, role-aware bot for admins and crew, without moving market data out of the app or weakening the privacy rules.
@@ -102,5 +102,7 @@ Acceptance:
 ## Open decisions
 - Final bot username and public wording.
 - Whether the same bot serves admins and crew or two separate bots.
-- Whether crew alerts are instant by default or digest by default.
-- Whether `/qr` may send the QR image or should always link to the admin UI.
+- ~~Whether crew alerts are instant by default or digest by default.~~ Resolved: instant by default.
+- ~~Whether `/qr` may send the QR image or should always link to the admin UI.~~ Resolved: `/qr` restarts the connector and links to the admin UI; the QR is never sent through Telegram.
+- Quiet hours default resolved: 22:00–07:00 Dubai, user-changeable with `/quiet`.
+- Digest time resolved: 08:00 Dubai.
