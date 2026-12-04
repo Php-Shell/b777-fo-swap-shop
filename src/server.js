@@ -45,6 +45,11 @@ import { setDutyOverrides } from "./overrides.js";
 import { detectCompensation, extractWantedDetails } from "./pipeline/intent.js";
 import { dedupeMarketRows } from "./pipeline/marketDedupe.js";
 import { buildClientMeta, listUserDevices } from "./device.js";
+import {
+  createTelegramLinkCode,
+  telegramStatus,
+  unlinkTelegram
+} from "./telegramLinks.js";
 import { isDutyExpiringSoon, isDutyVisible, minimumVisibleDutyDate } from "./marketTime.js";
 import { continentForRoute } from "./continents.js";
 import { getWhatsAppAdminState, runWhatsAppCommand } from "./adapters/whatsapp/connector.js";
@@ -138,6 +143,41 @@ app.delete("/api/auth/webauthn/credentials/:id", requireAuth, deleteBiometricCre
 app.get("/api/auth/devices", requireAuth, (req, res) => {
   const devices = listUserDevices(getDb(), req.user.id, req.session?.id);
   res.json({ devices });
+});
+
+app.get("/api/auth/telegram/status", requireAuth, async (req, res, next) => {
+  try {
+    res.json(await telegramStatus(req.user.id));
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/auth/telegram/link", requireAuth, async (req, res, next) => {
+  try {
+    const status = await telegramStatus(req.user.id);
+    if (!status.configured || !status.botUsername) {
+      return res.status(503).json({ error: "telegram_not_configured" });
+    }
+    if (status.linked) {
+      return res.json({ ok: true, linked: true, username: status.username });
+    }
+    const link = createTelegramLinkCode(req.user.id);
+    res.status(201).json({
+      ok: true,
+      linked: false,
+      url: `https://t.me/${status.botUsername}?start=${encodeURIComponent(link.code)}`,
+      expiresAt: link.expiresAt,
+      botUsername: status.botUsername
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.delete("/api/auth/telegram/link", requireAuth, (req, res) => {
+  unlinkTelegram(req.user.id);
+  res.json({ ok: true });
 });
 
 app.get("/api/session", (req, res) => {
@@ -1923,7 +1963,8 @@ app.use((error, req, res, next) => {
     "webauthn_challenge_expired",
     "webauthn_verification_failed",
     "webauthn_credential_exists",
-    "duplicate_account_detected"
+    "duplicate_account_detected",
+    "telegram_not_configured"
   ]);
   log.error("api_error", { code, method: req.method, path: req.path });
   if (known.has(code)) {
@@ -1964,7 +2005,8 @@ app.use((error, req, res, next) => {
       webauthn_challenge_expired: 400,
       webauthn_verification_failed: 400,
       webauthn_credential_exists: 409,
-      duplicate_account_detected: 409
+      duplicate_account_detected: 409,
+      telegram_not_configured: 503
     };
     return res.status(statusMap[code] || 400).json({ error: code });
   }

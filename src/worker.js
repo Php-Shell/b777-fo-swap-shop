@@ -14,6 +14,7 @@ import { startWhatsAppIfEnabled } from "./adapters/whatsapp/connector.js";
 import { applySettingsFromDb } from "./settings.js";
 import { minimumVisibleDutyDate } from "./marketTime.js";
 import { sendReviewAlertEmail } from "./mailer.js";
+import { startTelegramBot } from "./telegramBot.js";
 import { buildReviewAlertTelegramText, sendTelegramMessage } from "./telegram.js";
 
 let stopping = false;
@@ -153,6 +154,7 @@ async function main() {
   loops.push(retentionLoop());
   const whatsapp = await startWhatsAppIfEnabled();
   void whatsapp;
+  void startTelegramBot();
 
   const shutdown = async (signal) => {
     if (stopping) return;

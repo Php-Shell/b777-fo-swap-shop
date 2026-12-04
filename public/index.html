@@ -393,6 +393,21 @@
             <div id="devicesList" class="account-list"></div>
             <p class="form-error" id="devicesError" role="alert"></p>
           </section>
+          <section class="upload-card stack" id="telegramCard" hidden>
+            <div class="section-heading compact">
+              <div>
+                <h3>Telegram alerts</h3>
+                <p class="fine-print">Connect Telegram to get review and match alerts even when the web app is closed.</p>
+              </div>
+            </div>
+            <p class="fine-print" id="telegramStatusText">Checking Telegram status.</p>
+            <div class="button-row">
+              <button class="button secondary" id="telegramConnectButton" type="button">Connect Telegram</button>
+              <button class="button ghost small" id="telegramRefreshButton" type="button" hidden>Refresh status</button>
+              <button class="button danger small" id="telegramDisconnectButton" type="button" hidden>Disconnect</button>
+            </div>
+            <p class="form-error" id="telegramError" role="alert"></p>
+          </section>
         </section>
 
         <section class="view" id="view-review" aria-labelledby="reviewTitle" hidden>

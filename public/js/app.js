@@ -7,6 +7,7 @@ import { initInstallBanner } from "./install.js";
 import { initLayoverLoopPromo } from "./promo.js";
 import { clientMetadata } from "./client.js";
 import { refreshDevices } from "./devices.js";
+import { initTelegram, refreshTelegram } from "./telegram.js";
 import {
   handleAdminReviewEvent,
   initAdminNotifications,
@@ -37,6 +38,7 @@ const VIEW_LOADERS = {
   settings: () => {
     refreshRoster();
     refreshDevices();
+    refreshTelegram();
   },
   review: () => {
     refreshReview();
@@ -60,6 +62,7 @@ async function boot() {
   initInstallBanner();
   initLayoverLoopPromo();
   initAdminNotifications();
+  initTelegram();
   enhancePasswordFields();
   initInfoBubbles();
   bindLogin();
