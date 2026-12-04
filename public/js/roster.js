@@ -29,7 +29,9 @@ const CATEGORY_OPTIONS = [
   { value: "flight", label: "Flight" },
   { value: "off", label: "Off" },
   { value: "training", label: "Training" },
+  { value: "office", label: "Office" },
   { value: "sim", label: "SIM" },
+  { value: "sby", label: "SBY" },
   { value: "other", label: "Other duty" },
   { value: "unknown", label: "Unknown" }
 ];
@@ -1067,6 +1069,10 @@ function renderCalendar(data) {
               ? "TRG"
               : duty.category === "sim"
                 ? "SIM"
+              : duty.category === "office"
+                ? "OFFICE"
+              : duty.category === "sby"
+                ? "SBY"
               : [duty.dutyCode, duty.route].filter(Boolean).join(" ") || duty.category;
         const chip = el("button", {
           type: "button",

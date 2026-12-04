@@ -19,8 +19,10 @@ const DUTY_LABELS = {
   off: /\b(OFF|DO|DAY OFF|REST|REST DAY|LEAVE|VACATION|VAC|HOLIDAY|ROSTERED OFF)\b/i,
   sim: /\b(SIM|SIMULATOR|SIM SESSION)\b/i,
   training: /\b(TRG|TRAINING|COURSE|CBT|SEP|LPC|OPC|CHECK RIDE)\b/i,
+  sby: /\b(SBY|STBY|STANDBY)\b/i,
+  office: /\bOFFICE\b/i,
   flight: /\b(FLT|FLIGHT|DUTY|FERRY|POSITION|DH|DEADHEAD|CHECK)\b/i,
-  other: /\b(GND|GROUND|STANDBY|SBY|STBY|RESERVE|RES|ADMIN|MEETING|MEDICAL|APT|OFFICE)\b/i
+  other: /\b(GND|GROUND|RESERVE|RES|ADMIN|MEETING|MEDICAL|APT)\b/i
 };
 
 function overlap(a1, a2, b1, b2) {
@@ -703,6 +705,8 @@ function parseDutyDetails(rawText, { date = null, endDate = null, context = {}, 
   if (DUTY_LABELS.off.test(work)) category = "off";
   else if (DUTY_LABELS.sim.test(work)) category = "sim";
   else if (DUTY_LABELS.training.test(work)) category = "training";
+  else if (DUTY_LABELS.sby.test(work)) category = "sby";
+  else if (DUTY_LABELS.office.test(work)) category = "office";
   else if (DUTY_LABELS.flight.test(work)) category = "flight";
   else if (DUTY_LABELS.other.test(work)) category = "other";
 

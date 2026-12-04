@@ -146,6 +146,12 @@ test("calendar with month context maps day 1 and adjacent month cells", () => {
   assert.equal(duty.route, "FRA");
 });
 
+test("SBY and Office are separate duty categories", () => {
+  assert.equal(parseDutyFromText("SBY").category, "sby");
+  assert.equal(parseDutyFromText("Standby").category, "sby");
+  assert.equal(parseDutyFromText("Office duty").category, "office");
+});
+
 test("calendar trips ending at base become one duty with the final DXB dropped", () => {
   const grouped = groupCalendarTrips([
     tripDuty("2026-12-22", ["ATH"]),

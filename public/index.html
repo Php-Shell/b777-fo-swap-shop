@@ -158,16 +158,19 @@
           </div>
         </section>
         <section class="view" id="view-market" aria-labelledby="marketTitle">
-          <a class="layoverloop-banner" href="https://layoverloop.app/download" target="_blank" rel="noopener">
-            <span class="layoverloop-banner-copy">
-              <span class="layoverloop-kicker">From the crew behind this market</span>
-              <span class="layoverloop-logo"><span>Layover</span><span class="loop">Loop</span></span>
-              <span class="layoverloop-headline">Your next favorite layover app.</span>
-              <span class="layoverloop-copy">Just tips from colleagues who have been to your next layover before you.</span>
-              <span class="layoverloop-meta">Free forever · No subscription · Anonymous · No AI</span>
-            </span>
-            <span class="layoverloop-cta">Download for free</span>
-          </a>
+          <div class="layoverloop-promo" id="layoverloopPromo">
+            <a class="layoverloop-banner" href="https://layoverloop.app/download" target="_blank" rel="noopener">
+              <span class="layoverloop-banner-copy">
+                <span class="layoverloop-kicker">From the crew behind this market</span>
+                <span class="layoverloop-logo"><span>Layover</span><span class="loop">Loop</span></span>
+                <span class="layoverloop-headline">Your next favorite layover app.</span>
+                <span class="layoverloop-copy">Just tips from colleagues who have been to your next layover before you.</span>
+                <span class="layoverloop-meta">Free forever · No subscription · Anonymous · No AI</span>
+              </span>
+              <span class="layoverloop-cta">Download for free</span>
+            </a>
+            <button class="layoverloop-dismiss" id="layoverloopDismiss" type="button" aria-label="Dismiss LayoverLoop promotion" title="Dismiss for a week">×</button>
+          </div>
           <div class="section-heading">
             <div>
               <p class="eyebrow">Duty swaps</p>
@@ -194,16 +197,22 @@
               <li><strong>Open offers:</strong> all active approved offers. <strong>Updated in 24h</strong> is a freshness filter, not another offer status.</li>
               <li><strong>Compensation offered:</strong> found from money emojis or the words compensate/compensation. Treat it as a signal, not an agreement.</li>
               <li><strong>Expires soon:</strong> the duty starts within 48 hours. Offers leave the Market 24 hours before the duty starts, using Dubai time.</li>
-              <li><strong>Date range:</strong> shows offers whose duty dates overlap the window. Leave either side blank for an open-ended range.</li>
+              <li><strong>Dates:</strong> typed as DD/MM/YYYY. Start date alone shows duties starting that day; end date alone shows duties finishing that day; both show duties that start and finish inside the window.</li>
+              <li><strong>Continent:</strong> derived from the first non-base airport in the route. Use it to narrow the Market by region.</li>
+              <li><strong>Sort:</strong> newest first, nearest duty first, or furthest duty first.</li>
             </ul>
           </details>
           <div class="filters" role="group" aria-label="Market filters">
             <label class="date-range-label">
-              <span>Date range <span class="info-dot" tabindex="0" aria-label="Filter by a date window." data-tip="Shows offers whose duty dates overlap this window. Leave either side blank for an open-ended range.">i</span></span>
+              <span>Dates <span class="info-dot" tabindex="0" aria-label="Filter by start or end date." data-tip="Use DD/MM/YYYY. Start date alone shows duties starting that day. End date alone shows duties finishing that day. Both dates show duties that start and finish inside the window.">i</span></span>
               <span class="date-range">
-                <input type="date" id="filterDateFrom" aria-label="From date" />
-                <input type="date" id="filterDateTo" aria-label="To date" />
+                <input type="text" id="filterDateFrom" inputmode="numeric" maxlength="10" placeholder="DD/MM/YYYY" aria-label="Start date in DD/MM/YYYY format" />
+                <span class="date-range-arrow" aria-hidden="true">
+                  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="currentColor"><path d="M502.6 278.6c12.5-12.5 12.5-32.8 0-45.3l-128-128c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3L402.7 224 32 224c-17.7 0-32 14.3-32 32s14.3 32 32 32l370.7 0-73.4 73.4c-12.5 12.5-12.5 32.8 0 45.3s32.8 12.5 45.3 0l128-128z"/></svg>
+                </span>
+                <input type="text" id="filterDateTo" inputmode="numeric" maxlength="10" placeholder="DD/MM/YYYY" aria-label="End date in DD/MM/YYYY format" />
               </span>
+              <span class="form-error" id="marketDateError" role="alert"></span>
             </label>
             <label>
               <span>Destination <span class="info-dot" tabindex="0" aria-label="Filter by an airport code in the ordered route." data-tip="Matches any airport code in the offer's ordered route. Use a 3-letter code such as FRA.">i</span></span>
@@ -230,7 +239,30 @@
                 <input type="checkbox" id="filterCompensation" />
                 <span>Compensation offered <span class="info-dot" tabindex="0" aria-label="Show only posts that mention money or compensation." data-tip="Matches captions containing money emojis or the words compensate/compensation.">i</span></span>
               </label>
-              <button class="text-button" id="resetMarketFilters" type="button">Reset filters</button>
+              <div class="filter-footer-controls">
+                <label class="compact-filter">
+                  <span>Continent</span>
+                  <select id="filterContinent">
+                    <option value="">All continents</option>
+                    <option value="Middle East">Middle East</option>
+                    <option value="Asia">Asia</option>
+                    <option value="Europe">Europe</option>
+                    <option value="Africa">Africa</option>
+                    <option value="Americas">Americas</option>
+                    <option value="Oceania">Oceania</option>
+                    <option value="Unknown">Unknown</option>
+                  </select>
+                </label>
+                <label class="compact-filter">
+                  <span>Sort</span>
+                  <select id="filterSort">
+                    <option value="fresh">Newest first</option>
+                    <option value="date-asc">Nearest duty first</option>
+                    <option value="date-desc">Furthest duty first</option>
+                  </select>
+                </label>
+                <button class="text-button" id="resetMarketFilters" type="button">Reset filters</button>
+              </div>
             </div>
           </div>
           <div class="market-summary" id="marketSummary" aria-live="polite"></div>

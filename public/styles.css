@@ -18,6 +18,40 @@
   color: rgb(184, 150, 12);
 }
 
+.layoverloop-promo {
+  position: relative;
+  margin: 0 0 1rem;
+}
+
+.layoverloop-promo .layoverloop-banner {
+  margin: 0;
+}
+
+.layoverloop-dismiss {
+  position: absolute;
+  z-index: 2;
+  top: 0.4rem;
+  right: 0.4rem;
+  width: 1.7rem;
+  height: 1.7rem;
+  display: grid;
+  place-items: center;
+  border: 1px solid rgba(138, 107, 8, 0.22);
+  border-radius: 50%;
+  background: rgba(255, 253, 247, 0.82);
+  color: #6d5707;
+  font-size: 1.15rem;
+  line-height: 1;
+  font-weight: 500;
+  backdrop-filter: blur(4px);
+}
+
+.layoverloop-dismiss:hover {
+  background: #fff;
+  border-color: rgba(138, 107, 8, 0.45);
+  color: #4e3d04;
+}
+
 .layoverloop-banner {
   position: relative;
   display: grid;
@@ -738,6 +772,7 @@ a {
 
 .date-range {
   display: flex;
+  align-items: center;
   gap: 0.35rem;
   min-width: 0;
 }
@@ -747,6 +782,70 @@ a {
   padding-left: 0.5rem;
   padding-right: 0.5rem;
   font-size: 0.8rem;
+}
+
+.date-range-arrow {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  color: var(--brand-3);
+}
+
+.date-range-arrow svg {
+  width: 1.15rem;
+  height: 1.15rem;
+  display: block;
+}
+
+.date-range-label .form-error {
+  min-height: 0;
+  font-size: 0.68rem;
+}
+
+.filter-footer-controls {
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  gap: 0.55rem;
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+
+.compact-filter {
+  display: grid;
+  gap: 0.18rem;
+  font-size: 0.64rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: var(--muted);
+}
+
+.compact-filter select {
+  min-width: 9.2rem;
+  min-height: 2.2rem;
+  padding: 0.35rem 1.9rem 0.35rem 0.6rem;
+  font-size: 0.76rem;
+}
+
+.compact-filter + .compact-filter {
+  margin-left: 0.1rem;
+}
+
+.continent-chip {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  padding: 0.28rem 0.55rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-size: 0.62rem;
+  font-weight: 750;
+  letter-spacing: 0.06em;
+  line-height: 1.2;
+  text-transform: uppercase;
+  white-space: nowrap;
 }
 
 label {
@@ -2109,6 +2208,16 @@ hr {
 .calendar-duty.sim {
   background: #ffe6c2;
   color: #784300;
+}
+
+.calendar-duty.office {
+  background: #e8edf5;
+  color: #344a6a;
+}
+
+.calendar-duty.sby {
+  background: #fff0cf;
+  color: #7a4b00;
 }
 
 .calendar-duty.unknown {

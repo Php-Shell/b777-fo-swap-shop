@@ -4,6 +4,7 @@ import {
   loginWithBiometric
 } from "./webauthn.js";
 import { initInstallBanner } from "./install.js";
+import { initLayoverLoopPromo } from "./promo.js";
 import { setFormError, toast } from "./ui.js";
 import { initMarket, refreshMarket } from "./market.js";
 import { initRoster, refreshRoster } from "./roster.js";
@@ -47,6 +48,7 @@ boot();
 
 async function boot() {
   initInstallBanner();
+  initLayoverLoopPromo();
   enhancePasswordFields();
   initInfoBubbles();
   bindLogin();

@@ -45,6 +45,7 @@ import { setDutyOverrides } from "./overrides.js";
 import { detectCompensation, extractWantedDetails } from "./pipeline/intent.js";
 import { dedupeMarketRows } from "./pipeline/marketDedupe.js";
 import { isDutyExpiringSoon, isDutyVisible, minimumVisibleDutyDate } from "./marketTime.js";
+import { continentForRoute } from "./continents.js";
 import { getWhatsAppAdminState, runWhatsAppCommand } from "./adapters/whatsapp/connector.js";
 import {
   deleteBiometricCredential,
@@ -259,6 +260,7 @@ function serializeMarketOffer(db, row, userId, { verified = false, now = new Dat
     dutyCode: row.duty_code,
     route: row.route,
     routeCodes,
+    continent: continentForRoute(routeCodes),
     category: row.category,
     startDate: row.start_date,
     endDate: row.end_date,

@@ -21,7 +21,9 @@ const CATEGORY_OPTIONS = [
   { value: "flight", label: "Flight" },
   { value: "off", label: "Off" },
   { value: "training", label: "Training" },
+  { value: "office", label: "Office" },
   { value: "sim", label: "SIM" },
+  { value: "sby", label: "SBY" },
   { value: "other", label: "Other duty" },
   { value: "unknown", label: "Unknown" }
 ];
@@ -31,7 +33,7 @@ export function initMarket() {
   initialized = true;
   const refresh = document.getElementById("refreshMarket");
   refresh.addEventListener("click", () => refreshMarket(true));
-  for (const id of ["filterDateFrom", "filterDateTo", "filterDestination", "filterStatus", "filterMatch", "filterCompensation"]) {
+  for (const id of ["filterDateFrom", "filterDateTo", "filterDestination", "filterStatus", "filterMatch", "filterCompensation", "filterContinent", "filterSort"]) {
     document.getElementById(id).addEventListener("input", render);
     document.getElementById(id).addEventListener("change", render);
   }
@@ -55,6 +57,40 @@ export async function refreshMarket(showToast = false) {
   }
 }
 
+function parseMarketDate(value) {
+  const text = String(value || "").trim();
+  if (!text) return { iso: null, error: null };
+  const match = text.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (!match) return { iso: null, error: "Use DD/MM/YYYY for the dates." };
+  const day = Number(match[1]);
+  const month = Number(match[2]);
+  const year = Number(match[3]);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day
+  ) {
+    return { iso: null, error: "Use a valid DD/MM/YYYY date." };
+  }
+  return {
+    iso: `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`,
+    error: null
+  };
+}
+
+function dateRangeValues() {
+  const from = parseMarketDate(document.getElementById("filterDateFrom").value);
+  const to = parseMarketDate(document.getElementById("filterDateTo").value);
+  if (from.error || to.error) {
+    return { from: null, to: null, error: from.error || to.error };
+  }
+  if (from.iso && to.iso && from.iso > to.iso) {
+    return { from: null, to: null, error: "The start date is after the end date." };
+  }
+  return { from: from.iso, to: to.iso, error: "" };
+}
+
 function resetMarketFilters() {
   document.getElementById("filterDateFrom").value = "";
   document.getElementById("filterDateTo").value = "";
@@ -62,27 +98,32 @@ function resetMarketFilters() {
   document.getElementById("filterStatus").value = "active";
   document.getElementById("filterMatch").value = "";
   document.getElementById("filterCompensation").checked = false;
+  document.getElementById("filterContinent").value = "";
+  document.getElementById("filterSort").value = "fresh";
   render();
 }
 
-function filtered() {
-  const from = document.getElementById("filterDateFrom").value;
-  const to = document.getElementById("filterDateTo").value;
+function filtered(range = dateRangeValues()) {
+  if (range.error) return [];
   const destination = document.getElementById("filterDestination").value.trim().toUpperCase();
+  const continent = document.getElementById("filterContinent").value;
   const status = document.getElementById("filterStatus").value;
   const match = document.getElementById("filterMatch").value;
   const compensationOnly = document.getElementById("filterCompensation").checked;
   const now = Date.now();
   return offers.filter((offer) => {
-    if (from && (!offer.startDate || !offer.endDate || offer.endDate < from)) {
-      return false;
-    }
-    if (to && (!offer.startDate || !offer.endDate || offer.startDate > to)) {
-      return false;
+    if (range.from && range.to) {
+      if (!offer.startDate || !offer.endDate) return false;
+      if (offer.startDate < range.from || offer.endDate > range.to) return false;
+    } else if (range.from) {
+      if (offer.startDate !== range.from) return false;
+    } else if (range.to) {
+      if (offer.endDate !== range.to) return false;
     }
     if (destination && !offer.routeCodes?.includes(destination) && !offer.route?.includes(destination)) {
       return false;
     }
+    if (continent && (offer.continent || "Unknown") !== continent) return false;
     if (status === "recent" && now - new Date(offer.freshness).getTime() > 86_400_000) return false;
     if (match && offer.match?.verdict !== match) return false;
     if (compensationOnly && !offer.compensation) return false;
@@ -90,12 +131,36 @@ function filtered() {
   });
 }
 
+function sortVisible(list) {
+  const sort = document.getElementById("filterSort").value;
+  const ordered = [...list];
+  if (sort === "date-asc") {
+    ordered.sort(
+      (a, b) =>
+        String(a.startDate || "9999-12-31").localeCompare(String(b.startDate || "9999-12-31")) ||
+        a.offerId - b.offerId
+    );
+  } else if (sort === "date-desc") {
+    ordered.sort(
+      (a, b) =>
+        String(b.startDate || "0000-01-01").localeCompare(String(a.startDate || "0000-01-01")) ||
+        a.offerId - b.offerId
+    );
+  }
+  return ordered;
+}
+
 function render() {
   const list = document.getElementById("marketList");
   const summary = document.getElementById("marketSummary");
+  const dateError = document.getElementById("marketDateError");
   clear(list);
-  const visible = filtered();
-  if (!offers.length) {
+  const range = dateRangeValues();
+  dateError.textContent = range.error || "";
+  const visible = filtered(range);
+  if (range.error) {
+    summary.textContent = "Check the date range.";
+  } else if (!offers.length) {
     summary.textContent = "";
   } else {
     summary.textContent = `${visible.length} of ${offers.length} open offer${
@@ -103,28 +168,25 @@ function render() {
     } shown.`;
   }
   if (!visible.length) {
-    const from = document.getElementById("filterDateFrom").value;
-    const to = document.getElementById("filterDateTo").value;
-    const reversed = Boolean(from && to && from > to);
     const empty = el(
       "div",
       { class: "empty-state" },
       el("strong", {
-        text: !offers.length
-          ? "No open offers right now."
-          : reversed
-            ? "The date range is reversed."
+        text: range.error
+          ? "Check the date range."
+          : !offers.length
+            ? "No open offers right now."
             : "No offers match these filters."
       }),
       el("p", {
-        text: !offers.length
-          ? "New group offers are processed automatically and appear here when approved. You do not need to refresh."
-          : reversed
-            ? "The From date is after the To date. Reset the filters or choose a valid window."
-            : "Try a wider date range, another destination, or clear one of the filters."
+        text: range.error
+          ? range.error
+          : !offers.length
+            ? "New group offers are processed automatically and appear here when approved. You do not need to refresh."
+            : "Try a different date, continent, or destination, or clear one of the filters."
       })
     );
-    if (offers.length) {
+    if (offers.length || range.error) {
       const clear = el("button", { class: "button ghost small", type: "button" }, "Reset filters");
       clear.addEventListener("click", resetMarketFilters);
       empty.appendChild(clear);
@@ -136,7 +198,7 @@ function render() {
     list.appendChild(empty);
     return;
   }
-  for (const offer of visible) list.appendChild(offerCard(offer));
+  for (const offer of sortVisible(visible)) list.appendChild(offerCard(offer));
 }
 
 function offerCard(offer) {
@@ -161,7 +223,8 @@ function offerCard(offer) {
       { class: "offer-duty" },
       el("span", { id: titleId, class: offer.dutyCode ? "duty-code" : "route", text: dutyTitle }),
       offer.route && offer.dutyCode ? el("span", { class: "route", text: offer.route }) : null
-    )
+    ),
+    offer.continent ? el("span", { class: "continent-chip", text: offer.continent }) : null
   );
   card.appendChild(top);
   card.appendChild(

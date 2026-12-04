@@ -1,5 +1,5 @@
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
-const CATEGORIES = new Set(["flight", "off", "training", "sim", "other", "unknown"]);
+const CATEGORIES = new Set(["flight", "off", "training", "office", "sim", "sby", "other", "unknown"]);
 
 export function validIsoDate(value) {
   if (typeof value !== "string" || !ISO_DATE.test(value)) return false;
