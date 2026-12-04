@@ -407,7 +407,7 @@ app.get("/api/my-roster", requireAuth, (req, res) => {
       .prepare(
         `SELECT id, category, duty_code, route, route_codes_json, start_date, end_date,
                 date_precision, year_inferred, weekday, times_json, confidence, uncertain,
-                bbox_json, evidence_json, selected
+                bbox_json, evidence_json, selected, card_dismissed
          FROM duties WHERE source_id = ? AND kind = 'roster_duty' AND removed = 0
          ORDER BY COALESCE(start_date, '9999-12-31'), id`
       )
@@ -477,6 +477,23 @@ app.post("/api/my-roster/duties/:id/select", requireAuth, (req, res) => {
   );
   publishEvent("roster_selection_changed", "duty", duty.id, { selected });
   res.json({ ok: true, selected });
+});
+
+app.post("/api/my-roster/duties/:id/dismiss", requireAuth, (req, res) => {
+  const db = getDb();
+  const duty = db
+    .prepare("SELECT * FROM duties WHERE id = ? AND kind = 'roster_duty'")
+    .get(Number(req.params.id));
+  if (!duty) return res.status(404).json({ error: "duty_not_found" });
+  if (duty.owner_user_id !== req.user.id) return res.status(403).json({ error: "owner_required" });
+  const dismissed = Boolean(req.body?.dismissed);
+  db.prepare("UPDATE duties SET card_dismissed = ?, updated_at = ? WHERE id = ?").run(
+    dismissed ? 1 : 0,
+    nowIso(),
+    duty.id
+  );
+  publishEvent("roster_duty_dismissed", "duty", duty.id, { dismissed });
+  res.json({ ok: true, dismissed });
 });
 
 app.delete("/api/my-roster/duties/:id", requireAuth, (req, res) => {
@@ -1449,6 +1466,7 @@ app.get("/api/admin/stats", requireAdmin, (req, res) => {
               (SELECT pr.coverage_end FROM personal_rosters pr
                WHERE pr.user_id = u.id AND pr.status <> 'deleted' ORDER BY pr.created_at DESC LIMIT 1) AS roster_end
        FROM users u LEFT JOIN users ref ON ref.id = u.referred_by_user_id
+       WHERE lower(u.username) NOT IN ('admin', 'crew')
        ORDER BY u.created_at ASC, u.id ASC`
     )
     .all()
@@ -1490,16 +1508,30 @@ app.get("/api/admin/stats", requireAdmin, (req, res) => {
   const signupRows = db
     .prepare(
       `SELECT substr(created_at, 1, 7) AS month, COUNT(*) AS count
-       FROM users GROUP BY month ORDER BY month DESC LIMIT 12`
+       FROM users WHERE lower(username) NOT IN ('admin', 'crew')
+       GROUP BY month ORDER BY month DESC LIMIT 12`
     )
     .all()
     .reverse();
   const rosterUploads = db
-    .prepare("SELECT COUNT(*) AS n FROM personal_rosters WHERE status <> 'deleted'")
+    .prepare(
+      `SELECT COUNT(*) AS n FROM personal_rosters pr
+       JOIN users u ON u.id = pr.user_id
+       WHERE pr.status <> 'deleted' AND lower(u.username) NOT IN ('admin', 'crew')`
+    )
     .get().n;
-  const activeOffers = db.prepare("SELECT COUNT(*) AS n FROM offers WHERE status = 'active'").get().n;
+  const activeOffers = db
+    .prepare(
+      `SELECT COUNT(*) AS n FROM offers o JOIN sources s ON s.id = o.source_id
+       WHERE o.status = 'active' AND o.intent = 'offered' AND s.archived_at IS NULL`
+    )
+    .get().n;
   const reviewOffers = db
-    .prepare("SELECT COUNT(*) AS n FROM offers WHERE status IN ('pending', 'needs_review')")
+    .prepare(
+      `SELECT COUNT(*) AS n FROM offers o JOIN sources s ON s.id = o.source_id
+       WHERE o.status IN ('pending', 'needs_review') AND s.archived_at IS NULL
+         AND (o.intent = 'offered' OR (o.intent = 'unclear' AND o.duty_id IS NOT NULL))`
+    )
     .get().n;
   res.json({
     generatedAt: timestamp,
@@ -1515,7 +1547,13 @@ app.get("/api/admin/stats", requireAdmin, (req, res) => {
         (user) => new Date(user.subscribedAt).getTime() >= Date.now() - 30 * 86_400_000
       ).length,
       totalInvites: inviteCounts.total,
-      joinedViaInvite: db.prepare("SELECT COUNT(*) AS n FROM invite_redemptions").get().n,
+      joinedViaInvite: db
+        .prepare(
+          `SELECT COUNT(*) AS n FROM invite_redemptions r
+           JOIN users u ON u.id = r.user_id
+           WHERE lower(u.username) NOT IN ('admin', 'crew')`
+        )
+        .get().n,
       activeInviteCodes: inviteCounts.active,
       revokedInviteCodes: inviteCounts.revoked,
       exhaustedInviteCodes: inviteCounts.exhausted,
@@ -1742,7 +1780,8 @@ function serializeRosterDuty(duty) {
     uncertain: Boolean(duty.uncertain),
     bbox: safeJson(duty.bbox_json, null),
     evidence: safeJson(duty.evidence_json, {}),
-    selected: Boolean(duty.selected)
+    selected: Boolean(duty.selected),
+    dismissed: Boolean(duty.card_dismissed)
   };
 }
 

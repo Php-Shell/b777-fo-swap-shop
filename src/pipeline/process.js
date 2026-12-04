@@ -11,6 +11,7 @@ import { decideDuplicate, linkOfferSource } from "./dedupe.js";
 import {
   attachStaffCandidates,
   correlateLateStaffId,
+  findFollowupStaffIdSource,
   resolveQuotedOffers,
   withdrawOffers,
   withdrawalTargets
@@ -159,11 +160,32 @@ function persistPersonalRoster(source, parsed, parseId) {
 function persistMarketSource(source, parsed, parseId, ocrResult) {
   const db = getDb();
   const timestamp = nowIso();
-  const staffResult = extractStaffIds({
+  let staffResult = extractStaffIds({
     caption: source.caption,
     tokens: parsed.tokens || [],
     replyText: ""
   });
+  if (!staffResult.selected && staffResult.status !== "conflicting") {
+    const followup = findFollowupStaffIdSource(db, source);
+    if (followup?.staff) {
+      staffResult = {
+        status: "accepted",
+        selected: { ...followup.staff, origin: "followup", origins: ["followup"] },
+        candidates: [
+          { ...followup.staff, origin: "followup", origins: ["followup"], status: "accepted" }
+        ],
+        followupSourceId: followup.source.id
+      };
+      db.prepare("UPDATE sources SET intent = 'staff_followup', updated_at = ? WHERE id = ?").run(
+        timestamp,
+        followup.source.id
+      );
+      log.info("followup_staff_id_found", {
+        sourceId: source.id,
+        followupSourceId: followup.source.id
+      });
+    }
+  }
   const quoted = resolveQuotedOffers(db, source);
   const intentResult = classifyIntent(source.caption, {
     dutyCount: parsed.duties.length,
@@ -505,6 +527,8 @@ function createOfferCandidates({
         json({
           intent: intentResult,
           staffStatus: staffResult.status,
+          staffOrigin: staffResult.selected?.origin || null,
+          followupSourceId: staffResult.followupSourceId || null,
           quotedOffers: quoted.offers.map((offer) => offer.id),
           manualOperator: source.adapter === "manual"
         }),
@@ -659,10 +683,9 @@ function processTextOnly(source) {
     if (correlation.status === "matched" || correlation.status === "quoted") {
       const offerIds = correlation.offers.map((offer) => offer.id);
       attachStaffCandidates(db, { source, staffResult, offerIds });
-      db.prepare("UPDATE sources SET status = 'parsed', updated_at = ? WHERE id = ?").run(
-        timestamp,
-        source.id
-      );
+      db.prepare(
+        "UPDATE sources SET intent = 'staff_followup', status = 'parsed', updated_at = ? WHERE id = ?"
+      ).run(timestamp, source.id);
       publishEvent("late_staff_id_attached", "source", source.id, {
         offerIds,
         reason: correlation.reason

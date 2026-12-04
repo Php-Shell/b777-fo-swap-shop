@@ -225,6 +225,9 @@ function enterApp(session) {
 
 function showLogin() {
   hideStaffNumberGate();
+  document.querySelectorAll(".modal-backdrop").forEach((node) => {
+    node.hidden = true;
+  });
   document.getElementById("appShell").hidden = true;
   document.getElementById("headerActions").hidden = true;
   document.getElementById("loginShell").hidden = false;

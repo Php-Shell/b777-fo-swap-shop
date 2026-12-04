@@ -2,6 +2,7 @@ import { nowIso } from "../db.js";
 import { config } from "../config.js";
 import { publishEvent } from "../sse.js";
 import { log } from "../logger.js";
+import { extractStaffIds } from "./staffIds.js";
 
 export function sourceByExternalId(db, groupKey, externalMessageId) {
   if (!externalMessageId) return null;
@@ -20,6 +21,65 @@ export function resolveQuotedOffers(db, source) {
   const quotedSource = sourceByExternalId(db, source.group_key, source.quoted_external_id);
   if (!quotedSource) return { quotedSource: null, offers: [] };
   return { quotedSource, offers: offersForSource(db, quotedSource.id) };
+}
+
+export function findFollowupStaffIdSource(db, source) {
+  if (!source?.sender_key || !source?.occurred_at) return null;
+  const start = new Date(source.occurred_at).getTime();
+  if (!Number.isFinite(start)) return null;
+  const windowMs = config.attributionWindowMinutes * 60_000;
+  const windowStart = new Date(start - windowMs).toISOString();
+  const windowEnd = new Date(start + windowMs).toISOString();
+  const rows = db
+    .prepare(
+      `SELECT * FROM sources
+       WHERE id <> ?
+         AND source_kind = 'market'
+         AND sender_key = ?
+         AND group_key = ?
+         AND media_path IS NULL
+         AND caption IS NOT NULL AND trim(caption) <> ''
+         AND occurred_at >= ? AND occurred_at <= ?
+         AND status <> 'deleted'
+         AND archived_at IS NULL
+         AND (intent IS NULL OR intent <> 'staff_followup')
+       ORDER BY occurred_at ASC, id ASC`
+    )
+    .all(source.id, source.sender_key, source.group_key, source.occurred_at, windowEnd);
+  const candidates = [];
+  for (const row of rows) {
+    const caption = String(row.caption || "").trim();
+    if (caption.length > 160) continue;
+    const staff = extractStaffIds({ caption });
+    if (staff.status !== "accepted" || !staff.selected) continue;
+    const standalone = /^[\s\p{P}\p{S}]*\d{6}[\s\p{P}\p{S}]*$/u.test(caption);
+    const mentionsStaff = /\b(staff|id|number|badge|emp(?:loyee)?)\b/i.test(caption);
+    if (!standalone && !mentionsStaff) continue;
+    candidates.push({ source: row, staff: staff.selected });
+  }
+  if (!candidates.length) return null;
+  const values = new Set(candidates.map((candidate) => candidate.staff.normalizedValue));
+  if (values.size !== 1) {
+    log.warn("followup_staff_ambiguous", { sourceId: source.id, candidates: candidates.length });
+    return null;
+  }
+  const followup = candidates[0];
+  const latestImage = db
+    .prepare(
+      `SELECT id FROM sources
+       WHERE source_kind = 'market'
+         AND sender_key = ?
+         AND group_key = ?
+         AND media_path IS NOT NULL
+         AND occurred_at >= ? AND occurred_at <= ?
+         AND status <> 'deleted'
+         AND archived_at IS NULL
+       ORDER BY occurred_at DESC, id DESC
+       LIMIT 1`
+    )
+    .get(source.sender_key, source.group_key, windowStart, followup.source.occurred_at);
+  if (!latestImage || latestImage.id !== source.id) return null;
+  return followup;
 }
 
 export function correlateLateStaffId(db, source, staffResult) {
@@ -52,12 +112,14 @@ export function correlateLateStaffId(db, source, staffResult) {
        FROM offers o JOIN sources s ON s.id = o.source_id
        WHERE o.sender_key = ?
          AND s.group_key = ?
-         AND o.status IN ('pending', 'needs_review')
+         AND s.archived_at IS NULL
+         AND o.status IN ('active', 'pending', 'needs_review')
          AND o.staff_id_id IS NULL
+         AND (o.expires_at IS NULL OR o.expires_at > ?)
          AND o.created_at >= ? AND o.created_at <= ?
        ORDER BY o.created_at DESC`
     )
-    .all(source.sender_key, source.group_key, windowStart, windowEnd);
+    .all(source.sender_key, source.group_key, nowIso(), windowStart, windowEnd);
   if (!rows.length) return { status: "none", offers: [], reason: "no_pending_post" };
   const groups = new Map();
   for (const offer of rows) {

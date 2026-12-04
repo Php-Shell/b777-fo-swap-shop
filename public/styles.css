@@ -1688,15 +1688,38 @@ hr {
 
 .calendar-duty {
   display: block;
+  width: 100%;
+  border: 0;
   border-radius: 5px;
   padding: 0.14rem 0.28rem;
   background: #e0f1f3;
   color: #0a4e47;
+  font-family: inherit;
   font-size: 0.6rem;
   line-height: 1.25;
+  text-align: left;
+  cursor: pointer;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.calendar-duty:hover {
+  filter: brightness(0.97);
+}
+
+.duty-edit-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.6rem;
+}
+
+.duty-edit-grid .wide {
+  grid-column: 1 / -1;
+}
+
+.duty-row.dismissed {
+  opacity: 0.76;
 }
 
 .calendar-duty.off {
@@ -2027,6 +2050,14 @@ hr {
 }
 
 @media (max-width: 480px) {
+  .duty-edit-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .duty-edit-grid .wide {
+    grid-column: auto;
+  }
+
   .calendar-day {
     min-height: 3.8rem;
     padding: 0.22rem;

@@ -255,7 +255,7 @@
           </form>
           <section class="upload-card stack" id="rosterCalendarCard">
             <div class="section-heading compact">
-              <div><h3>Monthly calendar</h3><p class="fine-print">Parsed duties grouped by month. Correct uncertain rows below.</p></div>
+              <div><h3>Monthly calendar</h3><p class="fine-print">Parsed duties grouped by month. Click a duty to edit the trip; changes save automatically.</p></div>
               <div class="button-row"><strong id="calendarMonthLabel" class="fine-print"></strong><button class="button ghost small" id="calendarPrev" type="button">←</button><button class="button ghost small" id="calendarNext" type="button">→</button></div>
             </div>
             <div id="rosterCalendar"></div>
@@ -580,6 +580,49 @@
           <button class="button primary" type="submit">Save and continue</button>
           <p class="form-error" id="gateStaffNumberError" role="alert"></p>
           <button class="text-button" id="gateSignOut" type="button">Sign out</button>
+        </form>
+      </section>
+    </div>
+
+    <div class="modal-backdrop" id="dutyEditModal" hidden>
+      <section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="dutyEditTitle">
+        <div class="section-heading compact">
+          <div>
+            <p class="eyebrow">Calendar trip</p>
+            <h2 id="dutyEditTitle">Edit trip</h2>
+          </div>
+          <button class="button ghost small" id="closeDutyEdit" type="button">Close</button>
+        </div>
+        <form id="dutyEditForm" class="stack">
+          <div class="duty-edit-grid">
+            <label>
+              Start date
+              <input id="dutyEditStart" type="text" inputmode="numeric" maxlength="10" placeholder="DD/MM/YYYY" />
+            </label>
+            <label>
+              End date
+              <input id="dutyEditEnd" type="text" inputmode="numeric" maxlength="10" placeholder="DD/MM/YYYY" />
+            </label>
+            <label>
+              Duty code
+              <input id="dutyEditCode" type="text" inputmode="numeric" maxlength="4" placeholder="045" />
+            </label>
+            <label>
+              Category
+              <select id="dutyEditCategory"></select>
+            </label>
+            <label class="wide">
+              Route
+              <input id="dutyEditRoute" type="text" placeholder="GIG-EZE-GIG" />
+            </label>
+          </div>
+          <p class="fine-print">Changes update the calendar and market matching.</p>
+          <p class="form-error" id="dutyEditError" role="alert"></p>
+          <div class="button-row">
+            <button class="button primary" type="submit">Save trip</button>
+            <button class="button ghost" id="dutyEditToggleCard" type="button">Hide card from list</button>
+            <button class="button danger" id="dutyEditDelete" type="button">Delete trip</button>
+          </div>
         </form>
       </section>
     </div>

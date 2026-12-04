@@ -1,0 +1,1 @@
+ALTER TABLE duties ADD COLUMN card_dismissed INTEGER NOT NULL DEFAULT 0;

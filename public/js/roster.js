@@ -16,6 +16,8 @@ let lastRosterData = null;
 let calendarMonthKey = null;
 let rosterDirty = false;
 let rosterDirtyAt = 0;
+let showDismissedCards = false;
+let editingDuty = null;
 
 const CATEGORY_OPTIONS = [
   { value: "flight", label: "Flight" },
@@ -35,6 +37,22 @@ export function initRoster() {
   document.getElementById("staffNumberForm").addEventListener("submit", saveStaffNumber);
   document.getElementById("calendarPrev").addEventListener("click", () => shiftCalendar(-1));
   document.getElementById("calendarNext").addEventListener("click", () => shiftCalendar(1));
+  const editCategory = document.getElementById("dutyEditCategory");
+  for (const option of CATEGORY_OPTIONS) {
+    editCategory.appendChild(el("option", { value: option.value }, option.label));
+  }
+  document.getElementById("dutyEditForm").addEventListener("submit", saveDutyEditor);
+  document.getElementById("closeDutyEdit").addEventListener("click", closeDutyEditor);
+  document.getElementById("dutyEditToggleCard").addEventListener("click", toggleDutyCard);
+  document.getElementById("dutyEditDelete").addEventListener("click", deleteDutyFromEditor);
+  document.getElementById("dutyEditModal").addEventListener("click", (event) => {
+    if (event.target.id === "dutyEditModal") closeDutyEditor();
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !document.getElementById("dutyEditModal").hidden) {
+      closeDutyEditor();
+    }
+  });
   const rosterList = document.getElementById("rosterList");
   const markDirty = () => {
     rosterDirty = true;
@@ -374,12 +392,41 @@ function rosterCard(roster) {
     const aUnknown = a.category === "unknown" ? 1 : 0;
     const bUnknown = b.category === "unknown" ? 1 : 0;
     if (aUnknown !== bUnknown) return aUnknown - bUnknown;
+    const aDismissed = a.dismissed ? 1 : 0;
+    const bDismissed = b.dismissed ? 1 : 0;
+    if (aDismissed !== bDismissed) return aDismissed - bDismissed;
     const aDate = a.startDate || "9999-12-31";
     const bDate = b.startDate || "9999-12-31";
     return aDate.localeCompare(bDate) || a.id - b.id;
   });
+  const hiddenCount = orderedDuties.filter((duty) => duty.dismissed).length;
+  if (hiddenCount) {
+    const toggle = el(
+      "button",
+      { class: "text-button", type: "button" },
+      showDismissedCards
+        ? `Hide ${hiddenCount} dismissed card${hiddenCount === 1 ? "" : "s"}`
+        : `Show ${hiddenCount} dismissed card${hiddenCount === 1 ? "" : "s"}`
+    );
+    toggle.addEventListener("click", () => {
+      showDismissedCards = !showDismissedCards;
+      renderRosters(lastRosterData);
+    });
+    table.appendChild(el("div", { class: "action-row" }, toggle));
+  }
+  const visibleDuties = orderedDuties.filter(
+    (duty) => showDismissedCards || !duty.dismissed
+  );
+  if (!visibleDuties.length) {
+    table.appendChild(
+      el("p", {
+        class: "fine-print",
+        text: "All duty cards are hidden. Open the calendar to edit a trip, or show dismissed cards."
+      })
+    );
+  }
   let unknownHeadingAdded = false;
-  for (const duty of orderedDuties) {
+  for (const duty of visibleDuties) {
     if (duty.category === "unknown" && !unknownHeadingAdded) {
       table.appendChild(el("p", { class: "fine-print", text: "Unidentified duty cards" }));
       unknownHeadingAdded = true;
@@ -399,7 +446,9 @@ function rosterCard(roster) {
 
 function dutyRow(roster, duty) {
   const row = el("div", {
-    class: `duty-row ${duty.uncertain ? "uncertain" : ""} ${duty.selected ? "selected" : ""}`,
+    class: `duty-row ${duty.uncertain ? "uncertain" : ""} ${duty.selected ? "selected" : ""} ${
+      duty.dismissed ? "dismissed" : ""
+    }`,
     dataset: { dutyId: duty.id }
   });
   const select = el("input", {
@@ -580,6 +629,41 @@ function dutyRow(roster, duty) {
   category.addEventListener("change", flush);
   actions.appendChild(saveStatus);
 
+  const saveHide = el(
+    "button",
+    { class: "button secondary small", type: "button" },
+    duty.dismissed ? "Restore card" : "Save & hide card"
+  );
+  saveHide.addEventListener("click", async () => {
+    saveHide.disabled = true;
+    try {
+      if (!duty.dismissed) {
+        const result = payload();
+        if (result.error) {
+          saveStatus.textContent = result.error;
+          saveStatus.style.color = "var(--danger)";
+          saveHide.disabled = false;
+          return;
+        }
+        await api.put(`/api/my-roster/duties/${duty.id}`, result.data);
+        lastSaved = JSON.stringify(result.data);
+        await api.post(`/api/my-roster/duties/${duty.id}/dismiss`, { dismissed: true });
+        duty.dismissed = true;
+        toast("Card saved and hidden. Edit the trip from the calendar anytime.");
+      } else {
+        await api.post(`/api/my-roster/duties/${duty.id}/dismiss`, { dismissed: false });
+        duty.dismissed = false;
+        toast("Card restored.");
+      }
+      rosterDirty = false;
+      window.dispatchEvent(new CustomEvent("roster-selection-changed"));
+    } catch (error) {
+      toast(errorText(error), "error");
+      saveHide.disabled = false;
+    }
+  });
+  actions.appendChild(saveHide);
+
   const remove = el(
     "button",
     { class: "button danger small", type: "button" },
@@ -604,6 +688,7 @@ function dutyRow(roster, duty) {
     }
   });
   actions.appendChild(remove);
+  if (duty.dismissed) actions.appendChild(badge("Hidden from list", "neutral"));
   if (duty.uncertain) actions.appendChild(badge("Needs review", "possible"));
   if (duty.yearInferred) actions.appendChild(badge("Year inferred", "possible"));
   row.appendChild(actions);
@@ -721,10 +806,18 @@ function renderCalendar(data) {
               : duty.category === "sim"
                 ? "SIM"
               : [duty.dutyCode, duty.route].filter(Boolean).join(" ") || duty.category;
-        const chip = el("span", {
-          class: `calendar-duty ${duty.category || "unknown"} ${duty.selected ? "selected" : ""} ${duty.uncertain ? "uncertain" : ""}`,
+        const chip = el("button", {
+          type: "button",
+          class: `calendar-duty ${duty.category || "unknown"} ${duty.selected ? "selected" : ""} ${
+            duty.uncertain ? "uncertain" : ""
+          }`,
           text,
-          attrs: { title: `${text} • ${duty.startDate}${duty.endDate && duty.endDate !== duty.startDate ? ` to ${duty.endDate}` : ""}` }
+          attrs: {
+            title: `${text} • ${duty.startDate}${
+              duty.endDate && duty.endDate !== duty.startDate ? ` to ${duty.endDate}` : ""
+            } • Click to edit`
+          },
+          onclick: () => openDutyEditor(duty)
         });
         day.appendChild(chip);
       }
@@ -734,6 +827,106 @@ function renderCalendar(data) {
   }
   if (partial.length) {
     container.appendChild(el("p", { class: "warning-line", text: `${partial.length} parsed dut${partial.length === 1 ? "y has" : "ies have"} no confirmed date. Correct them in the timeline below.` }));
+  }
+}
+
+function openDutyEditor(duty) {
+  editingDuty = duty;
+  const title = duty.route || duty.dutyCode || (duty.category === "unknown" ? "Unknown duty" : "Edit trip");
+  document.getElementById("dutyEditTitle").textContent = `Edit ${title}`;
+  document.getElementById("dutyEditStart").value = formatDateField(duty.startDate);
+  document.getElementById("dutyEditEnd").value = formatDateField(duty.endDate);
+  document.getElementById("dutyEditCode").value = duty.dutyCode || "";
+  document.getElementById("dutyEditRoute").value = duty.route || "";
+  document.getElementById("dutyEditCategory").value = duty.category || "unknown";
+  document.getElementById("dutyEditError").textContent = "";
+  document.getElementById("dutyEditToggleCard").textContent = duty.dismissed
+    ? "Show card in list"
+    : "Hide card from list";
+  document.getElementById("dutyEditModal").hidden = false;
+  setTimeout(() => document.getElementById("dutyEditStart").focus(), 60);
+}
+
+function closeDutyEditor() {
+  const modal = document.getElementById("dutyEditModal");
+  if (modal) modal.hidden = true;
+  editingDuty = null;
+}
+
+async function saveDutyEditor(event) {
+  event.preventDefault();
+  if (!editingDuty) return;
+  const errorNode = document.getElementById("dutyEditError");
+  errorNode.textContent = "";
+  const startValue = parseDateField(document.getElementById("dutyEditStart").value);
+  if (startValue.error) {
+    errorNode.textContent = startValue.error;
+    document.getElementById("dutyEditStart").focus();
+    return;
+  }
+  const endValue = parseDateField(document.getElementById("dutyEditEnd").value);
+  if (endValue.error) {
+    errorNode.textContent = endValue.error;
+    document.getElementById("dutyEditEnd").focus();
+    return;
+  }
+  if (startValue.iso && endValue.iso && endValue.iso < startValue.iso) {
+    errorNode.textContent = "End date must be on or after the start date.";
+    document.getElementById("dutyEditEnd").focus();
+    return;
+  }
+  const form = document.getElementById("dutyEditForm");
+  const button = form.querySelector("button[type='submit']");
+  button.disabled = true;
+  try {
+    await api.put(`/api/my-roster/duties/${editingDuty.id}`, {
+      start_date: startValue.iso,
+      end_date: endValue.iso,
+      duty_code: document.getElementById("dutyEditCode").value.trim(),
+      route: document.getElementById("dutyEditRoute").value.trim(),
+      category: document.getElementById("dutyEditCategory").value
+    });
+    rosterDirty = false;
+    closeDutyEditor();
+    toast("Trip updated.");
+    refreshRoster();
+    window.dispatchEvent(new CustomEvent("roster-duty-saved"));
+  } catch (error) {
+    setFormError(errorNode, error);
+    button.disabled = false;
+  }
+}
+
+async function toggleDutyCard() {
+  if (!editingDuty) return;
+  const button = document.getElementById("dutyEditToggleCard");
+  button.disabled = true;
+  const next = !editingDuty.dismissed;
+  try {
+    await api.post(`/api/my-roster/duties/${editingDuty.id}/dismiss`, { dismissed: next });
+    toast(next ? "Card hidden. Edit it from the calendar anytime." : "Card restored.");
+    closeDutyEditor();
+    refreshRoster();
+  } catch (error) {
+    setFormError(document.getElementById("dutyEditError"), error);
+    button.disabled = false;
+  }
+}
+
+async function deleteDutyFromEditor() {
+  if (!editingDuty) return;
+  const button = document.getElementById("dutyEditDelete");
+  button.disabled = true;
+  try {
+    await api.del(`/api/my-roster/duties/${editingDuty.id}`);
+    rosterDirty = false;
+    closeDutyEditor();
+    toast("Trip deleted.");
+    refreshRoster();
+    window.dispatchEvent(new CustomEvent("roster-selection-changed"));
+  } catch (error) {
+    setFormError(document.getElementById("dutyEditError"), error);
+    button.disabled = false;
   }
 }
 

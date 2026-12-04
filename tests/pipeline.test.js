@@ -129,6 +129,64 @@ test("late staff ID attaches to exactly one pending post despite another sender 
   assert.equal(offersForSource(other.sourceId)[0].staff_id_id, null);
 });
 
+test("follow-up staff text processed before the image still completes the offer", async () => {
+  const sender = unique("early-followup");
+  const image = createImageSource({
+    senderKey: sender,
+    caption: "Weekend in Shanghai",
+    result: noStaffSingle()
+  });
+  const followup = createSource({
+    adapter: "demo",
+    groupKey: "test-group",
+    groupName: "B777 FO swap shop",
+    externalMessageId: unique("early-followup-id"),
+    senderKey: sender,
+    senderLabel: "Test member",
+    occurredAt: nowIso(),
+    caption: "458475",
+    sourceKind: "market"
+  });
+  await processSource(followup.sourceId);
+  assert.equal(offersForSource(followup.sourceId).length, 0);
+  await processImage(image, noStaffSingle());
+  const offer = offersForSource(image.sourceId)[0];
+  assert.ok(offer);
+  assert.notEqual(offer.staff_id_id, null);
+  const staff = getDb().prepare("SELECT * FROM staff_ids WHERE id = ?").get(offer.staff_id_id);
+  assert.equal(staff.normalized_value, "458475");
+  assert.equal(staff.origin, "followup");
+  const followupSource = getDb().prepare("SELECT intent FROM sources WHERE id = ?").get(followup.sourceId);
+  assert.equal(followupSource.intent, "staff_followup");
+});
+
+test("late staff ID also completes an already-active post", async () => {
+  const sender = unique("active-followup");
+  const first = createImageSource({
+    senderKey: sender,
+    caption: "Offering my 045 FRA on Thu 17 Dec 2026.",
+    result: noStaffSingle()
+  });
+  await processImage(first, noStaffSingle());
+  getDb().prepare("UPDATE offers SET status = 'active' WHERE source_id = ?").run(first.sourceId);
+  const followup = createSource({
+    adapter: "demo",
+    groupKey: "test-group",
+    groupName: "B777 FO swap shop",
+    externalMessageId: unique("active-followup-id"),
+    senderKey: sender,
+    senderLabel: "Test member",
+    occurredAt: nowIso(),
+    caption: "004521",
+    sourceKind: "market"
+  });
+  await processSource(followup.sourceId);
+  const offer = offersForSource(first.sourceId)[0];
+  assert.notEqual(offer.staff_id_id, null);
+  const staff = getDb().prepare("SELECT * FROM staff_ids WHERE id = ?").get(offer.staff_id_id);
+  assert.equal(staff.normalized_value, "004521");
+});
+
 test("two ambiguous pending posts from one sender do not receive a guessed staff ID", async () => {
   const sender = unique("ambiguous");
   const first = createImageSource({
