@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2048" height="2048" viewBox="0 0 2048 2048">
+  <rect x="320" y="540" width="1408" height="42" rx="21" fill="#2f8fa1"/>
+  <text x="1024" y="1290" text-anchor="middle" fill="#123c50" font-family="Menlo, 'SF Mono', Monaco, monospace" font-size="610" font-weight="700" letter-spacing="-28">777</text>
+  <rect x="320" y="1490" width="1408" height="42" rx="21" fill="#2f8fa1"/>
+</svg>
