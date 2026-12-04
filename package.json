@@ -1,8 +1,8 @@
 {
-  "name": "b777-fo-swap-shop",
+  "name": "crewsouk",
   "version": "1.0.0",
   "private": true,
-  "description": "B777 FO Swap Market: private, local-first duty-swap market for a B777 first-officer crew group",
+  "description": "CrewSouk: private, local-first duty-swap market for a B777 first-officer crew group",
   "type": "module",
   "engines": {
     "node": ">=22"

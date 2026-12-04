@@ -33,7 +33,7 @@ export function buildOfferShareText(offer) {
   if (times) lines.push(`Times: ${times}`);
   if (offer.compensation) lines.push("Compensation offered");
   lines.push("");
-  lines.push("Staff ID masked. Shared privately from B777 FO Swap Market.");
+  lines.push("Staff ID masked. Shared privately from CrewSouk.");
   lines.push("Verify dates, duty codes, and approvals before agreeing.");
   return lines.join("\n");
 }
@@ -105,7 +105,7 @@ async function paintCard(offer) {
   ctx.fillStyle = "#f4f0e7";
   ctx.font = '700 30px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
   ctx.textBaseline = "middle";
-  ctx.fillText("B777 FO SWAP MARKET", 80, 66);
+  ctx.fillText("CREWSOUK", 80, 66);
   ctx.fillStyle = GOLD;
   ctx.fillRect(80, 96, 132, 3);
   ctx.fillStyle = "rgba(244, 240, 231, 0.7)";
@@ -253,13 +253,13 @@ export async function shareOfferImage(offer) {
   const canvas = await paintCard(offer);
   const blob = await canvasBlob(canvas);
   if (!blob) return { action: "failed" };
-  const filename = `b777-offer-${offer.offerId || "share"}.png`;
+  const filename = `crewsouk-offer-${offer.offerId || "share"}.png`;
   const file = new File([blob], filename, { type: "image/png" });
   if (navigator.canShare?.({ files: [file] })) {
     try {
       await navigator.share({
         files: [file],
-        title: "B777 FO swap offer",
+        title: "CrewSouk swap offer",
         text: buildOfferShareText(offer)
       });
       return { action: "shared" };
@@ -275,7 +275,7 @@ export async function downloadOfferImage(offer) {
   const canvas = await paintCard(offer);
   const blob = await canvasBlob(canvas);
   if (!blob) return false;
-  downloadBlob(blob, `b777-offer-${offer.offerId || "share"}.png`);
+  downloadBlob(blob, `crewsouk-offer-${offer.offerId || "share"}.png`);
   return true;
 }
 

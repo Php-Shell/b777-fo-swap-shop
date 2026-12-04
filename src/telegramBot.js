@@ -93,7 +93,7 @@ export function quietKeyboard() {
 
 export function helpText(admin = false) {
   const lines = [
-    "B777 FO Swap Market bot",
+    "CrewSouk bot",
     "",
     "I can send match alerts, take private roster uploads, and help you post a swap.",
     "",
@@ -168,7 +168,7 @@ async function buildStatusText() {
       ? "cleared by roster publication"
       : `not active (next ${new Date(freeze.nextStartAt).toLocaleDateString("en-GB", { timeZone: "Asia/Dubai" })})`;
   const lines = [
-    "B777 FO Swap Market status",
+    "CrewSouk status",
     "",
     `WhatsApp: ${whatsapp.status}${whatsapp.possibleGap ? " (possible gap)" : ""}`,
     `Queue: ${queue.running} running, ${queue.pending} pending, ${queue.failed} failed`,
@@ -607,7 +607,7 @@ async function handleUpdate(update) {
     if (result.ok) {
       await reply(
         chatId,
-        "Connected to B777 FO Swap Market. This chat will receive the alerts enabled for your account. Use /stop to disconnect.",
+        "Connected to CrewSouk. This chat will receive the alerts enabled for your account. Use /stop to disconnect.",
         { replyMarkup: mainMenuKeyboard(isAdminTelegramChat(chatId)) }
       );
       log.info("telegram_chat_linked", { userId: result.userId });

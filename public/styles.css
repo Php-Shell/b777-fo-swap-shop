@@ -5309,3 +5309,14 @@ html[data-theme="dark"] .biometric-signup-icon {
     inset 0 1px 0 rgba(255, 255, 255, 0.05),
     0 18px 34px -28px rgba(0, 0, 0, 0.8);
 }
+
+.brand-name {
+  display: flex;
+  flex-direction: column;
+  line-height: 0.9;
+  letter-spacing: -0.045em;
+}
+
+.brand-name span {
+  display: block;
+}

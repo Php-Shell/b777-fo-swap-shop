@@ -113,7 +113,7 @@ export function createInvite({
   const cleanLabel = String(label || "").trim().slice(0, 80);
   const timestamp = nowIso();
   const expiresAt = new Date(Date.now() + days * 86_400_000).toISOString();
-  const code = randomCode("B777", 2);
+  const code = randomCode("CS", 2);
   const referralId = ensureUserReferralId(db, createdBy);
   const result = db
     .prepare(

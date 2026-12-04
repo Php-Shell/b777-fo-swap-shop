@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""CPU OCR worker for B777 FO Swap Market.
+"""CPU OCR worker for CrewSouk.
 
 PaddleOCR performs text detection/recognition. OpenCV performs orientation
 normalisation, conservative perspective correction, contrast variants and

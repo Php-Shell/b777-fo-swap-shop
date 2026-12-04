@@ -79,13 +79,13 @@ test("work-email invitations bind the staff number to the account", () => {
 
 test("invitation email highlights the code and puts the referral at the end", () => {
   const text = buildInvitationEmailText({
-    code: "B777-ABCD-EFGH",
+    code: "CS-ABCD-EFGH",
     referralId: "9EB3588E",
     inviterName: "Operations admin",
     staffNumber: "123456"
   });
   const lines = text.split("\n");
-  const codeIndex = lines.indexOf("B777-ABCD-EFGH");
+  const codeIndex = lines.indexOf("CS-ABCD-EFGH");
   const ignoreIndex = lines.findIndex((line) => line.includes("ignore this email"));
   assert.equal(lines[codeIndex - 1], "Invitation code:");
   assert.ok(codeIndex < ignoreIndex);
@@ -132,7 +132,7 @@ test("invitation codes create crew accounts and are consumed", () => {
     maxUses: 1,
     expiresInDays: 7
   });
-  assert.match(code, /^B777-[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+  assert.match(code, /^CS-[A-Z2-9]{4}-[A-Z2-9]{4}$/);
   const stored = getDb().prepare("SELECT code_hash, code_hint FROM invites WHERE id = ?").get(invite.id);
   assert.notEqual(stored.code_hash, code);
   assert.equal(stored.code_hint, code.slice(-4));

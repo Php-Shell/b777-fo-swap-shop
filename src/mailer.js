@@ -25,7 +25,7 @@ export function buildInvitationEmailText({ code, referralId, inviterName, staffN
     ? `This invitation is for staff number ${staffNumber}. Register with ${staffNumber} as your username.`
     : "Open the sign-in page, choose Have an invitation code?, and register with your six-digit staff number as your username.";
   const lines = [
-    `${inviterName || "A B777 FO Swap Market member"} invited you to B777 FO Swap Market.`,
+    `${inviterName || "A CrewSouk member"} invited you to CrewSouk.`,
     "",
     "Invitation code:",
     code,
@@ -46,7 +46,7 @@ export async function sendInvitationEmail({ to, code, referralId, inviterName, s
     await getTransporter().sendMail({
       from: config.mailFrom,
       to,
-      subject: "Invitation to B777 FO Swap Market",
+      subject: "Invitation to CrewSouk",
       text
     });
     return { sent: true };

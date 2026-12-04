@@ -1,4 +1,4 @@
-# B777 FO Swap Market — Feature Ideas
+# CrewSouk — Feature Ideas
 
 Private, invitation-only duty-swap market for a B777 first-officer crew group.
 Keep every idea inside the product rules: privacy first, no CDN, no third-party

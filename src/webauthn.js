@@ -10,7 +10,7 @@ import { getDb, nowIso } from "./db.js";
 import { createSessionForUser } from "./auth.js";
 import { buildClientMeta } from "./device.js";
 
-const RP_NAME = "B777 FO Swap Market";
+const RP_NAME = "CrewSouk";
 const CHALLENGE_COOKIE = "wa_challenge";
 const CHALLENGE_PATH = "/api/auth/webauthn";
 const CHALLENGE_TTL_MS = 5 * 60 * 1000;

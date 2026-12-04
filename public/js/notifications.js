@@ -45,7 +45,7 @@ async function showReviewNotification() {
     body: "A new duty could not be published automatically. Open Review & connection.",
     icon: "/icons/icon-192.png",
     badge: "/icons/icon-192.png",
-    tag: "b777-review",
+    tag: "crewsouk-review",
     data: { url: "/#review" }
   };
   const registration = await ensureServiceWorker();

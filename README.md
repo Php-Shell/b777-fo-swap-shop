@@ -1,4 +1,4 @@
-# B777 FO Swap Market
+# CrewSouk
 
 A private, local-first duty-swap market for one airline crew group. It ingests roster screenshots through a local OCR pipeline, keeps uncertain extractions in human review, explains matches, and never approves a swap.
 
