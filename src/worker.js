@@ -17,6 +17,7 @@ import { sendReviewAlertEmail } from "./mailer.js";
 import { startTelegramBot } from "./telegramBot.js";
 import { notifyExpiringMatches, notifyNewMatches, sendPendingDigests } from "./matchAlerts.js";
 import { notifyWatchMatches } from "./watchlist.js";
+import { detectFreezePublication } from "./freeze.js";
 import { telegramChatForUser } from "./telegramLinks.js";
 import {
   buildMarketPostResultTelegramText,
@@ -173,6 +174,17 @@ async function runWorker(slot) {
       notifyReviewNeeded(getDb(), job.source_id, result);
       notifyPersonalRosterComplete(getDb(), job.source_id, result);
       notifyTelegramMarketPost(getDb(), job.source_id, result);
+      try {
+        const freeze = detectFreezePublication(getDb());
+        if (freeze.detected) {
+          log.info("freeze_publication_detected", {
+            month: freeze.status.month,
+            messages: freeze.status.publication?.messageCount || 0
+          });
+        }
+      } catch (error) {
+        log.warn("freeze_detection_failed", { code: error.code || error.name });
+      }
       void notifyNewMatches(getDb(), job.source_id).catch((error) => {
         log.warn("match_alerts_failed", { sourceId: job.source_id, code: error.code || error.name });
       });
@@ -232,6 +244,7 @@ async function retentionLoop() {
       });
       const visitorCutoff = addDaysToDateKey(dubaiDateKey(), -90);
       getDb().prepare("DELETE FROM site_visitors WHERE day < ?").run(visitorCutoff);
+      detectFreezePublication(getDb());
     } catch (error) {
       log.warn("retention_loop_error", { code: error.code || error.name });
     }

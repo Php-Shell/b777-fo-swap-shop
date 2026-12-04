@@ -15,6 +15,7 @@ import {
 } from "./ui.js";
 import { enhanceDatePicker } from "./datepicker.js";
 import { animateCards } from "./motion.js";
+import { renderFreezeCard } from "./freeze.js";
 import { createTimeRangeField } from "./timeRange.js";
 import {
   buildOfferSharePreview,
@@ -88,6 +89,9 @@ export async function refreshMarket(showToast = false) {
     const data = await api.get("/api/market");
     if (editingOfferId) return;
     offers = data.offers || [];
+    renderFreezeCard(document.getElementById("freezeBanner"), data.freeze, {
+      preview: false
+    });
     render();
     if (showToast) toast(`Market refreshed: ${offers.length} open offer${offers.length === 1 ? "" : "s"}.`);
   } catch (error) {

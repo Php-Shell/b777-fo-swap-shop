@@ -58,6 +58,7 @@ import {
   serializeWatch
 } from "./watchlist.js";
 import { notifyNewMatches } from "./matchAlerts.js";
+import { detectFreezePublication } from "./freeze.js";
 import {
   addDaysToDateKey,
   dubaiDateKey,
@@ -300,6 +301,7 @@ app.get("/api/market", requireAuth, (req, res) => {
   res.json({
     offers,
     total: offers.length,
+    freeze: detectFreezePublication(db, now).status,
     disclaimer:
       "Fits known dates and stated request means only what it says. No legality, rest, qualification, or airline approval is assessed."
   });
@@ -781,7 +783,13 @@ app.get("/api/admin/review", requireAdmin, (req, res) => {
   const undo = db
     .prepare("SELECT id, action, created_at FROM undo_actions WHERE undone_at IS NULL ORDER BY id DESC LIMIT 1")
     .get();
-  res.json({ offers: items, sources, queue: getQueueStatus(), undo: undo || null });
+  res.json({
+    offers: items,
+    sources,
+    queue: getQueueStatus(),
+    undo: undo || null,
+    freeze: detectFreezePublication(db).status
+  });
 });
 
 function reviewOffer(db, offer) {

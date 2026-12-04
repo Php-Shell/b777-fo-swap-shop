@@ -26,7 +26,7 @@ import { initReferral, setReferralAccount } from "./referral.js";
 import { initInfoBubbles } from "./info.js";
 import { initDatePickers } from "./datepicker.js";
 import { initTheme } from "./theme.js";
-import { animateNavEnter, animateNavExit, animateView, initMotion } from "./motion.js";
+import { animateNavIn, animateNavOut, animateView, initMotion } from "./motion.js";
 
 let currentUser = null;
 let staffGateBound = false;
@@ -102,28 +102,26 @@ function initFloatingNav() {
     }
     animating = true;
     if (targetBottom) {
-      document.body.classList.add("nav-bottom");
-      animateNavEnter(tabs, () => {
-        animating = false;
-        run();
-      });
-    } else {
-      animateNavExit(tabs, () => {
-        if (targetBottom) {
-          animateNavEnter(tabs, () => {
+      animateNavOut(tabs, () => {
+        document.body.classList.add("nav-bottom");
+        animateNavIn(tabs, {
+          centered: true,
+          onComplete: () => {
             animating = false;
             run();
-          });
-          return;
-        }
+          }
+        });
+      });
+    } else {
+      animateNavOut(tabs, () => {
         document.body.classList.remove("nav-bottom");
-        if (window.gsap) window.gsap.set(tabs, { clearProps: "transform,opacity" });
-        else {
-          tabs.style.transform = "";
-          tabs.style.opacity = "";
-        }
-        animating = false;
-        run();
+        animateNavIn(tabs, {
+          centered: false,
+          onComplete: () => {
+            animating = false;
+            run();
+          }
+        });
       });
     }
   };

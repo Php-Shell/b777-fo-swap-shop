@@ -45,7 +45,29 @@ export function animateCards(cards) {
   );
 }
 
-export function animateNavEnter(nav, onComplete) {
+export function animateNavOut(nav, onComplete) {
+  const g = gsapLib();
+  if (!g || !nav) {
+    onComplete?.();
+    return;
+  }
+  g.killTweensOf(nav);
+  if (prefersReducedMotion()) {
+    onComplete?.();
+    return;
+  }
+  const centered = document.body.classList.contains("nav-bottom");
+  g.set(nav, { xPercent: centered ? -50 : 0, x: 0, opacity: 1 });
+  g.to(nav, {
+    x: window.innerWidth,
+    opacity: 0,
+    duration: 0.26,
+    ease: "power2.in",
+    onComplete: () => onComplete?.()
+  });
+}
+
+export function animateNavIn(nav, { centered = false, onComplete } = {}) {
   const g = gsapLib();
   if (!g || !nav) {
     onComplete?.();
@@ -57,44 +79,17 @@ export function animateNavEnter(nav, onComplete) {
     onComplete?.();
     return;
   }
-  g.set(nav, { transformOrigin: "50% 100%", xPercent: -50 });
-  g.fromTo(
-    nav,
-    { y: -window.innerHeight, opacity: 0, scaleX: 0.9, scaleY: 1.08, xPercent: -50 },
-    {
-      y: 0,
-      opacity: 1,
-      scaleX: 1,
-      scaleY: 1,
-      xPercent: -50,
-      duration: 0.62,
-      ease: "power4.out",
-      clearProps: "transform,opacity",
-      onComplete: () => onComplete?.()
-    }
-  );
-}
-
-export function animateNavExit(nav, onComplete) {
-  const g = gsapLib();
-  if (!g || !nav) {
-    onComplete?.();
-    return;
-  }
-  g.killTweensOf(nav);
-  if (prefersReducedMotion()) {
-    onComplete?.();
-    return;
-  }
-  g.set(nav, { transformOrigin: "50% 100%", xPercent: -50 });
+  g.set(nav, {
+    xPercent: centered ? -50 : 0,
+    x: -window.innerWidth,
+    opacity: 0
+  });
   g.to(nav, {
-    y: -window.innerHeight,
-    opacity: 0,
-    scaleX: 0.92,
-    scaleY: 1.06,
-    xPercent: -50,
+    x: 0,
+    opacity: 1,
     duration: 0.42,
-    ease: "power3.in",
+    ease: "power3.out",
+    clearProps: "transform,opacity",
     onComplete: () => onComplete?.()
   });
 }
