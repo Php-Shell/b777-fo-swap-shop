@@ -93,7 +93,7 @@ export function initAdminNotifications() {
     }
     localStorage.setItem(STORAGE_KEY, "1");
     await ensureServiceWorker();
-    setStatus("On for this device. Keep the app running to receive review alerts.");
+    setStatus("Local alerts are on. The app must be running for local alerts; server emails work when it is closed.");
   });
 }
 
@@ -117,7 +117,7 @@ export function syncAdminNotificationSettings(user) {
   const on = enabled();
   toggle.checked = on;
   if (on) {
-    setStatus("On for this device. Keep the app running to receive review alerts.");
+    setStatus("Local alerts are on. The app must be running for local alerts; server emails work when it is closed.");
   } else if (Notification.permission === "denied") {
     setStatus("Notifications are blocked for this site.");
   } else {

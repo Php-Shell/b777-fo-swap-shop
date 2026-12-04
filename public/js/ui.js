@@ -138,6 +138,11 @@ export function errorText(error) {
 
 export function setFormError(node, error) {
   if (!node) return;
+  if (error?.code === "duplicate_account_detected") {
+    node.innerHTML =
+      'An account already exists for this device or network. <a href="mailto:pilotswapmarket@gmail.com?subject=B777%20FO%20Swap%20Market%20account%20help">Contact an admin</a> if this is a mistake.';
+    return;
+  }
   node.textContent = error ? errorText(error) : "";
 }
 

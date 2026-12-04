@@ -91,3 +91,39 @@ export async function sendInvitationEmail({ to, code, referralId, inviterName, s
     return { sent: false, reason: error.code || "send_failed" };
   }
 }
+
+export function buildReviewAlertEmailText({ sourceId, reason, caption }) {
+  const lines = [
+    "A new duty was picked up but could not be published automatically and needs manual review.",
+    "",
+    `Source: #${sourceId}`
+  ];
+  if (reason) lines.push(`Reason: ${reason}`);
+  if (caption) lines.push("", `Message: ${String(caption).slice(0, 1200)}`);
+  lines.push(
+    "",
+    "Open Review & connection:",
+    `${config.appPublicUrl}/#review`,
+    "",
+    "This alert was sent by the server worker, so it does not depend on the app being open."
+  );
+  return lines.join("\n");
+}
+
+export async function sendReviewAlertEmail({ sourceId, reason, caption }) {
+  if (!isMailConfigured() || !config.alertEmail) {
+    return { sent: false, reason: "not_configured" };
+  }
+  const text = buildReviewAlertEmailText({ sourceId, reason, caption });
+  try {
+    await getTransporter().sendMail({
+      from: config.mailFrom,
+      to: config.alertEmail,
+      subject: "Duty needs review",
+      text
+    });
+    return { sent: true };
+  } catch (error) {
+    return { sent: false, reason: error.code || "send_failed" };
+  }
+}

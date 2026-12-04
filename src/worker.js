@@ -13,9 +13,46 @@ import { publishEvent } from "./sse.js";
 import { startWhatsAppIfEnabled } from "./adapters/whatsapp/connector.js";
 import { applySettingsFromDb } from "./settings.js";
 import { minimumVisibleDutyDate } from "./marketTime.js";
+import { sendReviewAlertEmail } from "./mailer.js";
 
 let stopping = false;
 const active = new Set();
+const reviewAlertsSent = new Map();
+
+function notifyReviewNeeded(db, sourceId, result) {
+  if (!result?.needsReview) return;
+  const source = db
+    .prepare("SELECT source_kind, caption FROM sources WHERE id = ?")
+    .get(sourceId);
+  if (source?.source_kind !== "market") return;
+  const sentAt = reviewAlertsSent.get(sourceId);
+  if (sentAt && Date.now() - sentAt < 24 * 60 * 60 * 1000) return;
+  reviewAlertsSent.set(sourceId, Date.now());
+  if (reviewAlertsSent.size > 500) {
+    const cutoff = Date.now() - 48 * 60 * 60 * 1000;
+    for (const [id, timestamp] of reviewAlertsSent) {
+      if (timestamp < cutoff) reviewAlertsSent.delete(id);
+    }
+  }
+  const reason =
+    result.reviewReason ||
+    (result.offersCreatedForReview ? "offer_needs_manual_review" : "duty_needs_review");
+  sendReviewAlertEmail({
+    sourceId,
+    reason,
+    caption: source?.caption || ""
+  })
+    .then((outcome) => {
+      log.info("review_alert_email", {
+        sourceId,
+        sent: outcome.sent,
+        reason: outcome.reason || null
+      });
+    })
+    .catch((error) => {
+      log.warn("review_alert_email_failed", { sourceId, code: error.code || error.name });
+    });
+}
 
 async function runWorker(slot) {
   while (!stopping) {
@@ -29,6 +66,7 @@ async function runWorker(slot) {
       applySettingsFromDb();
       const result = await processSource(job.source_id);
       completeJob(job.id);
+      notifyReviewNeeded(getDb(), job.source_id, result);
       publishEvent("source_processed", "source", job.source_id, {
         layout: result.layout,
         duties: result.duties,
