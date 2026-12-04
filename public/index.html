@@ -196,7 +196,7 @@
               <li><strong>Freshness:</strong> when the offer was last updated. Staff IDs are masked unless your account is referral-verified.</li>
               <li><strong>Open offers:</strong> all active approved offers. <strong>Updated in 24h</strong> is a freshness filter, not another offer status.</li>
               <li><strong>Compensation offered:</strong> found from money emojis or the words compensate/compensation. Treat it as a signal, not an agreement.</li>
-              <li><strong>Expires soon:</strong> the duty starts within 48 hours. Offers leave the Market 24 hours before the duty starts, using Dubai time.</li>
+              <li><strong>Expires in:</strong> the countdown shows when the offer leaves the Market — 24 hours before the duty starts, using Dubai time. Offers within 72 hours show a countdown.</li>
               <li><strong>Dates:</strong> typed as DD/MM/YYYY. Start date alone shows duties starting that day; end date alone shows duties finishing that day; both show duties that start and finish inside the window.</li>
               <li><strong>Continent:</strong> derived from the first non-base airport in the route. Use it to narrow the Market by region.</li>
               <li><strong>Sort:</strong> newest first, nearest duty first, or furthest duty first.</li>
@@ -261,6 +261,35 @@
             </label>
             <button class="text-button filter-reset" id="resetMarketFilters" type="button">Reset filters</button>
           </div>
+          <details class="watchlist-panel" id="watchlistPanel">
+            <summary class="watchlist-summary">
+              <span class="watchlist-summary-title">Watchlist <span class="count-chip" id="watchCount">0</span></span>
+              <span class="fine-print">Get alerts for a route or date range</span>
+            </summary>
+            <div class="watchlist-body">
+              <form id="watchlistForm" class="watchlist-form">
+                <label>
+                  <span>Route</span>
+                  <input id="watchRoute" type="text" maxlength="16" placeholder="e.g. FRA" autocomplete="off" />
+                </label>
+                <label>
+                  <span>From</span>
+                  <input id="watchFrom" type="text" inputmode="numeric" maxlength="10" placeholder="DD/MM/YYYY" autocomplete="off" />
+                </label>
+                <label>
+                  <span>To</span>
+                  <input id="watchTo" type="text" inputmode="numeric" maxlength="10" placeholder="DD/MM/YYYY" autocomplete="off" />
+                </label>
+                <button class="button primary small" type="submit">Add watch</button>
+                <p class="form-error" id="watchError" role="alert"></p>
+              </form>
+              <p class="fine-print watchlist-help">
+                Alerts go to your linked Telegram chat and follow your digest and quiet-hour settings.
+                <a href="#settings">Open Settings</a> to connect Telegram.
+              </p>
+              <div class="watchlist-items" id="watchlistItems"></div>
+            </div>
+          </details>
           <div class="market-summary" id="marketSummary" aria-live="polite"></div>
           <div class="card-grid" id="marketList"></div>
         </section>
@@ -796,6 +825,19 @@
             <button class="button danger" id="dutyEditDelete" type="button">Delete trip</button>
           </div>
         </form>
+      </section>
+    </div>
+
+    <div class="modal-backdrop" id="offerDetailModal" hidden>
+      <section class="modal-card modal-wide" role="dialog" aria-modal="true" aria-labelledby="offerDetailTitle">
+        <div class="section-heading compact">
+          <div>
+            <p class="eyebrow">Market offer</p>
+            <h2 id="offerDetailTitle">Offer details</h2>
+          </div>
+          <button class="button ghost small" id="closeOfferDetail" type="button">Close</button>
+        </div>
+        <div class="offer-detail" id="offerDetailBody"></div>
       </section>
     </div>
 

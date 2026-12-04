@@ -29,11 +29,11 @@ analytics, local OCR, reversible actions, no confirmation dialogs.
 
 ## Market UX
 
-- Deadline countdown + “expires in Xh” on cards (S)
-- Offer detail page with duty, wanted, compensation, conditions (S)
-- **Privacy-safe share card** (masked text/image) for sharing outside the app (M)
+- Deadline countdown + “expires in Xh” on cards (S) — Done
+- Offer detail page with duty, wanted, compensation, conditions (S) — Done
+- **Privacy-safe share card** (masked text/image) for sharing outside the app (M) — Done
 - Watchlist for routes/dates, with alerts routed into the existing
-  Telegram/digest system (M)
+  Telegram/digest system (M) — Done
 
 ## PWA / platform
 
@@ -61,4 +61,4 @@ analytics, local OCR, reversible actions, no confirmation dialogs.
 ## Notes
 
 - Effort: S = small, M = medium, L = large.
-- Start with the Market UX batch after the UI/UX polish pass.
+- Market UX batch complete: countdown, detail modal, share card, watchlist alerts.

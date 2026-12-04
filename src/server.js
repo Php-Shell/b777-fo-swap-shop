@@ -51,11 +51,20 @@ import {
   unlinkTelegram
 } from "./telegramLinks.js";
 import {
+  addWatch,
+  listWatches,
+  notifyWatchMatches,
+  removeWatch,
+  serializeWatch
+} from "./watchlist.js";
+import { notifyNewMatches } from "./matchAlerts.js";
+import {
   addDaysToDateKey,
   dubaiDateKey,
   isDutyExpiringSoon,
   isDutyVisible,
-  minimumVisibleDutyDate
+  minimumVisibleDutyDate,
+  startOfDubaiDay
 } from "./marketTime.js";
 import { continentForRoute } from "./continents.js";
 import { getWhatsAppAdminState, runWhatsAppCommand } from "./adapters/whatsapp/connector.js";
@@ -359,6 +368,10 @@ function serializeMarketOffer(db, row, userId, { verified = false, now = new Dat
     posterNote: (verified ? String(row.source_caption || "") : redactSixDigit(row.source_caption || "")).slice(0, 400),
     compensation: Boolean(row.compensation_flag),
     expiresSoon: isDutyExpiringSoon(row.start_date, now),
+    expiresAt:
+      row.start_date && /^\d{4}-\d{2}-\d{2}$/.test(row.start_date)
+        ? new Date(startOfDubaiDay(row.start_date).getTime() - 86_400_000).toISOString()
+        : null,
     staffIdMasked: verified && row.staff_number ? row.staff_number : maskStaffId(row.staff_number),
     staffIdVisible: Boolean(verified && row.staff_number),
     attributionStatus: row.attribution_status,
@@ -398,6 +411,38 @@ app.get("/api/offers/:id", requireAuth, (req, res) => {
       now
     })
   });
+});
+
+const WATCH_ERRORS = {
+  watch_route_invalid: "Use a short route code such as FRA.",
+  watch_dates_invalid: "Use DD/MM/YYYY dates.",
+  watch_dates_reversed: "The start date is after the end date.",
+  watch_route_or_dates_required: "Add a route, a date, or both.",
+  watch_limit_reached: "You can keep up to 25 watches. Remove one to add another."
+};
+
+app.get("/api/watchlist", requireAuth, (req, res) => {
+  res.json({ watches: listWatches(req.user.id).map(serializeWatch) });
+});
+
+app.post("/api/watchlist", requireAuth, (req, res, next) => {
+  try {
+    const result = addWatch(req.user.id, {
+      route: req.body?.route,
+      startDate: req.body?.startDate,
+      endDate: req.body?.endDate
+    });
+    res.status(result.existing ? 200 : 201).json({ watch: serializeWatch(result.watch) });
+  } catch (error) {
+    if (WATCH_ERRORS[error.code]) return res.status(400).json({ error: error.code });
+    next(error);
+  }
+});
+
+app.delete("/api/watchlist/:id", requireAuth, (req, res) => {
+  const removed = removeWatch(req.user.id, req.params.id);
+  if (!removed) return res.status(404).json({ error: "watch_not_found" });
+  res.json({ ok: true });
 });
 
 app.post("/api/referrals/invite", requireAuth, async (req, res, next) => {
@@ -1139,6 +1184,12 @@ app.post("/api/admin/offers/:id/approve", requireAdmin, (req, res) => {
     refreshSourceReviewStatus(db, offer.source_id);
   })();
   publishEvent("offer_approved", "offer", offer.id, {});
+  void notifyNewMatches(db, offer.source_id).catch((error) => {
+    log.warn("match_alerts_failed", { sourceId: offer.source_id, code: error.code || error.name });
+  });
+  void notifyWatchMatches(db, offer.source_id).catch((error) => {
+    log.warn("watch_alerts_failed", { sourceId: offer.source_id, code: error.code || error.name });
+  });
   res.json({ ok: true, status: "active" });
 });
 

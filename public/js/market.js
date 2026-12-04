@@ -5,6 +5,7 @@ import {
   el,
   errorText,
   formatDateRange,
+  formatDateTime,
   formatWantedDates,
   matchBadge,
   relativeTime,
@@ -12,8 +13,15 @@ import {
   setFormError,
   toast
 } from "./ui.js";
+import {
+  buildOfferSharePreview,
+  copyOfferText,
+  downloadOfferImage,
+  shareOfferImage
+} from "./share.js";
 
 let offers = [];
+let watches = [];
 let initialized = false;
 let editingOfferId = null;
 
@@ -38,7 +46,31 @@ export function initMarket() {
     document.getElementById(id).addEventListener("change", render);
   }
   document.getElementById("resetMarketFilters").addEventListener("click", resetMarketFilters);
+  document.getElementById("watchlistForm").addEventListener("submit", addWatchFromForm);
+  document.getElementById("watchlistForm").addEventListener("input", () => {
+    setFormError(document.getElementById("watchError"), null);
+  });
+  document.getElementById("closeOfferDetail").addEventListener("click", closeOfferDetail);
+  document.getElementById("offerDetailModal").addEventListener("click", (event) => {
+    if (event.target.id === "offerDetailModal") closeOfferDetail();
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !document.getElementById("offerDetailModal").hidden) {
+      closeOfferDetail();
+    }
+  });
+  loadWatchlist();
   refreshMarket();
+}
+
+async function loadWatchlist() {
+  try {
+    const data = await api.get("/api/watchlist");
+    watches = data.watches || [];
+  } catch {
+    watches = [];
+  }
+  renderWatchlist();
 }
 
 export async function refreshMarket(showToast = false) {
@@ -154,6 +186,7 @@ function render() {
   const list = document.getElementById("marketList");
   const summary = document.getElementById("marketSummary");
   const dateError = document.getElementById("marketDateError");
+  renderWatchlist();
   clear(list);
   const range = dateRangeValues();
   dateError.textContent = range.error || "";
@@ -201,6 +234,28 @@ function render() {
   for (const offer of sortVisible(visible)) list.appendChild(offerCard(offer));
 }
 
+function expiryCountdown(expiresAt) {
+  if (!expiresAt) return null;
+  const ms = new Date(expiresAt).getTime() - Date.now();
+  if (!Number.isFinite(ms)) return null;
+  if (ms <= 0) return "Expires now";
+  const hours = Math.ceil(ms / 3_600_000);
+  if (hours < 1) return "Expires in <1h";
+  if (hours < 72) return `Expires in ${hours}h`;
+  const days = Math.ceil(hours / 24);
+  return `Expires in ${days}d`;
+}
+
+function expiryPill(offer) {
+  const text = expiryCountdown(offer.expiresAt);
+  if (!text) return null;
+  const ms = new Date(offer.expiresAt).getTime() - Date.now();
+  if (!Number.isFinite(ms) || ms > 72 * 3_600_000) return null;
+  const pill = badge(text, "expiring");
+  pill.title = `This offer leaves the Market at ${formatDateTime(offer.expiresAt)} (24 hours before the duty, Dubai time).`;
+  return pill;
+}
+
 function offerCard(offer) {
   const card = el("article", {
     class: "offer-card",
@@ -239,13 +294,7 @@ function offerCard(offer) {
       el(
         "div",
         { class: "action-row" },
-        offer.expiresSoon
-          ? (() => {
-              const pill = badge("Expires soon", "expiring");
-              pill.title = "This duty starts within 48 hours. The offer is removed 24 hours before the duty, using Dubai time.";
-              return pill;
-            })()
-          : null,
+        expiryPill(offer),
         matchBadge(offer.match?.verdict)
       )
     )
@@ -288,7 +337,7 @@ function offerCard(offer) {
         ? null
         : el("span", {
             class: "fine-print",
-            text: "  Masked. Referral verification required."
+            text: " · Masked. Referral verification required."
           })
     )
   );
@@ -323,8 +372,20 @@ function offerCard(offer) {
       ? el("span", { class: "warning-line", text: "Staff ID not yet verified" })
       : null
   );
+  const footerActions = el("div", { class: "action-row" });
+  footerActions.appendChild(
+    el(
+      "button",
+      {
+        class: "button ghost small",
+        type: "button",
+        onclick: () => openOfferDetail(offer.offerId)
+      },
+      "Details"
+    )
+  );
   if (window.__swapUser?.role === "admin") {
-    footer.appendChild(
+    footerActions.appendChild(
       el(
         "button",
         {
@@ -336,6 +397,7 @@ function offerCard(offer) {
       )
     );
   }
+  footer.appendChild(footerActions);
   card.appendChild(footer);
   return card;
 }
@@ -346,6 +408,308 @@ function fitChip(label, fit, status) {
   return label === "Date fit"
     ? badge("Date fit: check roster", "possible")
     : badge("Requested duty: check details", "possible");
+}
+
+function watchDateText(watch) {
+  if (watch.startDate && watch.endDate) return formatDateRange(watch.startDate, watch.endDate);
+  if (watch.startDate) return `from ${formatDateRange(watch.startDate, watch.startDate)}`;
+  if (watch.endDate) return `until ${formatDateRange(watch.endDate, watch.endDate)}`;
+  return "";
+}
+
+function watchLabel(watch) {
+  const bits = [];
+  if (watch.route) bits.push(String(watch.route).toUpperCase());
+  const dates = watchDateText(watch);
+  if (dates) bits.push(dates);
+  return bits.join(" · ") || "Watch";
+}
+
+function watchMatchesOffer(offer, watch) {
+  if (watch.route) {
+    const route = String(watch.route).toUpperCase();
+    const inCodes = (offer.routeCodes || []).some((code) => String(code).toUpperCase() === route);
+    const inRoute = String(offer.route || "").toUpperCase().includes(route);
+    if (!inCodes && !inRoute) return false;
+  }
+  const start = watch.startDate || watch.endDate;
+  const end = watch.endDate || watch.startDate;
+  if (start || end) {
+    if (!offer.startDate || !offer.endDate) return false;
+    if (offer.startDate > end || offer.endDate < start) return false;
+  }
+  return Boolean(watch.route || watch.startDate || watch.endDate);
+}
+
+function renderWatchlist() {
+  const countNode = document.getElementById("watchCount");
+  if (countNode) countNode.textContent = String(watches.length);
+  const container = document.getElementById("watchlistItems");
+  if (!container) return;
+  clear(container);
+  if (!watches.length) {
+    container.appendChild(
+      el("p", {
+        class: "fine-print",
+        text: "No watches yet. Add a route or date range to get alerts when a matching offer appears."
+      })
+    );
+    return;
+  }
+  for (const watch of watches) {
+    const matches = offers.filter((offer) => watchMatchesOffer(offer, watch)).length;
+    container.appendChild(
+      el(
+        "div",
+        { class: "watch-item" },
+        el(
+          "div",
+          { class: "watch-copy" },
+          el("strong", { text: watchLabel(watch) }),
+          el("span", {
+            class: "fine-print",
+            text: matches
+              ? `${matches} open offer${matches === 1 ? "" : "s"} match now`
+              : "No open matches right now"
+          })
+        ),
+        el(
+          "button",
+          {
+            class: "button ghost small",
+            type: "button",
+            onclick: () => removeWatch(watch.id)
+          },
+          "Remove"
+        )
+      )
+    );
+  }
+}
+
+async function addWatchFromForm(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const errorNode = document.getElementById("watchError");
+  const route = document.getElementById("watchRoute").value.trim();
+  const from = parseMarketDate(document.getElementById("watchFrom").value);
+  const to = parseMarketDate(document.getElementById("watchTo").value);
+  if (from.error || to.error) {
+    errorNode.textContent = from.error || to.error;
+    return;
+  }
+  if (!route && !from.iso && !to.iso) {
+    errorNode.textContent = "Add a route, a date, or both.";
+    return;
+  }
+  errorNode.textContent = "";
+  const button = form.querySelector("button[type='submit']");
+  button.disabled = true;
+  try {
+    const data = await api.post("/api/watchlist", {
+      route: route || null,
+      startDate: from.iso,
+      endDate: to.iso
+    });
+    watches = [data.watch, ...watches.filter((watch) => watch.id !== data.watch.id)];
+    document.getElementById("watchRoute").value = "";
+    document.getElementById("watchFrom").value = "";
+    document.getElementById("watchTo").value = "";
+    renderWatchlist();
+    toast("Watch added. Alerts follow your Telegram settings.");
+  } catch (error) {
+    errorNode.textContent = errorText(error);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function removeWatch(id) {
+  try {
+    await api.del(`/api/watchlist/${id}`);
+    watches = watches.filter((watch) => watch.id !== id);
+    renderWatchlist();
+    toast("Watch removed.");
+  } catch (error) {
+    toast(errorText(error), "error");
+  }
+}
+
+async function openOfferDetail(offerId) {
+  const modal = document.getElementById("offerDetailModal");
+  const body = document.getElementById("offerDetailBody");
+  clear(body);
+  body.appendChild(el("p", { class: "fine-print", text: "Loading offer…" }));
+  modal.hidden = false;
+  try {
+    const data = await api.get(`/api/offers/${offerId}`);
+    renderOfferDetail(data.offer);
+  } catch (error) {
+    clear(body);
+    body.appendChild(el("div", { class: "empty-state", text: errorText(error) }));
+  }
+}
+
+function closeOfferDetail() {
+  document.getElementById("offerDetailModal").hidden = true;
+}
+
+function detailMatchBox(offer) {
+  const match = offer.match || {};
+  return el(
+    "div",
+    { class: "match-box" },
+    el(
+      "div",
+      { class: "action-row" },
+      fitChip("Date fit", match.dateFit, match.dateFitStatus),
+      fitChip("Requested duty", match.reciprocalFit, match.reciprocalFitStatus)
+    ),
+    el("div", { class: "reason", text: match.reason || "No explanation." }),
+    el("div", {
+      class: "fine-print",
+      text:
+        "Date fit uses your known roster after removing your selected outgoing duty. Requested duty checks the poster's stated dates and route. Unknown days are not treated as free."
+    }),
+    el("div", { class: "fine-print", text: offer.matchDisclaimer })
+  );
+}
+
+function renderOfferDetail(offer) {
+  const body = document.getElementById("offerDetailBody");
+  clear(body);
+  const wantBits = [];
+  if (offer.wantedText) wantBits.push(offer.wantedText);
+  const wantedDates = formatWantedDates(offer.wantedDates);
+  if (wantedDates) wantBits.push(wantedDates);
+  if (offer.wantedRoutes?.length) wantBits.push(offer.wantedRoutes.join(" or "));
+  const wantedText = wantBits.filter(Boolean).join(" · ") || "Not stated";
+  const times = Array.isArray(offer.times) ? offer.times.filter(Boolean).join(", ") : "";
+  const expiryText = `${expiryCountdown(offer.expiresAt) || "—"} · ${formatDateTime(offer.expiresAt)}`;
+
+  const head = el(
+    "div",
+    { class: "offer-detail-head" },
+    el(
+      "div",
+      {},
+      el(
+        "div",
+        { class: "offer-detail-title" },
+        el("span", {
+          class: offer.dutyCode ? "duty-code" : "route",
+          text: offer.dutyCode || offer.route || "Duty"
+        }),
+        offer.route && offer.dutyCode ? el("span", { class: "route", text: offer.route }) : null,
+        offer.continent ? el("span", { class: "continent-chip", text: offer.continent }) : null
+      ),
+      el("div", {
+        class: "offer-detail-dates",
+        text: formatDateRange(offer.startDate, offer.endDate)
+      })
+    ),
+    el("div", { class: "action-row" }, expiryPill(offer), matchBadge(offer.match?.verdict))
+  );
+  body.appendChild(head);
+
+  const grid = el("div", { class: "offer-detail-grid" });
+  const field = (label, value, wide = false) =>
+    el(
+      "div",
+      { class: wide ? "offer-detail-field wide" : "offer-detail-field" },
+      el("h5", { text: label }),
+      el("p", { text: value })
+    );
+  grid.append(
+    field("Wanted", wantedText, true),
+    field("Times", times || "Not stated"),
+    field("Compensation", offer.compensation ? "Offered" : "Not stated"),
+    field("Staff ID", offer.staffIdMasked || "Not shown"),
+    field("Expires", expiryText),
+    field("Conditions", offer.conditionsText || "None stated", true)
+  );
+  body.appendChild(grid);
+
+  if (offer.posterNote) {
+    body.appendChild(
+      el(
+        "div",
+        { class: "offer-detail-note" },
+        el("h5", { text: "Poster note" }),
+        el("p", { text: offer.posterNote })
+      )
+    );
+  }
+
+  body.appendChild(detailMatchBox(offer));
+
+  const preview = el(
+    "div",
+    { class: "share-preview" },
+    el("span", { class: "fine-print", text: "Preparing share card…" })
+  );
+  const shareSection = el(
+    "div",
+    { class: "share-section" },
+    el("h5", { text: "Share card" }),
+    el("p", {
+      class: "fine-print",
+      text: "Staff IDs, names, and poster notes are removed. Only the route, dates, wanted summary, times, and compensation flag are included."
+    }),
+    preview
+  );
+  const shareButtons = el("div", { class: "button-row" });
+  const shareButton = el("button", { class: "button primary small", type: "button" }, "Share image");
+  shareButton.addEventListener("click", async () => {
+    shareButton.disabled = true;
+    try {
+      const result = await shareOfferImage(offer);
+      if (result.action === "shared") toast("Share card shared.");
+      else if (result.action === "downloaded") toast("Share card downloaded.");
+      else if (result.action === "failed") toast("Could not create the share card.", "error");
+    } catch {
+      toast("Could not create the share card.", "error");
+    } finally {
+      shareButton.disabled = false;
+    }
+  });
+  const downloadButton = el("button", { class: "button ghost small", type: "button" }, "Download PNG");
+  downloadButton.addEventListener("click", async () => {
+    downloadButton.disabled = true;
+    try {
+      await downloadOfferImage(offer);
+      toast("Share card downloaded.");
+    } catch {
+      toast("Could not create the share card.", "error");
+    } finally {
+      downloadButton.disabled = false;
+    }
+  });
+  const copyButton = el("button", { class: "button ghost small", type: "button" }, "Copy text");
+  copyButton.addEventListener("click", async () => {
+    const copied = await copyOfferText(offer);
+    toast(copied ? "Share text copied." : "Could not copy the text.", copied ? undefined : "error");
+  });
+  shareButtons.append(shareButton, downloadButton, copyButton);
+  shareSection.appendChild(shareButtons);
+  body.appendChild(shareSection);
+
+  buildOfferSharePreview(offer)
+    .then((url) => {
+      clear(preview);
+      preview.appendChild(
+        el("img", { src: url, alt: `Share card preview for offer ${offer.offerId}` })
+      );
+    })
+    .catch(() => {
+      clear(preview);
+      preview.appendChild(
+        el("span", {
+          class: "fine-print",
+          text: "Preview unavailable here. Copy text or download still works."
+        })
+      );
+    });
 }
 
 async function openOfferEditor(card, offer) {

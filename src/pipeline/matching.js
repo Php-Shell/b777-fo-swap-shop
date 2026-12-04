@@ -229,6 +229,12 @@ function evaluateReciprocal({ offer, outgoing }) {
   };
 }
 
+function sentence(text) {
+  const value = String(text || "").trim();
+  if (!value) return "";
+  return /[.!?]$/.test(value) ? value : `${value}.`;
+}
+
 export function evaluateOfferForUser(db, offerId, userId) {
   const offer = db
     .prepare(
@@ -320,7 +326,7 @@ export function evaluateOfferForUser(db, offerId, userId) {
           : verdict === "conflict"
             ? "Conflict"
             : "Possible — missing information",
-      reason: reasons.join(" "),
+      reason: reasons.filter(Boolean).map(sentence).join(" "),
       reasons
     });
   }

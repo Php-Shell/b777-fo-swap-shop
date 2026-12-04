@@ -16,6 +16,7 @@ import { addDaysToDateKey, dubaiDateKey, minimumVisibleDutyDate } from "./market
 import { sendReviewAlertEmail } from "./mailer.js";
 import { startTelegramBot } from "./telegramBot.js";
 import { notifyExpiringMatches, notifyNewMatches, sendPendingDigests } from "./matchAlerts.js";
+import { notifyWatchMatches } from "./watchlist.js";
 import { telegramChatForUser } from "./telegramLinks.js";
 import {
   buildMarketPostResultTelegramText,
@@ -174,6 +175,9 @@ async function runWorker(slot) {
       notifyTelegramMarketPost(getDb(), job.source_id, result);
       void notifyNewMatches(getDb(), job.source_id).catch((error) => {
         log.warn("match_alerts_failed", { sourceId: job.source_id, code: error.code || error.name });
+      });
+      void notifyWatchMatches(getDb(), job.source_id).catch((error) => {
+        log.warn("watch_alerts_failed", { sourceId: job.source_id, code: error.code || error.name });
       });
       publishEvent("source_processed", "source", job.source_id, {
         layout: result.layout,
