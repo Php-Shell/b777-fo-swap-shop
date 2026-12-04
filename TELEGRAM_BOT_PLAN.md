@@ -3,7 +3,8 @@
 ## Status
 - Phase 1 complete and live: bot foundation, account linking, `/start`, `/stop`, `/help`.
 - Phase 2 complete: personal match alerts and 48-hour expiry alerts for linked users.
-- Phase 3 next: admin commands with `isAdminTelegramChat` guards.
+- Phase 3 complete: admin `/status`, `/review`, `/qr` with `isAdminTelegramChat` guards and tests.
+- Phase 4 next: private roster upload from Telegram.
 
 ## Goal
 Turn the existing Telegram bot from an admin-only outbound alert channel into an optional, linked, role-aware bot for admins and crew, without moving market data out of the app or weakening the privacy rules.
