@@ -1,3 +1,5 @@
+import { prefersReducedMotion } from "./motion.js";
+
 export function el(tag, props = {}, ...children) {
   const node = document.createElement(tag);
   for (const [key, value] of Object.entries(props || {})) {
@@ -41,7 +43,26 @@ export function toast(message, type = "info", timeout = 4200) {
   if (!stack) return;
   const node = el("div", { class: `toast ${type === "error" ? "error" : ""}`, text: message });
   stack.appendChild(node);
-  setTimeout(() => node.remove(), timeout);
+  if (window.gsap && !prefersReducedMotion()) {
+    window.gsap.fromTo(
+      node,
+      { opacity: 0, y: 10, scale: 0.98 },
+      { opacity: 1, y: 0, scale: 1, duration: 0.3, ease: "power2.out" }
+    );
+  }
+  setTimeout(() => {
+    if (window.gsap && !prefersReducedMotion()) {
+      window.gsap.to(node, {
+        opacity: 0,
+        y: 8,
+        duration: 0.2,
+        ease: "power2.in",
+        onComplete: () => node.remove()
+      });
+    } else {
+      node.remove();
+    }
+  }, timeout);
 }
 
 const ERROR_MESSAGES = {

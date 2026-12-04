@@ -14,6 +14,7 @@ import {
   toast
 } from "./ui.js";
 import { enhanceDatePicker } from "./datepicker.js";
+import { animateCards } from "./motion.js";
 import { createTimeRangeField } from "./timeRange.js";
 import {
   buildOfferSharePreview,
@@ -24,6 +25,7 @@ import {
 
 let offers = [];
 let watches = [];
+const seenOfferIds = new Set();
 let initialized = false;
 let editingOfferId = null;
 
@@ -237,7 +239,16 @@ function render() {
     list.appendChild(empty);
     return;
   }
-  for (const offer of sortVisible(visible)) list.appendChild(offerCard(offer));
+  const renderedCards = [];
+  for (const offer of sortVisible(visible)) {
+    const card = offerCard(offer);
+    renderedCards.push(card);
+    list.appendChild(card);
+  }
+  const marketVisible = !document.getElementById("view-market")?.hidden;
+  const newCards = renderedCards.filter((card) => !seenOfferIds.has(card.dataset.offerId));
+  for (const card of renderedCards) seenOfferIds.add(card.dataset.offerId);
+  if (marketVisible && newCards.length) animateCards(newCards);
 }
 
 function expiryCountdown(expiresAt) {
@@ -746,12 +757,12 @@ async function openOfferEditor(card, offer) {
     const start = el("input", {
       type: "text",
       value: formatDateField(detail.startDate),
-      attrs: { "aria-label": "Start date", "data-date-picker": "" }
+      attrs: { "aria-label": "Start date", "data-date-picker": "", "data-date-range": "offer-edit", "data-date-role": "from" }
     });
     const end = el("input", {
       type: "text",
       value: formatDateField(detail.endDate),
-      attrs: { "aria-label": "End date", "data-date-picker": "" }
+      attrs: { "aria-label": "End date", "data-date-picker": "", "data-date-range": "offer-edit", "data-date-role": "to" }
     });
     const code = el("input", {
       type: "text",

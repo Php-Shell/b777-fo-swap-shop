@@ -1,3 +1,5 @@
+import { pulseElement } from "./motion.js";
+
 const STORAGE_KEY = "swap_theme";
 
 function currentTheme() {
@@ -42,6 +44,7 @@ export function initTheme() {
   for (const button of document.querySelectorAll("[data-theme-toggle]")) {
     button.addEventListener("click", () => {
       applyTheme(currentTheme() === "dark" ? "light" : "dark");
+      pulseElement(button);
     });
   }
   const meta = document.querySelector('meta[name="theme-color"]');

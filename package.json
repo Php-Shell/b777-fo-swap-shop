@@ -27,5 +27,8 @@
   },
   "optionalDependencies": {
     "whatsapp-web.js": "1.34.8"
+  },
+  "devDependencies": {
+    "gsap": "^3.13.0"
   }
 }

@@ -26,6 +26,7 @@ import { initReferral, setReferralAccount } from "./referral.js";
 import { initInfoBubbles } from "./info.js";
 import { initDatePickers } from "./datepicker.js";
 import { initTheme } from "./theme.js";
+import { animateNavEnter, animateNavExit, animateView, initMotion } from "./motion.js";
 
 let currentUser = null;
 let staffGateBound = false;
@@ -77,20 +78,63 @@ function initFloatingNav() {
   if (!tabs || !sentinel) return;
   const measure = () => {
     const wasBottom = document.body.classList.contains("nav-bottom");
+    if (wasBottom) tabs.style.visibility = "hidden";
     if (wasBottom) document.body.classList.remove("nav-bottom");
     const style = getComputedStyle(tabs);
     const flow = tabs.offsetHeight + (parseFloat(style.marginBottom) || 0);
     document.documentElement.style.setProperty("--tabs-flow", `${Math.round(flow)}px`);
-    if (wasBottom) document.body.classList.add("nav-bottom");
+    if (wasBottom) {
+      document.body.classList.add("nav-bottom");
+      tabs.style.visibility = "";
+    }
   };
   window.__measureTabsFlow = measure;
   measure();
   window.addEventListener("resize", measure);
+
+  let targetBottom = document.body.classList.contains("nav-bottom");
+  let animating = false;
+  const run = () => {
+    const isBottom = document.body.classList.contains("nav-bottom");
+    if (targetBottom === isBottom) {
+      animating = false;
+      return;
+    }
+    animating = true;
+    if (targetBottom) {
+      document.body.classList.add("nav-bottom");
+      animateNavEnter(tabs, () => {
+        animating = false;
+        run();
+      });
+    } else {
+      animateNavExit(tabs, () => {
+        if (targetBottom) {
+          animateNavEnter(tabs, () => {
+            animating = false;
+            run();
+          });
+          return;
+        }
+        document.body.classList.remove("nav-bottom");
+        if (window.gsap) window.gsap.set(tabs, { clearProps: "transform,opacity" });
+        else {
+          tabs.style.transform = "";
+          tabs.style.opacity = "";
+        }
+        animating = false;
+        run();
+      });
+    }
+  };
+  const setBottom = (bottom) => {
+    if (bottom === targetBottom) return;
+    targetBottom = bottom;
+    if (!animating) run();
+  };
   if ("IntersectionObserver" in window) {
     const observer = new IntersectionObserver(
-      ([entry]) => {
-        document.body.classList.toggle("nav-bottom", !entry.isIntersecting);
-      },
+      ([entry]) => setBottom(!entry.isIntersecting),
       { rootMargin: "-1px 0px 0px 0px", threshold: 0 }
     );
     observer.observe(sentinel);
@@ -98,6 +142,7 @@ function initFloatingNav() {
 }
 
 async function boot() {
+  initMotion();
   initTheme();
   initDatePickers();
   initFloatingNav();
@@ -299,6 +344,8 @@ function enterApp(session) {
   document.getElementById("appShell").hidden = false;
   document.getElementById("headerActions").hidden = false;
   document.body.classList.remove("nav-bottom");
+  const navBar = document.querySelector(".tabs");
+  if (navBar && window.gsap) window.gsap.set(navBar, { clearProps: "transform,opacity" });
   window.__measureTabsFlow?.();
   setTimeout(() => window.__measureTabsFlow?.(), 250);
   document.getElementById("userChip").textContent = `${session.user.displayName} · ${session.user.role}`;
@@ -445,7 +492,10 @@ function setView(view) {
   currentView = view;
   for (const section of document.querySelectorAll(".view")) section.hidden = true;
   const target = document.getElementById(`view-${view}`);
-  if (target) target.hidden = false;
+  if (target) {
+    target.hidden = false;
+    animateView(target);
+  }
   for (const tab of document.querySelectorAll(".tab")) {
     if (tab.dataset.view === view) tab.setAttribute("aria-current", "page");
     else tab.removeAttribute("aria-current");

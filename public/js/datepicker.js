@@ -157,10 +157,24 @@ export function enhanceDatePicker(input) {
   let viewYear = new Date().getFullYear();
   let viewMonth = new Date().getMonth();
   let selectedIso = parseDisplay(input.value);
+  let rangeAnchor = null;
+  let rangePreview = null;
+
+  function findRangeAnchor() {
+    const group = input.dataset.dateRange;
+    const role = input.dataset.dateRole;
+    if (!group || !role) return null;
+    const otherRole = role === "from" ? "to" : "from";
+    const other = document.querySelector(
+      `input[data-date-range="${group}"][data-date-role="${otherRole}"]`
+    );
+    return other ? parseDisplay(other.value) : null;
+  }
 
   function normalizeView() {
-    if (selectedIso) {
-      const [year, month] = selectedIso.split("-").map(Number);
+    const focusIso = selectedIso || rangeAnchor;
+    if (focusIso) {
+      const [year, month] = focusIso.split("-").map(Number);
       viewYear = year;
       viewMonth = month - 1;
     } else {
@@ -214,13 +228,47 @@ export function enhanceDatePicker(input) {
         button.dataset.selected = "true";
       }
       button.addEventListener("click", () => select(iso));
+      button.addEventListener("mouseenter", () => {
+        rangePreview = iso;
+        paintRange();
+      });
+      button.addEventListener("focus", () => {
+        rangePreview = iso;
+        paintRange();
+      });
       grid.appendChild(button);
+    }
+  }
+
+  function activeRange() {
+    if (!rangeAnchor) return null;
+    const end = rangePreview || selectedIso;
+    if (!end) return { anchor: rangeAnchor, start: rangeAnchor, end: rangeAnchor };
+    return rangeAnchor <= end
+      ? { anchor: rangeAnchor, start: rangeAnchor, end }
+      : { anchor: rangeAnchor, start: end, end: rangeAnchor };
+  }
+
+  function paintRange() {
+    const range = activeRange();
+    const endIso = range ? rangePreview || selectedIso : null;
+    for (const button of grid.querySelectorAll(".date-picker-day")) {
+      const iso = button.dataset.day;
+      const isAnchor = Boolean(range && iso === range.anchor && iso !== selectedIso);
+      const inRange = Boolean(range && iso > range.start && iso < range.end);
+      const isEnd = Boolean(
+        range && endIso && iso === endIso && iso !== range.anchor && iso !== selectedIso
+      );
+      button.classList.toggle("is-range-anchor", isAnchor);
+      button.classList.toggle("is-in-range", inRange);
+      button.classList.toggle("is-range-end", isEnd);
     }
   }
 
   function render() {
     renderSelects();
     renderGrid();
+    paintRange();
   }
 
   function position() {
@@ -243,6 +291,8 @@ export function enhanceDatePicker(input) {
     if (activePicker && activePicker !== controller) activePicker.close();
     activePicker = controller;
     selectedIso = parseDisplay(input.value);
+    rangeAnchor = findRangeAnchor();
+    rangePreview = null;
     normalizeView();
     render();
     if (!popover.isConnected) document.body.appendChild(popover);
@@ -252,9 +302,13 @@ export function enhanceDatePicker(input) {
     const selected = popover.querySelector(".date-picker-day.is-selected");
     const today = popover.querySelector(".date-picker-day.is-today");
     (selected || today || popover.querySelector(".date-picker-day"))?.focus();
+    rangePreview = null;
+    paintRange();
   }
 
   function close() {
+    rangePreview = null;
+    rangeAnchor = null;
     popover.remove();
     trigger.setAttribute("aria-expanded", "false");
     wrapper.classList.remove("is-open");
@@ -307,6 +361,7 @@ export function enhanceDatePicker(input) {
       viewMonth = 11;
       viewYear -= 1;
     }
+    rangePreview = null;
     render();
     position();
   });
@@ -316,6 +371,7 @@ export function enhanceDatePicker(input) {
       viewMonth = 0;
       viewYear += 1;
     }
+    rangePreview = null;
     render();
     position();
   });
@@ -334,6 +390,10 @@ export function enhanceDatePicker(input) {
     render();
   });
   footer.children[1].addEventListener("click", clear);
+  grid.addEventListener("mouseleave", () => {
+    rangePreview = null;
+    paintRange();
+  });
   grid.addEventListener("keydown", (event) => {
     const buttons = Array.from(grid.querySelectorAll(".date-picker-day"));
     const index = buttons.indexOf(document.activeElement);

@@ -227,11 +227,11 @@
             <label class="date-range-label">
               <span>Dates <span class="info-dot" tabindex="0" aria-label="Filter by start or end date." data-tip="Use DD/MM/YYYY. Start date alone shows duties starting that day. End date alone shows duties finishing that day. Both dates show duties that start and finish inside the window.">i</span></span>
               <span class="date-range">
-                <input type="text" id="filterDateFrom" data-date-picker inputmode="numeric" maxlength="10" placeholder="DD/MM/YYYY" aria-label="Start date in DD/MM/YYYY format" />
+                <input type="text" id="filterDateFrom" data-date-range="market" data-date-role="from" data-date-picker inputmode="numeric" maxlength="10" placeholder="DD/MM/YYYY" aria-label="Start date in DD/MM/YYYY format" />
                 <span class="date-range-arrow" aria-hidden="true">
                   <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="currentColor"><path d="M502.6 278.6c12.5-12.5 12.5-32.8 0-45.3l-128-128c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3L402.7 224 32 224c-17.7 0-32 14.3-32 32s14.3 32 32 32l370.7 0-73.4 73.4c-12.5 12.5-12.5 32.8 0 45.3s32.8 12.5 45.3 0l128-128z"/></svg>
                 </span>
-                <input type="text" id="filterDateTo" data-date-picker inputmode="numeric" maxlength="10" placeholder="DD/MM/YYYY" aria-label="End date in DD/MM/YYYY format" />
+                <input type="text" id="filterDateTo" data-date-range="market" data-date-role="to" data-date-picker inputmode="numeric" maxlength="10" placeholder="DD/MM/YYYY" aria-label="End date in DD/MM/YYYY format" />
               </span>
               <span class="form-error" id="marketDateError" role="alert"></span>
             </label>
@@ -257,7 +257,7 @@
             </label>
             <label class="checkline filter-compensation">
               <input type="checkbox" id="filterCompensation" />
-              <span>Compensation offered <span class="info-dot" tabindex="0" aria-label="Show only posts that mention money or compensation." data-tip="Matches captions containing money emojis or the words compensate/compensation.">i</span></span>
+              <span>Compensation offered </span>
             </label>
             <div class="filter-divider" aria-hidden="true"></div>
             <label class="filter-continent">
@@ -295,11 +295,11 @@
                 </label>
                 <label>
                   <span>From</span>
-                  <input id="watchFrom" data-date-picker type="text" inputmode="numeric" maxlength="10" placeholder="DD/MM/YYYY" autocomplete="off" />
+                  <input id="watchFrom" data-date-range="watchlist" data-date-role="from" data-date-picker type="text" inputmode="numeric" maxlength="10" placeholder="DD/MM/YYYY" autocomplete="off" />
                 </label>
                 <label>
                   <span>To</span>
-                  <input id="watchTo" data-date-picker type="text" inputmode="numeric" maxlength="10" placeholder="DD/MM/YYYY" autocomplete="off" />
+                  <input id="watchTo" data-date-range="watchlist" data-date-role="to" data-date-picker type="text" inputmode="numeric" maxlength="10" placeholder="DD/MM/YYYY" autocomplete="off" />
                 </label>
                 <button class="button primary small" type="submit">Add watch</button>
                 <p class="form-error" id="watchError" role="alert"></p>
@@ -820,11 +820,11 @@
           <div class="duty-edit-grid">
             <label>
               Start date
-              <input id="dutyEditStart" data-date-picker type="text" inputmode="numeric" maxlength="10" placeholder="DD/MM/YYYY" />
+              <input id="dutyEditStart" data-date-range="duty-edit" data-date-role="from" data-date-picker type="text" inputmode="numeric" maxlength="10" placeholder="DD/MM/YYYY" />
             </label>
             <label>
               End date
-              <input id="dutyEditEnd" data-date-picker type="text" inputmode="numeric" maxlength="10" placeholder="DD/MM/YYYY" />
+              <input id="dutyEditEnd" data-date-range="duty-edit" data-date-role="to" data-date-picker type="text" inputmode="numeric" maxlength="10" placeholder="DD/MM/YYYY" />
             </label>
             <label>
               Duty code
@@ -890,6 +890,7 @@
         <p class="fine-print">The invitation code is shown once. If email delivery is not configured or fails, copy the code and share it privately.</p>
       </section>
     </div>
+    <script src="/vendor/gsap.min.js" defer></script>
     <script type="module" src="/js/app.js"></script>
   </body>
 </html>
