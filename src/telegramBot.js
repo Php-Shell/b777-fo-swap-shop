@@ -1,7 +1,7 @@
 import { getDb, nowIso } from "./db.js";
 import { log } from "./logger.js";
 import { getTelegramUpdates, sendTelegramMessageTo } from "./telegram.js";
-import { isTelegramConfigured, downloadTelegramFile } from "./telegram.js";
+import { isTelegramConfigured, downloadTelegramFile, answerTelegramCallback } from "./telegram.js";
 import {
   isAdminTelegramChat,
   linkChatToUser,
@@ -13,6 +13,7 @@ import { config } from "./config.js";
 import { minimumVisibleDutyDate } from "./marketTime.js";
 import { validateAndStoreImage } from "./media.js";
 import { createSource, registerPersonalRoster } from "./ingest.js";
+import { postPersonalRosterToMarket } from "./telegramPosts.js";
 
 const OFFSET_KEY = "update_offset";
 const lastCommandAt = new Map();
@@ -200,6 +201,47 @@ async function handleRosterUpload(message, chatId, isPrivate) {
   }
 }
 
+async function handleCallback(query) {
+  const callbackId = query?.id;
+  const message = query?.message;
+  const chatId = String(message?.chat?.id || query?.from?.id || "");
+  const isPrivate = message ? message.chat.type === "private" : true;
+  const [action, rawId] = String(query?.data || "").split(":");
+  if (action !== "post_market") {
+    await answerTelegramCallback(callbackId, "Unknown action.");
+    return;
+  }
+  if (!isPrivate) {
+    await answerTelegramCallback(callbackId, "This action is only available in a private chat.");
+    return;
+  }
+  const user = userForTelegramChat(chatId);
+  if (!user) {
+    await answerTelegramCallback(callbackId, "Connect this chat to your account first.");
+    return;
+  }
+  const result = postPersonalRosterToMarket({ userId: user.id, sourceId: rawId });
+  if (!result.ok) {
+    const messages = {
+      source_not_found: "That roster could not be found.",
+      not_owner: "That roster is not yours to post.",
+      not_personal: "Only a private roster can be posted.",
+      media_unavailable: "That image is no longer available. Send it again.",
+      caption_required: "Add a caption describing the swap before posting.",
+      no_duties: "No duties were found in that roster, so there is nothing to post.",
+      already_posted: "Already posted to Market."
+    };
+    await answerTelegramCallback(callbackId, messages[result.error] || "Could not post that swap.");
+    return;
+  }
+  await answerTelegramCallback(callbackId, "Posted to Market. Checking it now.");
+  await reply(
+    chatId,
+    "Swap post queued. Normal OCR, review, and publish rules apply. I will reply when it is live or needs review."
+  );
+  log.info("telegram_market_post_queued", { userId: user.id, sourceId: result.marketSourceId });
+}
+
 function readOffset() {
   const row = getDb()
     .prepare("SELECT value FROM telegram_bot_state WHERE key = ?")
@@ -217,6 +259,10 @@ function saveOffset(offset) {
 }
 
 async function handleUpdate(update) {
+  if (update?.callback_query) {
+    await handleCallback(update.callback_query);
+    return;
+  }
   const message = update?.message;
   if (!message?.chat) return;
   const chatId = String(message.chat.id);
@@ -337,7 +383,12 @@ export async function startTelegramBot() {
         offset = Math.max(offset, Number(update.update_id) + 1);
         saveOffset(offset);
         const now = Date.now();
-        const chatId = String(update?.message?.chat?.id || "");
+        const chatId = String(
+          update?.message?.chat?.id ||
+            update?.callback_query?.message?.chat?.id ||
+            update?.callback_query?.from?.id ||
+            ""
+        );
         if (chatId) {
           const previous = lastCommandAt.get(chatId) || 0;
           if (now - previous < 500) continue;

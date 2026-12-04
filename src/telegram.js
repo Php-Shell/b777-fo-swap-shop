@@ -21,20 +21,22 @@ export function buildConnectionAlertTelegramText({ status, reason, attempts, dis
   return lines.join("\n");
 }
 
-export async function sendTelegramMessageTo(chatId, text) {
+export async function sendTelegramMessageTo(chatId, text, { replyMarkup } = {}) {
   if (!isTelegramConfigured()) return { sent: false, reason: "not_configured" };
   if (!chatId) return { sent: false, reason: "missing_chat_id" };
   try {
+    const body = {
+      chat_id: chatId,
+      text: String(text || "").slice(0, 4000),
+      disable_web_page_preview: true
+    };
+    if (replyMarkup) body.reply_markup = replyMarkup;
     const response = await fetch(
       `https://api.telegram.org/bot${config.telegramBotToken}/sendMessage`,
       {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          chat_id: chatId,
-          text: String(text || "").slice(0, 4000),
-          disable_web_page_preview: true
-        }),
+        body: JSON.stringify(body),
         signal: AbortSignal.timeout(10_000)
       }
     );
@@ -42,6 +44,28 @@ export async function sendTelegramMessageTo(chatId, text) {
     return { sent: true };
   } catch (error) {
     return { sent: false, reason: error.code || error.name || "telegram_send_failed" };
+  }
+}
+
+export async function answerTelegramCallback(callbackQueryId, text) {
+  if (!isTelegramConfigured()) return { ok: false };
+  if (!callbackQueryId) return { ok: false };
+  try {
+    const response = await fetch(
+      `https://api.telegram.org/bot${config.telegramBotToken}/answerCallbackQuery`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          callback_query_id: String(callbackQueryId),
+          text: String(text || "").slice(0, 200)
+        }),
+        signal: AbortSignal.timeout(10_000)
+      }
+    );
+    return { ok: response.ok };
+  } catch {
+    return { ok: false };
   }
 }
 
@@ -118,12 +142,26 @@ export function buildPersonalRosterCompleteTelegramText({ duties, needsReview })
   return lines.join("\n");
 }
 
+export function buildMarketPostResultTelegramText({ published, activeOffers, sourceId }) {
+  const lines = [];
+  if (published) {
+    lines.push("Your swap post is live in Market.");
+    if (activeOffers) lines.push(`${activeOffers} ${activeOffers === 1 ? "duty is" : "duties are"} visible now.`);
+  } else {
+    lines.push("Your swap post needs review before it can appear in Market.");
+    lines.push("An admin will check the dates, route, and staff number.");
+  }
+  if (sourceId) lines.push(`Source: #${sourceId}`);
+  lines.push("", `${config.appPublicUrl}/#market`);
+  return lines.join("\n");
+}
+
 export async function getTelegramUpdates(offset) {
   if (!isTelegramConfigured()) return null;
   const url = new URL(`https://api.telegram.org/bot${config.telegramBotToken}/getUpdates`);
   url.searchParams.set("timeout", "25");
   url.searchParams.set("offset", String(offset || 0));
-  url.searchParams.set("allowed_updates", JSON.stringify(["message"]));
+  url.searchParams.set("allowed_updates", JSON.stringify(["message", "callback_query"]));
   try {
     const response = await fetch(url, { signal: AbortSignal.timeout(30_000) });
     if (!response.ok) return { ok: false };

@@ -18,6 +18,7 @@ import { startTelegramBot } from "./telegramBot.js";
 import { notifyExpiringMatches, notifyNewMatches } from "./matchAlerts.js";
 import { telegramChatForUser } from "./telegramLinks.js";
 import {
+  buildMarketPostResultTelegramText,
   buildPersonalRosterCompleteTelegramText,
   buildReviewAlertTelegramText,
   sendTelegramMessage,
@@ -77,7 +78,9 @@ function notifyReviewNeeded(db, sourceId, result) {
 
 function notifyPersonalRosterComplete(db, sourceId, result) {
   if (!result?.personal) return;
-  const source = db.prepare("SELECT owner_user_id FROM sources WHERE id = ?").get(sourceId);
+  const source = db
+    .prepare("SELECT owner_user_id, caption FROM sources WHERE id = ?")
+    .get(sourceId);
   if (!source?.owner_user_id) return;
   const chatId = telegramChatForUser(source.owner_user_id);
   if (!chatId) return;
@@ -88,20 +91,69 @@ function notifyPersonalRosterComplete(db, sourceId, result) {
     )
     .run(sourceId, chatId, nowIso());
   if (!inserted.changes) return;
+  const needsReview = ["non_roster", "uncertain"].includes(result.layout) || !result.duties;
+  const canPost = Boolean(result.duties) && !needsReview && String(source.caption || "").trim();
   const text = buildPersonalRosterCompleteTelegramText({
     duties: result.duties || 0,
-    needsReview: ["non_roster", "uncertain"].includes(result.layout) || !result.duties
+    needsReview
   });
-  sendTelegramMessageTo(chatId, text)
+  const options = canPost
+    ? {
+        replyMarkup: {
+          inline_keyboard: [
+            [{ text: "Post to Market", callback_data: `post_market:${sourceId}` }]
+          ]
+        }
+      }
+    : {};
+  sendTelegramMessageTo(chatId, text, options)
     .then((outcome) => {
       log.info("personal_roster_telegram", {
         sourceId,
         sent: outcome.sent,
-        reason: outcome.reason || null
+        reason: outcome.reason || null,
+        canPost
       });
     })
     .catch((error) => {
       log.warn("personal_roster_telegram_failed", { sourceId, code: error.code || error.name });
+    });
+}
+
+function notifyTelegramMarketPost(db, sourceId, result) {
+  const post = db
+    .prepare("SELECT user_id, notified_at FROM telegram_market_posts WHERE market_source_id = ?")
+    .get(sourceId);
+  if (!post || post.notified_at) return;
+  const chatId = telegramChatForUser(post.user_id);
+  if (!chatId) return;
+  const updated = db
+    .prepare(
+      "UPDATE telegram_market_posts SET notified_at = ? WHERE market_source_id = ? AND notified_at IS NULL"
+    )
+    .run(nowIso(), sourceId);
+  if (!updated.changes) return;
+  const statuses = db
+    .prepare("SELECT status, COUNT(*) AS n FROM offers WHERE source_id = ? GROUP BY status")
+    .all(sourceId);
+  const activeOffers = statuses.find((row) => row.status === "active")?.n || 0;
+  const published = !result?.needsReview && activeOffers > 0;
+  void result;
+  const text = buildMarketPostResultTelegramText({ published, activeOffers, sourceId });
+  sendTelegramMessageTo(chatId, text)
+    .then((outcome) => {
+      log.info("telegram_market_post_result", {
+        sourceId,
+        sent: outcome.sent,
+        reason: outcome.reason || null,
+        published
+      });
+    })
+    .catch((error) => {
+      log.warn("telegram_market_post_result_failed", {
+        sourceId,
+        code: error.code || error.name
+      });
     });
 }
 
@@ -119,6 +171,7 @@ async function runWorker(slot) {
       completeJob(job.id);
       notifyReviewNeeded(getDb(), job.source_id, result);
       notifyPersonalRosterComplete(getDb(), job.source_id, result);
+      notifyTelegramMarketPost(getDb(), job.source_id, result);
       void notifyNewMatches(getDb(), job.source_id).catch((error) => {
         log.warn("match_alerts_failed", { sourceId: job.source_id, code: error.code || error.name });
       });

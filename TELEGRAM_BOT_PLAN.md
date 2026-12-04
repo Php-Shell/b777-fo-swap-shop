@@ -5,7 +5,8 @@
 - Phase 2 complete: personal match alerts and 48-hour expiry alerts for linked users.
 - Phase 3 complete: admin `/status`, `/review`, `/qr` with `isAdminTelegramChat` guards and tests.
 - Phase 4 complete: private roster upload from Telegram with acknowledgment and completion notices.
-- Phase 5 next: post a swap from Telegram.
+- Phase 5 complete: captioned images stay private first, then a "Post to Market" button creates a market source under normal review rules.
+- Phase 6 next: digest, quiet hours, `/mute`, `/unmute`, `/preferences`.
 
 ## Goal
 Turn the existing Telegram bot from an admin-only outbound alert channel into an optional, linked, role-aware bot for admins and crew, without moving market data out of the app or weakening the privacy rules.
@@ -67,6 +68,7 @@ Acceptance:
 
 ### Phase 5: Post a swap from Telegram
 - A linked user can send an image and caption to create a market source.
+- The image is always stored as a private roster first; the completion message offers a "Post to Market" button only for a parsed, captioned image.
 - The linked staff number is attached as a candidate, but normal OCR, uncertainty, review, and publish rules still apply.
 - The bot replies with “received” and later with “published” or “needs review”.
 - No automatic approval from Telegram.

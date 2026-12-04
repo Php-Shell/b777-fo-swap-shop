@@ -1,7 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { buildExpiryTelegramText, buildMatchTelegramText } from "../src/matchAlerts.js";
-import { buildPersonalRosterCompleteTelegramText } from "../src/telegram.js";
+import {
+  buildMarketPostResultTelegramText,
+  buildPersonalRosterCompleteTelegramText
+} from "../src/telegram.js";
 
 const offer = {
   route: "BCN",
@@ -36,4 +39,17 @@ test("unreadable roster messages direct the user to fix it in the app", () => {
   const text = buildPersonalRosterCompleteTelegramText({ duties: 0, needsReview: true });
   assert.match(text, /could not read the roster/i);
   assert.match(text, /#roster/);
+});
+
+test("published market post messages point to Market and never promise approval", () => {
+  const text = buildMarketPostResultTelegramText({ published: true, activeOffers: 1, sourceId: 7 });
+  assert.match(text, /live in Market/);
+  assert.match(text, /Source: #7/);
+  assert.match(text, /#market/);
+});
+
+test("review market post messages explain the admin check", () => {
+  const text = buildMarketPostResultTelegramText({ published: false, activeOffers: 0, sourceId: 8 });
+  assert.match(text, /needs review/);
+  assert.match(text, /admin will check/);
 });
