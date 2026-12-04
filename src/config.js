@@ -46,6 +46,8 @@ export const config = {
   smtpPass: process.env.SMTP_PASS || "",
   mailFrom: process.env.MAIL_FROM || process.env.SMTP_USER || "B777 FO Swap Market <no-reply@example.com>",
   alertEmail: process.env.ALERT_EMAIL || process.env.SMTP_USER || "",
+  telegramBotToken: process.env.TELEGRAM_BOT_TOKEN || "",
+  telegramChatId: process.env.TELEGRAM_CHAT_ID || "",
   initialAdminPassword: process.env.INITIAL_ADMIN_PASSWORD || "local-admin-change-me",
   initialCrewUsername: process.env.INITIAL_CREW_USERNAME || "crew",
   initialCrewPassword: process.env.INITIAL_CREW_PASSWORD || "local-crew-change-me",

@@ -14,6 +14,7 @@ import { startWhatsAppIfEnabled } from "./adapters/whatsapp/connector.js";
 import { applySettingsFromDb } from "./settings.js";
 import { minimumVisibleDutyDate } from "./marketTime.js";
 import { sendReviewAlertEmail } from "./mailer.js";
+import { buildReviewAlertTelegramText, sendTelegramMessage } from "./telegram.js";
 
 let stopping = false;
 const active = new Set();
@@ -37,11 +38,12 @@ function notifyReviewNeeded(db, sourceId, result) {
   const reason =
     result.reviewReason ||
     (result.offersCreatedForReview ? "offer_needs_manual_review" : "duty_needs_review");
-  sendReviewAlertEmail({
+  const alert = {
     sourceId,
     reason,
     caption: source?.caption || ""
-  })
+  };
+  sendReviewAlertEmail(alert)
     .then((outcome) => {
       log.info("review_alert_email", {
         sourceId,
@@ -51,6 +53,17 @@ function notifyReviewNeeded(db, sourceId, result) {
     })
     .catch((error) => {
       log.warn("review_alert_email_failed", { sourceId, code: error.code || error.name });
+    });
+  sendTelegramMessage(buildReviewAlertTelegramText(alert))
+    .then((outcome) => {
+      log.info("review_alert_telegram", {
+        sourceId,
+        sent: outcome.sent,
+        reason: outcome.reason || null
+      });
+    })
+    .catch((error) => {
+      log.warn("review_alert_telegram_failed", { sourceId, code: error.code || error.name });
     });
 }
 

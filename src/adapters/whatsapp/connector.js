@@ -10,6 +10,7 @@ import { validateAndStoreImage } from "../../media.js";
 import { withdrawOffers } from "../../pipeline/attribution.js";
 import { applySettingsFromDb } from "../../settings.js";
 import { sendConnectionAlertEmail } from "../../mailer.js";
+import { buildConnectionAlertTelegramText, sendTelegramMessage } from "../../telegram.js";
 
 const qrFile = path.join(config.dataDir, "whatsapp-qr.txt");
 let controller = null;
@@ -112,17 +113,25 @@ function notifyConnectionFailure({ status, reason, attempts = null }) {
   const state = getDb()
     .prepare("SELECT connected_at, disconnected_at FROM wa_state WHERE id = 1")
     .get();
-  sendConnectionAlertEmail({
+  const alert = {
     status,
     reason,
     attempts,
     disconnectedAt: state?.disconnected_at || null
-  })
+  };
+  sendConnectionAlertEmail(alert)
     .then((result) => {
       log.info("whatsapp_alert_email", { sent: result.sent, reason: result.reason || null });
     })
     .catch((error) => {
       log.warn("whatsapp_alert_email_failed", { code: error.code || error.name });
+    });
+  sendTelegramMessage(buildConnectionAlertTelegramText(alert))
+    .then((result) => {
+      log.info("whatsapp_alert_telegram", { sent: result.sent, reason: result.reason || null });
+    })
+    .catch((error) => {
+      log.warn("whatsapp_alert_telegram_failed", { code: error.code || error.name });
     });
 }
 
