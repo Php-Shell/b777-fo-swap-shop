@@ -68,6 +68,15 @@ function wrapText(ctx, text, x, y, maxWidth, lineHeight, maxLines = 2) {
   return lines.length;
 }
 
+function loadImage(src) {
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = reject;
+    image.src = src;
+  });
+}
+
 async function paintCard(offer) {
   if (document.fonts?.ready) {
     try {
@@ -76,6 +85,7 @@ async function paintCard(offer) {
       // Keep the system fallback if fonts are unavailable.
     }
   }
+  const logo = await loadImage("/brand/crewsouk-logo-transparent.png").catch(() => null);
   const canvas = document.createElement("canvas");
   canvas.width = 1080;
   canvas.height = 1350;
@@ -102,15 +112,17 @@ async function paintCard(offer) {
 
   ctx.fillStyle = BRAND;
   ctx.fillRect(0, 0, canvas.width, 150);
+  const headerX = logo ? 190 : 80;
+  if (logo) ctx.drawImage(logo, 76, 29, 92, 92);
   ctx.fillStyle = "#f4f0e7";
   ctx.font = '700 30px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
   ctx.textBaseline = "middle";
-  ctx.fillText("CREWSOUK", 80, 66);
+  ctx.fillText("CREWSOUK", headerX, 66);
   ctx.fillStyle = GOLD;
-  ctx.fillRect(80, 96, 132, 3);
+  ctx.fillRect(headerX, 96, 132, 3);
   ctx.fillStyle = "rgba(244, 240, 231, 0.7)";
   ctx.font = '500 22px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-  ctx.fillText("Private crew duty swaps", 80, 122);
+  ctx.fillText("Private crew duty swaps", headerX, 122);
 
   const cardX = 70;
   const cardY = 210;
@@ -136,14 +148,6 @@ async function paintCard(offer) {
   ctx.fillStyle = accent;
   roundRect(ctx, cardX, cardY, 8, cardH, 4);
   ctx.fill();
-
-  ctx.save();
-  ctx.fillStyle = "rgba(15, 51, 69, 0.04)";
-  ctx.font = '700 300px "Fraunces", Georgia, serif';
-  ctx.textBaseline = "alphabetic";
-  ctx.textAlign = "right";
-  ctx.fillText("777", 1010, 1040);
-  ctx.restore();
 
   const contentX = 130;
   const dutyTitle = offer.dutyCode || offer.route || "Duty";

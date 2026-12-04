@@ -194,6 +194,7 @@ async function boot() {
     if (allowedViews().has(hash)) setView(hash);
   });
   window.addEventListener("open-telegram-settings", focusTelegramCard);
+  const invite = readInviteLink();
   try {
     const session = await api.get("/api/session");
     setCsrfToken(session.csrfToken);
@@ -202,24 +203,81 @@ async function boot() {
       enterApp(session);
     } else {
       showLogin();
+      if (invite) applyInvite(invite);
     }
   } catch (error) {
     showLogin();
+    if (invite) applyInvite(invite);
     setFormError(document.getElementById("loginError"), error);
   }
 }
 
+function readInviteLink() {
+  const url = new URL(location.href);
+  const pathMatch = url.pathname.match(/^\/invite\/([^/]+)\/?$/i);
+  let rawCode = pathMatch ? pathMatch[1] : url.searchParams.get("invite") || "";
+  try {
+    rawCode = decodeURIComponent(rawCode);
+  } catch {
+    return null;
+  }
+  const code = rawCode.trim().toUpperCase();
+  if (!/^[A-Z0-9][A-Z0-9-]{3,63}$/.test(code)) return null;
+  const staff = (url.searchParams.get("staff") || "").trim();
+  return { code, staff: /^\d{6}$/.test(staff) ? staff : "" };
+}
+
+function applyInvite({ code, staff }) {
+  const codeInput = document.getElementById("registerInviteCode");
+  const staffInput = document.getElementById("registerUsername");
+  if (!codeInput || !staffInput) return;
+  codeInput.value = code;
+  if (staff) staffInput.value = staff;
+  setAuthMode("register");
+  const intro = document.getElementById("loginIntro");
+  if (intro) {
+    intro.textContent = staff
+      ? "You're invited. Choose a password to set up your account — your invitation code and staff number from the email are already filled in."
+      : "You're invited. Choose a password to set up your account — your invitation code from the email is already filled in.";
+  }
+  const notice = document.getElementById("registerInviteNotice");
+  if (notice) notice.hidden = false;
+  const cleanPath = location.pathname.startsWith("/invite/") ? "/" : location.pathname;
+  const clean = new URL(location.href);
+  clean.pathname = cleanPath;
+  clean.searchParams.delete("invite");
+  clean.searchParams.delete("staff");
+  clean.hash = "";
+  history.replaceState(null, "", `${clean.pathname}${clean.search}${clean.hash}`);
+  requestAnimationFrame(() => {
+    (staff ? document.getElementById("registerPassword") : staffInput).focus();
+  });
+}
+
 function setAuthMode(mode) {
   const title = document.getElementById("loginTitle");
+  const intro = document.getElementById("loginIntro");
+  const authLinks = document.getElementById("authLinks");
   const loginForm = document.getElementById("loginForm");
   const registerForm = document.getElementById("registerForm");
   const resetForm = document.getElementById("resetForm");
   loginForm.hidden = mode !== "login";
   registerForm.hidden = mode !== "register";
   resetForm.hidden = mode !== "reset";
-  if (mode === "register") title.textContent = "Create crew account";
-  else if (mode === "reset") title.textContent = "Reset password";
-  else title.textContent = "Sign in";
+  if (authLinks) authLinks.hidden = mode !== "login";
+  if (mode === "register") {
+    title.textContent = "Create crew account";
+    intro.textContent =
+      "Registration is invitation-only. Enter your invitation code and six-digit staff number to create your account.";
+  } else if (mode === "reset") {
+    title.textContent = "Reset password";
+    intro.textContent =
+      "Use the one-time reset code from your admin to set a new password. Reset codes expire after 30 minutes.";
+  } else {
+    title.textContent = "Sign in";
+    intro.textContent =
+      "Invitation-only market for B777 first officers. Sign in with your crew account, or redeem an invitation to join. Sessions expire after 48 hours; use your password or saved biometrics to return.";
+  }
   for (const node of [document.getElementById("loginError"), document.getElementById("registerError"), document.getElementById("resetError")]) {
     if (node) node.textContent = "";
   }

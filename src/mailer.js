@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import nodemailer from "nodemailer";
 import { config } from "./config.js";
 
@@ -19,35 +20,180 @@ function getTransporter() {
   return transporter;
 }
 
+function escapeHtml(value) {
+  return String(value ?? "").replace(/[&<>"']/g, (character) => {
+    switch (character) {
+      case "&":
+        return "&amp;";
+      case "<":
+        return "&lt;";
+      case ">":
+        return "&gt;";
+      case '"':
+        return "&quot;";
+      default:
+        return "&#39;";
+    }
+  });
+}
+
+function appHost() {
+  try {
+    return new URL(config.appPublicUrl).hostname;
+  } catch {
+    return "crewsouk.app";
+  }
+}
+
+function cleanInviterName(value) {
+  return String(value || "").replace(/\s+/g, " ").trim();
+}
+
+function mailHost() {
+  const match = String(config.mailFrom || "").match(/@([^>\s]+)/);
+  return match ? match[1] : appHost();
+}
+
+export function buildInvitationLink({ code, staffNumber }) {
+  const base = String(config.appPublicUrl || "https://crewsouk.app").replace(/\/+$/, "");
+  const url = new URL(`${base}/invite/${encodeURIComponent(code)}`);
+  if (staffNumber) url.searchParams.set("staff", staffNumber);
+  return url.toString();
+}
+
+export function buildInvitationSubject({ inviterName }) {
+  const name = cleanInviterName(inviterName);
+  if (!name) return "You're invited to CrewSouk";
+  const shortName = name.length > 42 ? `${name.slice(0, 41).trim()}…` : name;
+  return `${shortName} invited you to CrewSouk`;
+}
+
 export function buildInvitationEmailText({ code, referralId, inviterName, staffNumber }) {
-  const signupUrl = `${config.appPublicUrl}/`;
+  const inviteUrl = buildInvitationLink({ code, staffNumber });
+  const inviter = cleanInviterName(inviterName) || "A CrewSouk member";
   const registrationLine = staffNumber
-    ? `This invitation is for staff number ${staffNumber}. Register with ${staffNumber} as your username.`
-    : "Open the sign-in page, choose Have an invitation code?, and register with your six-digit staff number as your username.";
+    ? `Your link opens registration with staff number ${staffNumber} already filled in.`
+    : "Your link opens registration with the invitation code already filled in. Use your six-digit staff number as your username.";
   const lines = [
-    `${inviterName || "A CrewSouk member"} invited you to CrewSouk.`,
+    `${inviter} invited you to CrewSouk, the private duty-swap market for our B777 crew group.`,
     "",
+    "Open your invitation:",
+    inviteUrl,
+    "",
+    registrationLine,
+    "",
+    "If the link does not open, enter this code on the sign-in screen:",
     "Invitation code:",
     code,
     "",
-    registrationLine,
-    signupUrl,
-    "",
-    "If you did not expect this invitation, ignore this email."
+    "Registration is invitation-only and this code can only be used once.",
+    "If you did not expect this invitation, you can ignore this email."
   ];
   if (referralId) lines.push(`You've been invited by referral ${referralId}.`);
   return lines.join("\n");
 }
 
+export function buildInvitationEmailHtml({ code, referralId, inviterName, staffNumber }) {
+  const inviteUrl = buildInvitationLink({ code, staffNumber });
+  const inviter = cleanInviterName(inviterName) || "A CrewSouk member";
+  const safeUrl = escapeHtml(inviteUrl);
+  const safeCode = escapeHtml(code);
+  const safeInviter = escapeHtml(inviter);
+  const safeReferral = referralId ? escapeHtml(referralId) : "";
+  const staffLine = staffNumber
+    ? `Staff number <strong style="color:#0f3345;">${escapeHtml(staffNumber)}</strong> is already filled in.`
+    : "Use your six-digit staff number as your username.";
+  const referralLine = safeReferral
+    ? `<p style="margin:18px 0 0;font-size:12px;line-height:1.5;color:#7a7469;">Invited by referral ${safeReferral}.</p>`
+    : "";
+
+  return `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light" />
+    <title>Your CrewSouk invitation</title>
+  </head>
+  <body style="margin:0;padding:0;background:#f4f0e7;color:#0f3345;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+    <div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;">Your invitation to CrewSouk is ready.</div>
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background:#f4f0e7;">
+      <tr>
+        <td align="center" style="padding:28px 16px;">
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;max-width:560px;background:#fffdf8;border:1px solid #ded6c7;border-radius:18px;overflow:hidden;">
+            <tr>
+              <td style="padding:24px 30px;background:#0f3345;">
+                <p style="margin:0;font-size:13px;font-weight:700;letter-spacing:0.2em;color:#fffdf8;">CREWSOUK</p>
+                <div style="width:46px;height:3px;margin-top:10px;background:#c99a2e;border-radius:3px;"></div>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:34px 30px 8px;">
+                <h1 style="margin:0;font-family:Georgia,'Times New Roman',serif;font-size:30px;line-height:1.15;letter-spacing:-0.02em;color:#0f3345;">You're invited</h1>
+                <p style="margin:16px 0 0;font-size:16px;line-height:1.6;color:#3d4b52;">${safeInviter} invited you to CrewSouk, the private duty-swap market for our B777 crew group.</p>
+                <p style="margin:12px 0 0;font-size:15px;line-height:1.6;color:#5d686d;">Open the link below to register. Your invitation code is already filled in, so you can choose a password and finish setting up your account.</p>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:24px 30px 8px;">
+                <a href="${safeUrl}" style="display:inline-block;padding:14px 24px;border-radius:10px;background:#0f3345;color:#ffffff;font-size:15px;font-weight:700;text-decoration:none;">Create your CrewSouk account</a>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:8px 30px 0;">
+                <p style="margin:0;font-size:12px;line-height:1.6;color:#7a7469;">If the button does not work, copy this link into your browser:</p>
+                <p style="margin:6px 0 0;font-size:12px;line-height:1.6;color:#0f3345;word-break:break-all;"><a href="${safeUrl}" style="color:#0f3345;">${safeUrl}</a></p>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:24px 30px 0;">
+                <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background:#f7f3ea;border:1px solid #e5ddcf;border-radius:12px;">
+                  <tr>
+                    <td style="padding:16px 18px;">
+                      <p style="margin:0;font-size:12px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#7a7469;">Invitation code</p>
+                      <p style="margin:6px 0 0;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:20px;letter-spacing:0.08em;color:#0f3345;">${safeCode}</p>
+                      <p style="margin:8px 0 0;font-size:12px;line-height:1.5;color:#7a7469;">${staffLine}</p>
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:18px 30px 30px;">
+                <p style="margin:0;font-size:12px;line-height:1.6;color:#7a7469;">Registration is invitation-only and this code can only be used once. If you did not expect this invitation, you can ignore this email.</p>
+                ${referralLine}
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:20px 30px;border-top:1px solid #ece5d8;background:#faf7f0;">
+                <p style="margin:0;font-size:11px;line-height:1.6;color:#8a8378;">CrewSouk · Private duty swaps for B777 first officers</p>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>`;
+}
+
 export async function sendInvitationEmail({ to, code, referralId, inviterName, staffNumber }) {
   if (!isMailConfigured()) return { sent: false, reason: "not_configured" };
   const text = buildInvitationEmailText({ code, referralId, inviterName, staffNumber });
+  const html = buildInvitationEmailHtml({ code, referralId, inviterName, staffNumber });
+  const subject = buildInvitationSubject({ inviterName });
   try {
     await getTransporter().sendMail({
       from: config.mailFrom,
       to,
-      subject: "Invitation to CrewSouk",
-      text
+      replyTo: config.mailReplyTo || undefined,
+      subject,
+      text,
+      html,
+      messageId: `<invite-${randomUUID()}@${mailHost()}>`,
+      headers: {
+        "X-Auto-Response-Suppress": "OOF, AutoReply"
+      }
     });
     return { sent: true };
   } catch (error) {

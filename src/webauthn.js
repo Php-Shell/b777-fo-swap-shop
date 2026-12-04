@@ -48,14 +48,46 @@ function webauthnContext(req) {
       // keep configured origin
     }
   }
-  const allowed = new Set([configured.origin]);
-  if (config.nodeEnv !== "production") {
-    allowed.add(`http://localhost:${config.port}`);
-    allowed.add(`http://127.0.0.1:${config.port}`);
+  const allowed = new Set();
+  const addOrigin = (value) => {
+    try {
+      const url = new URL(value);
+      if (url.protocol === "http:" || url.protocol === "https:") allowed.add(url.origin);
+    } catch {
+      // ignore invalid configured values
+    }
+  };
+  addOrigin(configured.origin);
+  const hostname = configured.hostname;
+  const isLocal = hostname === "localhost" || hostname === "127.0.0.1" || /^\d+\.\d+\.\d+\.\d+$/.test(hostname);
+  if (!isLocal) {
+    const bare = hostname.replace(/^www\./, "");
+    addOrigin(`${configured.protocol}//${bare}`);
+    addOrigin(`${configured.protocol}//www.${bare}`);
   }
-  if (!allowed.has(origin)) fail("webauthn_origin_not_allowed", 400);
-  const url = new URL(origin);
-  return { origin, rpID: url.hostname, secure: url.protocol === "https:" };
+  for (const value of String(config.webauthnOrigins || "").split(",")) {
+    if (value.trim()) addOrigin(value.trim());
+  }
+  if (config.nodeEnv !== "production") {
+    addOrigin(`http://localhost:${config.port}`);
+    addOrigin(`http://127.0.0.1:${config.port}`);
+  }
+  let url;
+  try {
+    url = new URL(origin);
+  } catch {
+    fail("webauthn_origin_not_allowed", 400);
+  }
+  if (!allowed.has(url.origin)) fail("webauthn_origin_not_allowed", 400);
+  const configuredRpId = String(config.webauthnRpId || "").trim();
+  const underConfiguredRpId =
+    configuredRpId &&
+    (url.hostname === configuredRpId || url.hostname.endsWith(`.${configuredRpId}`));
+  return {
+    origin: url.origin,
+    rpID: underConfiguredRpId ? configuredRpId : url.hostname,
+    secure: url.protocol === "https:"
+  };
 }
 
 function setChallengeCookie(res, id, secure) {

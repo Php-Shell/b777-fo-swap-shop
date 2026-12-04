@@ -4,7 +4,7 @@
 
 - GitHub repository: `https://github.com/Php-Shell/b777-fo-swap-shop` (private)
 - Netlify project: `https://app.netlify.com/projects/b777-fo-swap-shop`
-- Netlify site: `https://b777-fo-swap-shop.netlify.app`
+- Netlify site: `https://crewsouk.app` (Netlify name: `b777-fo-swap-shop`; fallback `https://b777-fo-swap-shop.netlify.app`)
 - GitHub webhook and Netlify deploy key are configured for automatic deploys from `main`.
 
 The site is deployed. `/api/*` currently returns `backend_not_configured` until the Netlify environment variable `BACKEND_URL` is set to a reachable Docker backend. Account creation, invitation redemption, password resets, OCR, and the market all require that backend/SQLite database; the Netlify-only preview cannot create accounts.

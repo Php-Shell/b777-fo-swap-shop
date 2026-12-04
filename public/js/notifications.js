@@ -43,8 +43,8 @@ async function showReviewNotification() {
   const title = "New duty needs review";
   const options = {
     body: "A new duty could not be published automatically. Open Review & connection.",
-    icon: "/icons/icon-192.png",
-    badge: "/icons/icon-192.png",
+    icon: "/icons/icon-192.png?v=20261204",
+    badge: "/icons/icon-192.png?v=20261204",
     tag: "crewsouk-review",
     data: { url: "/#review" }
   };

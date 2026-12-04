@@ -32,7 +32,7 @@ import {
 } from "./accounts.js";
 import { applySettingsFromDb, getSettings, updateSettings } from "./settings.js";
 import { feedbackSignature, recordReviewFeedback } from "./learning.js";
-import { isMailConfigured, sendInvitationEmail } from "./mailer.js";
+import { buildInvitationLink, isMailConfigured, sendInvitationEmail } from "./mailer.js";
 import { log } from "./logger.js";
 import { publishEvent, sseHandler } from "./sse.js";
 import { createSource, registerPersonalRoster, requeueSource } from "./ingest.js";
@@ -489,6 +489,7 @@ app.post("/api/referrals/invite", requireAuth, async (req, res, next) => {
     res.status(201).json({
       ok: true,
       code: created.code,
+      inviteUrl: buildInvitationLink({ code: created.code, staffNumber }),
       referralId: created.invite.referralId,
       staffNumber,
       emailSent: mail.sent,
@@ -2184,6 +2185,10 @@ app.get("/", (req, res) => {
   res.sendFile(path.join(publicDir, "index.html"));
 });
 app.get("/index.html", (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  res.sendFile(path.join(publicDir, "index.html"));
+});
+app.get("/invite/:code", (req, res) => {
   res.setHeader("Cache-Control", "no-store");
   res.sendFile(path.join(publicDir, "index.html"));
 });

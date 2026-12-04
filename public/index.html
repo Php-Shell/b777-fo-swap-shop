@@ -6,9 +6,12 @@
     <meta name="color-scheme" content="light" />
     <meta name="theme-color" content="#0f3345" />
     <title>CrewSouk</title>
-    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-    <link rel="manifest" href="/manifest.webmanifest" />
-    <link rel="apple-touch-icon" href="/icons/icon-180.png" />
+    <link rel="icon" href="/favicon.ico?v=20261204" sizes="any" />
+    <link rel="icon" type="image/png" sizes="16x16" href="/icons/favicon-16.png?v=20261204" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png?v=20261204" />
+    <link rel="icon" type="image/png" sizes="64x64" href="/icons/favicon-64.png?v=20261204" />
+    <link rel="manifest" href="/manifest.webmanifest?v=20261204" />
+    <link rel="apple-touch-icon" href="/icons/icon-180.png?v=20261204" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="CrewSouk" />
@@ -21,6 +24,7 @@
     <a class="skip-link" href="#main">Skip to content</a>
     <div class="global-activity" id="globalActivity" aria-hidden="true"><span></span></div>
     <div class="install-banner" id="installBanner" hidden>
+      <img class="install-banner-logo" src="/brand/crewsouk-logo-transparent.png" alt="" />
       <div class="install-banner-text">
         <strong>Install CrewSouk</strong>
         <span id="installBannerMessage">Open it full-screen from your home screen.</span>
@@ -32,10 +36,9 @@
     </div>
     <header class="app-header">
       <div class="brand">
-        <span class="brand-mark" aria-hidden="true">777</span>
+        <span class="brand-mark brand-logo" aria-hidden="true"><img src="/brand/crewsouk-logo-transparent.png" alt="" /></span>
         <div>
           <h1 class="brand-name"><span>Crew</span><span>Souk</span></h1>
-          <p class="brand-sub">Private duty swaps for B777 first officers</p>
         </div>
       </div>
       <div class="header-actions" id="headerActions" hidden>
@@ -50,7 +53,7 @@
           <span class="theme-icon theme-icon-moon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z"/></svg></span>
         </button>
         <button class="button ghost small icon-button" id="settingsButton" type="button" aria-label="Settings" title="Settings" aria-pressed="false">
-          <img src="/icons-gear.svg" alt="" width="18" height="18" />
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.6 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9c.14.34.4.64.74.84.34.2.72.3 1.1.3H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
         </button>
       </div>
     </header>
@@ -61,10 +64,11 @@
           <span class="theme-icon theme-icon-sun" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.42-1.42M17.66 6.34l1.41-1.41"/></svg></span>
           <span class="theme-icon theme-icon-moon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z"/></svg></span>
         </button>
+        <img class="login-brand-logo" src="/brand/crewsouk-logo-transparent.png" alt="CrewSouk" />
         <p class="eyebrow">Authorised crew only</p>
         <p class="notice" id="loginFocusNotice" hidden>Sign in to connect Telegram and open your alert settings.</p>
         <h2 id="loginTitle">Sign in</h2>
-        <p class="muted">
+        <p class="muted" id="loginIntro">
           Invitation-only market for B777 first officers. Sign in with your crew account, or redeem
           an invitation to join. Sessions expire after 48 hours; use your password or saved
           biometrics to return.
@@ -87,16 +91,19 @@
           </p>
           <p class="form-error" id="loginError" role="alert"></p>
         </form>
-        <div class="auth-links">
+        <div class="auth-links" id="authLinks">
           <button class="text-button" id="showRegisterButton" type="button">Have an invitation code?</button>
           <button class="text-button" id="showResetButton" type="button">Redeem a password reset code</button>
         </div>
 
         <form id="registerForm" class="stack" hidden>
-          <p class="muted">Registration is invitation-only. Codes are one-time by default and are checked on the backend.</p>
+          <p class="invite-applied" id="registerInviteNotice" hidden>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5L20 7"/></svg>
+            Invitation ready — your code from the email is filled in.
+          </p>
           <label>
             Invitation code
-            <input id="registerInviteCode" autocomplete="off" placeholder="CS-XXXX-XXXX" required />
+            <input id="registerInviteCode" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" placeholder="CS-XXXX-XXXX" required />
           </label>
           <label>
             Staff number (6 digits)
@@ -899,11 +906,15 @@
         </form>
         <div class="secret-panel" id="inviteFriendResult" hidden>
           <p><strong id="inviteFriendResultTitle">Invitation created</strong></p>
+          <p class="secret-link"><a id="inviteFriendLink" href="#" target="_blank" rel="noopener">Invitation link</a></p>
           <code class="secret-code" id="inviteFriendCode"></code>
-          <button class="button secondary small" id="copyFriendInvite" type="button">Copy invite code</button>
+          <div class="action-row">
+            <button class="button secondary small" id="copyFriendInviteLink" type="button">Copy invitation link</button>
+            <button class="button ghost small" id="copyFriendInvite" type="button">Copy code</button>
+          </div>
           <p class="fine-print" id="inviteFriendDelivery"></p>
         </div>
-        <p class="fine-print">The invitation code is shown once. If email delivery is not configured or fails, copy the code and share it privately.</p>
+        <p class="fine-print">The invitation link and code are shown once. If email delivery is not configured or fails, copy the link and share it privately.</p>
       </section>
     </div>
     <script src="/vendor/gsap.min.js" defer></script>

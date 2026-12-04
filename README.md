@@ -10,7 +10,7 @@ Docker packages and runs the **backend** on your Mac or a server: the Node API, 
 
 - Local testing: install Docker Desktop, then run `docker compose up --build`, open <http://localhost:3000>.
 - Sharing: the same container stack must run on an always-on HTTPS machine with a persistent volume for `/data`. Netlify cannot reach `localhost`, so the Netlify preview stays UI-only until a public backend URL is connected.
-- Netlify hosts the static frontend at <https://b777-fo-swap-shop.netlify.app> and proxies `/api/*` to `BACKEND_URL`.
+- Netlify hosts the static frontend at <https://crewsouk.app> (fallback: <https://b777-fo-swap-shop.netlify.app>) and proxies `/api/*` to `BACKEND_URL`.
 
 ## Accounts, invitations, and password resets
 
@@ -20,10 +20,23 @@ Accounts are stored only in the backend SQLite database (`users` table); passwor
 - The admin can change their password under **My roster → My account**.
 - New crew accounts are **invitation-only**. An admin creates a referral-labelled code under **Review & connection → Crew accounts & invitations**. Codes are shown once, stored as SHA-256 hashes with only the last four characters retained for identification, expire after 1–90 days, and have a bounded number of uses (1–20).
 - A user registers from the sign-in screen with the invitation code, username, display name, and a 12+ character password. Redemptions are tracked against the invite label.
+- Email invitations link to `/invite/<code>` (for example `https://crewsouk.app/invite/CS-ABCD-EFGH?staff=123456`). The app opens the registration form directly, fills in the code and, when known, the staff number, then continues through biometric sign-up and into the market.
+- Passkeys are bound to the configured web address. Set `APP_PUBLIC_URL=https://crewsouk.app` and `WEBAUTHN_RP_ID=crewsouk.app` on the backend, then use `https://crewsouk.app` for registration and sign-in. Credentials created on a preview hostname (including the `netlify.app` fallback) will not be offered on the new domain, so add the passkey again after switching. `WEBAUTHN_ORIGINS` accepts comma-separated extra origins that share the same RP ID.
 - Admins can generate a one-time password reset code for any account. The user redeems it from the sign-in screen; the code expires in 30 minutes and all existing sessions for that account are invalidated.
-- There is no email/SMS provider. The admin sends the invite or reset code through their normal private channel.
 
 Invitation and reset codes are never written to logs. The admin UI can create/revoke invites and issue reset codes; the Netlify-only preview cannot create accounts because it has no backend database.
+
+### Keeping invitation email out of spam
+
+Gmail-to-Gmail testing works, but a Gmail sender has no reputation for `crewsouk.app` and can land in spam. For production invitations:
+
+1. Send through an SMTP provider that authenticates `crewsouk.app` (Resend, Postmark, Amazon SES, Mailgun, or Google Workspace), and set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, and `MAIL_FROM` to that provider. Never put an unauthenticated `@crewsouk.app` address in `MAIL_FROM`.
+2. Add the provider’s **SPF** and **DKIM** DNS records in the Netlify DNS zone for `crewsouk.app`, then add a DMARC record that starts in monitor mode, for example `v=DMARC1; p=none; rua=mailto:dmarc@crewsouk.app`.
+3. Keep `APP_PUBLIC_URL=https://crewsouk.app` so the link host matches the authenticated domain. The invitation remains a plain transactional message with one clear button, a text fallback, no attachments, and no tracking pixels.
+4. Send the first few invitations slowly, ask recipients to mark them **Not spam** and add the sender to contacts, and avoid changing the sending domain again after it builds reputation.
+5. Optionally set `MAIL_REPLY_TO` to a monitored mailbox so replies reach a human.
+
+The email is sent as multipart text and HTML with a personalised subject, a stable `Message-ID`, and auto-reply suppression headers.
 
 ## Cost expectations
 
@@ -49,7 +62,7 @@ The repository includes `netlify.toml` and `netlify/edge-functions/api-proxy.js`
 BACKEND_URL=https://your-docker-backend.example.com
 ```
 
-Current Netlify site: <https://b777-fo-swap-shop.netlify.app>. GitHub: <https://github.com/Php-Shell/b777-fo-swap-shop> (private).
+Current Netlify site: <https://crewsouk.app> (Netlify name: `b777-fo-swap-shop`). GitHub: <https://github.com/Php-Shell/b777-fo-swap-shop> (private).
 
 Every push to `main` then auto-deploys the static frontend to Netlify. The backend can run on Oracle Always Free with the files in `deploy/oracle/` ([ORACLE.md](ORACLE.md)) or auto-deploy on Render via [`render.yaml`](render.yaml) ([RENDER.md](RENDER.md)). See [NETLIFY.md](NETLIFY.md) for the full setup and limits.
 
@@ -125,7 +138,9 @@ Node app container  ---- SQLite WAL volume ----  Node worker container
 ├── worker/
 │   ├── ocr_worker.py, download_models.py, requirements.txt
 ├── public/
-│   ├── index.html, styles.css, favicon.svg
+│   ├── index.html, styles.css, favicon.ico
+│   ├── brand/crewsouk-logo-transparent.png
+│   ├── icons/{favicon-16,favicon-32,favicon-64,icon-180,icon-192,icon-512,icon-maskable-512}.png
 │   └── js/{app,api,ui,market,roster,review,connection}.js
 ├── fixtures/demo/   synthetic demo images + events.json
 ├── fixtures/eval/   synthetic labelled evaluation sample

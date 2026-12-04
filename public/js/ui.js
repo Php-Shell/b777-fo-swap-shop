@@ -154,7 +154,7 @@ const ERROR_MESSAGES = {
   webauthn_challenge_expired: "The sign-in request expired. Try again.",
   webauthn_verification_failed: "Biometric verification failed. Try again or use your password.",
   webauthn_credential_exists: "This device is already registered for biometric sign-in.",
-  webauthn_origin_not_allowed: "Biometric sign-in is not configured for this address.",
+  webauthn_origin_not_allowed: "Biometrics need CrewSouk's main address. Open the app from your usual link and try again.",
   credential_not_found: "That biometric credential no longer exists. Refresh and try again."
 };
 

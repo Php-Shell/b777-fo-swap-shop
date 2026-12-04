@@ -17,6 +17,7 @@ export function initReferral() {
   });
   document.getElementById("inviteFriendForm").addEventListener("submit", sendInvite);
   document.getElementById("copyFriendInvite").addEventListener("click", copyInvite);
+  document.getElementById("copyFriendInviteLink").addEventListener("click", copyInviteLink);
 }
 
 export function setReferralAccount(account) {
@@ -52,17 +53,23 @@ async function sendInvite(event) {
       ? "Invitation sent"
       : "Invitation created";
     document.getElementById("inviteFriendCode").textContent = response.code;
+    const linkNode = document.getElementById("inviteFriendLink");
+    const inviteUrl =
+      response.inviteUrl ||
+      new URL(`/invite/${encodeURIComponent(response.code)}`, location.origin).toString();
+    linkNode.href = inviteUrl;
+    linkNode.textContent = inviteUrl;
     const binding = response.staffNumber
       ? ` This invitation is bound to staff number ${response.staffNumber}.`
       : "";
     document.getElementById("inviteFriendDelivery").textContent =
       (response.emailSent
-        ? "The invitation email was sent. The code is also shown once here."
+        ? "The invitation email was sent. The link and code are also shown once here."
         : response.delivery === "not_configured"
-          ? "Email delivery is not configured. Copy this code and share it privately."
-          : "Email delivery failed. Copy this code and share it privately.") + binding;
+          ? "Email delivery is not configured. Copy the invitation link and share it privately."
+          : "Email delivery failed. Copy the invitation link and share it privately.") + binding;
     result.hidden = false;
-    toast(response.emailSent ? "Invitation email sent." : "Invitation created. Share the code manually.");
+    toast(response.emailSent ? "Invitation email sent." : "Invitation created. Share the link privately.");
   } catch (error) {
     setFormError(errorNode, error);
   } finally {
@@ -77,6 +84,16 @@ async function copyInvite() {
     toast("Invite code copied.");
   } catch {
     toast("Could not copy. Select the code manually.", "error");
+  }
+}
+
+async function copyInviteLink() {
+  const url = document.getElementById("inviteFriendLink").href;
+  try {
+    await navigator.clipboard.writeText(url);
+    toast("Invitation link copied.");
+  } catch {
+    toast("Could not copy. Select the link manually.", "error");
   }
 }
 

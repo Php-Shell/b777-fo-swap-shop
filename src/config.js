@@ -7,6 +7,13 @@ dotenv.config();
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const dataDir = path.resolve(rootDir, process.env.DATA_DIR || "data");
+const appPublicUrl = process.env.APP_PUBLIC_URL || "https://crewsouk.app";
+let defaultWebauthnRpId = "crewsouk.app";
+try {
+  defaultWebauthnRpId = new URL(appPublicUrl).hostname.replace(/^www\./, "");
+} catch {
+  defaultWebauthnRpId = "crewsouk.app";
+}
 
 function bool(value, fallback = false) {
   if (value === undefined || value === "") return fallback;
@@ -38,13 +45,16 @@ export const config = {
   sessionSecret: process.env.SESSION_SECRET || "local-demo-only-change-this-secret",
   initialAdminUsername: process.env.INITIAL_ADMIN_USERNAME || "admin",
   initialAdminStaffNumber: staffNumber(process.env.INITIAL_ADMIN_STAFF_NUMBER, "000000"),
-  appPublicUrl: process.env.APP_PUBLIC_URL || "https://b777-fo-swap-shop.netlify.app",
+  appPublicUrl,
+  webauthnRpId: process.env.WEBAUTHN_RP_ID || defaultWebauthnRpId,
+  webauthnOrigins: process.env.WEBAUTHN_ORIGINS || "",
   smtpHost: process.env.SMTP_HOST || "smtp.gmail.com",
   smtpPort: int(process.env.SMTP_PORT, 587, 1, 65535),
   smtpSecure: bool(process.env.SMTP_SECURE, false),
   smtpUser: process.env.SMTP_USER || "",
   smtpPass: process.env.SMTP_PASS || "",
   mailFrom: process.env.MAIL_FROM || process.env.SMTP_USER || "CrewSouk <no-reply@example.com>",
+  mailReplyTo: process.env.MAIL_REPLY_TO || "",
   telegramBotToken: process.env.TELEGRAM_BOT_TOKEN || "",
   telegramChatId: process.env.TELEGRAM_CHAT_ID || "",
   telegramDigestHour: int(process.env.TELEGRAM_DIGEST_HOUR, 8, 0, 23),

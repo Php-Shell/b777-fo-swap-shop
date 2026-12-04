@@ -17,7 +17,12 @@ const {
   resetPasswordWithCode,
   revokeInvite
 } = await import("../src/accounts.js");
-const { buildInvitationEmailText } = await import("../src/mailer.js");
+const {
+  buildInvitationEmailHtml,
+  buildInvitationEmailText,
+  buildInvitationLink,
+  buildInvitationSubject
+} = await import("../src/mailer.js");
 
 initializeDatabase();
 
@@ -92,6 +97,28 @@ test("invitation email highlights the code and puts the referral at the end", ()
   assert.equal(lines.at(-1), "You've been invited by referral 9EB3588E.");
   assert.equal(text.includes("Referral ID:"), false);
   assert.match(text, /staff number 123456/);
+});
+
+test("invitation links point at the branded join route with the code and staff number", () => {
+  const link = new URL(buildInvitationLink({ code: "CS-ABCD-EFGH", staffNumber: "123456" }));
+  assert.equal(link.pathname, "/invite/CS-ABCD-EFGH");
+  assert.equal(link.searchParams.get("staff"), "123456");
+  assert.match(buildInvitationEmailText({ code: "CS-ABCD-EFGH" }), /\/invite\/CS-ABCD-EFGH/);
+});
+
+test("invitation email includes a matching HTML link and escapes inviter text", () => {
+  const html = buildInvitationEmailHtml({
+    code: "CS-ABCD-EFGH",
+    inviterName: 'Ops <script>alert("x")</script>',
+    staffNumber: "123456"
+  });
+  assert.match(html, /\/invite\/CS-ABCD-EFGH\?staff=123456/);
+  assert.equal(html.includes("<script>"), false);
+  assert.match(html, /&lt;script&gt;/);
+  assert.equal(
+    buildInvitationSubject({ inviterName: "Operations admin" }),
+    "Operations admin invited you to CrewSouk"
+  );
 });
 
 test("registration does not require a display name", () => {

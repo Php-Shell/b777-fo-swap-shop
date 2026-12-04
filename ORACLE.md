@@ -168,7 +168,7 @@ Set it for all deploy contexts with scope `runtime`, then trigger a Netlify depl
 
 Open:
 
-<https://b777-fo-swap-shop.netlify.app>
+<https://crewsouk.app>
 
 Sign in with the admin credentials from `.env`, change the password under **My roster → My account**, and create invitation codes under **Review & connection → Crew accounts & invitations**.
 

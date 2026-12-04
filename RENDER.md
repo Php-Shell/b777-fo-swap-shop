@@ -37,7 +37,7 @@ Approximate paid cost: a 1c-2g web service plus a 5 GB disk is roughly **$25–3
    ```
    Set it for all contexts and scope `runtime`.
 9. Trigger a Netlify deploy after changing the variable.
-10. Sign in at <https://b777-fo-swap-shop.netlify.app> with the admin credentials you entered.
+10. Sign in at <https://crewsouk.app> with the admin credentials you entered.
 11. Change the admin password under **My roster → My account**.
 12. Create invitation codes under **Review & connection → Crew accounts & invitations**.
 
