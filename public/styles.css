@@ -438,20 +438,6 @@ a {
   margin: -0.25rem 0 0.85rem;
 }
 
-.filter-footer {
-  grid-column: 1 / -1;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  flex-wrap: wrap;
-}
-
-.filter-footer .filter-check {
-  grid-column: auto;
-  padding-top: 0;
-}
-
 .app-header {
   width: min(var(--shell), calc(100% - 2rem));
   margin: 0 auto;
@@ -760,14 +746,32 @@ a {
   box-shadow: var(--shadow-sm);
 }
 
-.filters .filter-check {
+.filters .date-range-label {
   grid-column: 1 / -1;
-  align-items: center;
-  padding-top: 0.1rem;
 }
 
-.filters .filter-check input {
+.filter-compensation {
+  align-self: end;
+  min-height: 2.55rem;
+  padding-bottom: 0.55rem;
+}
+
+.filter-compensation input {
   margin-top: 0;
+}
+
+.filter-divider {
+  grid-column: 1 / -1;
+  height: 1px;
+  background: var(--line);
+  margin: 0.1rem 0;
+}
+
+.filter-reset {
+  grid-column: 1 / -1;
+  justify-self: end;
+  align-self: end;
+  padding-bottom: 0.55rem;
 }
 
 .date-range {
@@ -800,35 +804,6 @@ a {
 .date-range-label .form-error {
   min-height: 0;
   font-size: 0.68rem;
-}
-
-.filter-footer-controls {
-  display: flex;
-  align-items: flex-end;
-  justify-content: flex-end;
-  gap: 0.55rem;
-  flex-wrap: wrap;
-  margin-left: auto;
-}
-
-.compact-filter {
-  display: grid;
-  gap: 0.18rem;
-  font-size: 0.64rem;
-  font-weight: 700;
-  letter-spacing: 0.03em;
-  color: var(--muted);
-}
-
-.compact-filter select {
-  min-width: 9.2rem;
-  min-height: 2.2rem;
-  padding: 0.35rem 1.9rem 0.35rem 0.6rem;
-  font-size: 0.76rem;
-}
-
-.compact-filter + .compact-filter {
-  margin-left: 0.1rem;
 }
 
 .continent-chip {
@@ -2385,10 +2360,6 @@ hr {
 }
 
 @media (min-width: 640px) {
-  .filters {
-    grid-template-columns: repeat(4, 1fr);
-  }
-
   .field-grid {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
@@ -2416,6 +2387,18 @@ hr {
 }
 
 @media (min-width: 960px) {
+  .filters {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+
+  .filters .date-range-label {
+    grid-column: span 2;
+  }
+
+  .filter-reset {
+    grid-column: span 4;
+  }
+
   .app-header {
     padding-top: 1.7rem;
   }

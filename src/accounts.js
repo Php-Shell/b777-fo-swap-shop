@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { getDb, hashPassword, nowIso } from "./db.js";
+import { findDuplicateSignup } from "./device.js";
 
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const USERNAME_PATTERN = /^\d{6}$/;
@@ -207,7 +208,7 @@ export function revokeInvite(id, actorUserId) {
   return getInvite(id);
 }
 
-export function registerWithInvite({ inviteCode, username, displayName, password }) {
+export function registerWithInvite({ inviteCode, username, displayName, password, client = null }) {
   const db = getDb();
   const normalizedUsername = validateUsername(username);
   const suppliedName = String(displayName ?? "").trim();
@@ -232,6 +233,9 @@ export function registerWithInvite({ inviteCode, username, displayName, password
       .prepare("SELECT id FROM users WHERE lower(username) = ? OR staff_number = ?")
       .get(normalizedUsername, staffNumber);
     if (existing) throw accountError("username_taken");
+    if (client && findDuplicateSignup(db, client)) {
+      throw accountError("duplicate_account_detected");
+    }
     const userReferralId = generateReferralId(db);
     const userResult = db
       .prepare(
@@ -263,6 +267,29 @@ export function registerWithInvite({ inviteCode, username, displayName, password
     db.prepare(
       "INSERT INTO audit_log (actor_user_id, action, entity_type, entity_id, meta_json, created_at) VALUES (?, 'invite_redeemed', 'invite', ?, ?, ?)"
     ).run(userId, invite.id, JSON.stringify({ userId }), timestamp);
+    if (client) {
+      db.prepare(
+        `INSERT INTO signup_signals
+          (user_id, staff_number, referral_id, invite_id, ip, device_id, fingerprint,
+           screen, timezone, language, platform, user_agent, metadata_json, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ).run(
+        userId,
+        staffNumber,
+        userReferralId,
+        invite.id,
+        client.ip || null,
+        client.deviceId || null,
+        client.fingerprint || null,
+        client.screen || null,
+        client.timezone || null,
+        client.language || null,
+        client.platform || null,
+        client.userAgent || null,
+        JSON.stringify(client.metadata || {}),
+        timestamp
+      );
+    }
     return db.prepare("SELECT * FROM users WHERE id = ?").get(userId);
   });
   return transaction.immediate();

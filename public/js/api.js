@@ -73,10 +73,10 @@ export const api = {
   put: (path, body) => request(path, { method: "PUT", body }),
   del: (path) => request(path, { method: "DELETE" }),
   upload: (path, form) => request(path, { method: "POST", form }),
-  login: (username, password) =>
+  login: (username, password, client) =>
     request("/api/auth/login", {
       method: "POST",
-      body: { username, password },
+      body: { username, password, client },
       noCsrf: true
     })
 };

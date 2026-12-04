@@ -565,7 +565,8 @@ function createOfferCandidates({
     publishEvent("offer_created", "offer", offerId, {
       status,
       intent: intentResult.intent,
-      layout: parsed.layoutType
+      layout: parsed.layoutType,
+      sourceId: source.id
     });
   }
   if (staffResult.status === "conflicting") {

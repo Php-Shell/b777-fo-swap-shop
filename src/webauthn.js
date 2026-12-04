@@ -8,6 +8,7 @@ import {
 import { config } from "./config.js";
 import { getDb, nowIso } from "./db.js";
 import { createSessionForUser } from "./auth.js";
+import { buildClientMeta } from "./device.js";
 
 const RP_NAME = "B777 FO Swap Market";
 const CHALLENGE_COOKIE = "wa_challenge";
@@ -341,7 +342,7 @@ export async function webauthnLoginVerify(req, res, next) {
       stored.id
     );
     clearChallengeCookie(res, challenge.origin.startsWith("https:"));
-    res.json(createSessionForUser(res, user));
+    res.json(createSessionForUser(res, user, buildClientMeta(req, req.body?.client)));
   } catch (error) {
     next(error);
   }

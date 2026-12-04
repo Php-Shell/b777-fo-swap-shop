@@ -44,6 +44,7 @@ import { buildDutyEditFields, parseStaffIdInput } from "./validation.js";
 import { setDutyOverrides } from "./overrides.js";
 import { detectCompensation, extractWantedDetails } from "./pipeline/intent.js";
 import { dedupeMarketRows } from "./pipeline/marketDedupe.js";
+import { buildClientMeta, listUserDevices } from "./device.js";
 import { isDutyExpiringSoon, isDutyVisible, minimumVisibleDutyDate } from "./marketTime.js";
 import { continentForRoute } from "./continents.js";
 import { getWhatsAppAdminState, runWhatsAppCommand } from "./adapters/whatsapp/connector.js";
@@ -99,14 +100,16 @@ app.get("/api/health", (req, res) => {
 app.post("/api/auth/login", loginRateLimit, login);
 app.post("/api/auth/register", registerRateLimit, async (req, res, next) => {
   try {
+    const meta = buildClientMeta(req, req.body?.client);
     const user = registerWithInvite({
       inviteCode: req.body?.inviteCode,
       username: req.body?.username,
       displayName: req.body?.displayName,
-      password: req.body?.password
+      password: req.body?.password,
+      client: meta
     });
     publishEvent("account_created", "user", user.id, { role: user.role });
-    res.status(201).json(createSessionForUser(res, user));
+    res.status(201).json(createSessionForUser(res, user, meta));
   } catch (error) {
     next(error);
   }
@@ -131,6 +134,11 @@ app.post("/api/auth/webauthn/register/options", requireAuth, webauthnRegisterOpt
 app.post("/api/auth/webauthn/register/verify", requireAuth, webauthnRegisterVerify);
 app.get("/api/auth/webauthn/credentials", requireAuth, listBiometricCredentials);
 app.delete("/api/auth/webauthn/credentials/:id", requireAuth, deleteBiometricCredential);
+
+app.get("/api/auth/devices", requireAuth, (req, res) => {
+  const devices = listUserDevices(getDb(), req.user.id, req.session?.id);
+  res.json({ devices });
+});
 
 app.get("/api/session", (req, res) => {
   const account = req.user ? getAccountProfile(getDb(), req.user.id) : null;
@@ -1914,7 +1922,8 @@ app.use((error, req, res, next) => {
     "webauthn_origin_not_allowed",
     "webauthn_challenge_expired",
     "webauthn_verification_failed",
-    "webauthn_credential_exists"
+    "webauthn_credential_exists",
+    "duplicate_account_detected"
   ]);
   log.error("api_error", { code, method: req.method, path: req.path });
   if (known.has(code)) {
@@ -1954,7 +1963,8 @@ app.use((error, req, res, next) => {
       webauthn_origin_not_allowed: 400,
       webauthn_challenge_expired: 400,
       webauthn_verification_failed: 400,
-      webauthn_credential_exists: 409
+      webauthn_credential_exists: 409,
+      duplicate_account_detected: 409
     };
     return res.status(statusMap[code] || 400).json({ error: code });
   }

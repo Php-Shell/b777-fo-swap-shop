@@ -1,4 +1,5 @@
 import { ApiError, api } from "./api.js";
+import { clientMetadata } from "./client.js";
 
 function base64urlToBytes(value) {
   const text = String(value || "").replace(/-/g, "+").replace(/_/g, "/");
@@ -114,7 +115,7 @@ export async function loginWithBiometric(username) {
   };
   return api.post(
     "/api/auth/webauthn/login/verify",
-    { username, response },
+    { username, response, client: clientMetadata() },
     { noCsrf: true }
   );
 }

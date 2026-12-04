@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { config } from "./config.js";
 import { getDb, nowIso, verifyPassword } from "./db.js";
+import { buildClientMeta, ensureSignupSignal } from "./device.js";
 
 const attempts = new Map();
 
@@ -69,8 +70,8 @@ export function loadUser(req, _res, next) {
   const db = getDb();
   const row = db
     .prepare(
-      `SELECT s.id AS session_id, s.csrf_token, s.expires_at,
-              u.id, u.username, u.display_name, u.role, u.active, u.staff_number
+      `SELECT s.id AS session_id, s.csrf_token, s.expires_at, s.last_seen_at,
+              u.id, u.username, u.display_name, u.role, u.active, u.staff_number, u.referral_id
        FROM sessions s JOIN users u ON u.id = s.user_id
        WHERE s.id = ?`
     )
@@ -85,6 +86,29 @@ export function loadUser(req, _res, next) {
     staff_number: row.staff_number
   };
   req.session = { id: row.session_id, csrfToken: row.csrf_token };
+  const sessionMeta = buildClientMeta(req);
+  ensureSignupSignal(db, row, sessionMeta);
+  if (!row.last_seen_at || Date.now() - Date.parse(row.last_seen_at) > 5 * 60_000) {
+    const meta = sessionMeta;
+    db.prepare(
+      `UPDATE sessions
+       SET last_seen_at = ?, ip = ?, user_agent = ?,
+           device_type = COALESCE(device_type, ?),
+           device_name = COALESCE(device_name, ?),
+           browser = COALESCE(browser, ?),
+           os = COALESCE(os, ?)
+       WHERE id = ?`
+    ).run(
+      nowIso(),
+      meta.ip || null,
+      meta.userAgent || null,
+      meta.deviceType,
+      meta.deviceName,
+      meta.browser,
+      meta.os,
+      row.session_id
+    );
+  }
   return next();
 }
 
@@ -119,7 +143,7 @@ export function requireCsrf(req, res, next) {
   return next();
 }
 
-export function createSessionForUser(res, user) {
+export function createSessionForUser(res, user, meta = {}) {
   const db = getDb();
   const rawToken = crypto.randomBytes(32).toString("base64url");
   const csrfToken = crypto.randomBytes(24).toString("base64url");
@@ -127,10 +151,32 @@ export function createSessionForUser(res, user) {
   const expires = new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString();
   db.transaction(() => {
     db.prepare(
-      "INSERT INTO sessions (id, user_id, csrf_token, expires_at, created_at) VALUES (?, ?, ?, ?, ?)"
-    ).run(sha256(rawToken), user.id, csrfToken, expires, timestamp);
+      `INSERT INTO sessions
+        (id, user_id, csrf_token, expires_at, created_at, ip, user_agent, device_id,
+         device_type, device_name, browser, os, screen, timezone, language, platform, last_seen_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      sha256(rawToken),
+      user.id,
+      csrfToken,
+      expires,
+      timestamp,
+      meta.ip || null,
+      meta.userAgent || null,
+      meta.deviceId || null,
+      meta.deviceType || null,
+      meta.deviceName || null,
+      meta.browser || null,
+      meta.os || null,
+      meta.screen || null,
+      meta.timezone || null,
+      meta.language || null,
+      meta.platform || null,
+      timestamp
+    );
     db.prepare("DELETE FROM sessions WHERE expires_at <= ?").run(timestamp);
     db.prepare("UPDATE users SET last_login_at = ? WHERE id = ?").run(timestamp, user.id);
+    ensureSignupSignal(db, user, meta);
   })();
   const secure = config.nodeEnv === "production" ? "; Secure" : "";
   res.append(
@@ -150,7 +196,7 @@ export function login(req, res) {
   if (!user || !verifyPassword(password, user.password_hash)) {
     return res.status(401).json({ error: "invalid_credentials" });
   }
-  return res.json(createSessionForUser(res, user));
+  return res.json(createSessionForUser(res, user, buildClientMeta(req, req.body?.client)));
 }
 
 export function logout(req, res) {

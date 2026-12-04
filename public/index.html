@@ -234,36 +234,32 @@
                 <option value="conflict">Conflict</option>
               </select>
             </label>
-            <div class="filter-footer">
-              <label class="checkline filter-check">
-                <input type="checkbox" id="filterCompensation" />
-                <span>Compensation offered <span class="info-dot" tabindex="0" aria-label="Show only posts that mention money or compensation." data-tip="Matches captions containing money emojis or the words compensate/compensation.">i</span></span>
-              </label>
-              <div class="filter-footer-controls">
-                <label class="compact-filter">
-                  <span>Continent</span>
-                  <select id="filterContinent">
-                    <option value="">All continents</option>
-                    <option value="Middle East">Middle East</option>
-                    <option value="Asia">Asia</option>
-                    <option value="Europe">Europe</option>
-                    <option value="Africa">Africa</option>
-                    <option value="Americas">Americas</option>
-                    <option value="Oceania">Oceania</option>
-                    <option value="Unknown">Unknown</option>
-                  </select>
-                </label>
-                <label class="compact-filter">
-                  <span>Sort</span>
-                  <select id="filterSort">
-                    <option value="fresh">Newest first</option>
-                    <option value="date-asc">Nearest duty first</option>
-                    <option value="date-desc">Furthest duty first</option>
-                  </select>
-                </label>
-                <button class="text-button" id="resetMarketFilters" type="button">Reset filters</button>
-              </div>
-            </div>
+            <label class="checkline filter-compensation">
+              <input type="checkbox" id="filterCompensation" />
+              <span>Compensation offered <span class="info-dot" tabindex="0" aria-label="Show only posts that mention money or compensation." data-tip="Matches captions containing money emojis or the words compensate/compensation.">i</span></span>
+            </label>
+            <div class="filter-divider" aria-hidden="true"></div>
+            <label class="filter-continent">
+              <span>Continent</span>
+              <select id="filterContinent">
+                <option value="">All continents</option>
+                <option value="Middle East">Middle East</option>
+                <option value="Asia">Asia</option>
+                <option value="Europe">Europe</option>
+                <option value="Africa">Africa</option>
+                <option value="Americas">Americas</option>
+                <option value="Oceania">Oceania</option>
+              </select>
+            </label>
+            <label class="filter-sort">
+              <span>Sort</span>
+              <select id="filterSort">
+                <option value="fresh">Newest first</option>
+                <option value="date-asc">Nearest duty first</option>
+                <option value="date-desc">Furthest duty first</option>
+              </select>
+            </label>
+            <button class="text-button filter-reset" id="resetMarketFilters" type="button">Reset filters</button>
           </div>
           <div class="market-summary" id="marketSummary" aria-live="polite"></div>
           <div class="card-grid" id="marketList"></div>
@@ -376,6 +372,26 @@
             </div>
             <p class="fine-print" id="biometricHint">Password sign-in stays available. Sessions expire after 48 hours.</p>
             <p class="form-error" id="biometricError" role="alert"></p>
+          </section>
+          <section class="upload-card stack admin-notifications" id="notificationCard" hidden>
+            <h3>Review notifications</h3>
+            <p class="fine-print">Get a local notification on this device when a new duty needs manual review.</p>
+            <label class="checkline">
+              <input type="checkbox" id="reviewNotificationsToggle" />
+              <span>Notify me on this device</span>
+            </label>
+            <p class="fine-print" id="notificationStatus">Notifications are local to this browser.</p>
+            <p class="form-error" id="notificationError" role="alert"></p>
+          </section>
+          <section class="upload-card stack" id="devicesCard">
+            <div class="section-heading compact">
+              <div>
+                <h3>Connected devices</h3>
+                <p class="fine-print">Browsers and devices signed into your account. Sessions end after 48 hours.</p>
+              </div>
+            </div>
+            <div id="devicesList" class="account-list"></div>
+            <p class="form-error" id="devicesError" role="alert"></p>
           </section>
         </section>
 

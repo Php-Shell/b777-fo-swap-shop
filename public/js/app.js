@@ -5,6 +5,13 @@ import {
 } from "./webauthn.js";
 import { initInstallBanner } from "./install.js";
 import { initLayoverLoopPromo } from "./promo.js";
+import { clientMetadata } from "./client.js";
+import { refreshDevices } from "./devices.js";
+import {
+  handleAdminReviewEvent,
+  initAdminNotifications,
+  syncAdminNotificationSettings
+} from "./notifications.js";
 import { setFormError, toast } from "./ui.js";
 import { initMarket, refreshMarket } from "./market.js";
 import { initRoster, refreshRoster } from "./roster.js";
@@ -27,7 +34,10 @@ let modulesInitialized = false;
 const VIEW_LOADERS = {
   market: () => refreshMarket(),
   roster: () => refreshRoster(),
-  settings: () => refreshRoster(),
+  settings: () => {
+    refreshRoster();
+    refreshDevices();
+  },
   review: () => {
     refreshReview();
     refreshStats(true);
@@ -49,6 +59,7 @@ boot();
 async function boot() {
   initInstallBanner();
   initLayoverLoopPromo();
+  initAdminNotifications();
   enhancePasswordFields();
   initInfoBubbles();
   bindLogin();
@@ -165,7 +176,8 @@ function bindLogin() {
       const session = await api.post("/api/auth/register", {
         inviteCode: document.getElementById("registerInviteCode").value,
         username: document.getElementById("registerUsername").value,
-        password
+        password,
+        client: clientMetadata()
       });
       setCsrfToken(session.csrfToken);
       currentUser = session.user;
@@ -215,7 +227,11 @@ function bindLogin() {
     button.disabled = true;
     try {
       const username = document.getElementById("loginUsername").value.trim();
-      const session = await api.login(username, document.getElementById("loginPassword").value);
+      const session = await api.login(
+        username,
+        document.getElementById("loginPassword").value,
+        clientMetadata()
+      );
       setCsrfToken(session.csrfToken);
       currentUser = session.user;
       localStorage.setItem("lastUsername", username);
@@ -231,6 +247,7 @@ function bindLogin() {
 
 function enterApp(session) {
   window.__swapUser = session.user;
+  syncAdminNotificationSettings(session.user);
   document.getElementById("loginShell").hidden = true;
   document.getElementById("appShell").hidden = false;
   document.getElementById("headerActions").hidden = false;
@@ -437,6 +454,7 @@ function connectEvents() {
     }
     if (data.type === "offer_approved") toast("An offer was approved and published.");
     if (data.type === "job_dead") toast("An OCR job failed after bounded retries.", "error");
+    handleAdminReviewEvent(data);
     scheduleRefresh();
   });
   eventSource.onerror = () => {

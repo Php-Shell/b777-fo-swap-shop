@@ -18,16 +18,15 @@ function wasDismissed() {
 }
 
 export function initInstallBanner() {
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("/sw.js").catch(() => {});
+  }
   if (isStandalone()) return;
   const banner = document.getElementById("installBanner");
   const installButton = document.getElementById("installAppButton");
   const dismissButton = document.getElementById("dismissInstallBanner");
   const message = document.getElementById("installBannerMessage");
   if (!banner || !installButton || !dismissButton || !message) return;
-
-  if ("serviceWorker" in navigator) {
-    navigator.serviceWorker.register("/sw.js").catch(() => {});
-  }
 
   const hide = () => {
     banner.hidden = true;
