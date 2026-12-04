@@ -157,7 +157,7 @@ test("calendar trips ending at base become one duty with the final DXB dropped",
   assert.equal(grouped[0].route, "ATH–EWR–ATH");
   assert.deepEqual(grouped[0].routeCodes, ["ATH", "EWR", "ATH"]);
   assert.equal(grouped[0].startDate, "2026-12-22");
-  assert.equal(grouped[0].endDate, "2026-12-26");
+  assert.equal(grouped[0].endDate, "2026-12-27");
   assert.equal(grouped[0].category, "flight");
 });
 
@@ -203,6 +203,57 @@ test("a leading base is kept when it is part of a complete trip", () => {
   assert.equal(grouped.length, 1);
   assert.equal(grouped[0].route, "DXB–ATH");
   assert.deepEqual(grouped[0].routeCodes, ["DXB", "ATH"]);
+});
+
+test("calendar duty codes below a day row stay in that week and use the bar end", () => {
+  const tokens = [
+    token("DECEMBER 2026", 40, 40, 280, 30),
+    token("MON TUE WED THU FRI SAT SUN", 40, 100, 700, 24)
+  ];
+  const cols = [40, 140, 240, 340, 440, 540, 640];
+  const rows = [
+    [30, 1, 2, 3, 4, 5, 6],
+    [7, 8, 9, 10, 11, 12, 13],
+    [14, 15, 16, 17, 18, 19, 20],
+    [21, 22, 23, 24, 25, 26, 27],
+    [28, 29, 30, 31]
+  ];
+  rows.forEach((days, row) => {
+    const y = 150 + row * 100;
+    days.forEach((day, col) => {
+      tokens.push(token(String(day), cols[col] + 6, y, 24, 20, 0.72));
+    });
+    const codeY = y + 80;
+    if (row === 0) {
+      tokens.push(token("DWC", cols[0] + 6, codeY, 60, 24, 0.8));
+      tokens.push(token("BOS", cols[6] + 6, codeY, 60, 24, 0.8));
+    }
+    if (row === 1) tokens.push(token("DXB", cols[0] + 6, codeY, 60, 24, 0.8));
+    if (row === 2) {
+      tokens.push(token("ATH", cols[1] + 6, codeY, 60, 24, 0.8));
+      tokens.push(token("EWR", cols[2] + 6, codeY, 60, 24, 0.8));
+      tokens.push(token("ATH", cols[3] + 6, codeY, 60, 24, 0.8));
+      tokens.push(token("DXB", cols[5] + 6, codeY, 60, 24, 0.8));
+    }
+    if (row === 3) {
+      tokens.push(token("ORD", cols[3] + 6, codeY, 60, 24, 0.8));
+      tokens.push(token("DXB", cols[5] + 6, codeY, 60, 24, 0.8));
+    }
+  });
+  const parsed = parseLayout(ocrResult(tokens, { width: 760, height: 700 }));
+  assert.equal(parsed.layoutType, "calendar");
+  const bos = parsed.duties.find((duty) => duty.route === "BOS");
+  assert.ok(bos);
+  assert.equal(bos.startDate, "2026-12-06");
+  assert.equal(bos.endDate, "2026-12-08");
+  const athens = parsed.duties.find((duty) => duty.route === "ATH–EWR–ATH");
+  assert.ok(athens);
+  assert.equal(athens.startDate, "2026-12-15");
+  assert.equal(athens.endDate, "2026-12-20");
+  const ord = parsed.duties.find((duty) => duty.route === "ORD");
+  assert.ok(ord);
+  assert.equal(ord.startDate, "2026-12-24");
+  assert.equal(ord.endDate, "2026-12-27");
 });
 
 test("wanted routes do not compete with the offered duty during caption selection", () => {

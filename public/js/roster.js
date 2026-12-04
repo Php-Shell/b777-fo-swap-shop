@@ -178,6 +178,7 @@ async function uploadRoster(event) {
       succeeded += 1;
     }
     document.getElementById("personalUploadForm").reset();
+    calendarMonthKey = null;
     toast(`${succeeded} roster image${succeeded === 1 ? "" : "s"} queued for local OCR.`);
     await refreshRoster();
   } catch (error) {
@@ -212,11 +213,121 @@ function renderRosters(data) {
     data.note
   );
   container.appendChild(summary);
-  for (const roster of rosters) container.appendChild(rosterCard(roster));
+  const latestMonth = latestRosterMonth(rosters[0]);
+  const currentRosters = rosters.filter(
+    (roster) => roster === rosters[0] || rosterTouchesMonth(roster, latestMonth)
+  );
+  const earlierRostersList = rosters.filter((roster) => !currentRosters.includes(roster));
+  for (const roster of currentRosters) container.appendChild(rosterCard(roster));
+  if (earlierRostersList.length) {
+    container.appendChild(earlierRosters(earlierRostersList));
+  }
+}
+
+function latestRosterMonth(roster) {
+  const iso = roster?.coverageEnd || roster?.coverageStart || roster?.uploadedAt;
+  return /^\d{4}-\d{2}/.test(iso || "") ? iso.slice(0, 7) : null;
+}
+
+function rosterTouchesMonth(roster, monthKey) {
+  if (!monthKey) return true;
+  const start = roster.coverageStart ? roster.coverageStart.slice(0, 7) : null;
+  const end = roster.coverageEnd ? roster.coverageEnd.slice(0, 7) : null;
+  if (start && end) return start <= monthKey && monthKey <= end;
+  if (start) return start === monthKey;
+  return (roster.uploadedAt || "").slice(0, 7) === monthKey;
+}
+
+async function deleteRoster(roster, button) {
+  button.disabled = true;
+  try {
+    await api.del(`/api/my-roster/${roster.sourceId}`);
+    rosterDirty = false;
+    toast("Private roster removed.");
+    refreshRoster();
+  } catch (error) {
+    toast(errorText(error), "error");
+    button.disabled = false;
+  }
+}
+
+function earlierRosters(rosters) {
+  const details = el("details", { class: "help-panel" });
+  details.appendChild(
+    el("summary", {
+      text: `Earlier rosters (${rosters.length}) kept in the calendar`
+    })
+  );
+  const list = el("div", { class: "account-list", style: "margin-top:.7rem" });
+  for (const roster of rosters) {
+    const actions = el("div", { class: "action-row" });
+    const selected = (roster.duties || []).filter((duty) => duty.selected);
+    if (selected.length) {
+      const clear = el(
+        "button",
+        { class: "button ghost small", type: "button" },
+        "Clear selected"
+      );
+      clear.addEventListener("click", async () => {
+        clear.disabled = true;
+        try {
+          for (const duty of selected) {
+            await api.post(`/api/my-roster/duties/${duty.id}/select`, { selected: false });
+          }
+          rosterDirty = false;
+          toast("Earlier selections cleared.");
+          refreshRoster();
+        } catch (error) {
+          toast(errorText(error), "error");
+          clear.disabled = false;
+        }
+      });
+      actions.appendChild(clear);
+    }
+    const remove = el(
+      "button",
+      { class: "button danger small", type: "button" },
+      "Delete"
+    );
+    remove.addEventListener("click", () => deleteRoster(roster, remove));
+    actions.appendChild(remove);
+    list.appendChild(
+      el(
+        "div",
+        { class: "account-item" },
+        el(
+          "div",
+          { class: "account-meta" },
+          el("strong", { text: `Uploaded ${formatDateTime(roster.uploadedAt)}` }),
+          el("span", {
+            class: "fine-print",
+            text: roster.coverageStart
+              ? `Visible ${formatDate(roster.coverageStart)} – ${formatDate(roster.coverageEnd)}`
+              : statusLabel(roster.status)
+          }),
+          el("span", {
+            class: "fine-print",
+            text: `${(roster.duties || []).length} duty card${
+              (roster.duties || []).length === 1 ? "" : "s"
+            } in the calendar${selected.length ? `, ${selected.length} selected` : ""}`
+          })
+        ),
+        actions
+      )
+    );
+  }
+  details.appendChild(list);
+  return details;
 }
 
 function rosterCard(roster) {
   const card = el("article", { class: "roster-card" });
+  const deleteButton = el(
+    "button",
+    { class: "button danger small", type: "button" },
+    "Delete"
+  );
+  deleteButton.addEventListener("click", () => deleteRoster(roster, deleteButton));
   const head = el(
     "div",
     { class: "roster-head" },
@@ -233,24 +344,7 @@ function rosterCard(roster) {
           : null
       )
     ),
-    el(
-      "button",
-      {
-        class: "button danger small",
-        type: "button",
-        onclick: async () => {
-          try {
-            await api.del(`/api/my-roster/${roster.sourceId}`);
-            rosterDirty = false;
-            toast("Private roster removed.");
-            refreshRoster();
-          } catch (error) {
-            toast(errorText(error), "error");
-          }
-        }
-      },
-      "Delete"
-    )
+    deleteButton
   );
   card.appendChild(head);
 
@@ -297,7 +391,7 @@ function rosterCard(roster) {
     el("p", {
       class: "fine-print",
       text:
-        "Corrections stay when OCR runs again. Missing dates stay missing; they are not free days."
+        "Changes save automatically. Missing dates stay missing; they are not free days."
     })
   );
   return card;
@@ -381,55 +475,122 @@ function dutyRow(roster, duty) {
   );
   row.appendChild(fields);
   const actions = el("div", { class: "action-row" });
-  const save = el(
-    "button",
-    { class: "button secondary small", type: "button" },
-    "Save corrections"
-  );
-  save.addEventListener("click", async () => {
+  const saveStatus = el("span", { class: "fine-print", attrs: { "aria-live": "polite" } });
+  let saveTimer = null;
+  let saving = false;
+  let saveAgain = false;
+  let removed = false;
+  let lastSaved = "";
+
+  const payload = () => {
     const startValue = parseDateField(start.value);
-    if (startValue.error) {
-      toast(startValue.error, "error");
-      start.focus();
-      return;
-    }
+    if (startValue.error) return { error: startValue.error };
     const endValue = parseDateField(end.value);
-    if (endValue.error) {
-      toast(endValue.error, "error");
-      end.focus();
-      return;
-    }
+    if (endValue.error) return { error: endValue.error };
     if (startValue.iso && endValue.iso && endValue.iso < startValue.iso) {
-      toast("End date must be on or after the start date.", "error");
-      end.focus();
-      return;
+      return { error: "End date must be on or after the start date." };
     }
-    save.disabled = true;
-    try {
-      await api.put(`/api/my-roster/duties/${duty.id}`, {
+    return {
+      data: {
         start_date: startValue.iso,
         end_date: endValue.iso,
         duty_code: code.value.trim(),
         route: route.value.trim(),
         category: category.value
-      });
-      rosterDirty = false;
-      toast("Roster duty corrected.");
-      window.dispatchEvent(new CustomEvent("roster-selection-changed"));
-      refreshRoster();
-    } catch (error) {
-      toast(errorText(error), "error");
-    } finally {
-      save.disabled = false;
+      }
+    };
+  };
+
+  const persist = async () => {
+    if (removed) return;
+    const result = payload();
+    if (result.error) {
+      saveStatus.textContent = result.error;
+      saveStatus.style.color = "var(--danger)";
+      return;
     }
-  });
-  actions.appendChild(save);
+    const signature = JSON.stringify(result.data);
+    if (signature === lastSaved) {
+      saveStatus.textContent = "Saved";
+      saveStatus.style.color = "";
+      return;
+    }
+    if (saving) {
+      saveAgain = true;
+      return;
+    }
+    saving = true;
+    saveStatus.textContent = "Saving…";
+    saveStatus.style.color = "";
+    try {
+      await api.put(`/api/my-roster/duties/${duty.id}`, result.data);
+      lastSaved = signature;
+      duty.startDate = result.data.start_date;
+      duty.endDate = result.data.end_date;
+      duty.dutyCode = result.data.duty_code || null;
+      duty.route = result.data.route || null;
+      duty.category = result.data.category;
+      start.value = formatDateField(duty.startDate);
+      end.value = formatDateField(duty.endDate);
+      code.value = duty.dutyCode || "";
+      route.value = duty.route || "";
+      rosterDirty = false;
+      saveStatus.textContent = "Saved";
+      saveStatus.style.color = "var(--ok)";
+      renderCalendar(lastRosterData);
+      window.dispatchEvent(new CustomEvent("roster-duty-saved"));
+    } catch (error) {
+      saveStatus.textContent = errorText(error);
+      saveStatus.style.color = "var(--danger)";
+    } finally {
+      saving = false;
+      if (saveAgain) {
+        saveAgain = false;
+        scheduleSave(250);
+      }
+    }
+  };
+
+  const scheduleSave = (delay = 900) => {
+    if (saveTimer) clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      saveTimer = null;
+      void persist();
+    }, delay);
+  };
+  const flush = () => {
+    if (saveTimer) {
+      clearTimeout(saveTimer);
+      saveTimer = null;
+    }
+    void persist();
+  };
+
+  for (const input of [start, end, code, route]) {
+    input.addEventListener("input", () => scheduleSave(900));
+    input.addEventListener("change", flush);
+    input.addEventListener("blur", flush);
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        flush();
+      }
+    });
+  }
+  category.addEventListener("change", flush);
+  actions.appendChild(saveStatus);
+
   const remove = el(
     "button",
     { class: "button danger small", type: "button" },
     "Delete duty"
   );
   remove.addEventListener("click", async () => {
+    removed = true;
+    if (saveTimer) {
+      clearTimeout(saveTimer);
+      saveTimer = null;
+    }
     remove.disabled = true;
     try {
       await api.del(`/api/my-roster/duties/${duty.id}`);
@@ -437,6 +598,7 @@ function dutyRow(roster, duty) {
       toast("Duty card deleted.");
       window.dispatchEvent(new CustomEvent("roster-selection-changed"));
     } catch (error) {
+      removed = false;
       toast(errorText(error), "error");
       remove.disabled = false;
     }
@@ -528,8 +690,8 @@ function renderCalendar(data) {
     container.appendChild(el("p", { class: "empty-state", text: "Upload a roster with visible dates to build the monthly calendar." }));
   } else {
     if (!calendarMonthKey || !months.includes(calendarMonthKey)) {
-      const current = new Date().toISOString().slice(0, 7);
-      calendarMonthKey = months.includes(current) ? current : months[months.length - 1];
+      const latest = latestRosterMonth(data?.rosters?.[0]);
+      calendarMonthKey = latest && months.includes(latest) ? latest : months[months.length - 1];
     }
     const [year, month] = calendarMonthKey.split("-").map(Number);
     label.textContent = new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric", timeZone: "UTC" }).format(

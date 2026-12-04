@@ -281,6 +281,19 @@ function buildCalendar(lines, tokens, context, referenceDate = null) {
     cellByKey.get(key).dayTokens.push(token);
   }
 
+  const rowDayTops = new Map();
+  for (const token of dayTokens) {
+    const row = rowIndexFor(token.cy);
+    const top = token.box.y;
+    if (!rowDayTops.has(row) || top < rowDayTops.get(row)) rowDayTops.set(row, top);
+  }
+  for (const cell of cells) {
+    const dayTop = rowDayTops.get(cell.row);
+    const nextTop = rowDayTops.get(cell.row + 1);
+    cell.y = dayTop ?? (rowCenters[cell.row] ?? cell.cy) - rowTolerance;
+    cell.bottom = nextTop ? nextTop - 1 : lastRowY + rowTolerance * 1.5;
+  }
+
   const headerWeekdays = columns.map((column) => {
     const match = header.headers[colIndexFor(column.center)];
     return match ? match.weekday : null;
@@ -507,6 +520,16 @@ function buildCalendarTrip(parts, droppedCode) {
   const reasons = [...new Set(parts.flatMap((part) => part.uncertainReasons || []))];
   if (!hasFlightRoute) reasons.push("base return only; no flight destination");
   const times = [...new Set(parts.flatMap((part) => part.times || []))];
+  let endDate = last.endDate || last.startDate;
+  let endParts = last.dateParts;
+  if (droppedCode && BASE_AIRPORTS.has(droppedCode) && endDate) {
+    const [year, month, day] = String(endDate).split("-").map(Number);
+    const next = addDays({ year, month, day }, 1);
+    if (next) {
+      endDate = dateToIso(next);
+      endParts = next;
+    }
+  }
   const evidence = {
     ...first.evidence,
     rawText: parts
@@ -526,12 +549,12 @@ function buildCalendarTrip(parts, droppedCode) {
     routeCodes: hasFlightRoute ? routeCodes : [],
     times,
     startDate: first.startDate,
-    endDate: last.endDate || last.startDate,
+    endDate,
     dateParts: {
       ...(first.dateParts || {}),
-      endYear: last.dateParts?.year ?? null,
-      endMonth: last.dateParts?.month ?? null,
-      endDay: last.dateParts?.day ?? null
+      endYear: endParts?.year ?? null,
+      endMonth: endParts?.month ?? null,
+      endDay: endParts?.day ?? null
     },
     datePrecision: first.datePrecision,
     yearInferred: parts.some((part) => part.yearInferred),

@@ -50,6 +50,9 @@ async function boot() {
     refreshMarket();
     refreshRoster();
   });
+  window.addEventListener("roster-duty-saved", () => {
+    refreshMarket();
+  });
   window.addEventListener("data-changed", () => {
     scheduleRefresh(80);
     if (currentView === "review" && currentUser?.role === "admin") {
