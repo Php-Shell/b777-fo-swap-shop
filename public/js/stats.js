@@ -56,6 +56,68 @@ function renderStats(data) {
       el("div", { class: "stat-card" }, el("strong", { text: String(value ?? 0) }), el("span", { text: label }))
     );
   }
+
+  const traffic = data.traffic || {};
+  const trafficMetrics = document.getElementById("trafficMetrics");
+  clear(trafficMetrics);
+  const trafficCards = [
+    ["Visitors today", traffic.todayVisitors],
+    ["Page views today", traffic.todayViews],
+    ["Page views · 7 days", traffic.weekViews],
+    ["Visitor days · 7 days", traffic.weekVisitors]
+  ];
+  for (const [label, value] of trafficCards) {
+    trafficMetrics.appendChild(
+      el(
+        "div",
+        { class: "traffic-metric" },
+        el("strong", { text: String(value ?? 0) }),
+        el("span", { text: label })
+      )
+    );
+  }
+
+  const chart = document.getElementById("trafficChart");
+  clear(chart);
+  const days = traffic.days || [];
+  const maxViews = Math.max(1, ...days.map((day) => day.views || 0));
+  for (const day of days) {
+    const date = new Date(`${day.day}T00:00:00Z`);
+    const label = new Intl.DateTimeFormat("en-GB", {
+      day: "numeric",
+      month: "short",
+      timeZone: "UTC"
+    }).format(date);
+    const shortLabel = new Intl.DateTimeFormat("en-GB", {
+      day: "numeric",
+      timeZone: "UTC"
+    }).format(date);
+    const views = day.views || 0;
+    const visitors = day.visitors || 0;
+    const viewsHeight = views ? Math.max(8, Math.round((views / maxViews) * 100)) : 2;
+    const visitorsHeight = visitors ? Math.max(8, Math.round((visitors / maxViews) * 100)) : 2;
+    chart.appendChild(
+      el(
+        "div",
+        {
+          class: "traffic-day",
+          title: `${label}: ${views} page view${views === 1 ? "" : "s"}, ${visitors} visitor${visitors === 1 ? "" : "s"}`
+        },
+        el(
+          "div",
+          { class: "traffic-bars" },
+          el("span", { class: "traffic-bar views", style: `height:${viewsHeight}%` }),
+          el("span", { class: "traffic-bar visitors", style: `height:${visitorsHeight}%` })
+        ),
+        el("span", { class: "traffic-day-label", text: shortLabel })
+      )
+    );
+  }
+  chart.setAttribute(
+    "aria-label",
+    `Daily traffic for the last ${days.length} days. Today: ${traffic.todayVisitors ?? 0} visitors and ${traffic.todayViews ?? 0} page views.`
+  );
+
   document.getElementById("statsUpdated").textContent = `Updated ${formatDateTime(data.generatedAt)}`;
 
   const signup = document.getElementById("signupBars");

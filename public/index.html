@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="light" />
-    <meta name="theme-color" content="#123c50" />
+    <meta name="theme-color" content="#0f3345" />
     <title>B777 FO Swap Market</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="manifest" href="/manifest.webmanifest" />
@@ -458,6 +458,21 @@
               <span class="count-chip" id="statsUpdated">Not loaded</span>
             </div>
             <div class="stats-grid" id="statsSummary"></div>
+            <div class="traffic-panel" aria-labelledby="trafficTitle">
+              <div class="traffic-head">
+                <div>
+                  <h4 id="trafficTitle">Site traffic <span class="info-dot" tabindex="0" aria-label="First-party traffic counted from the app." data-tip="Aggregate-only traffic. Visitor identities are salted per day and stored only as hashes; no raw IP addresses or cross-day profiles are kept.">i</span></h4>
+                  <p class="fine-print">First-party and aggregate-only. No raw IP addresses are stored.</p>
+                </div>
+                <span class="count-chip" id="trafficWindow">Last 14 days</span>
+              </div>
+              <div class="traffic-metrics" id="trafficMetrics"></div>
+              <div class="traffic-chart" id="trafficChart" role="img" aria-label="Daily visitors and page views for the last 14 days"></div>
+              <div class="traffic-legend" aria-hidden="true">
+                <span><i class="traffic-swatch views"></i> Page views</span>
+                <span><i class="traffic-swatch visitors"></i> Visitors</span>
+              </div>
+            </div>
             <div class="panel">
               <h4>New accounts by month</h4>
               <div class="signup-bars" id="signupBars"></div>

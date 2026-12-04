@@ -298,6 +298,7 @@ function showLogin() {
   document.getElementById("headerActions").hidden = true;
   document.getElementById("loginShell").hidden = false;
   setAuthMode("login");
+  trackView("login");
   closeEvents();
 }
 
@@ -360,8 +361,23 @@ function hideStaffNumberGate() {
   if (modal) modal.hidden = true;
 }
 
+function trackView(view) {
+  try {
+    fetch("/api/visits", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ view }),
+      keepalive: true,
+      credentials: "same-origin"
+    }).catch(() => {});
+  } catch {
+    // Traffic counting must never block navigation.
+  }
+}
+
 function setView(view) {
   if (!allowedViews().has(view)) view = "market";
+  const changed = currentView !== view;
   currentView = view;
   for (const section of document.querySelectorAll(".view")) section.hidden = true;
   const target = document.getElementById(`view-${view}`);
@@ -375,6 +391,8 @@ function setView(view) {
     settingsButton.setAttribute("aria-pressed", view === "settings" ? "true" : "false");
   }
   if (location.hash !== `#${view}`) history.replaceState(null, "", `#${view}`);
+  if (changed) window.scrollTo(0, 0);
+  trackView(view);
   VIEW_LOADERS[view]?.();
 }
 

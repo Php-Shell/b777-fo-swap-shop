@@ -50,7 +50,13 @@ import {
   telegramStatus,
   unlinkTelegram
 } from "./telegramLinks.js";
-import { isDutyExpiringSoon, isDutyVisible, minimumVisibleDutyDate } from "./marketTime.js";
+import {
+  addDaysToDateKey,
+  dubaiDateKey,
+  isDutyExpiringSoon,
+  isDutyVisible,
+  minimumVisibleDutyDate
+} from "./marketTime.js";
 import { continentForRoute } from "./continents.js";
 import { getWhatsAppAdminState, runWhatsAppCommand } from "./adapters/whatsapp/connector.js";
 import {
@@ -134,6 +140,37 @@ app.post("/api/auth/reset-password", resetRateLimit, async (req, res, next) => {
 });
 app.post("/api/auth/webauthn/login/options", loginRateLimit, webauthnLoginOptions);
 app.post("/api/auth/webauthn/login/verify", loginRateLimit, webauthnLoginVerify);
+
+const visitThrottle = new Map();
+app.post("/api/visits", (req, res) => {
+  const view = String(req.body?.view || "").slice(0, 24).toLowerCase();
+  if (!["login", "onboarding", "market", "roster", "settings", "review"].includes(view)) {
+    return res.status(204).end();
+  }
+  const day = dubaiDateKey();
+  const forwarded = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim();
+  const ip = forwarded || req.socket.remoteAddress || "";
+  const userAgent = String(req.headers["user-agent"] || "").slice(0, 300);
+  const visitorHash = crypto
+    .createHmac("sha256", config.sessionSecret)
+    .update(`${day}|${ip}|${userAgent}`)
+    .digest("hex");
+  const throttleKey = `${visitorHash}:${view}`;
+  const now = Date.now();
+  if (now - (visitThrottle.get(throttleKey) || 0) < 5000) return res.status(204).end();
+  visitThrottle.set(throttleKey, now);
+  if (visitThrottle.size > 5000) visitThrottle.clear();
+  const timestamp = nowIso();
+  const db = getDb();
+  db.prepare(
+    `INSERT INTO site_page_views (day, view, count, updated_at) VALUES (?, ?, 1, ?)
+     ON CONFLICT(day, view) DO UPDATE SET count = count + 1, updated_at = excluded.updated_at`
+  ).run(day, view, timestamp);
+  db.prepare(
+    `INSERT OR IGNORE INTO site_visitors (day, visitor_hash, first_seen_at) VALUES (?, ?, ?)`
+  ).run(day, visitorHash, timestamp);
+  res.status(204).end();
+});
 app.use("/api", requireCsrf);
 app.post("/api/auth/webauthn/register/options", requireAuth, webauthnRegisterOptions);
 app.post("/api/auth/webauthn/register/verify", requireAuth, webauthnRegisterVerify);
@@ -1613,6 +1650,39 @@ app.get("/api/admin/stats", requireAdmin, (req, res) => {
          AND (o.intent = 'offered' OR (o.intent = 'unclear' AND o.duty_id IS NOT NULL))`
     )
     .get().n;
+  const today = dubaiDateKey();
+  const trafficSince = addDaysToDateKey(today, -13);
+  const viewsByDay = new Map(
+    db
+      .prepare(
+        "SELECT day, SUM(count) AS views FROM site_page_views WHERE day >= ? GROUP BY day"
+      )
+      .all(trafficSince)
+      .map((row) => [row.day, row.views])
+  );
+  const visitorsByDay = new Map(
+    db
+      .prepare("SELECT day, COUNT(*) AS visitors FROM site_visitors WHERE day >= ? GROUP BY day")
+      .all(trafficSince)
+      .map((row) => [row.day, row.visitors])
+  );
+  const trafficDays = [];
+  for (let offset = 13; offset >= 0; offset -= 1) {
+    const day = addDaysToDateKey(today, -offset);
+    trafficDays.push({
+      day,
+      views: viewsByDay.get(day) || 0,
+      visitors: visitorsByDay.get(day) || 0
+    });
+  }
+  const lastWeek = trafficDays.slice(-7);
+  const traffic = {
+    todayVisitors: visitorsByDay.get(today) || 0,
+    todayViews: viewsByDay.get(today) || 0,
+    weekViews: lastWeek.reduce((total, day) => total + day.views, 0),
+    weekVisitors: lastWeek.reduce((total, day) => total + day.visitors, 0),
+    days: trafficDays
+  };
   res.json({
     generatedAt: timestamp,
     summary: {
@@ -1642,6 +1712,7 @@ app.get("/api/admin/stats", requireAdmin, (req, res) => {
       activeOffers,
       reviewOffers
     },
+    traffic,
     signupsByMonth: signupRows,
     users
   });

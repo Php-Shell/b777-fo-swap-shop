@@ -12,7 +12,7 @@ import { processSource } from "./pipeline/process.js";
 import { publishEvent } from "./sse.js";
 import { startWhatsAppIfEnabled } from "./adapters/whatsapp/connector.js";
 import { applySettingsFromDb } from "./settings.js";
-import { minimumVisibleDutyDate } from "./marketTime.js";
+import { addDaysToDateKey, dubaiDateKey, minimumVisibleDutyDate } from "./marketTime.js";
 import { sendReviewAlertEmail } from "./mailer.js";
 import { startTelegramBot } from "./telegramBot.js";
 import { notifyExpiringMatches, notifyNewMatches, sendPendingDigests } from "./matchAlerts.js";
@@ -226,6 +226,8 @@ async function retentionLoop() {
         retentionDays: config.sourceRetentionDays,
         mediaDir: config.mediaDir
       });
+      const visitorCutoff = addDaysToDateKey(dubaiDateKey(), -90);
+      getDb().prepare("DELETE FROM site_visitors WHERE day < ?").run(visitorCutoff);
     } catch (error) {
       log.warn("retention_loop_error", { code: error.code || error.name });
     }

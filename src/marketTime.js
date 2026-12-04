@@ -11,6 +11,10 @@ function addDateKey(dateKey, days) {
   return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10);
 }
 
+export function addDaysToDateKey(dateKey, days) {
+  return addDateKey(dateKey, Number(days) || 0);
+}
+
 export function startOfDubaiDay(dateKey) {
   return new Date(`${dateKey}T00:00:00+04:00`);
 }

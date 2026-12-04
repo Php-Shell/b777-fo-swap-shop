@@ -5,7 +5,8 @@ import {
   isDutyVisible,
   isDutyExpiringSoon,
   inQuietHours,
-  parseClock
+  parseClock,
+  addDaysToDateKey
 } from "../src/marketTime.js";
 
 const now = new Date("2026-12-04T06:00:00.000Z"); // 10:00 in Dubai
@@ -47,4 +48,10 @@ test("quiet clock parsing rejects invalid times", () => {
   assert.equal(parseClock("07:05"), 7 * 60 + 5);
   assert.equal(parseClock("24:00"), null);
   assert.equal(parseClock("7:00"), null);
+});
+
+test("date-key arithmetic handles month and year rollover", () => {
+  assert.equal(addDaysToDateKey("2026-12-01", -1), "2026-11-30");
+  assert.equal(addDaysToDateKey("2026-12-31", 1), "2027-01-01");
+  assert.equal(addDaysToDateKey("2026-03-01", -1), "2026-02-28");
 });
