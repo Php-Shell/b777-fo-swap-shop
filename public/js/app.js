@@ -24,6 +24,8 @@ import { initStats, refreshStats } from "./stats.js";
 import { enhancePasswordFields } from "./passwords.js";
 import { initReferral, setReferralAccount } from "./referral.js";
 import { initInfoBubbles } from "./info.js";
+import { initDatePickers } from "./datepicker.js";
+import { initTheme } from "./theme.js";
 
 let currentUser = null;
 let staffGateBound = false;
@@ -58,7 +60,47 @@ const allowedViews = () => {
 
 boot();
 
+function focusTelegramCard() {
+  setView("settings");
+  setTimeout(() => {
+    const card = document.getElementById("telegramCard");
+    if (!card) return;
+    card.scrollIntoView({ behavior: "smooth", block: "center" });
+    card.classList.add("is-highlighted");
+    setTimeout(() => card.classList.remove("is-highlighted"), 2800);
+  }, 160);
+}
+
+function initFloatingNav() {
+  const tabs = document.querySelector(".tabs");
+  const sentinel = document.getElementById("tabsSentinel");
+  if (!tabs || !sentinel) return;
+  const measure = () => {
+    const wasBottom = document.body.classList.contains("nav-bottom");
+    if (wasBottom) document.body.classList.remove("nav-bottom");
+    const style = getComputedStyle(tabs);
+    const flow = tabs.offsetHeight + (parseFloat(style.marginBottom) || 0);
+    document.documentElement.style.setProperty("--tabs-flow", `${Math.round(flow)}px`);
+    if (wasBottom) document.body.classList.add("nav-bottom");
+  };
+  window.__measureTabsFlow = measure;
+  measure();
+  window.addEventListener("resize", measure);
+  if ("IntersectionObserver" in window) {
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        document.body.classList.toggle("nav-bottom", !entry.isIntersecting);
+      },
+      { rootMargin: "-1px 0px 0px 0px", threshold: 0 }
+    );
+    observer.observe(sentinel);
+  }
+}
+
 async function boot() {
+  initTheme();
+  initDatePickers();
+  initFloatingNav();
   initInstallBanner();
   initLayoverLoopPromo();
   initAdminNotifications();
@@ -95,6 +137,7 @@ async function boot() {
     const hash = location.hash.replace(/^#/, "");
     if (allowedViews().has(hash)) setView(hash);
   });
+  window.addEventListener("open-telegram-settings", focusTelegramCard);
   try {
     const session = await api.get("/api/session");
     setCsrfToken(session.csrfToken);
@@ -252,8 +295,12 @@ function enterApp(session) {
   window.__swapUser = session.user;
   syncAdminNotificationSettings(session.user);
   document.getElementById("loginShell").hidden = true;
+  document.getElementById("loginFocusNotice").hidden = true;
   document.getElementById("appShell").hidden = false;
   document.getElementById("headerActions").hidden = false;
+  document.body.classList.remove("nav-bottom");
+  window.__measureTabsFlow?.();
+  setTimeout(() => window.__measureTabsFlow?.(), 250);
   document.getElementById("userChip").textContent = `${session.user.displayName} · ${session.user.role}`;
   const adminTab = document.querySelector(".tab.admin-only");
   adminTab.hidden = session.user.role !== "admin";
@@ -284,7 +331,18 @@ function enterApp(session) {
   const requested = location.hash.replace(/^#/, "");
   const initial = allowedViews().has(requested) ? requested : "market";
   setView(initial);
-  maybeShowOnboarding();
+  if (new URLSearchParams(location.search).get("focus") === "telegram") {
+    focusTelegramCard();
+    const cleanUrl = new URL(location.href);
+    cleanUrl.searchParams.delete("focus");
+    history.replaceState(
+      null,
+      "",
+      `${cleanUrl.pathname}${cleanUrl.search}${cleanUrl.hash || "#settings"}`
+    );
+  } else {
+    maybeShowOnboarding();
+  }
   connectEvents();
   window.__swapFeatures = session.features || {};
 }
@@ -297,7 +355,13 @@ function showLogin() {
   document.getElementById("appShell").hidden = true;
   document.getElementById("headerActions").hidden = true;
   document.getElementById("loginShell").hidden = false;
+  document.body.classList.remove("nav-bottom");
   setAuthMode("login");
+  const focusNotice = document.getElementById("loginFocusNotice");
+  if (focusNotice) {
+    focusNotice.hidden =
+      new URLSearchParams(location.search).get("focus") !== "telegram";
+  }
   trackView("login");
   closeEvents();
 }

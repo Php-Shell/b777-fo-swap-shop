@@ -13,6 +13,8 @@ import {
   setFormError,
   toast
 } from "./ui.js";
+import { enhanceDatePicker } from "./datepicker.js";
+import { createTimeRangeField } from "./timeRange.js";
 import {
   buildOfferSharePreview,
   copyOfferText,
@@ -49,6 +51,10 @@ export function initMarket() {
   document.getElementById("watchlistForm").addEventListener("submit", addWatchFromForm);
   document.getElementById("watchlistForm").addEventListener("input", () => {
     setFormError(document.getElementById("watchError"), null);
+  });
+  document.getElementById("watchTelegramLink")?.addEventListener("click", (event) => {
+    event.preventDefault();
+    window.dispatchEvent(new CustomEvent("open-telegram-settings"));
   });
   document.getElementById("closeOfferDetail").addEventListener("click", closeOfferDetail);
   document.getElementById("offerDetailModal").addEventListener("click", (event) => {
@@ -384,7 +390,7 @@ function offerCard(offer) {
       "Details"
     )
   );
-  if (window.__swapUser?.role === "admin") {
+  if (offer.canEdit) {
     footerActions.appendChild(
       el(
         "button",
@@ -506,6 +512,7 @@ async function addWatchFromForm(event) {
   const button = form.querySelector("button[type='submit']");
   button.disabled = true;
   try {
+    const telegram = await api.get("/api/auth/telegram/status").catch(() => null);
     const data = await api.post("/api/watchlist", {
       route: route || null,
       startDate: from.iso,
@@ -516,7 +523,14 @@ async function addWatchFromForm(event) {
     document.getElementById("watchFrom").value = "";
     document.getElementById("watchTo").value = "";
     renderWatchlist();
-    toast("Watch added. Alerts follow your Telegram settings.");
+    if (telegram?.configured && !telegram.linked) {
+      toast("Watch saved. Connect Telegram to get alerts.");
+      window.dispatchEvent(new CustomEvent("open-telegram-settings"));
+    } else if (telegram && !telegram.configured) {
+      toast("Watch saved. Telegram alerts are not configured on this deployment.");
+    } else {
+      toast("Watch added. Alerts follow your Telegram settings.");
+    }
   } catch (error) {
     errorNode.textContent = errorText(error);
   } finally {
@@ -712,32 +726,72 @@ function renderOfferDetail(offer) {
     });
 }
 
+function formatDateField(iso) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(iso || ""))) return "";
+  const [year, month, day] = iso.split("-");
+  return `${day}/${month}/${year}`;
+}
+
 async function openOfferEditor(card, offer) {
   editingOfferId = offer.offerId;
   try {
-    const data = await api.get(`/api/admin/offers/${offer.offerId}`);
+    const data = await api.get(`/api/offers/${offer.offerId}`);
     const detail = data.offer;
+    if (!detail?.canEdit) throw new Error("You can only edit your own offers.");
     const targetCard =
       document.querySelector(`.offer-card[data-offer-id="${offer.offerId}"]`) || card;
     const existing = targetCard.querySelector(".offer-edit-form");
     if (existing) existing.remove();
     const form = el("form", { class: "offer-edit-form stack" });
-    const start = el("input", { type: "date", value: detail.startDate || "", attrs: { "aria-label": "Start date" } });
-    const end = el("input", { type: "date", value: detail.endDate || "", attrs: { "aria-label": "End date" } });
-    const code = el("input", { type: "text", inputmode: "numeric", maxlength: "4", value: detail.dutyCode || "", attrs: { "aria-label": "Duty code" } });
-    const route = el("input", { type: "text", value: detail.route || "", attrs: { "aria-label": "Ordered route" } });
+    const start = el("input", {
+      type: "text",
+      value: formatDateField(detail.startDate),
+      attrs: { "aria-label": "Start date", "data-date-picker": "" }
+    });
+    const end = el("input", {
+      type: "text",
+      value: formatDateField(detail.endDate),
+      attrs: { "aria-label": "End date", "data-date-picker": "" }
+    });
+    const code = el("input", {
+      type: "text",
+      inputmode: "numeric",
+      maxlength: "4",
+      value: detail.dutyCode || "",
+      attrs: { "aria-label": "Duty code" }
+    });
+    const route = el("input", {
+      type: "text",
+      value: detail.route || "",
+      attrs: { "aria-label": "Ordered route" }
+    });
     const category = el(
       "select",
       { attrs: { "aria-label": "Category" } },
       selectOptions(CATEGORY_OPTIONS, detail.category)
     );
-    const staffId = el("input", { type: "text", inputmode: "numeric", maxlength: "6", value: detail.staffId || "", attrs: { "aria-label": "Staff ID" } });
-    const wanted = el("textarea", { rows: "2", value: detail.wantedText || "", attrs: { "aria-label": "Wanted text" } });
-    const conditions = el("textarea", { rows: "2", value: detail.conditionsText || "", attrs: { "aria-label": "Conditions" } });
+    const staffId = el("input", {
+      type: "text",
+      inputmode: "numeric",
+      maxlength: "6",
+      value: detail.staffId || "",
+      attrs: { "aria-label": "Staff ID" }
+    });
+    const wanted = el("textarea", {
+      rows: "2",
+      value: detail.wantedText || "",
+      attrs: { "aria-label": "Wanted text" }
+    });
+    const conditions = el("textarea", {
+      rows: "2",
+      value: detail.conditionsText || "",
+      attrs: { "aria-label": "Conditions" }
+    });
+    const timeRange = createTimeRangeField({ value: detail.times || [] });
     const fieldGrid = el("div", { class: "field-grid" });
     fieldGrid.append(
-      el("label", {}, "Start", start),
-      el("label", {}, "End", end),
+      el("label", { class: "date-field" }, "Start", start),
+      el("label", { class: "date-field" }, "End", end),
       el("label", {}, "Code", code),
       el("label", {}, "Route", route),
       el("label", {}, "Category", category),
@@ -746,10 +800,12 @@ async function openOfferEditor(card, offer) {
     form.appendChild(fieldGrid);
     form.appendChild(el("label", {}, "Wanted text", wanted));
     form.appendChild(el("label", {}, "Conditions", conditions));
+    form.appendChild(el("div", { class: "stack" }, el("span", { class: "fine-print", text: "Duty times" }), timeRange.node));
     const errorNode = el("p", { class: "form-error" });
     form.appendChild(errorNode);
     const actions = el("div", { class: "action-row" });
-    actions.appendChild(el("button", { class: "button primary small", type: "submit" }, "Save for everyone"));
+    const save = el("button", { class: "button primary small", type: "submit" }, "Save changes");
+    actions.appendChild(save);
     actions.appendChild(
       el(
         "button",
@@ -764,25 +820,53 @@ async function openOfferEditor(card, offer) {
         "Cancel"
       )
     );
+    if (detail.canDelete) {
+      const remove = el("button", { class: "button danger small", type: "button" }, "Delete offer");
+      remove.addEventListener("click", async () => {
+        remove.disabled = true;
+        try {
+          await api.del(`/api/offers/${offer.offerId}`);
+          editingOfferId = null;
+          toast("Offer removed.");
+          await refreshMarket();
+        } catch (error) {
+          setFormError(errorNode, error);
+          remove.disabled = false;
+        }
+      });
+      actions.appendChild(remove);
+    }
     form.appendChild(actions);
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
-      const save = event.currentTarget.querySelector("button[type='submit']");
       save.disabled = true;
       setFormError(errorNode, null);
+      const startValue = parseMarketDate(start.value);
+      const endValue = parseMarketDate(end.value);
+      if (startValue.error) {
+        errorNode.textContent = startValue.error;
+        save.disabled = false;
+        return;
+      }
+      if (endValue.error) {
+        errorNode.textContent = endValue.error;
+        save.disabled = false;
+        return;
+      }
       try {
-        await api.put(`/api/admin/offers/${offer.offerId}`, {
-          start_date: start.value || null,
-          end_date: end.value || null,
+        await api.put(`/api/offers/${offer.offerId}`, {
+          start_date: startValue.iso,
+          end_date: endValue.iso || startValue.iso,
           duty_code: code.value.trim(),
           route: route.value.trim(),
           category: category.value,
           staffId: staffId.value.trim(),
           wantedText: wanted.value,
-          conditionsText: conditions.value
+          conditionsText: conditions.value,
+          times: timeRange.getTimes()
         });
         editingOfferId = null;
-        toast("Offer saved for everyone.");
+        toast("Offer saved.");
         await refreshMarket();
       } catch (error) {
         setFormError(errorNode, error);
@@ -791,6 +875,8 @@ async function openOfferEditor(card, offer) {
       }
     });
     targetCard.appendChild(form);
+    enhanceDatePicker(start);
+    enhanceDatePicker(end);
     form.scrollIntoView({ behavior: "smooth", block: "nearest" });
   } catch (error) {
     editingOfferId = null;

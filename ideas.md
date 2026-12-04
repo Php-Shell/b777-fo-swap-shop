@@ -41,6 +41,7 @@ analytics, local OCR, reversible actions, no confirmation dialogs.
   (Market, Roster, Post) (S)
 - Offline read-only Market and background-sync roster uploads (M)
 - Timezone-aware duty times and a “local base” display toggle (S)
+- **Light/dark theme toggle** with system default and persisted choice (S) — Done
 
 ## Trust & admin
 
@@ -48,6 +49,7 @@ analytics, local OCR, reversible actions, no confirmation dialogs.
 - Admin audit-log viewer with one-tap revert (M)
 - Bulk review actions and keyboard shortcuts (M)
 - Data export: duties/offers as JSON + ICS calendar; full account delete (M)
+- **Offer owners can edit and delete their own Market posts** with server-enforced ownership (M) — Done
 - **Visitors + page views counter on admin stats** (S) — Done
   First-party, aggregate-only. Hash IP + user agent with a daily rotating salt;
   store no raw IP and no cross-day identity.
@@ -56,7 +58,7 @@ analytics, local OCR, reversible actions, no confirmation dialogs.
 
 - Keyboard nav + visible focus across calendar/cards (S)
 - Screen-reader labels for coloured duty dots and chips (S)
-- High-contrast and reduced-motion modes (S)
+- High-contrast and reduced-motion modes (S) — Done
 
 ## Notes
 

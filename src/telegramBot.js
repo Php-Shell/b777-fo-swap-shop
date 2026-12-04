@@ -1,7 +1,15 @@
 import { getDb, nowIso } from "./db.js";
 import { log } from "./logger.js";
-import { getTelegramUpdates, sendTelegramMessageTo } from "./telegram.js";
-import { isTelegramConfigured, downloadTelegramFile, answerTelegramCallback } from "./telegram.js";
+import {
+  answerTelegramCallback,
+  downloadTelegramFile,
+  editTelegramMessageText,
+  getTelegramUpdates,
+  isTelegramConfigured,
+  sendTelegramMessageTo,
+  telegramSettingsUrl,
+  webAppUrl
+} from "./telegram.js";
 import {
   isAdminTelegramChat,
   linkChatToUser,
@@ -18,29 +26,91 @@ import { postPersonalRosterToMarket } from "./telegramPosts.js";
 const OFFSET_KEY = "update_offset";
 const lastCommandAt = new Map();
 
-function reply(chatId, text) {
-  return sendTelegramMessageTo(chatId, text);
+function reply(chatId, text, options = {}) {
+  return sendTelegramMessageTo(chatId, text, options);
 }
 
-function helpText(admin = false) {
+function openWebButton() {
+  return { text: "Open web app", url: webAppUrl("market") };
+}
+
+function settingsButton() {
+  return { text: "Connect Telegram", url: telegramSettingsUrl() };
+}
+
+function telegramSettingsButton() {
+  return { text: "Telegram settings", url: telegramSettingsUrl() };
+}
+
+export function mainMenuKeyboard(admin = false) {
+  const rows = [
+    [
+      { text: "Preferences", callback_data: "prefs:show" },
+      { text: "Alert mode", callback_data: "prefs:mode" },
+      { text: "Quiet hours", callback_data: "prefs:quiet" }
+    ],
+    [openWebButton(), telegramSettingsButton()]
+  ];
+  if (admin) {
+    rows.push([
+      { text: "Status", callback_data: "admin:status" },
+      { text: "Review", callback_data: "admin:review" },
+      { text: "QR", callback_data: "admin:qr" }
+    ]);
+  }
+  return { inline_keyboard: rows };
+}
+
+export function modeKeyboard() {
+  return {
+    inline_keyboard: [
+      [
+        { text: "Instant", callback_data: "mode:instant" },
+        { text: "Daily digest", callback_data: "mode:digest" },
+        { text: "Off", callback_data: "mode:off" }
+      ],
+      [{ text: "Back to menu", callback_data: "menu:main" }]
+    ]
+  };
+}
+
+export function quietKeyboard() {
+  return {
+    inline_keyboard: [
+      [
+        { text: "22:00–07:00", callback_data: "quiet:2207" },
+        { text: "23:00–08:00", callback_data: "quiet:2308" }
+      ],
+      [
+        { text: "00:00–08:00", callback_data: "quiet:0008" },
+        { text: "Turn off", callback_data: "quiet:off" }
+      ],
+      [{ text: "Back to menu", callback_data: "menu:main" }]
+    ]
+  };
+}
+
+export function helpText(admin = false) {
   const lines = [
     "B777 FO Swap Market bot",
+    "",
+    "I can send match alerts, take private roster uploads, and help you post a swap.",
     "",
     "/start <code> connect this Telegram chat to your crew account",
     "/stop disconnect this chat",
     "/preferences show your alert settings",
     "/mute pause alerts",
     "/unmute resume alerts",
-    "/mode instant|digest|off choose alert style",
-    "/quiet 22:00-07:00 set quiet hours, or /quiet off",
-    "/list show this list of commands",
+    "/mode choose instant, digest, or off",
+    "/quiet choose quiet hours",
+    "/list show this list and buttons",
     "/help show this message"
   ];
   if (admin) {
     lines.push("", "Admin commands:", "/status market and connector status", "/review open Review & connection", "/qr request a fresh WhatsApp QR");
   }
   lines.push("", "Send one roster image to add it to your private roster. Only you can see it.");
-  lines.push("", "Create the link code in Settings → Telegram alerts in the web app.");
+  lines.push("", `Connect Telegram: ${telegramSettingsUrl()}`);
   return lines.join("\n");
 }
 
@@ -146,7 +216,7 @@ async function handleRosterUpload(message, chatId, isPrivate) {
   if (!user) {
     await reply(
       chatId,
-      "Connect this chat to your account first. Open Settings → Telegram alerts in the web app, press Connect Telegram, then send /start <code>."
+      `Connect this chat to your account first. Open Settings → Telegram alerts in the web app, press Connect Telegram, then send /start <code>.\n${telegramSettingsUrl()}`
     );
     return;
   }
@@ -207,45 +277,184 @@ async function handleRosterUpload(message, chatId, isPrivate) {
   }
 }
 
+async function updateMenu(query, chatId, text, replyMarkup) {
+  if (query?.message?.message_id) {
+    const edited = await editTelegramMessageText(
+      chatId,
+      query.message.message_id,
+      text,
+      { replyMarkup }
+    );
+    if (edited.ok) return;
+  }
+  await reply(chatId, text, { replyMarkup });
+}
+
+async function sendStatus(chatId, query = null) {
+  const text = await buildStatusText();
+  if (query) await updateMenu(query, chatId, text, mainMenuKeyboard(true));
+  else await reply(chatId, text, { replyMarkup: mainMenuKeyboard(true) });
+}
+
+async function sendReview(chatId, query = null) {
+  const text = `Review & connection: ${webAppUrl("review")}`;
+  if (query) await updateMenu(query, chatId, text, mainMenuKeyboard(true));
+  else await reply(chatId, text, { replyMarkup: mainMenuKeyboard(true) });
+}
+
+async function sendQr(chatId, query = null) {
+  try {
+    await runWhatsAppCommand("restart");
+    const text = `WhatsApp connector restart requested. If the saved session cannot reconnect, a fresh QR will appear in Review & connection for 60 seconds:\n${webAppUrl("review")}\n\nThe QR is a login credential. Do not share it.`;
+    if (query) await updateMenu(query, chatId, text, mainMenuKeyboard(true));
+    else await reply(chatId, text, { replyMarkup: mainMenuKeyboard(true) });
+  } catch (error) {
+    await reply(chatId, `Could not restart the WhatsApp connector: ${error.code || "error"}.`);
+  }
+}
+
 async function handleCallback(query) {
   const callbackId = query?.id;
   const message = query?.message;
   const chatId = String(message?.chat?.id || query?.from?.id || "");
   const isPrivate = message ? message.chat.type === "private" : true;
-  const [action, rawId] = String(query?.data || "").split(":");
-  if (action !== "post_market") {
-    await answerTelegramCallback(callbackId, "Unknown action.");
+  const [action, value] = String(query?.data || "").split(":");
+
+  if (action === "post_market") {
+    if (!isPrivate) {
+      await answerTelegramCallback(callbackId, "This action is only available in a private chat.");
+      return;
+    }
+    const user = userForTelegramChat(chatId);
+    if (!user) {
+      await answerTelegramCallback(callbackId, "Connect this chat to your account first.");
+      return;
+    }
+    const result = postPersonalRosterToMarket({ userId: user.id, sourceId: value });
+    if (!result.ok) {
+      const messages = {
+        source_not_found: "That roster could not be found.",
+        not_owner: "That roster is not yours to post.",
+        not_personal: "Only a private roster can be posted.",
+        media_unavailable: "That image is no longer available. Send it again.",
+        caption_required: "Add a caption describing the swap before posting.",
+        no_duties: "No duties were found in that roster, so there is nothing to post.",
+        already_posted: "Already posted to Market."
+      };
+      await answerTelegramCallback(callbackId, messages[result.error] || "Could not post that swap.");
+      return;
+    }
+    await answerTelegramCallback(callbackId, "Posted to Market. Checking it now.");
+    await reply(
+      chatId,
+      "Swap post queued. Normal OCR, review, and publish rules apply. I will reply when it is live or needs review."
+    );
+    log.info("telegram_market_post_queued", { userId: user.id, sourceId: result.marketSourceId });
     return;
   }
+
   if (!isPrivate) {
     await answerTelegramCallback(callbackId, "This action is only available in a private chat.");
     return;
   }
+
+  if (action === "menu" && value === "main") {
+    const admin = isAdminTelegramChat(chatId);
+    await answerTelegramCallback(callbackId, "Menu");
+    await updateMenu(query, chatId, helpText(admin), mainMenuKeyboard(admin));
+    return;
+  }
+
+  if (action === "admin") {
+    if (!isAdminTelegramChat(chatId)) {
+      await answerTelegramCallback(callbackId, "Admin only.");
+      return;
+    }
+    if (value === "status") {
+      await answerTelegramCallback(callbackId, "Status");
+      await sendStatus(chatId, query);
+      return;
+    }
+    if (value === "review") {
+      await answerTelegramCallback(callbackId, "Review");
+      await sendReview(chatId, query);
+      return;
+    }
+    if (value === "qr") {
+      await answerTelegramCallback(callbackId, "Restarting connector");
+      await sendQr(chatId, query);
+      return;
+    }
+    await answerTelegramCallback(callbackId, "Unknown admin action.");
+    return;
+  }
+
   const user = userForTelegramChat(chatId);
   if (!user) {
-    await answerTelegramCallback(callbackId, "Connect this chat to your account first.");
+    await answerTelegramCallback(callbackId, "Connect this chat first.");
+    await updateMenu(
+      query,
+      chatId,
+      `Connect this chat to your account first: ${telegramSettingsUrl()}`,
+      { inline_keyboard: [[settingsButton()], [openWebButton()]] }
+    );
     return;
   }
-  const result = postPersonalRosterToMarket({ userId: user.id, sourceId: rawId });
-  if (!result.ok) {
-    const messages = {
-      source_not_found: "That roster could not be found.",
-      not_owner: "That roster is not yours to post.",
-      not_personal: "Only a private roster can be posted.",
-      media_unavailable: "That image is no longer available. Send it again.",
-      caption_required: "Add a caption describing the swap before posting.",
-      no_duties: "No duties were found in that roster, so there is nothing to post.",
-      already_posted: "Already posted to Market."
+  const db = getDb();
+  const link = db.prepare("SELECT * FROM telegram_links WHERE chat_id = ?").get(chatId);
+  const admin = isAdminTelegramChat(chatId);
+
+  if (action === "prefs") {
+    if (value === "mode") {
+      await answerTelegramCallback(callbackId, "Alert mode");
+      await updateMenu(query, chatId, modeMenuText(link), modeKeyboard());
+      return;
+    }
+    if (value === "quiet") {
+      await answerTelegramCallback(callbackId, "Quiet hours");
+      await updateMenu(query, chatId, quietMenuText(link), quietKeyboard());
+      return;
+    }
+    await answerTelegramCallback(callbackId, "Preferences");
+    await updateMenu(query, chatId, preferencesText(link), mainMenuKeyboard(admin));
+    return;
+  }
+
+  if (action === "mode" && ["instant", "digest", "off"].includes(value)) {
+    db.prepare("UPDATE telegram_links SET alerts_mode = ? WHERE chat_id = ?").run(value, chatId);
+    const updated = db.prepare("SELECT * FROM telegram_links WHERE chat_id = ?").get(chatId);
+    await answerTelegramCallback(callbackId, `Alerts: ${value}`);
+    await updateMenu(query, chatId, preferencesText(updated), mainMenuKeyboard(admin));
+    return;
+  }
+
+  if (action === "quiet") {
+    const presets = {
+      "2207": ["22:00", "07:00"],
+      "2308": ["23:00", "08:00"],
+      "0008": ["00:00", "08:00"]
     };
-    await answerTelegramCallback(callbackId, messages[result.error] || "Could not post that swap.");
+    if (value === "off") {
+      db.prepare("UPDATE telegram_links SET quiet_start = NULL, quiet_end = NULL WHERE chat_id = ?").run(
+        chatId
+      );
+      await answerTelegramCallback(callbackId, "Quiet hours off");
+    } else if (presets[value]) {
+      const [quietStart, quietEnd] = presets[value];
+      db.prepare(
+        "UPDATE telegram_links SET quiet_start = ?, quiet_end = ? WHERE chat_id = ?"
+      ).run(quietStart, quietEnd, chatId);
+      await answerTelegramCallback(callbackId, `Quiet: ${quietStart}–${quietEnd}`);
+    } else {
+      await answerTelegramCallback(callbackId, "Unknown quiet option.");
+      return;
+    }
+    const updated = db.prepare("SELECT * FROM telegram_links WHERE chat_id = ?").get(chatId);
+    await updateMenu(query, chatId, preferencesText(updated), mainMenuKeyboard(admin));
     return;
   }
-  await answerTelegramCallback(callbackId, "Posted to Market. Checking it now.");
-  await reply(
-    chatId,
-    "Swap post queued. Normal OCR, review, and publish rules apply. I will reply when it is live or needs review."
-  );
-  log.info("telegram_market_post_queued", { userId: user.id, sourceId: result.marketSourceId });
+
+  await answerTelegramCallback(callbackId, "Unknown action.");
 }
 
 function digestClock() {
@@ -269,6 +478,30 @@ function quietText(link) {
   return `Quiet hours: ${link.quiet_start}–${link.quiet_end} Dubai time. Change them with /quiet 22:00-07:00 or turn off with /quiet off.`;
 }
 
+export function modeMenuText(link) {
+  return [
+    "Choose how match alerts arrive",
+    "",
+    "Instant — as soon as a fit is published, except during quiet hours.",
+    `Daily digest — one summary at ${digestClock()} Dubai time.`,
+    "Off — pause all match alerts.",
+    "",
+    `Current: ${modeText(link.alerts_mode || "instant")}`
+  ].join("\n");
+}
+
+export function quietMenuText(link) {
+  return [
+    "Quiet hours",
+    "",
+    "During quiet hours, instant alerts are collected and sent in the next digest.",
+    "",
+    quietText(link),
+    "",
+    "Choose a window below, or send /quiet 22:00-07:00 for a custom window."
+  ].join("\n");
+}
+
 function preferencesText(link) {
   return [
     "Your alert settings",
@@ -278,7 +511,7 @@ function preferencesText(link) {
     "",
     `Digest time: ${digestClock()} Dubai time.`,
     "",
-    "Commands: /mute, /unmute, /mode instant|digest|off, /quiet 22:00-07:00, /quiet off"
+    "Use the buttons below to change them."
   ].join("\n");
 }
 
@@ -337,40 +570,54 @@ async function handleUpdate(update) {
       return;
     }
     if (command === "/help" || command === "/list") {
-      await reply(chatId, helpText(isAdminTelegramChat(chatId)));
+      const admin = isAdminTelegramChat(chatId);
+      await reply(chatId, helpText(admin), { replyMarkup: mainMenuKeyboard(admin) });
       return;
     }
     const code = args[0];
+    const admin = isAdminTelegramChat(chatId);
     if (!code) {
       const linked = getDb()
         .prepare("SELECT telegram_username FROM telegram_links WHERE chat_id = ?")
         .get(chatId);
-      await reply(
-        chatId,
-        linked
-          ? `This chat is already connected${linked.telegram_username ? ` as @${linked.telegram_username}` : ""}. Use /stop to disconnect.`
-          : "Open Settings → Telegram alerts in B777 FO Swap Market, press Connect Telegram, then open the link here."
-      );
+      if (linked) {
+        await reply(
+          chatId,
+          `This chat is already connected${linked.telegram_username ? ` as @${linked.telegram_username}` : ""}. Use /stop to disconnect.`,
+          { replyMarkup: mainMenuKeyboard(admin) }
+        );
+      } else {
+        await reply(
+          chatId,
+          `Connect this chat to your account: open the web app, press Connect Telegram, then open the link here.\n${telegramSettingsUrl()}`,
+          { replyMarkup: { inline_keyboard: [[settingsButton()], [openWebButton()]] } }
+        );
+      }
       return;
     }
     const result = linkChatToUser(chatId, code, username);
     if (result.ok) {
       await reply(
         chatId,
-        "Connected to B777 FO Swap Market. This chat will receive the alerts enabled for your account. Use /stop to disconnect."
+        "Connected to B777 FO Swap Market. This chat will receive the alerts enabled for your account. Use /stop to disconnect.",
+        { replyMarkup: mainMenuKeyboard(isAdminTelegramChat(chatId)) }
       );
       log.info("telegram_chat_linked", { userId: result.userId });
       return;
     }
     const messages = {
-      invalid_code: "That link code is invalid. Create a new one in Settings → Telegram alerts.",
-      code_used: "That link code was already used. Create a new one in Settings → Telegram alerts.",
-      code_expired: "That link code expired. Create a new one in Settings → Telegram alerts.",
+      invalid_code: "That link code is invalid.",
+      code_used: "That link code was already used.",
+      code_expired: "That link code expired.",
       chat_already_linked: "This Telegram chat is already linked to another account.",
       admin_chat_mismatch: "Admin account links can only be completed in the configured admin chat.",
       admin_chat_reserved: "This chat is reserved for the admin account."
     };
-    await reply(chatId, messages[result.error] || "Could not connect this chat. Create a new link code in Settings.");
+    await reply(
+      chatId,
+      `${messages[result.error] || "Could not connect this chat."} Create a new link code in the web app:\n${telegramSettingsUrl()}`,
+      { replyMarkup: { inline_keyboard: [[settingsButton()], [openWebButton()]] } }
+    );
     return;
   }
 
@@ -384,64 +631,68 @@ async function handleUpdate(update) {
     if (!link) {
       await reply(
         chatId,
-        "Connect this chat to your account first. Open Settings → Telegram alerts in the web app, press Connect Telegram, then send /start <code>."
+        `Connect this chat to your account first: open the web app, press Connect Telegram, then open the link here.\n${telegramSettingsUrl()}`,
+        { replyMarkup: { inline_keyboard: [[settingsButton()], [openWebButton()]] } }
       );
       return;
     }
+    const admin = isAdminTelegramChat(chatId);
     if (command === "/mute") {
       db.prepare("UPDATE telegram_links SET alerts_mode = 'off' WHERE chat_id = ?").run(chatId);
-      await reply(chatId, "Alerts paused. Use /unmute to turn them back on.");
+      const updated = db.prepare("SELECT * FROM telegram_links WHERE chat_id = ?").get(chatId);
+      await reply(chatId, preferencesText(updated), { replyMarkup: mainMenuKeyboard(admin) });
       return;
     }
     if (command === "/unmute") {
       db.prepare("UPDATE telegram_links SET alerts_mode = 'instant' WHERE chat_id = ?").run(chatId);
-      await reply(chatId, modeText("instant"));
+      const updated = db.prepare("SELECT * FROM telegram_links WHERE chat_id = ?").get(chatId);
+      await reply(chatId, preferencesText(updated), { replyMarkup: mainMenuKeyboard(admin) });
       return;
     }
     if (command === "/mode") {
       const mode = String(args[0] || "").toLowerCase();
-      if (!["instant", "digest", "off"].includes(mode)) {
-        await reply(chatId, "Use /mode instant, /mode digest, or /mode off.");
+      if (!mode || !["instant", "digest", "off"].includes(mode)) {
+        await reply(chatId, modeMenuText(link), { replyMarkup: modeKeyboard() });
         return;
       }
       db.prepare("UPDATE telegram_links SET alerts_mode = ? WHERE chat_id = ?").run(mode, chatId);
-      await reply(chatId, modeText(mode));
+      const updated = db.prepare("SELECT * FROM telegram_links WHERE chat_id = ?").get(chatId);
+      await reply(chatId, preferencesText(updated), { replyMarkup: mainMenuKeyboard(admin) });
       return;
     }
     if (command === "/quiet") {
       const value = String(args[0] || "").toLowerCase();
       if (!value) {
-        await reply(chatId, quietText(link));
+        await reply(chatId, quietMenuText(link), { replyMarkup: quietKeyboard() });
         return;
       }
       if (value === "off") {
         db.prepare(
           "UPDATE telegram_links SET quiet_start = NULL, quiet_end = NULL WHERE chat_id = ?"
         ).run(chatId);
-        await reply(chatId, "Quiet hours off. Alerts will arrive as they are published.");
+        const updated = db.prepare("SELECT * FROM telegram_links WHERE chat_id = ?").get(chatId);
+        await reply(chatId, preferencesText(updated), { replyMarkup: mainMenuKeyboard(admin) });
         return;
       }
       const match = /^([01]\d|2[0-3]):([0-5]\d)-([01]\d|2[0-3]):([0-5]\d)$/.exec(value);
       if (!match) {
-        await reply(chatId, "Use /quiet 22:00-07:00 or /quiet off.");
+        await reply(chatId, quietMenuText(link), { replyMarkup: quietKeyboard() });
         return;
       }
-      const start = `${match[1]}:${match[2]}`;
-      const end = `${match[3]}:${match[4]}`;
-      if (start === end) {
-        await reply(chatId, "Quiet hours need a start and end that differ.");
+      const quietStart = `${match[1]}:${match[2]}`;
+      const quietEnd = `${match[3]}:${match[4]}`;
+      if (quietStart === quietEnd) {
+        await reply(chatId, quietMenuText(link), { replyMarkup: quietKeyboard() });
         return;
       }
       db.prepare(
         "UPDATE telegram_links SET quiet_start = ?, quiet_end = ? WHERE chat_id = ?"
-      ).run(start, end, chatId);
-      await reply(
-        chatId,
-        `Quiet hours set to ${start}–${end} Dubai time. Fits are collected into the next digest.`
-      );
+      ).run(quietStart, quietEnd, chatId);
+      const updated = db.prepare("SELECT * FROM telegram_links WHERE chat_id = ?").get(chatId);
+      await reply(chatId, preferencesText(updated), { replyMarkup: mainMenuKeyboard(admin) });
       return;
     }
-    await reply(chatId, preferencesText(link));
+    await reply(chatId, preferencesText(link), { replyMarkup: mainMenuKeyboard(admin) });
     return;
   }
 
@@ -455,22 +706,14 @@ async function handleUpdate(update) {
       return;
     }
     if (command === "/status") {
-      await reply(chatId, await buildStatusText());
+      await sendStatus(chatId);
       return;
     }
     if (command === "/review") {
-      await reply(chatId, `Review & connection: ${config.appPublicUrl}/#review`);
+      await sendReview(chatId);
       return;
     }
-    try {
-      await runWhatsAppCommand("restart");
-      await reply(
-        chatId,
-        `WhatsApp connector restart requested. If the saved session cannot reconnect, a fresh QR will appear in Review & connection for 60 seconds:\n${config.appPublicUrl}/#review\n\nThe QR is a login credential. Do not share it.`
-      );
-    } catch (error) {
-      await reply(chatId, `Could not restart the WhatsApp connector: ${error.code || "error"}.`);
-    }
+    await sendQr(chatId);
     return;
   }
 

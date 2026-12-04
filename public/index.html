@@ -13,6 +13,7 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="B777 Swap" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <script src="/js/theme-init.js"></script>
     <link rel="stylesheet" href="/styles.css" />
     <script src="/js/install-capture.js" defer></script>
   </head>
@@ -43,6 +44,10 @@
         </button>
         <span class="user-chip" id="userChip"></span>
         <button class="button ghost small" id="logoutButton" type="button">Sign out</button>
+<button class="button ghost small icon-button theme-toggle" id="themeToggle" type="button" data-theme-toggle aria-label="Switch to dark mode" title="Switch theme">
+          <span class="theme-icon theme-icon-sun" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.42-1.42M17.66 6.34l1.41-1.41"/></svg></span>
+          <span class="theme-icon theme-icon-moon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z"/></svg></span>
+        </button>
         <button class="button ghost small icon-button" id="settingsButton" type="button" aria-label="Settings" title="Settings" aria-pressed="false">
           <img src="/icons-gear.svg" alt="" width="18" height="18" />
         </button>
@@ -51,7 +56,12 @@
 
     <div class="login-shell" id="loginShell" hidden>
       <section class="login-card" aria-labelledby="loginTitle">
+        <button class="theme-toggle-login" type="button" data-theme-toggle aria-label="Switch to dark mode" title="Switch theme">
+          <span class="theme-icon theme-icon-sun" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.42-1.42M17.66 6.34l1.41-1.41"/></svg></span>
+          <span class="theme-icon theme-icon-moon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z"/></svg></span>
+        </button>
         <p class="eyebrow">Authorised crew only</p>
+        <p class="notice" id="loginFocusNotice" hidden>Sign in to connect Telegram and open your alert settings.</p>
         <h2 id="loginTitle">Sign in</h2>
         <p class="muted">
           Invitation-only market for B777 first officers. Sign in with your crew account, or redeem
@@ -130,10 +140,21 @@
     </div>
 
     <div class="app-shell" id="appShell" hidden>
+      <div class="tabs-sentinel" id="tabsSentinel" aria-hidden="true"></div>
       <nav class="tabs" aria-label="Sections">
-        <button class="tab" type="button" data-view="market" aria-current="page">Market</button>
-        <button class="tab" type="button" data-view="roster">My roster</button>
-        <button class="tab admin-only" type="button" data-view="review"><span class="tab-long">Review &amp; connection</span><span class="tab-short">Review</span></button>
+        <button class="tab" type="button" data-view="market" aria-label="Market" aria-current="page">
+          <span class="tab-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3 4 7l4 4"/><path d="M4 7h16"/><path d="m16 21 4-4-4-4"/><path d="M20 17H4"/></svg></span>
+          <span class="tab-label">Market</span>
+        </button>
+        <button class="tab" type="button" data-view="roster" aria-label="My roster">
+          <span class="tab-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg></span>
+          <span class="tab-label">My roster</span>
+        </button>
+        <button class="tab admin-only" type="button" data-view="review" aria-label="Review and connection">
+          <span class="tab-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/><path d="m9 12 2 2 4-4"/></svg></span>
+          <span class="tab-label tab-long">Review &amp; connection</span>
+          <span class="tab-label tab-short">Review</span>
+        </button>
       </nav>
 
       <main id="main">
@@ -206,11 +227,11 @@
             <label class="date-range-label">
               <span>Dates <span class="info-dot" tabindex="0" aria-label="Filter by start or end date." data-tip="Use DD/MM/YYYY. Start date alone shows duties starting that day. End date alone shows duties finishing that day. Both dates show duties that start and finish inside the window.">i</span></span>
               <span class="date-range">
-                <input type="text" id="filterDateFrom" inputmode="numeric" maxlength="10" placeholder="DD/MM/YYYY" aria-label="Start date in DD/MM/YYYY format" />
+                <input type="text" id="filterDateFrom" data-date-picker inputmode="numeric" maxlength="10" placeholder="DD/MM/YYYY" aria-label="Start date in DD/MM/YYYY format" />
                 <span class="date-range-arrow" aria-hidden="true">
                   <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="currentColor"><path d="M502.6 278.6c12.5-12.5 12.5-32.8 0-45.3l-128-128c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3L402.7 224 32 224c-17.7 0-32 14.3-32 32s14.3 32 32 32l370.7 0-73.4 73.4c-12.5 12.5-12.5 32.8 0 45.3s32.8 12.5 45.3 0l128-128z"/></svg>
                 </span>
-                <input type="text" id="filterDateTo" inputmode="numeric" maxlength="10" placeholder="DD/MM/YYYY" aria-label="End date in DD/MM/YYYY format" />
+                <input type="text" id="filterDateTo" data-date-picker inputmode="numeric" maxlength="10" placeholder="DD/MM/YYYY" aria-label="End date in DD/MM/YYYY format" />
               </span>
               <span class="form-error" id="marketDateError" role="alert"></span>
             </label>
@@ -274,18 +295,18 @@
                 </label>
                 <label>
                   <span>From</span>
-                  <input id="watchFrom" type="text" inputmode="numeric" maxlength="10" placeholder="DD/MM/YYYY" autocomplete="off" />
+                  <input id="watchFrom" data-date-picker type="text" inputmode="numeric" maxlength="10" placeholder="DD/MM/YYYY" autocomplete="off" />
                 </label>
                 <label>
                   <span>To</span>
-                  <input id="watchTo" type="text" inputmode="numeric" maxlength="10" placeholder="DD/MM/YYYY" autocomplete="off" />
+                  <input id="watchTo" data-date-picker type="text" inputmode="numeric" maxlength="10" placeholder="DD/MM/YYYY" autocomplete="off" />
                 </label>
                 <button class="button primary small" type="submit">Add watch</button>
                 <p class="form-error" id="watchError" role="alert"></p>
               </form>
               <p class="fine-print watchlist-help">
                 Alerts go to your linked Telegram chat and follow your digest and quiet-hour settings.
-                <a href="#settings">Open Settings</a> to connect Telegram.
+                <a href="#settings" id="watchTelegramLink">Open Settings</a> to connect Telegram.
               </p>
               <div class="watchlist-items" id="watchlistItems"></div>
             </div>
@@ -432,6 +453,7 @@
             <p class="fine-print" id="telegramStatusText">Checking Telegram status.</p>
             <div class="button-row">
               <button class="button secondary" id="telegramConnectButton" type="button">Connect Telegram</button>
+              <button class="button primary small" id="telegramOpenButton" type="button" hidden>Open Telegram</button>
               <button class="button ghost small" id="telegramRefreshButton" type="button" hidden>Refresh status</button>
               <button class="button danger small" id="telegramDisconnectButton" type="button" hidden>Disconnect</button>
             </div>
@@ -798,11 +820,11 @@
           <div class="duty-edit-grid">
             <label>
               Start date
-              <input id="dutyEditStart" type="text" inputmode="numeric" maxlength="10" placeholder="DD/MM/YYYY" />
+              <input id="dutyEditStart" data-date-picker type="text" inputmode="numeric" maxlength="10" placeholder="DD/MM/YYYY" />
             </label>
             <label>
               End date
-              <input id="dutyEditEnd" type="text" inputmode="numeric" maxlength="10" placeholder="DD/MM/YYYY" />
+              <input id="dutyEditEnd" data-date-picker type="text" inputmode="numeric" maxlength="10" placeholder="DD/MM/YYYY" />
             </label>
             <label>
               Duty code

@@ -6,7 +6,7 @@
 - Phase 3 complete: admin `/status`, `/review`, `/qr` with `isAdminTelegramChat` guards and tests.
 - Phase 4 complete: private roster upload from Telegram with acknowledgment and completion notices.
 - Phase 5 complete: captioned images stay private first, then a "Post to Market" button creates a market source under normal review rules.
-- Phase 6 complete: instant alerts by default, 22:00–07:00 Dubai quiet hours, `/mute`, `/unmute`, `/mode`, `/quiet`, `/preferences`, and an 08:00 Dubai digest.
+- Phase 6 complete: instant alerts by default, 22:00–07:00 Dubai quiet hours, `/mute`, `/unmute`, `/mode`, `/quiet`, `/preferences`, an 08:00 Dubai digest, one-tap mode/quiet menus, an Open web app button, a Telegram-settings deep link, and admin buttons hidden from crew.
 
 ## Goal
 Turn the existing Telegram bot from an admin-only outbound alert channel into an optional, linked, role-aware bot for admins and crew, without moving market data out of the app or weakening the privacy rules.

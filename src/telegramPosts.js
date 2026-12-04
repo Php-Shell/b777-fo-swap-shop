@@ -56,7 +56,7 @@ export function postPersonalRosterToMarket({ userId, sourceId }) {
     caption,
     media,
     sourceKind: "market",
-    ownerUserId: null
+    ownerUserId: userId
   });
   db.prepare(
     `INSERT OR IGNORE INTO telegram_market_posts

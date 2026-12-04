@@ -363,15 +363,16 @@ function createWantedRecord({ source, parseId, wanted, timestamp }) {
     db
       .prepare(
         `INSERT INTO offers
-          (source_id, parse_id, duty_id, offer_group_id, sender_key, sender_label,
+          (source_id, owner_user_id, parse_id, duty_id, offer_group_id, sender_key, sender_label,
            intent, status, attribution_status, attribution_evidence_json,
            offered_dates_json, wanted_dates_json, wanted_routes_json, wanted_text,
            conditions_text, compensation_flag, confidence, auto_publish_blocked_reason, expires_at, created_at, updated_at)
-         VALUES (?, ?, NULL, NULL, ?, ?, 'wanted', 'needs_review', 'provisional', '{}',
+         VALUES (?, ?, ?, NULL, NULL, ?, ?, 'wanted', 'needs_review', 'provisional', '{}',
            '[]', ?, ?, ?, ?, ?, 0.35, 'wanted_posts_are_not_offers', ?, ?, ?)`
       )
       .run(
         source.id,
+        source.owner_user_id,
         parseId,
         source.sender_key,
         source.sender_label,
@@ -508,15 +509,16 @@ function createOfferCandidates({
     const offerInsert = db
       .prepare(
         `INSERT INTO offers
-          (source_id, parse_id, duty_id, offer_group_id, sender_key, sender_label,
+          (source_id, owner_user_id, parse_id, duty_id, offer_group_id, sender_key, sender_label,
            intent, status, attribution_status, attribution_evidence_json,
            offered_dates_json, wanted_dates_json, wanted_routes_json, wanted_text,
            conditions_text, compensation_flag, confidence, auto_publish_blocked_reason,
            revision_of_offer_id, expires_at, created_at, updated_at)
-         VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         source.id,
+        source.owner_user_id,
         parseId,
         groupId,
         source.sender_key,

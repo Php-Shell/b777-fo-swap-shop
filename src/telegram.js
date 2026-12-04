@@ -21,6 +21,18 @@ export function buildConnectionAlertTelegramText({ status, reason, attempts, dis
   return lines.join("\n");
 }
 
+function appBaseUrl() {
+  return String(config.appPublicUrl || "").replace(/\/+$/, "");
+}
+
+export function webAppUrl(hash = "") {
+  return `${appBaseUrl()}${hash ? `#${hash}` : ""}`;
+}
+
+export function telegramSettingsUrl() {
+  return `${appBaseUrl()}/?focus=telegram#settings`;
+}
+
 export async function sendTelegramMessageTo(chatId, text, { replyMarkup } = {}) {
   if (!isTelegramConfigured()) return { sent: false, reason: "not_configured" };
   if (!chatId) return { sent: false, reason: "missing_chat_id" };
@@ -66,6 +78,33 @@ export async function answerTelegramCallback(callbackQueryId, text) {
     return { ok: response.ok };
   } catch {
     return { ok: false };
+  }
+}
+
+export async function editTelegramMessageText(chatId, messageId, text, { replyMarkup } = {}) {
+  if (!isTelegramConfigured()) return { ok: false, reason: "not_configured" };
+  if (!chatId || !messageId) return { ok: false, reason: "missing_message" };
+  try {
+    const body = {
+      chat_id: chatId,
+      message_id: messageId,
+      text: String(text || "").slice(0, 4000),
+      disable_web_page_preview: true
+    };
+    if (replyMarkup) body.reply_markup = replyMarkup;
+    const response = await fetch(
+      `https://api.telegram.org/bot${config.telegramBotToken}/editMessageText`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(10_000)
+      }
+    );
+    if (!response.ok) return { ok: false, reason: `telegram_http_${response.status}` };
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, reason: error.code || error.name || "telegram_edit_failed" };
   }
 }
 

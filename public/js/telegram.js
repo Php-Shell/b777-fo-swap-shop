@@ -4,6 +4,7 @@ import { clear, el, errorText, toast } from "./ui.js";
 let bound = false;
 let pollTimer = null;
 let pendingLink = null;
+let lastStatus = null;
 
 function nodes() {
   return {
@@ -11,6 +12,7 @@ function nodes() {
     status: document.getElementById("telegramStatusText"),
     error: document.getElementById("telegramError"),
     connect: document.getElementById("telegramConnectButton"),
+    open: document.getElementById("telegramOpenButton"),
     refresh: document.getElementById("telegramRefreshButton"),
     disconnect: document.getElementById("telegramDisconnectButton")
   };
@@ -36,7 +38,9 @@ export async function refreshTelegram() {
   if (!ui.card) return null;
   try {
     const status = await api.get("/api/auth/telegram/status");
+    lastStatus = status;
     ui.card.hidden = !status.configured;
+    if (ui.open) ui.open.hidden = !status.configured;
     if (!status.configured) return status;
     if (status.linked) {
       pendingLink = null;
@@ -48,6 +52,7 @@ export async function refreshTelegram() {
       ui.connect.hidden = true;
       ui.disconnect.hidden = false;
       ui.refresh.hidden = true;
+      if (ui.open) ui.open.textContent = "Open Telegram";
       ui.disconnect.disabled = false;
     } else {
       clear(ui.status);
@@ -70,6 +75,7 @@ export async function refreshTelegram() {
       ui.connect.hidden = false;
       ui.disconnect.hidden = true;
       ui.refresh.hidden = false;
+      if (ui.open) ui.open.textContent = "Open Telegram";
       ui.connect.disabled = false;
     }
     if (ui.error) ui.error.textContent = "";
@@ -80,6 +86,35 @@ export async function refreshTelegram() {
     ui.status.append("Telegram status unavailable.");
     if (ui.error) ui.error.textContent = errorText(error);
     return null;
+  }
+}
+
+async function openTelegramChat() {
+  const ui = nodes();
+  const popup = window.open("", "_blank");
+  try {
+    let url = null;
+    if (lastStatus?.linked && lastStatus.botUsername) {
+      url = `https://t.me/${lastStatus.botUsername}`;
+    } else if (pendingLink?.url) {
+      url = pendingLink.url;
+    } else {
+      const data = await api.post("/api/auth/telegram/link", {});
+      if (data.linked) {
+        popup?.close();
+        await refreshTelegram();
+        return;
+      }
+      pendingLink = { url: data.url, botUsername: data.botUsername };
+      url = data.url;
+      await refreshTelegram();
+      startPolling();
+    }
+    if (popup) popup.location.href = url;
+    else window.location.href = url;
+  } catch (error) {
+    popup?.close();
+    if (ui.error) ui.error.textContent = errorText(error);
   }
 }
 
@@ -118,6 +153,14 @@ export function initTelegram() {
       ui.connect.disabled = false;
     }
   });
+  if (ui.open) {
+    ui.open.addEventListener("click", () => {
+      ui.open.disabled = true;
+      openTelegramChat().finally(() => {
+        ui.open.disabled = false;
+      });
+    });
+  }
   ui.refresh.addEventListener("click", () => refreshTelegram());
   ui.disconnect.addEventListener("click", async () => {
     ui.disconnect.disabled = true;

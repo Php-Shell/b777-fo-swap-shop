@@ -260,7 +260,7 @@ app.get("/api/market", requireAuth, (req, res) => {
   db.prepare("UPDATE offers SET status = 'expired', updated_at = ? WHERE status = 'active' AND expires_at IS NOT NULL AND expires_at < ?").run(nowIso(), nowIso());
   const rows = db
     .prepare(
-      `SELECT o.id AS offer_id, o.sender_key, o.intent, o.status, o.attribution_status,
+      `SELECT o.id AS offer_id, o.owner_user_id, o.sender_key, o.intent, o.status, o.attribution_status,
               o.offered_dates_json, o.wanted_dates_json, o.wanted_routes_json,
               o.wanted_text, o.conditions_text, o.confidence, o.created_at, o.updated_at,
               d.id AS duty_id, d.category, d.duty_code, d.route, d.route_codes_json,
@@ -280,7 +280,9 @@ app.get("/api/market", requireAuth, (req, res) => {
     .all(minDutyDate);
   const verified = isVerifiedCrew(db, req.user.id);
   const uniqueRows = dedupeMarketRows(rows);
-  let offers = uniqueRows.map((row) => serializeMarketOffer(db, row, req.user.id, { verified, now }));
+  let offers = uniqueRows.map((row) =>
+    serializeMarketOffer(db, row, req.user.id, { verified, now, role: req.user.role })
+  );
   const destination = String(req.query.destination || "").trim().toUpperCase();
   const date = String(req.query.date || "").trim();
   const matchFilter = String(req.query.match || "").trim();
@@ -334,8 +336,9 @@ function isVerifiedCrew(db, userId) {
   return Boolean(getAccountProfile(db, userId)?.verified);
 }
 
-function serializeMarketOffer(db, row, userId, { verified = false, now = new Date() } = {}) {
+function serializeMarketOffer(db, row, userId, { verified = false, now = new Date(), role = "crew" } = {}) {
   const match = evaluateOfferForUser(db, row.offer_id, userId);
+  const canEdit = role === "admin" || (row.owner_user_id && Number(row.owner_user_id) === Number(userId));
   let wantedRoutes = [];
   try {
     wantedRoutes = JSON.parse(row.wanted_routes_json || "[]");
@@ -377,6 +380,9 @@ function serializeMarketOffer(db, row, userId, { verified = false, now = new Dat
     attributionStatus: row.attribution_status,
     freshness: row.updated_at || row.created_at,
     confidence: row.confidence,
+    canEdit: Boolean(canEdit),
+    canDelete: Boolean(canEdit),
+    staffId: canEdit ? row.staff_number || null : undefined,
     match,
     matchDisclaimer:
       "Informational only. Verify dates, duty codes, and approvals with the operator and your airline."
@@ -387,7 +393,7 @@ app.get("/api/offers/:id", requireAuth, (req, res) => {
   const db = getDb();
   const row = db
     .prepare(
-      `SELECT o.id AS offer_id, o.sender_key, o.intent, o.status, o.attribution_status,
+      `SELECT o.id AS offer_id, o.owner_user_id, o.sender_key, o.intent, o.status, o.attribution_status,
               o.offered_dates_json, o.wanted_dates_json, o.wanted_routes_json,
               o.wanted_text, o.conditions_text, o.confidence, o.created_at, o.updated_at,
               d.id AS duty_id, d.category, d.duty_code, d.route, d.route_codes_json,
@@ -408,7 +414,8 @@ app.get("/api/offers/:id", requireAuth, (req, res) => {
   res.json({
     offer: serializeMarketOffer(db, row, req.user.id, {
       verified: isVerifiedCrew(db, req.user.id),
-      now
+      now,
+      role: req.user.role
     })
   });
 });
@@ -966,16 +973,23 @@ app.get("/api/admin/offers/:id", requireAdmin, (req, res) => {
       staffId: row.staff_number || "",
       wantedText: row.wanted_text || "",
       conditionsText: row.conditions_text || "",
+      times: safeJson(row.times_json, []),
       compensation: Boolean(row.compensation_flag)
     }
   });
 });
 
-app.put("/api/admin/offers/:id", requireAdmin, (req, res, next) => {
+function updateOfferFromBody(req, res, next) {
   try {
     const db = getDb();
     const offer = db.prepare("SELECT * FROM offers WHERE id = ?").get(Number(req.params.id));
     if (!offer) return res.status(404).json({ error: "offer_not_found" });
+    const isAdmin = req.user.role === "admin";
+    const isOwner = offer.owner_user_id && Number(offer.owner_user_id) === Number(req.user.id);
+    if (!isAdmin && !isOwner) return res.status(403).json({ error: "owner_required" });
+    if (!isAdmin && offer.status !== "active") {
+      return res.status(409).json({ error: "offer_not_active" });
+    }
     const duty = offer.duty_id
       ? db.prepare("SELECT * FROM duties WHERE id = ? AND kind = 'offer_duty'").get(offer.duty_id)
       : null;
@@ -1006,6 +1020,7 @@ app.put("/api/admin/offers/:id", requireAdmin, (req, res, next) => {
       staffIdValue = parseStaffIdInput(req.body.staffId);
     }
     const timestamp = nowIso();
+    const action = isAdmin ? "market_edit" : "owner_edit";
     db.transaction(() => {
       db.prepare(
         `UPDATE offers SET wanted_text = ?, wanted_dates_json = ?, wanted_routes_json = ?,
@@ -1042,14 +1057,58 @@ app.put("/api/admin/offers/:id", requireAdmin, (req, res, next) => {
         }
       }
       db.prepare(
-        "INSERT INTO review_actions (actor_user_id, action, entity_type, entity_id, note, created_at) VALUES (?, 'market_edit', 'offer', ?, NULL, ?)"
-      ).run(req.user.id, offer.id, timestamp);
+        "INSERT INTO review_actions (actor_user_id, action, entity_type, entity_id, note, created_at) VALUES (?, ?, 'offer', ?, NULL, ?)"
+      ).run(req.user.id, action, offer.id, timestamp);
     })();
     publishEvent("offer_updated", "offer", offer.id, {});
     res.json({ ok: true });
   } catch (error) {
     next(error);
   }
+}
+
+app.put("/api/admin/offers/:id", requireAdmin, updateOfferFromBody);
+app.put("/api/offers/:id", requireAuth, updateOfferFromBody);
+
+app.delete("/api/offers/:id", requireAuth, (req, res) => {
+  const db = getDb();
+  const offer = db.prepare("SELECT * FROM offers WHERE id = ?").get(Number(req.params.id));
+  if (!offer) return res.status(404).json({ error: "offer_not_found" });
+  const isAdmin = req.user.role === "admin";
+  const isOwner = offer.owner_user_id && Number(offer.owner_user_id) === Number(req.user.id);
+  if (!isAdmin && !isOwner) return res.status(403).json({ error: "owner_required" });
+  if (offer.status !== "active") return res.status(409).json({ error: "offer_not_active" });
+  const timestamp = nowIso();
+  db.transaction(() => {
+    recordUndo(db, {
+      action: isAdmin ? "withdraw" : "owner_delete",
+      entityType: "offer",
+      entityId: offer.id,
+      sourceId: offer.source_id,
+      payload: {
+        offer: {
+          status: offer.status,
+          withdrawn_at: offer.withdrawn_at,
+          reviewed_by: offer.reviewed_by,
+          reviewed_at: offer.reviewed_at,
+          auto_publish_blocked_reason: offer.auto_publish_blocked_reason,
+          merged_into_offer_id: offer.merged_into_offer_id
+        }
+      }
+    });
+    db.prepare(
+      "UPDATE offers SET status = 'withdrawn', withdrawn_at = ?, updated_at = ? WHERE id = ?"
+    ).run(timestamp, timestamp, offer.id);
+    db.prepare(
+      "INSERT INTO review_actions (actor_user_id, action, entity_type, entity_id, note, created_at) VALUES (?, ?, 'offer', ?, NULL, ?)"
+    ).run(req.user.id, isAdmin ? "withdraw" : "owner_delete", offer.id, timestamp);
+    db.prepare(
+      "INSERT INTO audit_log (actor_user_id, action, entity_type, entity_id, meta_json, created_at) VALUES (?, ?, 'offer', ?, '{}', ?)"
+    ).run(req.user.id, isAdmin ? "offer_withdrawn" : "offer_owner_deleted", offer.id, timestamp);
+    refreshSourceReviewStatus(db, offer.source_id);
+  })();
+  publishEvent("offer_withdrawn", "offer", offer.id, {});
+  res.json({ ok: true });
 });
 
 function recordUndo(db, { action, entityType, entityId, sourceId = null, payload = {} }) {
@@ -1341,16 +1400,17 @@ app.post("/api/admin/sources/:id/create-offer", requireAdmin, (req, res) => {
     const offerResult = db
       .prepare(
         `INSERT INTO offers
-          (source_id, parse_id, duty_id, offer_group_id, sender_key, sender_label,
+          (source_id, owner_user_id, parse_id, duty_id, offer_group_id, sender_key, sender_label,
            intent, status, attribution_status, attribution_evidence_json,
            offered_dates_json, wanted_dates_json, wanted_routes_json, wanted_text,
            conditions_text, confidence, auto_publish_blocked_reason,
            expires_at, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, 'unclear', 'needs_review', ?, '{}',
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'unclear', 'needs_review', ?, '{}',
            '[]', '[]', '[]', '', '', 0.1, 'manual_fields_required', ?, ?, ?)`
       )
       .run(
         source.id,
+        source.owner_user_id,
         parse?.id || null,
         dutyId,
         groupId,
@@ -1424,13 +1484,14 @@ app.post("/api/admin/sources/:id/split", requireAdmin, (req, res) => {
         db
           .prepare(
             `INSERT INTO offers
-              (source_id, parse_id, duty_id, offer_group_id, sender_key, sender_label,
+              (source_id, owner_user_id, parse_id, duty_id, offer_group_id, sender_key, sender_label,
                intent, status, attribution_status, attribution_evidence_json,
                offered_dates_json, confidence, auto_publish_blocked_reason, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, 'offered', 'needs_review', 'provisional', '{}', ?, ?, 'split_requires_selection', ?, ?)`
+             VALUES (?, ?, ?, ?, ?, ?, ?, 'offered', 'needs_review', 'provisional', '{}', ?, ?, 'split_requires_selection', ?, ?)`
           )
           .run(
             source.id,
+            source.owner_user_id,
             parse.id,
             duty.id,
             groupId,
@@ -1486,13 +1547,14 @@ app.post("/api/admin/sources/:id/promote", requireAdmin, (req, res) => {
     db
       .prepare(
         `INSERT INTO offers
-          (source_id, parse_id, duty_id, offer_group_id, sender_key, sender_label,
+          (source_id, owner_user_id, parse_id, duty_id, offer_group_id, sender_key, sender_label,
            intent, status, attribution_status, attribution_evidence_json,
            offered_dates_json, confidence, auto_publish_blocked_reason, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, 'offered', 'needs_review', 'provisional', '{}', ?, ?, 'manual_promotion_requires_approval', ?, ?)`
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'offered', 'needs_review', 'provisional', '{}', ?, ?, 'manual_promotion_requires_approval', ?, ?)`
       )
       .run(
         source.id,
+        source.owner_user_id,
         parse?.id || null,
         duty.id,
         groupId,
