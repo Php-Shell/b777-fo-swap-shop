@@ -4979,3 +4979,333 @@ html[data-theme="dark"] .freeze-card {
     max-width: 13rem;
   }
 }
+
+/* Global async feedback: floating progress modal, button spinner, top activity line. */
+.global-activity {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 400;
+  height: 2px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 160ms var(--ease);
+  overflow: hidden;
+}
+
+.global-activity.is-active {
+  opacity: 1;
+}
+
+.global-activity span {
+  display: block;
+  width: 34%;
+  height: 100%;
+  border-radius: 0 999px 999px 0;
+  background: linear-gradient(90deg, var(--brand-3), var(--gold));
+  animation: activity-run 1.2s ease-in-out infinite;
+}
+
+@keyframes activity-run {
+  from {
+    transform: translateX(-110%);
+  }
+  to {
+    transform: translateX(310%);
+  }
+}
+
+.button-spinner {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  margin-right: 0.45rem;
+  vertical-align: -0.14em;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: button-spin 0.8s linear infinite;
+}
+
+@keyframes button-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.busy-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 300;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: rgba(6, 20, 29, 0.46);
+  backdrop-filter: blur(10px);
+}
+
+.busy-backdrop[hidden] {
+  display: none;
+}
+
+.busy-card {
+  position: relative;
+  overflow: hidden;
+  display: grid;
+  grid-template-columns: 7rem minmax(0, 1fr);
+  gap: 1.1rem;
+  align-items: center;
+  width: min(28rem, 100%);
+  padding: 1.3rem;
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  background:
+    radial-gradient(circle at 8% 0%, rgba(47, 147, 164, 0.12), transparent 36%),
+    linear-gradient(180deg, #fffefa, var(--surface));
+  box-shadow:
+    0 34px 80px -40px rgba(7, 35, 48, 0.65),
+    inset 0 1px 0 rgba(255, 255, 255, 0.7);
+}
+
+.busy-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(rgba(15, 51, 69, 0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(15, 51, 69, 0.03) 1px, transparent 1px);
+  background-size: 34px 34px;
+  -webkit-mask-image: radial-gradient(circle at 90% 10%, #000, transparent 68%);
+  mask-image: radial-gradient(circle at 90% 10%, #000, transparent 68%);
+}
+
+.busy-ring {
+  position: relative;
+  z-index: 1;
+  width: 7rem;
+  height: 7rem;
+  display: grid;
+  place-items: center;
+}
+
+.busy-ring svg {
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+}
+
+.busy-track {
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 8;
+}
+
+.busy-value {
+  fill: none;
+  stroke: url(#busyGradient);
+  stroke-width: 8;
+  stroke-linecap: round;
+  stroke-dasharray: 314.16;
+  stroke-dashoffset: calc(314.16 - (314.16 * var(--progress, 0) / 100));
+  transition: stroke-dashoffset 350ms var(--ease);
+}
+
+.busy-ring.is-indeterminate svg {
+  animation: busy-spin 1.15s linear infinite;
+}
+
+.busy-ring.is-indeterminate .busy-value {
+  stroke-dasharray: 78 236;
+}
+
+@keyframes busy-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.busy-percent {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--ink);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.88rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.busy-percent[hidden],
+.busy-check,
+.busy-alert {
+  display: none;
+}
+
+.busy-check,
+.busy-alert {
+  position: absolute;
+  inset: 0;
+  align-items: center;
+  justify-content: center;
+  color: var(--ok);
+}
+
+.busy-check svg {
+  width: 2.3rem;
+  height: 2.3rem;
+}
+
+.busy-alert {
+  color: var(--danger);
+}
+
+.busy-alert svg {
+  width: 2.2rem;
+  height: 2.2rem;
+}
+
+.busy-card.is-success .busy-check {
+  display: inline-flex;
+}
+
+.busy-card.is-success .busy-percent,
+.busy-card.is-success .busy-alert {
+  display: none;
+}
+
+.busy-card.is-error .busy-alert {
+  display: inline-flex;
+}
+
+.busy-card.is-error .busy-percent,
+.busy-card.is-error .busy-check {
+  display: none;
+}
+
+.busy-copy {
+  position: relative;
+  z-index: 1;
+  min-width: 0;
+  display: grid;
+  gap: 0.35rem;
+}
+
+.busy-copy h3 {
+  margin: 0.1rem 0 0;
+  font-family: var(--font-display);
+  font-size: 1.35rem;
+  line-height: 1.1;
+  color: var(--ink);
+}
+
+.busy-message {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 0.86rem;
+  line-height: 1.5;
+}
+
+.busy-detail {
+  margin: 0;
+}
+
+.busy-actions {
+  position: relative;
+  z-index: 1;
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: flex-end;
+}
+
+html[data-theme="dark"] .busy-card {
+  background:
+    radial-gradient(circle at 8% 0%, rgba(143, 220, 230, 0.1), transparent 36%),
+    linear-gradient(180deg, #162733, #13222d);
+  border-color: var(--line);
+  box-shadow:
+    0 34px 80px -40px rgba(0, 0, 0, 0.9),
+    inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+html[data-theme="dark"] .busy-card::before {
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.025) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
+}
+
+html[data-theme="dark"] .busy-ring .busy-track {
+  stroke: var(--line-strong);
+}
+
+@media (max-width: 520px) {
+  .busy-card {
+    grid-template-columns: 1fr;
+    justify-items: center;
+    text-align: center;
+  }
+
+  .busy-copy {
+    justify-items: center;
+  }
+
+  .busy-actions {
+    justify-content: center;
+  }
+}
+
+/* Optional biometrics step shown after account creation. */
+.biometric-signup {
+  width: min(30rem, 100%);
+  max-width: 30rem;
+  display: grid;
+  justify-items: center;
+  gap: 0.45rem;
+  padding: 1.5rem;
+  text-align: center;
+}
+
+.biometric-signup-icon {
+  display: grid;
+  place-items: center;
+  width: 4.8rem;
+  height: 4.8rem;
+  margin-bottom: 0.3rem;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  color: var(--brand-2);
+  background: radial-gradient(circle at 50% 35%, var(--brand-soft), var(--surface-2));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.7),
+    0 18px 34px -28px rgba(7, 35, 48, 0.5);
+}
+
+.biometric-signup-icon svg {
+  width: 2.4rem;
+  height: 2.4rem;
+}
+
+.biometric-signup h2 {
+  margin: 0.1rem 0 0.2rem;
+}
+
+.biometric-signup .muted {
+  max-width: 27rem;
+}
+
+.biometric-actions {
+  justify-content: center;
+  margin-top: 0.4rem;
+}
+
+.biometric-signup.is-success .biometric-signup-icon {
+  color: var(--ok);
+  background: radial-gradient(circle at 50% 35%, var(--ok-soft), var(--surface-2));
+}
+
+html[data-theme="dark"] .biometric-signup-icon {
+  background: radial-gradient(circle at 50% 35%, var(--brand-soft), var(--surface-2));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.05),
+    0 18px 34px -28px rgba(0, 0, 0, 0.8);
+}

@@ -19,6 +19,7 @@
   </head>
   <body>
     <a class="skip-link" href="#main">Skip to content</a>
+    <div class="global-activity" id="globalActivity" aria-hidden="true"><span></span></div>
     <div class="install-banner" id="installBanner" hidden>
       <div class="install-banner-text">
         <strong>Install B777 FO Swap Market</strong>
@@ -426,7 +427,7 @@
           </section>
           <section class="upload-card stack admin-notifications" id="notificationCard" hidden>
             <h3>Review notifications</h3>
-            <p class="fine-print">Get a local notification on this device when a new duty needs manual review. Server emails also go to the Alert email in Review & connection, even when the app is closed.</p>
+            <p class="fine-print">Get a local notification on this device when a new duty needs manual review. Telegram alerts also go to your linked admin chat, even when the app is closed.</p>
             <label class="checkline">
               <input type="checkbox" id="reviewNotificationsToggle" />
               <span>Notify me on this device</span>
@@ -622,11 +623,6 @@
                   <input type="checkbox" data-setting="whatsapp_daily_catchup" />
                   <span><strong>Daily backfill</strong><br /><span class="fine-print">Re-read the previous day while connected. Bounded and deduplicated.</span></span>
                 </label>
-                <label>
-                  Alert email
-                  <input type="email" maxlength="254" data-setting="alert_email" placeholder="you@example.com" />
-                </label>
-                <p class="fine-print">Connection alerts go here if automatic reconnection fails.</p>
                 <label>
                   Expected WhatsApp group name
                   <input type="text" maxlength="120" data-setting="whatsapp_group_name" placeholder="B777 FO swap shop" />

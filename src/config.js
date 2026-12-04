@@ -45,7 +45,6 @@ export const config = {
   smtpUser: process.env.SMTP_USER || "",
   smtpPass: process.env.SMTP_PASS || "",
   mailFrom: process.env.MAIL_FROM || process.env.SMTP_USER || "B777 FO Swap Market <no-reply@example.com>",
-  alertEmail: process.env.ALERT_EMAIL || process.env.SMTP_USER || "",
   telegramBotToken: process.env.TELEGRAM_BOT_TOKEN || "",
   telegramChatId: process.env.TELEGRAM_CHAT_ID || "",
   telegramDigestHour: int(process.env.TELEGRAM_DIGEST_HOUR, 8, 0, 23),

@@ -1,4 +1,5 @@
 import { api } from "./api.js";
+import { uploadRosterFiles } from "./rosterUpload.js";
 import {
   badge,
   clear,
@@ -276,27 +277,17 @@ async function uploadRoster(event) {
     return;
   }
   const button = event.currentTarget.querySelector("button[type='submit']");
-  button.disabled = true;
-  let succeeded = 0;
-  try {
-    for (const file of files) {
-      const form = new FormData();
-      form.append("kind", "personal");
-      form.append("image", file);
-      form.append("caption", caption);
-      await api.upload("/api/uploads", form);
-      succeeded += 1;
-    }
-    document.getElementById("personalUploadForm").reset();
-    calendarMonthKey = null;
-    toast(`${succeeded} roster image${succeeded === 1 ? "" : "s"} queued for local OCR.`);
-    await refreshRoster();
-  } catch (error) {
-    setFormError(errorNode, error);
-    if (succeeded) toast(`${succeeded} uploaded before an error.`, "error");
-  } finally {
-    button.disabled = false;
-  }
+  await uploadRosterFiles({
+    files,
+    caption,
+    button,
+    onUploaded: async () => {
+      document.getElementById("personalUploadForm").reset();
+      calendarMonthKey = null;
+      await refreshRoster();
+    },
+    onError: (error) => setFormError(errorNode, error)
+  });
 }
 
 function renderRosters(data) {

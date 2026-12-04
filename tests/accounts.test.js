@@ -17,7 +17,7 @@ const {
   resetPasswordWithCode,
   revokeInvite
 } = await import("../src/accounts.js");
-const { buildInvitationEmailText, buildConnectionAlertEmailText } = await import("../src/mailer.js");
+const { buildInvitationEmailText } = await import("../src/mailer.js");
 
 initializeDatabase();
 
@@ -92,21 +92,6 @@ test("invitation email highlights the code and puts the referral at the end", ()
   assert.equal(lines.at(-1), "You've been invited by referral 9EB3588E.");
   assert.equal(text.includes("Referral ID:"), false);
   assert.match(text, /staff number 123456/);
-});
-
-test("connection alert email points the operator to the QR flow", () => {
-  const text = buildConnectionAlertEmailText({
-    status: "qr_required",
-    reason: "A QR scan is required to link the device again",
-    attempts: 10,
-    disconnectedAt: "2026-12-15T02:00:00.000Z"
-  });
-  assert.match(text, /could not reconnect automatically/);
-  assert.match(text, /qr_required/);
-  assert.match(text, /Generate new QR/);
-  assert.match(text, /#review/);
-  assert.match(text, /reconnect attempts: 10/i);
-  assert.match(text, /No messages are being ingested/);
 });
 
 test("registration does not require a display name", () => {

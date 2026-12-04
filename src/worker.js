@@ -13,7 +13,6 @@ import { publishEvent } from "./sse.js";
 import { startWhatsAppIfEnabled } from "./adapters/whatsapp/connector.js";
 import { applySettingsFromDb } from "./settings.js";
 import { addDaysToDateKey, dubaiDateKey, minimumVisibleDutyDate } from "./marketTime.js";
-import { sendReviewAlertEmail } from "./mailer.js";
 import { startTelegramBot } from "./telegramBot.js";
 import { notifyExpiringMatches, notifyNewMatches, sendPendingDigests } from "./matchAlerts.js";
 import { notifyWatchMatches } from "./watchlist.js";
@@ -55,17 +54,6 @@ function notifyReviewNeeded(db, sourceId, result) {
     reason,
     caption: source?.caption || ""
   };
-  sendReviewAlertEmail(alert)
-    .then((outcome) => {
-      log.info("review_alert_email", {
-        sourceId,
-        sent: outcome.sent,
-        reason: outcome.reason || null
-      });
-    })
-    .catch((error) => {
-      log.warn("review_alert_email_failed", { sourceId, code: error.code || error.name });
-    });
   sendTelegramMessage(buildReviewAlertTelegramText(alert))
     .then((outcome) => {
       log.info("review_alert_telegram", {

@@ -1,4 +1,12 @@
 let csrfToken = null;
+let mutationCount = 0;
+
+function notifyMutationBusy(delta) {
+  mutationCount = Math.max(0, mutationCount + delta);
+  window.dispatchEvent(
+    new CustomEvent("api-mutation-busy", { detail: { count: mutationCount } })
+  );
+}
 
 export class ApiError extends Error {
   constructor(code, status) {
@@ -18,6 +26,9 @@ export function getCsrfToken() {
 }
 
 async function request(path, { method = "GET", body, form, noCsrf = false, headers = {} } = {}) {
+  const isMutation = method !== "GET" && method !== "HEAD";
+  if (isMutation) notifyMutationBusy(1);
+  try {
   const options = {
     method,
     credentials: "same-origin",
@@ -65,6 +76,54 @@ async function request(path, { method = "GET", body, form, noCsrf = false, heade
     throw new ApiError(payload?.error || `http_${response.status}`, response.status);
   }
   return payload;
+  } finally {
+    if (isMutation) notifyMutationBusy(-1);
+  }
+}
+
+function uploadWithProgress(path, form, onProgress) {
+  notifyMutationBusy(1);
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", path);
+    xhr.withCredentials = true;
+    xhr.setRequestHeader("Accept", "application/json");
+    if (csrfToken) xhr.setRequestHeader("X-CSRF-Token", csrfToken);
+    xhr.timeout = 120_000;
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && typeof onProgress === "function") {
+        onProgress(Math.round((event.loaded / event.total) * 100));
+      }
+    };
+    xhr.onload = () => {
+      notifyMutationBusy(-1);
+      let payload = null;
+      if (xhr.responseText) {
+        try {
+          payload = JSON.parse(xhr.responseText);
+        } catch {
+          payload = null;
+        }
+      }
+      if (xhr.status >= 200 && xhr.status < 300) {
+        resolve(payload);
+        return;
+      }
+      if (xhr.status === 401) {
+        window.dispatchEvent(new CustomEvent("session-expired"));
+      }
+      reject(new ApiError(payload?.error || `http_${xhr.status}`, xhr.status));
+    };
+    xhr.onerror = () => {
+      notifyMutationBusy(-1);
+      reject(new ApiError("network_error", 0));
+    };
+    xhr.ontimeout = () => {
+      notifyMutationBusy(-1);
+      reject(new ApiError("network_timeout", 0));
+    };
+    xhr.send(form);
+  });
 }
 
 export const api = {
@@ -73,6 +132,7 @@ export const api = {
   put: (path, body) => request(path, { method: "PUT", body }),
   del: (path) => request(path, { method: "DELETE" }),
   upload: (path, form) => request(path, { method: "POST", form }),
+  uploadWithProgress,
   login: (username, password, client) =>
     request("/api/auth/login", {
       method: "POST",

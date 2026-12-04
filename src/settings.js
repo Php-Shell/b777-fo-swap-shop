@@ -78,15 +78,6 @@ const DEFINITIONS = {
     help: "Master switch for the optional connector. Authorization and member notice are still required.",
     default: config.whatsappEnabled
   },
-  alert_email: {
-    configKey: "alertEmail",
-    type: "string",
-    format: "email",
-    max: 254,
-    label: "Alert email",
-    help: "WhatsApp connection alerts go here. Defaults to the SMTP sender address.",
-    default: config.alertEmail
-  },
   whatsapp_group_name: {
     configKey: "whatsappGroupName",
     type: "string",

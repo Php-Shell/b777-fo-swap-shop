@@ -26,6 +26,9 @@ import { enhancePasswordFields } from "./passwords.js";
 import { initReferral, setReferralAccount } from "./referral.js";
 import { initInfoBubbles } from "./info.js";
 import { initDatePickers } from "./datepicker.js";
+import { uploadRosterFiles } from "./rosterUpload.js";
+import { setButtonBusy } from "./busy.js";
+import { showBiometricSignup } from "./biometricSignup.js";
 import { initTheme } from "./theme.js";
 import { animateNavIn, animateNavOut, animateView, initMotion } from "./motion.js";
 
@@ -161,6 +164,13 @@ async function boot() {
   document.getElementById("openSettingsLink").addEventListener("click", () => setView("settings"));
   document.getElementById("backToRosterFromSettings").addEventListener("click", () => setView("roster"));
   window.addEventListener("session-expired", handleSessionExpired);
+  window.addEventListener("api-mutation-busy", (event) => {
+    const bar = document.getElementById("globalActivity");
+    if (!bar) return;
+    const active = Number(event.detail?.count || 0) > 0;
+    bar.classList.toggle("is-active", active);
+    bar.setAttribute("aria-hidden", active ? "false" : "true");
+  });
   window.addEventListener("roster-selection-changed", () => {
     refreshMarket();
     refreshRoster();
@@ -234,7 +244,7 @@ function bindLogin() {
       document.getElementById("loginUsername").focus();
       return;
     }
-    biometricButton.disabled = true;
+    setButtonBusy(biometricButton, true, "Checking…");
     try {
       const session = await loginWithBiometric(username);
       setCsrfToken(session.csrfToken);
@@ -245,7 +255,7 @@ function bindLogin() {
     } catch (error) {
       setFormError(errorNode, error);
     } finally {
-      biometricButton.disabled = false;
+      setButtonBusy(biometricButton, false);
     }
   });
   document.getElementById("showRegisterButton").addEventListener("click", () => setAuthMode("register"));
@@ -263,7 +273,7 @@ function bindLogin() {
       return;
     }
     const button = event.currentTarget.querySelector("button[type='submit']");
-    button.disabled = true;
+    setButtonBusy(button, true, "Creating account…");
     try {
       const session = await api.post("/api/auth/register", {
         inviteCode: document.getElementById("registerInviteCode").value,
@@ -274,13 +284,14 @@ function bindLogin() {
       setCsrfToken(session.csrfToken);
       currentUser = session.user;
       localStorage.setItem("lastUsername", document.getElementById("registerUsername").value.trim());
+      const addedBiometric = await showBiometricSignup();
       const fullSession = await api.get("/api/session");
       enterApp({ ...fullSession, user: session.user });
-      toast("Crew account created. You can add Face ID or fingerprint in Settings.");
+      toast(addedBiometric ? "Crew account created with biometric sign-in." : "Crew account created.");
     } catch (error) {
       setFormError(errorNode, error);
     } finally {
-      button.disabled = false;
+      setButtonBusy(button, false);
     }
   });
   document.getElementById("resetForm").addEventListener("submit", async (event) => {
@@ -295,7 +306,7 @@ function bindLogin() {
     }
     const form = event.currentTarget;
     const button = form.querySelector("button[type='submit']");
-    button.disabled = true;
+    setButtonBusy(button, true, "Updating…");
     try {
       await api.post("/api/auth/reset-password", {
         username: document.getElementById("resetUsername").value,
@@ -308,7 +319,7 @@ function bindLogin() {
     } catch (error) {
       setFormError(errorNode, error);
     } finally {
-      button.disabled = false;
+      setButtonBusy(button, false);
     }
   });
   document.getElementById("loginForm").addEventListener("submit", async (event) => {
@@ -316,7 +327,7 @@ function bindLogin() {
     const errorNode = document.getElementById("loginError");
     setFormError(errorNode, null);
     const button = event.currentTarget.querySelector("button[type='submit']");
-    button.disabled = true;
+    setButtonBusy(button, true, "Signing in…");
     try {
       const username = document.getElementById("loginUsername").value.trim();
       const session = await api.login(
@@ -332,7 +343,7 @@ function bindLogin() {
     } catch (error) {
       setFormError(errorNode, error);
     } finally {
-      button.disabled = false;
+      setButtonBusy(button, false);
     }
   });
 }
@@ -534,24 +545,17 @@ function bindOnboarding() {
       return;
     }
     const button = event.currentTarget.querySelector("button[type='submit']");
-    button.disabled = true;
-    try {
-      for (const file of files) {
-        const form = new FormData();
-        form.append("kind", "personal");
-        form.append("image", file);
-        form.append("caption", caption);
-        await api.upload("/api/uploads", form);
-      }
-      localStorage.setItem("swap_onboarding_dismissed", "1");
-      toast("Roster queued. Review the parsed duties in My roster.");
-      setView("roster");
-      refreshRoster();
-    } catch (error) {
-      setFormError(errorNode, error);
-    } finally {
-      button.disabled = false;
-    }
+    await uploadRosterFiles({
+      files,
+      caption,
+      button,
+      onUploaded: async () => {
+        localStorage.setItem("swap_onboarding_dismissed", "1");
+        setView("roster");
+        await refreshRoster();
+      },
+      onError: (error) => setFormError(errorNode, error)
+    });
   });
   document.getElementById("onboardingSkip").addEventListener("click", () => {
     localStorage.setItem("swap_onboarding_dismissed", "1");
