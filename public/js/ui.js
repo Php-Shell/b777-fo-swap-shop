@@ -53,6 +53,7 @@ const ERROR_MESSAGES = {
   authentication_required: "Please sign in again.",
   admin_required: "Admin access is required.",
   owner_required: "This private roster belongs to another user.",
+  duty_not_found: "That duty card no longer exists. Refresh the roster.",
   authorization_required: "Complete the authorization and member-notice acknowledgements first.",
   personal_roster_owner_only: "Private rosters are visible only to their owner.",
   duty_already_has_offer: "This duty already has an offer in review.",

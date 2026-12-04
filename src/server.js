@@ -479,6 +479,21 @@ app.post("/api/my-roster/duties/:id/select", requireAuth, (req, res) => {
   res.json({ ok: true, selected });
 });
 
+app.delete("/api/my-roster/duties/:id", requireAuth, (req, res) => {
+  const db = getDb();
+  const duty = db
+    .prepare("SELECT * FROM duties WHERE id = ? AND kind = 'roster_duty'")
+    .get(Number(req.params.id));
+  if (!duty) return res.status(404).json({ error: "duty_not_found" });
+  if (duty.owner_user_id !== req.user.id) return res.status(403).json({ error: "owner_required" });
+  db.prepare("UPDATE duties SET removed = 1, selected = 0, updated_at = ? WHERE id = ?").run(
+    nowIso(),
+    duty.id
+  );
+  publishEvent("roster_duty_deleted", "duty", duty.id, { sourceId: duty.source_id });
+  res.json({ ok: true });
+});
+
 app.delete("/api/my-roster/:sourceId", requireAuth, (req, res) => {
   const db = getDb();
   const source = db.prepare("SELECT * FROM sources WHERE id = ?").get(Number(req.params.sourceId));

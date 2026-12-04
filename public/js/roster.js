@@ -276,7 +276,22 @@ function rosterCard(roster) {
     return card;
   }
   const table = el("div", { class: "duty-table" });
-  for (const duty of roster.duties) table.appendChild(dutyRow(roster, duty));
+  const orderedDuties = [...roster.duties].sort((a, b) => {
+    const aUnknown = a.category === "unknown" ? 1 : 0;
+    const bUnknown = b.category === "unknown" ? 1 : 0;
+    if (aUnknown !== bUnknown) return aUnknown - bUnknown;
+    const aDate = a.startDate || "9999-12-31";
+    const bDate = b.startDate || "9999-12-31";
+    return aDate.localeCompare(bDate) || a.id - b.id;
+  });
+  let unknownHeadingAdded = false;
+  for (const duty of orderedDuties) {
+    if (duty.category === "unknown" && !unknownHeadingAdded) {
+      table.appendChild(el("p", { class: "fine-print", text: "Unidentified duty cards" }));
+      unknownHeadingAdded = true;
+    }
+    table.appendChild(dutyRow(roster, duty));
+  }
   card.appendChild(table);
   card.appendChild(
     el("p", {
@@ -321,14 +336,20 @@ function dutyRow(roster, duty) {
 
   const fields = el("div", { class: "field-grid" });
   const start = el("input", {
-    type: "date",
-    value: duty.startDate || "",
-    attrs: { "aria-label": "Duty start date" }
+    type: "text",
+    inputmode: "numeric",
+    maxlength: "10",
+    value: formatDateField(duty.startDate),
+    placeholder: "DD/MM/YYYY",
+    attrs: { "aria-label": "Duty start date in DD/MM/YYYY format" }
   });
   const end = el("input", {
-    type: "date",
-    value: duty.endDate || "",
-    attrs: { "aria-label": "Duty end date" }
+    type: "text",
+    inputmode: "numeric",
+    maxlength: "10",
+    value: formatDateField(duty.endDate),
+    placeholder: "DD/MM/YYYY",
+    attrs: { "aria-label": "Duty end date in DD/MM/YYYY format" }
   });
   const code = el("input", {
     type: "text",
@@ -366,11 +387,28 @@ function dutyRow(roster, duty) {
     "Save corrections"
   );
   save.addEventListener("click", async () => {
+    const startValue = parseDateField(start.value);
+    if (startValue.error) {
+      toast(startValue.error, "error");
+      start.focus();
+      return;
+    }
+    const endValue = parseDateField(end.value);
+    if (endValue.error) {
+      toast(endValue.error, "error");
+      end.focus();
+      return;
+    }
+    if (startValue.iso && endValue.iso && endValue.iso < startValue.iso) {
+      toast("End date must be on or after the start date.", "error");
+      end.focus();
+      return;
+    }
     save.disabled = true;
     try {
       await api.put(`/api/my-roster/duties/${duty.id}`, {
-        start_date: start.value || null,
-        end_date: end.value || null,
+        start_date: startValue.iso,
+        end_date: endValue.iso,
         duty_code: code.value.trim(),
         route: route.value.trim(),
         category: category.value
@@ -386,6 +424,24 @@ function dutyRow(roster, duty) {
     }
   });
   actions.appendChild(save);
+  const remove = el(
+    "button",
+    { class: "button danger small", type: "button" },
+    "Delete duty"
+  );
+  remove.addEventListener("click", async () => {
+    remove.disabled = true;
+    try {
+      await api.del(`/api/my-roster/duties/${duty.id}`);
+      rosterDirty = false;
+      toast("Duty card deleted.");
+      window.dispatchEvent(new CustomEvent("roster-selection-changed"));
+    } catch (error) {
+      toast(errorText(error), "error");
+      remove.disabled = false;
+    }
+  });
+  actions.appendChild(remove);
   if (duty.uncertain) actions.appendChild(badge("Needs review", "possible"));
   if (duty.yearInferred) actions.appendChild(badge("Year inferred", "possible"));
   row.appendChild(actions);
@@ -399,6 +455,37 @@ function dutyRow(roster, duty) {
     row.appendChild(el("p", { class: "warning-line", text: "No defensible date is visible. Set the date before relying on a fit." }));
   }
   return row;
+}
+
+function formatDateField(iso) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(iso || ""))) return "";
+  const [year, month, day] = String(iso).split("-");
+  return `${day}/${month}/${year}`;
+}
+
+function parseDateField(value) {
+  const text = String(value || "").trim();
+  if (!text) return { iso: null, error: null };
+  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) {
+    return { iso: text, error: null };
+  }
+  const match = text.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (!match) return { iso: null, error: "Use DD/MM/YYYY for dates." };
+  const day = Number(match[1]);
+  const month = Number(match[2]);
+  const year = Number(match[3]);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day
+  ) {
+    return { iso: null, error: "Use a valid DD/MM/YYYY date." };
+  }
+  return {
+    iso: `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`,
+    error: null
+  };
 }
 
 function shiftCalendar(amount) {

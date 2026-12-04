@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseLayout, parseDutyFromText } from "../src/pipeline/layout.js";
+import { groupCalendarTrips, parseLayout, parseDutyFromText } from "../src/pipeline/layout.js";
 import { parseDateText, extractContext, weekdayFor } from "../src/pipeline/dates.js";
 import { extractStaffIds, standaloneSixDigitValues } from "../src/pipeline/staffIds.js";
 import { classifyIntent, mentionsSingleDuty } from "../src/pipeline/intent.js";
@@ -9,6 +9,28 @@ import { dedupeMarketRows } from "../src/pipeline/marketDedupe.js";
 import { applyYearInference } from "../src/pipeline/yearInference.js";
 import { trimContextDuties } from "../src/pipeline/context.js";
 import { calendarResult, listResult, ocrResult, singleResult, token } from "./helpers.js";
+
+function tripDuty(date, codes, category = "flight") {
+  const [year, month, day] = date.split("-").map(Number);
+  return {
+    category,
+    dutyCode: null,
+    route: codes.join("–"),
+    routeCodes: codes,
+    times: [],
+    startDate: date,
+    endDate: date,
+    dateParts: { year, month, day },
+    datePrecision: "full",
+    yearInferred: false,
+    weekday: null,
+    confidence: 0.9,
+    uncertain: false,
+    uncertainReasons: [],
+    bbox: { x: day, y: month, width: 10, height: 10 },
+    evidence: { rawText: `${day} ${codes.join(" ")}` }
+  };
+}
 
 test("parses a light list and preserves duty code strings", () => {
   const parsed = parseLayout(listResult());
@@ -122,6 +144,65 @@ test("calendar with month context maps day 1 and adjacent month cells", () => {
   assert.ok(duty);
   assert.equal(duty.startDate, "2026-12-17");
   assert.equal(duty.route, "FRA");
+});
+
+test("calendar trips ending at base become one duty with the final DXB dropped", () => {
+  const grouped = groupCalendarTrips([
+    tripDuty("2026-12-22", ["ATH"]),
+    tripDuty("2026-12-23", ["EWR"]),
+    tripDuty("2026-12-24", ["ATH"]),
+    tripDuty("2026-12-26", ["DXB"])
+  ]);
+  assert.equal(grouped.length, 1);
+  assert.equal(grouped[0].route, "ATH–EWR–ATH");
+  assert.deepEqual(grouped[0].routeCodes, ["ATH", "EWR", "ATH"]);
+  assert.equal(grouped[0].startDate, "2026-12-22");
+  assert.equal(grouped[0].endDate, "2026-12-26");
+  assert.equal(grouped[0].category, "flight");
+});
+
+test("calendar trips split correctly at each DXB or DWC terminator", () => {
+  const grouped = groupCalendarTrips([
+    tripDuty("2026-12-13", ["BOS"]),
+    tripDuty("2026-12-14", ["DXB"]),
+    tripDuty("2026-12-22", ["ATH"]),
+    tripDuty("2026-12-23", ["DXB"]),
+    tripDuty("2026-12-25", ["EWR"]),
+    tripDuty("2026-12-26", ["DWC"])
+  ]);
+  assert.equal(grouped.length, 3);
+  assert.deepEqual(
+    grouped.map((duty) => duty.route),
+    ["BOS", "ATH", "EWR"]
+  );
+});
+
+test("calendar duties without a base terminator stay separate", () => {
+  const grouped = groupCalendarTrips([
+    tripDuty("2026-12-17", ["FRA"]),
+    tripDuty("2026-12-19", ["GIG", "EZE", "GIG"])
+  ]);
+  assert.equal(grouped.length, 2);
+  assert.deepEqual(
+    grouped.map((duty) => duty.route),
+    ["FRA", "GIG–EZE–GIG"]
+  );
+});
+
+test("a lone DXB or DWC is no longer treated as a flight destination", () => {
+  const grouped = groupCalendarTrips([tripDuty("2026-12-07", ["DWC"])]);
+  assert.equal(grouped.length, 1);
+  assert.equal(grouped[0].category, "unknown");
+  assert.equal(grouped[0].route, null);
+  assert.deepEqual(grouped[0].routeCodes, []);
+  assert.equal(grouped[0].uncertain, true);
+});
+
+test("a leading base is kept when it is part of a complete trip", () => {
+  const grouped = groupCalendarTrips([tripDuty("2026-12-22", ["DXB", "ATH", "DXB"])]);
+  assert.equal(grouped.length, 1);
+  assert.equal(grouped[0].route, "DXB–ATH");
+  assert.deepEqual(grouped[0].routeCodes, ["DXB", "ATH"]);
 });
 
 test("wanted routes do not compete with the offered duty during caption selection", () => {

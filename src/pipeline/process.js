@@ -108,6 +108,13 @@ function persistPersonalRoster(source, parsed, parseId) {
       });
       count += 1;
     }
+    if (parsed.duties.length) {
+      const placeholders = parsed.duties.map(() => "?").join(", ");
+      db.prepare(
+        `UPDATE duties SET removed = 1, updated_at = ?
+         WHERE source_id = ? AND kind = 'roster_duty' AND stable_key NOT IN (${placeholders})`
+      ).run(timestamp, source.id, ...parsed.duties.map((_, index) => `d${index}`));
+    }
     const dated = parsed.duties.filter((duty) => duty.startDate && duty.endDate);
     const coverageStart = dated.length
       ? dated.reduce((min, duty) => (duty.startDate < min ? duty.startDate : min), dated[0].startDate)

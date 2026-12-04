@@ -13,6 +13,8 @@ import {
 } from "./dates.js";
 import { extractRouteNearDuty, extractRoutesFromText } from "./routes.js";
 
+const BASE_AIRPORTS = new Set(["DXB", "DWC"]);
+
 const DUTY_LABELS = {
   off: /\b(OFF|DO|DAY OFF|REST|REST DAY|LEAVE|VACATION|VAC|HOLIDAY|ROSTERED OFF)\b/i,
   sim: /\b(SIM|SIMULATOR|SIM SESSION)\b/i,
@@ -465,7 +467,7 @@ function buildCalendar(lines, tokens, context, referenceDate = null) {
     layoutType: "calendar",
     confidence: context.year && context.month ? 0.82 : 0.5,
     context,
-    duties,
+    duties: groupCalendarTrips(duties),
     partial,
     evidence: {
       weekdayHeaders: header.headers.map((item) => item.text),
@@ -483,6 +485,117 @@ function buildCalendar(lines, tokens, context, referenceDate = null) {
       ...(!origin && context.year && context.month ? ["Could not anchor calendar grid to day 1."] : [])
     ]
   };
+}
+
+function unionDutyBox(parts) {
+  const boxes = parts.map((part) => part.bbox).filter(Boolean);
+  if (!boxes.length) return null;
+  const x = Math.min(...boxes.map((box) => box.x));
+  const y = Math.min(...boxes.map((box) => box.y));
+  const right = Math.max(...boxes.map((box) => box.x + box.width));
+  const bottom = Math.max(...boxes.map((box) => box.y + box.height));
+  return { x, y, width: right - x, height: bottom - y };
+}
+
+function buildCalendarTrip(parts, droppedCode) {
+  const first = parts[0];
+  const last = parts[parts.length - 1];
+  const routeCodes = parts.flatMap((part) => part.routeCodes || []);
+  const lastCode = routeCodes[routeCodes.length - 1];
+  if (BASE_AIRPORTS.has(lastCode)) routeCodes.pop();
+  const hasFlightRoute = routeCodes.some((code) => !BASE_AIRPORTS.has(code));
+  const reasons = [...new Set(parts.flatMap((part) => part.uncertainReasons || []))];
+  if (!hasFlightRoute) reasons.push("base return only; no flight destination");
+  const times = [...new Set(parts.flatMap((part) => part.times || []))];
+  const evidence = {
+    ...first.evidence,
+    rawText: parts
+      .map((part) => part.evidence?.rawText)
+      .filter(Boolean)
+      .join(" | "),
+    tripGroup: {
+      partCount: parts.length,
+      droppedBase: droppedCode || null,
+      sourceRoutes: parts.map((part) => part.routeCodes || [])
+    }
+  };
+  return {
+    category: hasFlightRoute ? "flight" : "unknown",
+    dutyCode: parts.map((part) => part.dutyCode).find(Boolean) || null,
+    route: hasFlightRoute ? routeCodes.join("–") : null,
+    routeCodes: hasFlightRoute ? routeCodes : [],
+    times,
+    startDate: first.startDate,
+    endDate: last.endDate || last.startDate,
+    dateParts: {
+      ...(first.dateParts || {}),
+      endYear: last.dateParts?.year ?? null,
+      endMonth: last.dateParts?.month ?? null,
+      endDay: last.dateParts?.day ?? null
+    },
+    datePrecision: first.datePrecision,
+    yearInferred: parts.some((part) => part.yearInferred),
+    weekday: first.weekday,
+    confidence: Math.min(0.9, ...parts.map((part) => part.confidence || 0.5)),
+    uncertain: reasons.length > 0,
+    uncertainReasons: reasons,
+    bbox: unionDutyBox(parts) || first.bbox,
+    evidence
+  };
+}
+
+export function groupCalendarTrips(duties) {
+  const eligible = duties
+    .filter(
+      (duty) =>
+        duty.category === "flight" &&
+        Array.isArray(duty.routeCodes) &&
+        duty.routeCodes.length > 0
+    )
+    .sort(
+      (a, b) =>
+        String(a.startDate || "9999-12-31").localeCompare(String(b.startDate || "9999-12-31")) ||
+        (a.bbox?.y || 0) - (b.bbox?.y || 0) ||
+        (a.bbox?.x || 0) - (b.bbox?.x || 0)
+    );
+  if (!eligible.length) return duties;
+  const replacements = new Map();
+  const consumed = new Set();
+  let buffer = [];
+  const finalize = (group, droppedCode) => {
+    const trip = buildCalendarTrip(group, droppedCode);
+    replacements.set(group[0], trip);
+    for (const part of group) consumed.add(part);
+    buffer = [];
+  };
+  for (const duty of eligible) {
+    const codes = duty.routeCodes;
+    const lastCode = codes[codes.length - 1];
+    const hasNonBase = codes.some((code) => !BASE_AIRPORTS.has(code));
+    const baseOnly = codes.length === 1 && BASE_AIRPORTS.has(lastCode);
+    if (baseOnly) {
+      if (buffer.length) finalize([...buffer, duty], lastCode);
+      else finalize([duty], lastCode);
+      continue;
+    }
+    if (!hasNonBase) {
+      if (buffer.length) finalize([...buffer, duty], lastCode);
+      else finalize([duty], lastCode);
+      continue;
+    }
+    buffer.push(duty);
+    if (BASE_AIRPORTS.has(lastCode)) finalize([...buffer], lastCode);
+  }
+  if (!consumed.size) return duties;
+  const result = [];
+  for (const duty of duties) {
+    if (consumed.has(duty)) {
+      if (replacements.has(duty)) result.push(replacements.get(duty));
+      continue;
+    }
+    result.push(duty);
+  }
+  return result;
 }
 
 function isOrangeMark(color) {
