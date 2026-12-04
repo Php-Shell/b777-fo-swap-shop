@@ -119,7 +119,7 @@ function bindLogin() {
     setFormError(errorNode, null);
     const username = document.getElementById("loginUsername").value.trim();
     if (!username) {
-      errorNode.textContent = "Enter your staff number first.";
+      errorNode.textContent = "Enter your username first.";
       document.getElementById("loginUsername").focus();
       return;
     }
