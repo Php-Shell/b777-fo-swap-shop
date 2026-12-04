@@ -33,6 +33,7 @@ function helpText(admin = false) {
     "/unmute resume alerts",
     "/mode instant|digest|off choose alert style",
     "/quiet 22:00-07:00 set quiet hours, or /quiet off",
+    "/list show this list of commands",
     "/help show this message"
   ];
   if (admin) {
@@ -330,12 +331,12 @@ async function handleUpdate(update) {
     return;
   }
 
-  if (command === "/help" || command === "/start") {
+  if (["/help", "/list", "/start"].includes(command)) {
     if (!isPrivate) {
       await reply(chatId, "Telegram linking is private. Open a private chat with me.");
       return;
     }
-    if (command === "/help") {
+    if (command === "/help" || command === "/list") {
       await reply(chatId, helpText(isAdminTelegramChat(chatId)));
       return;
     }
