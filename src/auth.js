@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { config } from "./config.js";
 import { getDb, nowIso, verifyPassword } from "./db.js";
 import { buildClientMeta, ensureSignupSignal } from "./device.js";
+import { validatePassword } from "./accounts.js";
 
 const attempts = new Map();
 
@@ -212,7 +213,11 @@ export function logout(req, res) {
 export function changePassword(req, res) {
   const current = String(req.body?.currentPassword || "");
   const next = String(req.body?.newPassword || "");
-  if (next.length < 12) return res.status(400).json({ error: "password_too_short" });
+  try {
+    validatePassword(next);
+  } catch (error) {
+    return res.status(400).json({ error: error.code || "password_too_short" });
+  }
   const db = getDb();
   const user = db.prepare("SELECT * FROM users WHERE id = ?").get(req.user.id);
   if (!user || !verifyPassword(current, user.password_hash)) {

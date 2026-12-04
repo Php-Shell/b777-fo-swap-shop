@@ -1,5 +1,6 @@
 import { api } from "./api.js";
 import { uploadRosterFiles } from "./rosterUpload.js";
+import { passwordProblem } from "./passwords.js";
 import {
   badge,
   clear,
@@ -219,6 +220,11 @@ async function changePassword(event) {
   const confirm = document.getElementById("newPasswordConfirm").value;
   if (newPassword !== confirm) {
     errorNode.textContent = "New passwords do not match.";
+    return;
+  }
+  const problem = passwordProblem(newPassword);
+  if (problem) {
+    errorNode.textContent = problem;
     return;
   }
   const button = form.querySelector("button[type='submit']");

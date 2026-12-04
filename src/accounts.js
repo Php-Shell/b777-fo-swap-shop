@@ -36,8 +36,11 @@ export function validateStaffNumber(value) {
 
 export function validatePassword(value) {
   const password = String(value || "");
-  if (password.length < 12) throw accountError("password_too_short");
+  if (password.length < 8) throw accountError("password_too_short");
   if (password.length > 200) throw accountError("password_too_long");
+  if (!/[A-Za-z]/.test(password) || !/[0-9]/.test(password)) {
+    throw accountError("password_needs_letter_and_number");
+  }
   return password;
 }
 

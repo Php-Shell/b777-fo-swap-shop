@@ -22,7 +22,7 @@ import { initAccounts, refreshAccounts } from "./accounts.js";
 import { initSettings, refreshSettings } from "./settings.js";
 import { initStats, refreshStats } from "./stats.js";
 import { initReferralTree, refreshReferralTree } from "./referralTree.js";
-import { enhancePasswordFields } from "./passwords.js";
+import { enhancePasswordFields, passwordProblem } from "./passwords.js";
 import { initReferral, setReferralAccount } from "./referral.js";
 import { initInfoBubbles } from "./info.js";
 import { initDatePickers } from "./datepicker.js";
@@ -330,6 +330,11 @@ function bindLogin() {
       errorNode.textContent = "Passwords do not match.";
       return;
     }
+    const problem = passwordProblem(password);
+    if (problem) {
+      errorNode.textContent = problem;
+      return;
+    }
     const button = event.currentTarget.querySelector("button[type='submit']");
     setButtonBusy(button, true, "Creating account…");
     try {
@@ -360,6 +365,11 @@ function bindLogin() {
     const confirm = document.getElementById("resetPasswordConfirm").value;
     if (password !== confirm) {
       errorNode.textContent = "Passwords do not match.";
+      return;
+    }
+    const problem = passwordProblem(password);
+    if (problem) {
+      errorNode.textContent = problem;
       return;
     }
     const form = event.currentTarget;

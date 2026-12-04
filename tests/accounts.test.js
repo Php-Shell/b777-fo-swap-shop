@@ -15,7 +15,8 @@ const {
   createPasswordReset,
   registerWithInvite,
   resetPasswordWithCode,
-  revokeInvite
+  revokeInvite,
+  validatePassword
 } = await import("../src/accounts.js");
 const {
   buildInvitationEmailHtml,
@@ -70,14 +71,14 @@ test("work-email invitations bind the staff number to the account", () => {
     inviteCode: code,
     username: "888888",
     displayName: "Wrong Number",
-    password: "password-long-enough"
+    password: "password-long-enough-1"
   })), "invite_staff_number_mismatch");
   assert.equal(getDb().prepare("SELECT uses FROM invites WHERE id = ?").get(invite.id).uses, 0);
   const user = registerWithInvite({
     inviteCode: code,
     username: "777777",
     displayName: "Bound Crew",
-    password: "password-long-enough"
+    password: "password-long-enough-1"
   });
   assert.equal(user.staff_number, "777777");
 });
@@ -97,6 +98,13 @@ test("invitation email highlights the code and puts the referral at the end", ()
   assert.equal(lines.at(-1), "You've been invited by referral 9EB3588E.");
   assert.equal(text.includes("Referral ID:"), false);
   assert.match(text, /staff number 123456/);
+});
+
+test("passwords need 8 characters, a letter, and a number", () => {
+  assert.equal(validatePassword("abc12345"), "abc12345");
+  assert.equal(errorCode(() => validatePassword("abc1234")), "password_too_short");
+  assert.equal(errorCode(() => validatePassword("abcdefgh")), "password_needs_letter_and_number");
+  assert.equal(errorCode(() => validatePassword("12345678")), "password_needs_letter_and_number");
 });
 
 test("invitation links point at the branded join route with the code and staff number", () => {
@@ -132,7 +140,7 @@ test("registration does not require a display name", () => {
   const user = registerWithInvite({
     inviteCode: code,
     username: "999901",
-    password: "password-long-enough"
+    password: "password-long-enough-1"
   });
   assert.equal(user.display_name, "999901");
   assert.equal(user.staff_number, "999901");
@@ -167,7 +175,7 @@ test("invitation codes create crew accounts and are consumed", () => {
     inviteCode: ` ${code.toLowerCase()} `,
     username: "111111",
     displayName: "New Crew",
-    password: "correct horse battery"
+    password: "correct horse battery 1"
   });
   assert.equal(user.role, "crew");
   assert.equal(user.username, "111111");
@@ -175,12 +183,12 @@ test("invitation codes create crew accounts and are consumed", () => {
   assert.match(user.referral_id, /^[A-Z2-9]{8}$/);
   assert.notEqual(user.referral_id, invite.referralId);
   assert.equal(user.referred_by_user_id, admin.id);
-  assert.equal(verifyPassword("correct horse battery", user.password_hash), true);
+  assert.equal(verifyPassword("correct horse battery 1", user.password_hash), true);
   assert.equal(errorCode(() => registerWithInvite({
     inviteCode: code,
     username: "222222",
     displayName: "Another Crew",
-    password: "another correct horse"
+    password: "another correct horse 1"
   })), "invite_exhausted");
   const reloaded = getDb().prepare("SELECT uses, max_uses FROM invites WHERE id = ?").get(invite.id);
   assert.equal(reloaded.uses, 1);
@@ -198,14 +206,14 @@ test("duplicate usernames are rejected without consuming an invitation", () => {
     inviteCode: code,
     username: "333333",
     displayName: "Duplicate One",
-    password: "password-long-enough"
+    password: "password-long-enough-1"
   });
   const usedBefore = getDb().prepare("SELECT uses FROM invites WHERE id = ?").get(invite.id).uses;
   assert.equal(errorCode(() => registerWithInvite({
     inviteCode: code,
     username: "333333",
     displayName: "Duplicate Two",
-    password: "password-long-enough"
+    password: "password-long-enough-1"
   })), "username_taken");
   assert.equal(getDb().prepare("SELECT uses FROM invites WHERE id = ?").get(invite.id).uses, usedBefore);
 });
@@ -218,7 +226,7 @@ test("expired and revoked invitation codes are rejected", () => {
     inviteCode: expired.code,
     username: "444444",
     displayName: "Expired User",
-    password: "password-long-enough"
+    password: "password-long-enough-1"
   })), "invite_expired");
 
   const revoked = createInvite({ createdBy: admin.id, maxUses: 1, expiresInDays: 7 });
@@ -227,7 +235,7 @@ test("expired and revoked invitation codes are rejected", () => {
     inviteCode: revoked.code,
     username: "555555",
     displayName: "Revoked User",
-    password: "password-long-enough"
+    password: "password-long-enough-1"
   })), "invite_revoked");
 });
 
@@ -238,14 +246,14 @@ test("password reset codes are one-time, invalidate older codes, and clear sessi
     inviteCode: code,
     username: "666666",
     displayName: "Reset User",
-    password: "initial password long"
+    password: "initial password long 1"
   });
   const first = createPasswordReset({ userId: user.id, createdBy: admin.id });
   const second = createPasswordReset({ userId: user.id, createdBy: admin.id });
   assert.equal(errorCode(() => resetPasswordWithCode({
     username: "666666",
     resetCode: first.code,
-    newPassword: "replacement password"
+    newPassword: "replacement password 1"
   })), "invalid_reset_code");
 
   getDb().prepare(
@@ -254,14 +262,14 @@ test("password reset codes are one-time, invalidate older codes, and clear sessi
   resetPasswordWithCode({
     username: "666666",
     resetCode: second.code,
-    newPassword: "replacement password"
+    newPassword: "replacement password 1"
   });
   const updated = getDb().prepare("SELECT * FROM users WHERE id = ?").get(user.id);
-  assert.equal(verifyPassword("replacement password", updated.password_hash), true);
+  assert.equal(verifyPassword("replacement password 1", updated.password_hash), true);
   assert.equal(getDb().prepare("SELECT COUNT(*) AS n FROM sessions WHERE user_id = ?").get(user.id).n, 0);
   assert.equal(errorCode(() => resetPasswordWithCode({
     username: "666666",
     resetCode: second.code,
-    newPassword: "another replacement password"
+    newPassword: "another replacement password 1"
   })), "invalid_reset_code");
 });

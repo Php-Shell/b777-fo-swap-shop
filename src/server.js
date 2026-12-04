@@ -2221,6 +2221,7 @@ app.use((error, req, res, next) => {
     "staff_id_must_be_exactly_six_digits",
     "invalid_credentials",
     "password_too_short",
+    "password_needs_letter_and_number",
     "invalid_current_password",
     "authorization_required",
     "connector_disabled",

@@ -110,12 +110,12 @@
             <input id="registerUsername" autocomplete="username" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" placeholder="123456" required />
           </label>
           <label>
-            Password (minimum 12 characters)
-            <input id="registerPassword" type="password" autocomplete="new-password" minlength="12" required />
+            Password (8+ characters, with a letter and a number)
+            <input id="registerPassword" type="password" autocomplete="new-password" minlength="8" pattern="(?=.*[A-Za-z])(?=.*[0-9]).{8,}" title="Use at least 8 characters, including a letter and a number." required />
           </label>
           <label>
             Confirm password
-            <input id="registerPasswordConfirm" type="password" autocomplete="new-password" minlength="12" required />
+            <input id="registerPasswordConfirm" type="password" autocomplete="new-password" minlength="8" required />
           </label>
           <button class="button primary" type="submit">Create crew account</button>
           <p class="form-error" id="registerError" role="alert"></p>
@@ -133,12 +133,12 @@
             <input id="resetCode" autocomplete="off" placeholder="RST-XXXX-XXXX-XXXX" required />
           </label>
           <label>
-            New password (minimum 12 characters)
-            <input id="resetPassword" type="password" autocomplete="new-password" minlength="12" required />
+            New password (8+ characters, with a letter and a number)
+            <input id="resetPassword" type="password" autocomplete="new-password" minlength="8" pattern="(?=.*[A-Za-z])(?=.*[0-9]).{8,}" title="Use at least 8 characters, including a letter and a number." required />
           </label>
           <label>
             Confirm new password
-            <input id="resetPasswordConfirm" type="password" autocomplete="new-password" minlength="12" required />
+            <input id="resetPasswordConfirm" type="password" autocomplete="new-password" minlength="8" required />
           </label>
           <button class="button primary" type="submit">Set new password</button>
           <p class="form-error" id="resetError" role="alert"></p>
@@ -407,12 +407,12 @@
                 <input id="currentPassword" type="password" autocomplete="current-password" required />
               </label>
               <label>
-                New password (minimum 12 characters)
-                <input id="newPassword" type="password" autocomplete="new-password" minlength="12" required />
+                New password (8+ characters, with a letter and a number)
+                <input id="newPassword" type="password" autocomplete="new-password" minlength="8" pattern="(?=.*[A-Za-z])(?=.*[0-9]).{8,}" title="Use at least 8 characters, including a letter and a number." required />
               </label>
               <label>
                 Confirm new password
-                <input id="newPasswordConfirm" type="password" autocomplete="new-password" minlength="12" required />
+                <input id="newPasswordConfirm" type="password" autocomplete="new-password" minlength="8" required />
               </label>
             </div>
             <button class="button secondary" type="submit">Update password</button>
