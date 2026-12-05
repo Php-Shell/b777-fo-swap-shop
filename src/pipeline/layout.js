@@ -203,10 +203,16 @@ function inferCalendarContext(cells, headerWeekdays, referenceDate) {
 function buildCalendar(lines, tokens, context, referenceDate = null, { extendRestDays = false } = {}) {
   const header = findWeekdayHeader(lines);
   if (!header) return null;
-  const columns = clusterCenters(header.headers.map((item) => item.x), Math.max(20, (header.line.box.width || 200) / 14));
-  if (columns.length < 5) return null;
   const headerBottom = header.line.box.y + header.line.box.height;
-  const dayTokens = numericDayTokens(tokens, header.line.box).filter((token) =>
+  const columnTolerance = Math.max(20, (header.line.box.width || 200) / 14);
+  const allDayTokens = numericDayTokens(tokens, header.line.box);
+  let columns = clusterCenters(allDayTokens.map((token) => token.cx), columnTolerance);
+  if (columns.length < 5 || columns.length > 7) {
+    const headerColumns = clusterCenters(header.headers.map((item) => item.x), columnTolerance);
+    if (headerColumns.length < 5 || headerColumns.length > 7) return null;
+    columns = headerColumns;
+  }
+  const dayTokens = allDayTokens.filter((token) =>
     columns.some((column) => Math.abs(column.center - token.cx) < (header.line.box.width || 300) / 10)
   );
   if (dayTokens.length < 5) return null;
@@ -298,10 +304,34 @@ function buildCalendar(lines, tokens, context, referenceDate = null, { extendRes
     cell.bottom = nextTop ? nextTop - 1 : lastRowY + rowTolerance * 1.5;
   }
 
-  const headerWeekdays = columns.map((column) => {
-    const match = header.headers[colIndexFor(column.center)];
-    return match ? match.weekday : null;
+  const headerSlots = columns.map((column) => {
+    const near = header.headers
+      .filter((item) => Math.abs(item.x - column.center) <= columnTolerance * 1.5)
+      .sort((a, b) => Math.abs(a.x - column.center) - Math.abs(b.x - column.center))[0];
+    return near ? near.weekday : null;
   });
+  const knownHeaders = headerSlots.filter((value) => value !== null).length;
+  let headerWeekdays = [...headerSlots];
+  if (knownHeaders >= 5) {
+    let bestStart = -1;
+    let bestMatches = -1;
+    for (let start = 0; start < 7; start += 1) {
+      let matches = 0;
+      headerSlots.forEach((weekday, index) => {
+        if (weekday === null) return;
+        if ((start + index) % 7 === weekday) matches += 1;
+      });
+      if (matches > bestMatches) {
+        bestMatches = matches;
+        bestStart = start;
+      }
+    }
+    if (bestStart >= 0 && bestMatches >= knownHeaders - 1) {
+      headerWeekdays = headerSlots.map((weekday, index) =>
+        weekday === null ? (bestStart + index) % 7 : weekday
+      );
+    }
+  }
   let inferredOrigin = null;
   if ((!context.year || !context.month) && referenceDate) {
     const inferred = inferCalendarContext(
@@ -614,7 +644,24 @@ export function groupCalendarTrips(duties) {
     for (const part of group) consumed.add(part);
     buffer = [];
   };
+  const isoGap = (from, to) => {
+    const a = String(from || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    const b = String(to || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!a || !b) return 0;
+    return Math.abs(
+      dayDiff(
+        { year: +b[1], month: +b[2], day: +b[3] },
+        { year: +a[1], month: +a[2], day: +a[3] }
+      ) || 0
+    );
+  };
   for (const duty of eligible) {
+    if (buffer.length) {
+      const last = buffer[buffer.length - 1];
+      if (isoGap(last.endDate || last.startDate, duty.startDate) > 2) {
+        finalize([...buffer], null);
+      }
+    }
     const codes = duty.routeCodes;
     const lastCode = codes[codes.length - 1];
     const hasNonBase = codes.some((code) => !BASE_AIRPORTS.has(code));

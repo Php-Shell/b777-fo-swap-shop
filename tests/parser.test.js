@@ -183,6 +183,18 @@ test("calendar trips split correctly at each DXB or DWC terminator", () => {
   );
 });
 
+test("calendar flights separated by a long gap do not merge", () => {
+  const grouped = groupCalendarTrips([
+    tripDuty("2026-12-26", ["KHI"]),
+    tripDuty("2026-12-31", ["DAC"]),
+    tripDuty("2027-01-01", ["DXB"])
+  ]);
+  assert.equal(grouped.length, 2);
+  assert.deepEqual(grouped.map((duty) => duty.route), ["KHI", "DAC"]);
+  assert.equal(grouped[0].startDate, "2026-12-26");
+  assert.equal(grouped[0].endDate, "2026-12-26");
+});
+
 test("calendar duties without a base terminator stay separate", () => {
   const grouped = groupCalendarTrips([
     tripDuty("2026-12-17", ["FRA"]),
