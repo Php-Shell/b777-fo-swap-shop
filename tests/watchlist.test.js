@@ -19,6 +19,8 @@ const {
   listWatches,
   notifyWatchMatches,
   removeWatch,
+  serializeWatch,
+  watchLabel,
   watchMatchesOffer
 } = await import("../src/watchlist.js");
 
@@ -71,6 +73,25 @@ test("route and date watches match overlapping offers", () => {
     false
   );
   assert.equal(watchMatchesOffer({}, offer), false);
+  assert.equal(watchMatchesOffer({ safety_pilot: 1 }, { ...offer, duty_code: "508-A" }), true);
+  assert.equal(watchMatchesOffer({ safety_pilot: 1 }, { ...offer, duty_code: "508" }), false);
+  assert.equal(watchMatchesOffer({ compensation: 1 }, { ...offer, compensation_flag: 1 }), true);
+  assert.equal(watchMatchesOffer({ compensation: 1 }, { ...offer, compensation_flag: 0 }), false);
+});
+
+test("watches can target safety pilot and compensation offers", () => {
+  const user = addUser();
+  const safety = addWatch(user, { safetyPilot: true });
+  assert.equal(safety.watch.safety_pilot, 1);
+  assert.equal(serializeWatch(safety.watch).safetyPilot, true);
+  assert.equal(watchLabel(safety.watch), "Safety pilot");
+  const compensation = addWatch(user, { compensation: true });
+  assert.equal(compensation.watch.compensation, 1);
+  assert.equal(serializeWatch(compensation.watch).compensation, true);
+  assert.equal(watchLabel(compensation.watch), "Compensation");
+  addWatch(user, { safetyPilot: true, compensation: true });
+  assert.equal(listWatches(user).length, 3);
+  assert.throws(() => addWatch(user, {}), /watch_route_or_dates_required/);
 });
 
 test("adding the same watch twice returns the existing row", () => {

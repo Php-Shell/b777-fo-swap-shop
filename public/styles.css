@@ -3185,6 +3185,21 @@ textarea:focus {
   align-self: end;
 }
 
+.watch-flags {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem 1.2rem;
+}
+
+.watch-flags .checkline {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.8rem;
+  color: var(--ink-2);
+}
+
 .watchlist-help a {
   color: var(--brand-2);
   font-weight: 650;

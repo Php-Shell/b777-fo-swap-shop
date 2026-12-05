@@ -449,6 +449,8 @@ function watchLabel(watch) {
   if (watch.route) bits.push(String(watch.route).toUpperCase());
   const dates = watchDateText(watch);
   if (dates) bits.push(dates);
+  if (watch.safetyPilot) bits.push("Safety pilot");
+  if (watch.compensation) bits.push("Compensation");
   return bits.join(" · ") || "Watch";
 }
 
@@ -465,7 +467,9 @@ function watchMatchesOffer(offer, watch) {
     if (!offer.startDate || !offer.endDate) return false;
     if (offer.startDate > end || offer.endDate < start) return false;
   }
-  return Boolean(watch.route || watch.startDate || watch.endDate);
+  if (watch.safetyPilot && !offer.safetyPilot) return false;
+  if (watch.compensation && !offer.compensation) return false;
+  return Boolean(watch.route || watch.startDate || watch.endDate || watch.safetyPilot || watch.compensation);
 }
 
 function renderWatchlist() {
@@ -478,7 +482,7 @@ function renderWatchlist() {
     container.appendChild(
       el("p", {
         class: "fine-print",
-        text: "No watches yet. Add a route or date range to get alerts when a matching offer appears."
+        text: "No watches yet. Add a route, date range, safety pilot, or compensation to get alerts when a matching offer appears."
       })
     );
     return;
@@ -525,8 +529,10 @@ async function addWatchFromForm(event) {
     errorNode.textContent = from.error || to.error;
     return;
   }
-  if (!route && !from.iso && !to.iso) {
-    errorNode.textContent = "Add a route, a date, or both.";
+  const safetyPilot = document.getElementById("watchSafetyPilot").checked;
+  const compensation = document.getElementById("watchCompensation").checked;
+  if (!route && !from.iso && !to.iso && !safetyPilot && !compensation) {
+    errorNode.textContent = "Add a route, a date, safety pilot, or compensation.";
     return;
   }
   errorNode.textContent = "";
@@ -537,12 +543,16 @@ async function addWatchFromForm(event) {
     const data = await api.post("/api/watchlist", {
       route: route || null,
       startDate: from.iso,
-      endDate: to.iso
+      endDate: to.iso,
+      safetyPilot,
+      compensation
     });
     watches = [data.watch, ...watches.filter((watch) => watch.id !== data.watch.id)];
     document.getElementById("watchRoute").value = "";
     document.getElementById("watchFrom").value = "";
     document.getElementById("watchTo").value = "";
+    document.getElementById("watchSafetyPilot").checked = false;
+    document.getElementById("watchCompensation").checked = false;
     renderWatchlist();
     if (telegram?.configured && !telegram.linked) {
       toast("Watch saved. Connect Telegram to get alerts.");

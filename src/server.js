@@ -431,7 +431,7 @@ const WATCH_ERRORS = {
   watch_route_invalid: "Use a short route code such as FRA.",
   watch_dates_invalid: "Use DD/MM/YYYY dates.",
   watch_dates_reversed: "The start date is after the end date.",
-  watch_route_or_dates_required: "Add a route, a date, or both.",
+  watch_route_or_dates_required: "Add a route, a date, safety pilot, or compensation.",
   watch_limit_reached: "You can keep up to 25 watches. Remove one to add another."
 };
 
@@ -444,7 +444,9 @@ app.post("/api/watchlist", requireAuth, (req, res, next) => {
     const result = addWatch(req.user.id, {
       route: req.body?.route,
       startDate: req.body?.startDate,
-      endDate: req.body?.endDate
+      endDate: req.body?.endDate,
+      safetyPilot: req.body?.safetyPilot,
+      compensation: req.body?.compensation
     });
     res.status(result.existing ? 200 : 201).json({ watch: serializeWatch(result.watch) });
   } catch (error) {

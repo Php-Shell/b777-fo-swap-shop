@@ -292,6 +292,21 @@ function persistMarketSource(source, parsed, parseId, ocrResult) {
       .filter(Boolean)
       .join("; ");
   }
+  const calendarStripOffer = Boolean(parsed.evidence?.calendarStrip) && parsed.duties.length > 0;
+  if (
+    calendarStripOffer &&
+    intentResult.intent !== "withdrawn" &&
+    intentResult.intent !== "discussion"
+  ) {
+    const priorIntent = intentResult.intent;
+    intentResult.intent = "offered";
+    intentResult.confidence = Math.max(intentResult.confidence, 0.7);
+    intentResult.evidence =
+      priorIntent === "wanted"
+        ? "roster_strip_offer_with_request"
+        : "roster_strip_offer";
+    intentResult.multiOffer = parsed.duties.length > 1;
+  }
   if (intentResult.intent === "wanted") {
     const hasWantedDetails = Boolean(wanted.dates.length || wanted.routes.length || wanted.text);
     const offerId = createWantedRecord({

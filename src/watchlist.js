@@ -24,31 +24,36 @@ export function listWatches(userId) {
     .all(userId);
 }
 
-export function addWatch(userId, { route, startDate, endDate } = {}) {
+export function addWatch(userId, { route, startDate, endDate, safetyPilot = false, compensation = false } = {}) {
   const db = getDb();
   const clean = cleanRoute(route);
   const start = startDate && DATE_KEY.test(String(startDate)) ? String(startDate) : null;
   const end = endDate && DATE_KEY.test(String(endDate)) ? String(endDate) : null;
+  const safety = safetyPilot ? 1 : 0;
+  const comp = compensation ? 1 : 0;
   if (route && !clean) throw makeError("watch_route_invalid");
   if (clean && !ROUTE.test(clean)) throw makeError("watch_route_invalid");
   if ((startDate && !start) || (endDate && !end)) throw makeError("watch_dates_invalid");
-  if (!clean && !start && !end) throw makeError("watch_route_or_dates_required");
+  if (!clean && !start && !end && !safety && !comp) throw makeError("watch_route_or_dates_required");
   if (start && end && start > end) throw makeError("watch_dates_reversed");
   const count = db.prepare("SELECT COUNT(*) AS n FROM watchlist WHERE user_id = ?").get(userId).n;
   const existing = db
     .prepare(
       `SELECT * FROM watchlist
        WHERE user_id = ? AND IFNULL(route, '') = IFNULL(?, '')
-         AND IFNULL(start_date, '') = IFNULL(?, '') AND IFNULL(end_date, '') = IFNULL(?, '')`
+         AND IFNULL(start_date, '') = IFNULL(?, '') AND IFNULL(end_date, '') = IFNULL(?, '')
+         AND safety_pilot = ? AND compensation = ?`
     )
-    .get(userId, clean, start, end);
+    .get(userId, clean, start, end, safety, comp);
   if (existing) return { watch: existing, existing: true };
   if (count >= MAX_WATCHES) throw makeError("watch_limit_reached");
   const info = db
     .prepare(
-      "INSERT INTO watchlist (user_id, route, start_date, end_date, created_at) VALUES (?, ?, ?, ?, ?)"
+      `INSERT INTO watchlist
+        (user_id, route, start_date, end_date, safety_pilot, compensation, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
     )
-    .run(userId, clean, start, end, nowIso());
+    .run(userId, clean, start, end, safety, comp, nowIso());
   return {
     watch: db.prepare("SELECT * FROM watchlist WHERE id = ?").get(Number(info.lastInsertRowid)),
     existing: false
@@ -66,6 +71,8 @@ export function serializeWatch(watch) {
     route: watch.route || null,
     startDate: watch.start_date || null,
     endDate: watch.end_date || null,
+    safetyPilot: Boolean(watch.safety_pilot),
+    compensation: Boolean(watch.compensation),
     createdAt: watch.created_at
   };
 }
@@ -84,7 +91,9 @@ export function watchMatchesOffer(watch, offer) {
     if (!offer.start_date || !offer.end_date) return false;
     if (offer.start_date > end || offer.end_date < start) return false;
   }
-  return Boolean(route || start || end);
+  if (watch.safety_pilot && !/-A$/i.test(String(offer.duty_code || "").trim())) return false;
+  if (watch.compensation && !offer.compensation_flag) return false;
+  return Boolean(route || start || end || watch.safety_pilot || watch.compensation);
 }
 
 function formatDate(iso) {
@@ -111,6 +120,8 @@ export function watchLabel(watch) {
   if (watch.route) bits.push(String(watch.route).toUpperCase());
   const dates = dateRangeText(watch.start_date, watch.end_date);
   if (dates) bits.push(dates);
+  if (watch.safety_pilot) bits.push("Safety pilot");
+  if (watch.compensation) bits.push("Compensation");
   return bits.join(" · ") || "Watch";
 }
 
@@ -133,7 +144,8 @@ export async function notifyWatchMatches(db, sourceId, now = new Date()) {
   if (!config.telegramBotToken || !config.telegramChatId) return { sent: 0, queued: 0 };
   const offers = db
     .prepare(
-      `SELECT o.id, d.route, d.duty_code, d.route_codes_json, d.start_date, d.end_date
+      `SELECT o.id, o.compensation_flag, d.route, d.duty_code, d.route_codes_json,
+              d.start_date, d.end_date
        FROM offers o JOIN duties d ON d.id = o.duty_id
        WHERE o.source_id = ? AND o.status = 'active' AND o.intent = 'offered'
          AND d.start_date IS NOT NULL`

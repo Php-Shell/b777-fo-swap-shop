@@ -107,7 +107,7 @@ const ERROR_MESSAGES = {
   watch_route_invalid: "Use a short route code such as FRA.",
   watch_dates_invalid: "Use DD/MM/YYYY dates.",
   watch_dates_reversed: "The start date is after the end date.",
-  watch_route_or_dates_required: "Add a route, a date, or both.",
+  watch_route_or_dates_required: "Add a route, a date, safety pilot, or compensation.",
   watch_limit_reached: "You can keep up to 25 watches. Remove one to add another.",
   watch_not_found: "That watch was already removed.",
   staff_id_must_be_exactly_six_digits: "A staff ID must be exactly six standalone digits.",

@@ -300,7 +300,7 @@
           <details class="watchlist-panel" id="watchlistPanel">
             <summary class="watchlist-summary">
               <span class="watchlist-summary-title">Watchlist <span class="count-chip" id="watchCount">0</span></span>
-              <span class="fine-print">Get alerts for a route or date range</span>
+              <span class="fine-print">Get alerts for a route, date range, safety pilot, or compensation</span>
             </summary>
             <div class="watchlist-body">
               <form id="watchlistForm" class="watchlist-form">
@@ -317,6 +317,16 @@
                   <input id="watchTo" data-date-range="watchlist" data-date-role="to" data-date-picker type="text" inputmode="numeric" maxlength="10" placeholder="DD/MM/YYYY" autocomplete="off" />
                 </label>
                 <button class="button primary small" type="submit">Add watch</button>
+                <div class="watch-flags">
+                  <label class="checkline">
+                    <input type="checkbox" id="watchSafetyPilot" />
+                    <span>Safety pilot duties</span>
+                  </label>
+                  <label class="checkline">
+                    <input type="checkbox" id="watchCompensation" />
+                    <span>Compensation flights</span>
+                  </label>
+                </div>
                 <p class="form-error" id="watchError" role="alert"></p>
               </form>
               <p class="fine-print watchlist-help">

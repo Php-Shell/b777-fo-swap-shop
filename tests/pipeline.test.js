@@ -530,7 +530,7 @@ test("adjacent staff-ID images attribute and split multiple flights into offers"
   assert.equal(source.status, "parsed");
 });
 
-test("Anything to have 25th off records a dated wanted request", async () => {
+test("a calendar strip with a wanted caption publishes the trip and keeps the request", async () => {
   const tokens = [];
   for (let day = 21; day <= 27; day += 1) {
     tokens.push(token(String(day), 40 + (day - 21) * 160, 60, 32, 26));
@@ -539,7 +539,13 @@ test("Anything to have 25th off records a dated wanted request", async () => {
   tokens.push(token("EZE", 365, 250, 60, 26));
   tokens.push(token("GIG", 525, 250, 60, 26));
   tokens.push(token("DXB", 845, 250, 60, 26));
-  const result = ocrResult(tokens, { width: 1200, height: 400 });
+  const result = ocrResult(tokens, {
+    width: 1200,
+    height: 400,
+    colorMarks: [
+      { box: { x: 40, y: 100, width: 30, height: 30 }, color: "#28686f", area: 900 }
+    ]
+  });
   const source = createImageSource({
     senderKey: unique("wanted-strip"),
     caption: "Anything to have 25th off, will accept multiple trips.",
@@ -548,15 +554,20 @@ test("Anything to have 25th off records a dated wanted request", async () => {
   await processImage(source, result);
   const rows = offersForSource(source.sourceId);
   assert.equal(rows.length, 1);
-  assert.equal(rows[0].intent, "wanted");
+  assert.equal(rows[0].intent, "offered");
+  assert.notEqual(rows[0].duty_id, null);
   const dates = JSON.parse(rows[0].wanted_dates_json);
   assert.equal(dates.length, 1);
   assert.equal(dates[0].startDate.year, 2026);
   assert.equal(dates[0].startDate.month, 12);
   assert.equal(dates[0].startDate.day, 25);
+  const duty = getDb().prepare("SELECT * FROM duties WHERE id = ?").get(rows[0].duty_id);
+  assert.equal(duty.route, "GIG–EZE–GIG");
+  assert.equal(duty.start_date, "2026-12-22");
+  assert.equal(duty.end_date, "2026-12-27");
   const sourceRow = getDb().prepare("SELECT status, intent FROM sources WHERE id = ?").get(source.sourceId);
   assert.equal(sourceRow.status, "parsed");
-  assert.equal(sourceRow.intent, "wanted");
+  assert.equal(sourceRow.intent, "offered");
 });
 
 test("Looking for FRA creates wanted context, not an offered duty", async () => {
