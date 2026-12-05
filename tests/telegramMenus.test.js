@@ -17,7 +17,8 @@ const {
   modeKeyboard,
   modeMenuText,
   quietKeyboard,
-  quietMenuText
+  quietMenuText,
+  statsKeyboard
 } = await import("../src/telegramBot.js");
 
 after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
@@ -30,6 +31,7 @@ test("normal users never see admin commands in the bot list", () => {
   const crew = helpText(false);
   assert.equal(crew.includes("Admin commands"), false);
   assert.equal(crew.includes("/status"), false);
+  assert.equal(crew.includes("/stats"), false);
   assert.equal(crew.includes("/review"), false);
   assert.equal(crew.includes("/qr"), false);
   assert.match(crew, /\/preferences/);
@@ -40,9 +42,11 @@ test("admins see admin commands and buttons", () => {
   const admin = helpText(true);
   assert.match(admin, /Admin commands/);
   assert.match(admin, /\/status/);
+  assert.match(admin, /\/stats/);
   const callbacksList = callbacks(mainMenuKeyboard(true));
   assert.ok(callbacksList.includes("admin:status"));
   assert.ok(callbacksList.includes("admin:review"));
+  assert.ok(callbacksList.includes("admin:stats"));
   assert.ok(callbacksList.includes("admin:qr"));
 });
 
@@ -54,6 +58,14 @@ test("normal menu has preferences and web app but no admin buttons", () => {
   assert.ok(callbackList.includes("prefs:quiet"));
   const urls = (crewKeyboard.inline_keyboard || []).flat().map((button) => button.url).filter(Boolean);
   assert.ok(urls.some((url) => url.includes("#market")));
+});
+
+test("stats menu exposes today, yesterday, and back", () => {
+  assert.deepEqual(callbacks(statsKeyboard()).sort(), [
+    "menu:main",
+    "stats:today",
+    "stats:yesterday"
+  ]);
 });
 
 test("mode and quiet menus expose one-tap choices", () => {

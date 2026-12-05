@@ -18,7 +18,7 @@ import {
 } from "./telegramLinks.js";
 import { getWhatsAppAdminState, runWhatsAppCommand } from "./adapters/whatsapp/connector.js";
 import { config } from "./config.js";
-import { minimumVisibleDutyDate } from "./marketTime.js";
+import { addDaysToDateKey, dubaiDateKey, minimumVisibleDutyDate } from "./marketTime.js";
 import { freezeStatus } from "./freeze.js";
 import { validateAndStoreImage } from "./media.js";
 import { createSource, registerPersonalRoster } from "./ingest.js";
@@ -56,6 +56,7 @@ export function mainMenuKeyboard(admin = false) {
     rows.push([
       { text: "Status", callback_data: "admin:status" },
       { text: "Review", callback_data: "admin:review" },
+      { text: "Stats", callback_data: "admin:stats" },
       { text: "QR", callback_data: "admin:qr" }
     ]);
   }
@@ -108,7 +109,14 @@ export function helpText(admin = false) {
     "/help show this message"
   ];
   if (admin) {
-    lines.push("", "Admin commands:", "/status market and connector status", "/review open Review & connection", "/qr request a fresh WhatsApp QR");
+    lines.push(
+      "",
+      "Admin commands:",
+      "/status market and connector status",
+      "/stats daily activity",
+      "/review open Review & connection",
+      "/qr request a fresh WhatsApp QR"
+    );
   }
   lines.push("", "Send one roster image to add it to your private roster. Only you can see it.");
   lines.push("", `Connect Telegram: ${telegramSettingsUrl()}`);
@@ -182,6 +190,81 @@ async function buildStatusText() {
   return lines.join("\n");
 }
 
+
+export function statsKeyboard() {
+  return {
+    inline_keyboard: [
+      [
+        { text: "Today", callback_data: "stats:today" },
+        { text: "Yesterday", callback_data: "stats:yesterday" }
+      ],
+      [{ text: "Back to menu", callback_data: "menu:main" }]
+    ]
+  };
+}
+
+function dubaiDayBounds(day) {
+  const start = new Date(`${day}T00:00:00+04:00`);
+  const end = new Date(start.getTime() + 86_400_000);
+  return { start: start.toISOString(), end: end.toISOString() };
+}
+
+function formatStatsDay(day, today) {
+  const date = new Date(`${day}T12:00:00+04:00`);
+  const weekday = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Dubai",
+    weekday: "long"
+  }).format(date);
+  const label = `${weekday}, ${day.split("-").reverse().join("/")}`;
+  if (day === today) return `${label} (today)`;
+  return `${label} (yesterday)`;
+}
+
+function buildStatsText(day) {
+  const db = getDb();
+  const today = dubaiDateKey();
+  const { start, end } = dubaiDayBounds(day);
+  const count = (sql, ...params) => db.prepare(sql).get(...params).n;
+  const registrations = count(
+    "SELECT COUNT(*) AS n FROM users WHERE created_at >= ? AND created_at < ?",
+    start,
+    end
+  );
+  const rosterUploads = count(
+    "SELECT COUNT(*) AS n FROM personal_rosters WHERE created_at >= ? AND created_at < ?",
+    start,
+    end
+  );
+  const visitors = count(
+    "SELECT COUNT(*) AS n FROM site_visitors WHERE day = ?",
+    day
+  );
+  const pageViews = count(
+    "SELECT COALESCE(SUM(count), 0) AS n FROM site_page_views WHERE day = ?",
+    day
+  );
+  const duties = count(
+    `SELECT COUNT(*) AS n FROM duties d JOIN sources s ON s.id = d.source_id
+     WHERE s.adapter = 'whatsapp' AND d.created_at >= ? AND d.created_at < ?`,
+    start,
+    end
+  );
+  return [
+    `CrewSouk stats — ${formatStatsDay(day, today)}`,
+    "",
+    `New registrations: ${registrations}`,
+    `Private roster uploads: ${rosterUploads}`,
+    `Visitors: ${visitors}`,
+    `Page views: ${pageViews}`,
+    `WhatsApp duties processed: ${duties}`
+  ].join("\n");
+}
+
+async function sendStats(chatId, query = null, day = dubaiDateKey()) {
+  const text = buildStatsText(day);
+  if (query) await updateMenu(query, chatId, text, statsKeyboard());
+  else await reply(chatId, text, { replyMarkup: statsKeyboard() });
+}
 
 function pickImageFile(message) {
   if (Array.isArray(message.photo) && message.photo.length) {
@@ -328,6 +411,21 @@ async function handleCallback(query) {
   const isPrivate = message ? message.chat.type === "private" : true;
   const [action, value] = String(query?.data || "").split(":");
 
+  if (action === "stats") {
+    if (!isPrivate) {
+      await answerTelegramCallback(callbackId, "This action is only available in a private chat.");
+      return;
+    }
+    if (!isAdminTelegramChat(chatId)) {
+      await answerTelegramCallback(callbackId, "Admin only.");
+      return;
+    }
+    const day = value === "yesterday" ? addDaysToDateKey(dubaiDateKey(), -1) : dubaiDateKey();
+    await answerTelegramCallback(callbackId, value === "yesterday" ? "Yesterday" : "Today");
+    await sendStats(chatId, query, day);
+    return;
+  }
+
   if (action === "post_market") {
     if (!isPrivate) {
       await answerTelegramCallback(callbackId, "This action is only available in a private chat.");
@@ -386,6 +484,11 @@ async function handleCallback(query) {
     if (value === "review") {
       await answerTelegramCallback(callbackId, "Review");
       await sendReview(chatId, query);
+      return;
+    }
+    if (value === "stats") {
+      await answerTelegramCallback(callbackId, "Stats");
+      await sendStats(chatId, query);
       return;
     }
     if (value === "qr") {
@@ -704,7 +807,7 @@ async function handleUpdate(update) {
     return;
   }
 
-  if (["/status", "/review", "/qr"].includes(command)) {
+  if (["/status", "/stats", "/review", "/qr"].includes(command)) {
     if (!isPrivate) {
       await reply(chatId, "Admin commands are only available in a private admin chat.");
       return;
@@ -715,6 +818,10 @@ async function handleUpdate(update) {
     }
     if (command === "/status") {
       await sendStatus(chatId);
+      return;
+    }
+    if (command === "/stats") {
+      await sendStats(chatId);
       return;
     }
     if (command === "/review") {
