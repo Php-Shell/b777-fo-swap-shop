@@ -1822,6 +1822,12 @@ input[type="radio"] {
   font-weight: 600;
 }
 
+.success-line {
+  color: var(--ok);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
 .warning-list {
   margin: 0;
   padding-left: 1.1rem;

@@ -45,10 +45,32 @@ function setState(fields) {
     "last_seen_at",
     "last_message_at",
     "possible_gap",
+    "gap_started_at",
+    "gap_resolved_at",
+    "gap_resolved_count",
+    "last_catchup_at",
+    "last_catchup_reason",
+    "last_catchup_ingested",
+    "next_daily_catchup_at",
     "media_unavailable",
     "error_code"
   ]);
-  const entries = Object.entries(fields).filter(([key]) => allowed.has(key));
+  const updates = { ...fields };
+  if (updates.possible_gap === 1) {
+    const current = db
+      .prepare("SELECT possible_gap, gap_started_at FROM wa_state WHERE id = 1")
+      .get();
+    if (!current?.possible_gap || !current?.gap_started_at) {
+      updates.gap_started_at =
+        updates.gap_started_at ??
+        updates.disconnected_at ??
+        (current?.possible_gap ? current?.gap_started_at : null) ??
+        nowIso();
+      updates.gap_resolved_at = null;
+      updates.gap_resolved_count = null;
+    }
+  }
+  const entries = Object.entries(updates).filter(([key]) => allowed.has(key));
   if (!entries.length) return;
   const assignments = entries.map(([key]) => `${key} = ?`).join(", ");
   db.prepare(`UPDATE wa_state SET ${assignments}, updated_at = ? WHERE id = 1`).run(
@@ -56,7 +78,7 @@ function setState(fields) {
     nowIso()
   );
   publishEvent("whatsapp_state_changed", "system", null, {
-    status: fields.status || undefined
+    status: updates.status || undefined
   });
 }
 
@@ -306,8 +328,8 @@ function createController() {
         try {
           await discoverMatchingGroups(client);
           await catchUp(client, {
-            lookbackHours: config.whatsappDailyLookbackHours,
-            reason: "startup"
+            lookbackHours: gapLookbackHours(config.whatsappDailyLookbackHours),
+            reason: "reconnect"
           });
         } catch (error) {
           log.warn("whatsapp_catchup_failed", { code: error.code || error.name });
@@ -384,6 +406,14 @@ async function selectedGroupId() {
   return getDb().prepare("SELECT selected_group_id FROM wa_state WHERE id = 1").get()?.selected_group_id || null;
 }
 
+function gapLookbackHours(baseHours) {
+  const state = getDb().prepare("SELECT gap_started_at FROM wa_state WHERE id = 1").get();
+  if (!state?.gap_started_at) return baseHours;
+  const started = new Date(state.gap_started_at).getTime();
+  if (!Number.isFinite(started)) return baseHours;
+  return Math.max(baseHours, Math.ceil((Date.now() - started) / 3_600_000) + 1);
+}
+
 async function catchUp(client, { lookbackHours = null, reason = "reconnect" } = {}) {
   if (catchupRunning) return;
   catchupRunning = true;
@@ -422,24 +452,52 @@ async function catchUp(client, { lookbackHours = null, reason = "reconnect" } = 
     const oldest = messages[0];
     const windowIncomplete =
       Boolean(cutoff) && reachedLimit && oldest && oldest.timestamp * 1000 > cutoff;
+    const gapStartedMs = state?.gap_started_at
+      ? new Date(state.gap_started_at).getTime()
+      : null;
+    const hadGap = Boolean(state?.possible_gap) || gapStartedMs !== null;
+    let inserted = 0;
     for (const message of candidates) {
       try {
-        await ingestWhatsAppMessage(client, message);
+        const created = await ingestWhatsAppMessage(client, message);
+        if (created?.inserted) inserted += 1;
       } catch (error) {
         log.warn("whatsapp_catchup_message_failed", { code: error.code || error.name });
       }
     }
+    const fullyFetched = !reachedLimit;
+    const coveredGap = gapStartedMs
+      ? cutoff
+        ? !windowIncomplete && gapStartedMs >= cutoff
+        : fullyFetched && (!oldest || oldest.timestamp * 1000 <= gapStartedMs)
+      : !windowIncomplete;
+    const resolved = hadGap && coveredGap;
+    const nextGap = windowIncomplete || (hadGap && !coveredGap);
+    const timestamp = nowIso();
     const last = messages[messages.length - 1];
-    setState({
+    const updates = {
       status: "connected",
       last_seen_at: last ? new Date(last.timestamp * 1000).toISOString() : state?.last_seen_at || null,
-      possible_gap: windowIncomplete ? 1 : state?.possible_gap
-    });
+      possible_gap: nextGap ? 1 : 0,
+      gap_started_at: nextGap
+        ? state?.gap_started_at || (cutoff ? new Date(cutoff).toISOString() : timestamp)
+        : state?.gap_started_at || null,
+      last_catchup_at: timestamp,
+      last_catchup_reason: reason,
+      last_catchup_ingested: inserted
+    };
+    if (resolved) {
+      updates.gap_resolved_at = timestamp;
+      updates.gap_resolved_count = inserted;
+    }
+    setState(updates);
     log.info("whatsapp_catchup_complete", {
       reason,
       fetched: messages.length,
       candidate: candidates.length,
-      possibleGap: windowIncomplete
+      inserted,
+      possibleGap: nextGap,
+      gapResolved: resolved
     });
   } finally {
     catchupRunning = false;
@@ -453,7 +511,7 @@ async function runDailyCatchup() {
   if (!(await selectedGroupId())) return;
   try {
     await catchUp(controller.client, {
-      lookbackHours: config.whatsappDailyLookbackHours,
+      lookbackHours: gapLookbackHours(config.whatsappDailyLookbackHours),
       reason: "daily"
     });
   } catch (error) {
@@ -552,6 +610,7 @@ async function ingestWhatsAppMessage(client, message) {
       last_seen_at: new Date((message.timestamp || Date.now() / 1000) * 1000).toISOString()
     });
   }
+  return created;
 }
 
 async function handleRevokedMessage(message) {
@@ -605,7 +664,10 @@ async function executeCommand(command) {
   if (command === "catchup") {
     if (!instance.client || !instance.ready) return instance.start();
     await discoverMatchingGroups(instance.client);
-    return catchUp(instance.client);
+    return catchUp(instance.client, {
+      lookbackHours: gapLookbackHours(config.whatsappDailyLookbackHours),
+      reason: "manual"
+    });
   }
   return null;
 }
@@ -650,8 +712,19 @@ export async function startWhatsAppIfEnabled() {
   heartbeat.unref?.();
   instance.commandTimer = interval;
   instance.heartbeat = heartbeat;
+  const setNextDailyCatchup = () => {
+    try {
+      setState({
+        next_daily_catchup_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString()
+      });
+    } catch {
+      // ignore transient database lock
+    }
+  };
+  setNextDailyCatchup();
   const dailyTimer = setInterval(() => {
     runDailyCatchup().catch(() => {});
+    setNextDailyCatchup();
   }, 24 * 60 * 60 * 1000);
   dailyTimer.unref?.();
   instance.dailyTimer = dailyTimer;
@@ -719,6 +792,14 @@ export async function getWhatsAppAdminState() {
     lastSeenAt: state?.last_seen_at || null,
     lastMessageAt: state?.last_message_at || null,
     possibleGap: Boolean(state?.possible_gap) || Boolean(stale),
+    gapStartedAt: state?.gap_started_at || (stale ? state.updated_at : null) || null,
+    gapResolvedAt: state?.gap_resolved_at || null,
+    gapResolvedCount: state?.gap_resolved_count ?? null,
+    lastCatchupAt: state?.last_catchup_at || null,
+    lastCatchupReason: state?.last_catchup_reason || null,
+    lastCatchupIngested: state?.last_catchup_ingested ?? null,
+    nextDailyCatchupAt: state?.next_daily_catchup_at || null,
+    dailyCatchupEnabled: Boolean(config.whatsappDailyCatchup),
     mediaUnavailable: Boolean(state?.media_unavailable),
     authorizationAck: Boolean(state?.authorization_ack),
     noticeAck: Boolean(state?.notice_ack),

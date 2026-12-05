@@ -45,6 +45,15 @@ export async function refreshConnection(silent = false) {
   }
 }
 
+function stateLine(label, value) {
+  return el(
+    "div",
+    { class: "state-line" },
+    el("span", { text: label }),
+    el("span", { text: value })
+  );
+}
+
 function renderConnection(state) {
   const statusNode = document.getElementById("waStatus");
   clear(statusNode);
@@ -86,6 +95,55 @@ function renderConnection(state) {
   }
   if (state.possibleGap) {
     statusNode.appendChild(el("p", { class: "warning-line", text: "Possible gap: reconnect or bounded catch-up may have missed events." }));
+    if (state.gapStartedAt) {
+      statusNode.appendChild(stateLine("Gap window starts", formatDateTime(state.gapStartedAt)));
+    }
+    if (state.status !== "disconnected" && state.status !== "error") {
+      if (state.disconnectedAt) {
+        statusNode.appendChild(
+          stateLine("Last disconnection detected", formatDateTime(state.disconnectedAt))
+        );
+      }
+      if (state.connectedAt) {
+        statusNode.appendChild(
+          stateLine("Reconnection established", formatDateTime(state.connectedAt))
+        );
+      }
+    }
+    if (state.dailyCatchupEnabled && state.nextDailyCatchupAt) {
+      const when =
+        state.status === "connected" || state.status === "catching_up"
+          ? formatDateTime(state.nextDailyCatchupAt)
+          : `${formatDateTime(state.nextDailyCatchupAt)} (runs when connected)`;
+      statusNode.appendChild(stateLine("Next 24h backfill", when));
+    }
+  }
+  const resolvedAt = state.gapResolvedAt
+    ? new Date(state.gapResolvedAt).getTime()
+    : null;
+  if (resolvedAt && Date.now() - resolvedAt < 24 * 60 * 60 * 1000) {
+    const count = Number(state.gapResolvedCount || 0);
+    statusNode.appendChild(
+      el("p", {
+        class: "success-line",
+        text: `Gap filled on ${formatDateTime(state.gapResolvedAt)} — ${count} new event${count === 1 ? "" : "s"} caught up.`
+      })
+    );
+  }
+  if (!state.possibleGap && state.dailyCatchupEnabled && state.nextDailyCatchupAt) {
+    statusNode.appendChild(
+      stateLine("Next 24h backfill", formatDateTime(state.nextDailyCatchupAt))
+    );
+  }
+  if (state.lastCatchupAt) {
+    const count = Number(state.lastCatchupIngested || 0);
+    const reason = state.lastCatchupReason ? ` (${state.lastCatchupReason})` : "";
+    statusNode.appendChild(
+      el("p", {
+        class: "fine-print",
+        text: `Last backfill ${formatDateTime(state.lastCatchupAt)}${reason} · ${count} new event${count === 1 ? "" : "s"}.`
+      })
+    );
   }
   if (state.mediaUnavailable) {
     statusNode.appendChild(el("p", { class: "warning-line", text: "Media unavailable for at least one event; review it before use." }));
