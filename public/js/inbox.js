@@ -7,8 +7,8 @@ const PEEK = 14;
 const SHOWN = 3;
 const LEAVE_MS = 220;
 const OPEN_MS = 200;
-const MIN_FRAME = 208;
-const FRAME_PAD = 80;
+const MIN_FRAME = 120;
+const FRAME_PAD = 16;
 
 const ICONS = {
   success:

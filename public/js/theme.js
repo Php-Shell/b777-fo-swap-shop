@@ -1,7 +1,7 @@
 const STORAGE_KEY = "swap_theme";
 const REVEAL_ATTR = "data-theme-reveal";
 const REVEAL_STYLE_ID = "crewsouk-theme-reveal";
-const REVEAL_CSS = `html[${REVEAL_ATTR}]::view-transition-old(root),html[${REVEAL_ATTR}]::view-transition-new(root){animation:none;mix-blend-mode:normal}`;
+const REVEAL_CSS = `html[${REVEAL_ATTR}]::view-transition-old(root),html[${REVEAL_ATTR}]::view-transition-new(root){animation:none;mix-blend-mode:normal}html[${REVEAL_ATTR}]::view-transition-group(theme-origin){animation:none!important}`;
 const EASE_OUT = "cubic-bezier(0.23, 1, 0.32, 1)";
 const EASE_IN_OUT = "cubic-bezier(0.65, 0, 0.35, 1)";
 const EASE_REVEAL = "cubic-bezier(0.65, 0, 0.2, 1)";
@@ -120,20 +120,25 @@ function switchTheme(button) {
   }
 
   const rect = button.getBoundingClientRect();
-  const x = rect.left + rect.width / 2;
-  const y = rect.top + rect.height / 2;
-  const radius = Math.hypot(
-    Math.max(x, window.innerWidth - x),
-    Math.max(y, window.innerHeight - y)
-  );
+  const fallbackX = rect.left + rect.width / 2;
+  const fallbackY = rect.top + rect.height / 2;
   const root = document.documentElement;
   ensureRevealStyle();
   root.setAttribute(REVEAL_ATTR, "");
 
+  const clearOriginName = () => {
+    for (const toggle of document.querySelectorAll("[data-theme-toggle]")) {
+      toggle.style.viewTransitionName = "";
+    }
+  };
+
   let transition;
   try {
+    clearOriginName();
+    button.style.viewTransitionName = "theme-origin";
     transition = document.startViewTransition(() => apply());
   } catch {
+    clearOriginName();
     root.removeAttribute(REVEAL_ATTR);
     apply();
     return;
@@ -141,12 +146,37 @@ function switchTheme(button) {
 
   transition.ready
     .then(() => {
+      const group = getComputedStyle(
+        document.documentElement,
+        "::view-transition-group(theme-origin)"
+      );
+      const rootStyle = getComputedStyle(
+        document.documentElement,
+        "::view-transition-new(root)"
+      );
+      const width = parseFloat(group.width) || 0;
+      const height = parseFloat(group.height) || 0;
+      let originX = fallbackX;
+      let originY = fallbackY;
+      if (width && height) {
+        const matrix = new DOMMatrixReadOnly(
+          group.transform === "none" ? "matrix(1, 0, 0, 1, 0, 0)" : group.transform
+        );
+        originX = matrix.m41 + (parseFloat(group.left) || 0) + width / 2;
+        originY = matrix.m42 + (parseFloat(group.top) || 0) + height / 2;
+      }
+      const viewportWidth = parseFloat(rootStyle.width) || window.innerWidth;
+      const viewportHeight = parseFloat(rootStyle.height) || window.innerHeight;
+      const radius = Math.hypot(
+        Math.max(originX, viewportWidth - originX),
+        Math.max(originY, viewportHeight - originY)
+      );
       root.animate(
         {
           clipPath: [
-            `circle(0px at ${x}px ${y}px)`,
-            `circle(0px at ${x}px ${y}px)`,
-            `circle(${radius}px at ${x}px ${y}px)`
+            `circle(0px at ${originX}px ${originY}px)`,
+            `circle(0px at ${originX}px ${originY}px)`,
+            `circle(${radius}px at ${originX}px ${originY}px)`
           ],
           offset: [0, 0.08, 1]
         },
@@ -166,6 +196,7 @@ function switchTheme(button) {
       // The theme is already applied if the transition is aborted.
     })
     .finally(() => {
+      clearOriginName();
       root.removeAttribute(REVEAL_ATTR);
     });
 }

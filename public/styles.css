@@ -6335,22 +6335,6 @@ html[data-theme="dark"] .biometric-signup-icon {
     0 38px 90px -36px rgba(6, 24, 34, 0.62),
     0 10px 24px -16px rgba(6, 24, 34, 0.35),
     inset 0 1px 0 rgba(255, 255, 255, 0.5);
-  -webkit-mask-image: linear-gradient(
-    to bottom,
-    #000 0,
-    #000 calc(100% - 72px),
-    rgba(0, 0, 0, 0.72) calc(100% - 52px),
-    rgba(0, 0, 0, 0.32) calc(100% - 28px),
-    transparent 100%
-  );
-  mask-image: linear-gradient(
-    to bottom,
-    #000 0,
-    #000 calc(100% - 72px),
-    rgba(0, 0, 0, 0.72) calc(100% - 52px),
-    rgba(0, 0, 0, 0.32) calc(100% - 28px),
-    transparent 100%
-  );
   opacity: 0;
   transform: translateY(-10px) scale(0.97);
   transform-origin: top right;
