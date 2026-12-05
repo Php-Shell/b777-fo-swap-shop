@@ -27,6 +27,71 @@ function dutyCoversIso(duty, iso) {
   return iso >= duty.start_date && iso <= duty.end_date;
 }
 
+function userHasRoster(db, userId) {
+  return Boolean(
+    db
+      .prepare(
+        "SELECT 1 FROM duties WHERE owner_user_id = ? AND kind = 'roster_duty' AND removed = 0 LIMIT 1"
+      )
+      .get(userId)
+  );
+}
+
+function isoShift(iso, days) {
+  const date = isoToDate(iso);
+  if (!date) return null;
+  const shifted = addDays(date, days);
+  return shifted ? formatDate(shifted) : null;
+}
+
+function rosterCellLabel(duty) {
+  if (!duty) return "Free";
+  if (duty.category === "flight") return "Flight";
+  if (duty.category === "sim") return "SIM";
+  if (duty.category === "sby") return "SBY";
+  if (duty.category === "off") return "Off";
+  if (duty.category === "training") return "Training";
+  if (duty.category === "office") return "Office";
+  if (duty.category === "unknown") return "?";
+  return "Other";
+}
+
+function buildCalendarPreview(incoming, knownDuties, outgoing) {
+  const from = isoShift(incoming.start_date, -1);
+  const to = isoShift(incoming.end_date, 1);
+  if (!from || !to) return null;
+  const days = [];
+  let cursor = from;
+  for (let index = 0; index < 45; index += 1) {
+    const iso = cursor;
+    if (!iso) break;
+    const incomingDay = iso >= incoming.start_date && iso <= incoming.end_date;
+    const outgoingDay = Boolean(
+      outgoing.start_date && outgoing.end_date && iso >= outgoing.start_date && iso <= outgoing.end_date
+    );
+    let roster = { category: "free", label: "Free" };
+    if (outgoingDay) {
+      roster = { category: "outgoing", label: "Swap" };
+    } else {
+      const covering = knownDuties.filter(
+        (duty) => Number(duty.id) !== Number(outgoing.id) && dutyCoversIso(duty, iso)
+      );
+      const nonOff = covering.find(
+        (duty) => duty.category !== "off" && duty.category !== "unknown"
+      );
+      const unknown = covering.find((duty) => duty.category === "unknown");
+      const off = covering.find((duty) => duty.category === "off");
+      if (nonOff) roster = { category: nonOff.category, label: rosterCellLabel(nonOff) };
+      else if (unknown) roster = { category: "unknown", label: "?" };
+      else if (off) roster = { category: "off", label: "Off" };
+    }
+    days.push({ date: iso, incoming: incomingDay, roster });
+    if (iso === to) break;
+    cursor = isoShift(iso, 1);
+  }
+  return { days, startDate: from, endDate: to };
+}
+
 function displayDate(iso) {
   const date = isoToDate(iso);
   if (!date) return iso;
@@ -73,7 +138,7 @@ function wantedRouteMatches(duty, wantedRoutes) {
   });
 }
 
-function evaluateIncomingAgainstRoster({ incoming, knownDuties, outgoing }) {
+export function evaluateIncomingAgainstRoster({ incoming, knownDuties, outgoing }) {
   const dates = eachIsoDate(incoming.start_date, incoming.end_date);
   if (!dates.length) {
     return { status: "missing", dates: [], reason: "Incoming dates are incomplete." };
@@ -85,6 +150,7 @@ function evaluateIncomingAgainstRoster({ incoming, knownDuties, outgoing }) {
   const missing = [];
   const unknown = [];
   let visibility = 0;
+  let offCoverage = 0;
   for (const iso of dates) {
     const covering = knownDuties.filter((duty) => duty.id !== outgoing?.id && dutyCoversIso(duty, iso));
     if (covering.length) {
@@ -93,11 +159,12 @@ function evaluateIncomingAgainstRoster({ incoming, knownDuties, outgoing }) {
       if (nonOff.length) {
         const duty = nonOff[0];
         conflicts.push(
-          `${displayDate(iso)} already has ${describeDuty(duty)} on your roster`
+          `This duty would replace your ${duty.category === "sim" ? "SIM" : describeDuty(duty)} on ${displayDate(iso)}`
         );
       } else if (unknownDuty) {
         unknown.push(`${displayDate(iso)} is marked with an unclear duty`);
       } else {
+        offCoverage += 1;
         visibility += 1;
       }
     } else if (removedRanges.has(iso)) {
@@ -113,6 +180,15 @@ function evaluateIncomingAgainstRoster({ incoming, knownDuties, outgoing }) {
       visibility,
       reason: conflicts[0],
       details: conflicts
+    };
+  }
+  if (offCoverage && offCoverage === dates.length) {
+    return {
+      status: "conflict",
+      dates,
+      visibility,
+      reason: "This duty would eat your days off.",
+      details: ["This duty would eat your days off."]
     };
   }
   if (missing.length) {
@@ -236,6 +312,7 @@ function sentence(text) {
 }
 
 export function evaluateOfferForUser(db, offerId, userId) {
+  const hasRoster = userHasRoster(db, userId);
   const offer = db
     .prepare(
       `SELECT o.*, d.*, o.id AS offer_id, d.id AS duty_row_id
@@ -243,14 +320,22 @@ export function evaluateOfferForUser(db, offerId, userId) {
        WHERE o.id = ?`
     )
     .get(offerId);
-  if (!offer) return { verdict: "possible", label: "Possible — missing information", reason: "Offer not found." };
+  if (!offer) {
+    return {
+      verdict: "possible",
+      label: "Possible — missing information",
+      reason: "Offer not found.",
+      hasRoster
+    };
+  }
   if (!offer.duty_row_id) {
     return {
       verdict: "possible",
       label: "Possible — missing information",
       reason: "The offer has no selected duty.",
       dateFit: false,
-      reciprocalFit: false
+      reciprocalFit: false,
+      hasRoster
     };
   }
   if (!offer.start_date || !offer.end_date) {
@@ -259,7 +344,8 @@ export function evaluateOfferForUser(db, offerId, userId) {
       label: "Possible — missing information",
       reason: "The offered dates are not confirmed, so a fit cannot be claimed.",
       dateFit: false,
-      reciprocalFit: false
+      reciprocalFit: false,
+      hasRoster
     };
   }
   const outgoingDuties = db
@@ -269,11 +355,6 @@ export function evaluateOfferForUser(db, offerId, userId) {
     )
     .all(userId);
   if (!outgoingDuties.length) {
-    const hasRoster = db
-      .prepare(
-        "SELECT 1 FROM duties WHERE owner_user_id = ? AND kind = 'roster_duty' AND removed = 0 LIMIT 1"
-      )
-      .get(userId);
     return {
       verdict: "possible",
       label: "Possible — missing information",
@@ -281,7 +362,8 @@ export function evaluateOfferForUser(db, offerId, userId) {
         ? "Select an outgoing duty in My roster to check this offer."
         : "Upload your roster to see which duties would potentially fit.",
       dateFit: false,
-      reciprocalFit: false
+      reciprocalFit: false,
+      hasRoster
     };
   }
   const knownDuties = db
@@ -327,7 +409,12 @@ export function evaluateOfferForUser(db, offerId, userId) {
             ? "Conflict"
             : "Possible — missing information",
       reason: reasons.filter(Boolean).map(sentence).join(" "),
-      reasons
+      reasons,
+      hasRoster: true,
+      calendarPreview:
+        incoming.status === "fit"
+          ? buildCalendarPreview(offer, knownDuties, outgoing)
+          : null
     });
   }
   const rank = { fit: 3, possible: 2, conflict: 1 };

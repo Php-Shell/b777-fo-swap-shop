@@ -319,7 +319,7 @@ function offerCard(offer) {
         "div",
         { class: "action-row" },
         expiryPill(offer),
-        matchBadge(offer.match?.verdict)
+        matchBadge(offer.match)
       )
     )
   );
@@ -377,7 +377,9 @@ function offerCard(offer) {
       "div",
       { class: "action-row" },
       fitChip("Date fit", match.dateFit, match.dateFitStatus),
-      fitChip("Requested duty", match.reciprocalFit, match.reciprocalFitStatus)
+      hasWanted(offer)
+        ? fitChip("Requested duty", match.reciprocalFit, match.reciprocalFitStatus)
+        : null
     )
   );
   matchBox.appendChild(el("div", { class: "reason", text: match.reason || "No explanation." }));
@@ -427,6 +429,14 @@ function offerCard(offer) {
   footer.appendChild(footerActions);
   card.appendChild(footer);
   return card;
+}
+
+function hasWanted(offer) {
+  return Boolean(
+    offer?.wantedText ||
+      (Array.isArray(offer?.wantedDates) && offer.wantedDates.length) ||
+      (Array.isArray(offer?.wantedRoutes) && offer.wantedRoutes.length)
+  );
 }
 
 function fitChip(label, fit, status) {
@@ -599,6 +609,76 @@ function closeOfferDetail() {
   document.getElementById("offerDetailModal").hidden = true;
 }
 
+function renderDateFitPreview(preview) {
+  if (!preview?.days?.length) return null;
+  const wrapper = el("div", { class: "swap-preview" });
+  wrapper.appendChild(
+    el(
+      "div",
+      { class: "swap-preview-title" },
+      el("strong", { text: "Swap preview" }),
+      el("span", { text: "One day either side" })
+    )
+  );
+  const grid = el("div", { class: "swap-preview-grid" });
+  grid.style.setProperty("--days", String(preview.days.length));
+  grid.style.gridTemplateColumns = `5.4rem repeat(${preview.days.length}, minmax(3rem, 1fr))`;
+  grid.appendChild(el("div", { class: "swap-preview-corner", attrs: { "aria-hidden": "true" } }));
+  for (const day of preview.days) {
+    const date = new Date(`${day.date}T12:00:00Z`);
+    const weekday = new Intl.DateTimeFormat("en-GB", {
+      timeZone: "UTC",
+      weekday: "short"
+    }).format(date);
+    const dayNumber = String(date.getUTCDate()).padStart(2, "0");
+    const month = String(date.getUTCMonth() + 1).padStart(2, "0");
+    grid.appendChild(
+      el(
+        "div",
+        { class: day.incoming ? "swap-day-head is-on" : "swap-day-head" },
+        el("span", { text: weekday }),
+        el("strong", { text: dayNumber }),
+        el("span", { text: month })
+      )
+    );
+  }
+  grid.appendChild(el("div", { class: "swap-preview-label", text: "Duty to swap" }));
+  for (const day of preview.days) {
+    grid.appendChild(
+      el(
+        "div",
+        {
+          class: day.incoming ? "swap-cell swap-offer is-on" : "swap-cell swap-offer",
+          attrs: { "aria-label": `${day.date} ${day.incoming ? "duty to swap" : "outside the swap"}` }
+        },
+        day.incoming ? el("span", { text: "Swap" }) : null
+      )
+    );
+  }
+  grid.appendChild(el("div", { class: "swap-preview-label", text: "Your roster" }));
+  for (const day of preview.days) {
+    const category = day.roster?.category || "free";
+    grid.appendChild(
+      el(
+        "div",
+        {
+          class: `swap-cell roster-${category}`,
+          attrs: { "aria-label": `${day.date} roster: ${day.roster?.label || "Free"}` }
+        },
+        el("span", { text: day.roster?.label || "Free" })
+      )
+    );
+  }
+  wrapper.appendChild(grid);
+  wrapper.appendChild(
+    el("p", {
+      class: "fine-print",
+      text: "Your roster is shown as currently parsed. Unknown or unpictured days are not treated as free."
+    })
+  );
+  return wrapper;
+}
+
 function detailMatchBox(offer) {
   const match = offer.match || {};
   return el(
@@ -608,8 +688,11 @@ function detailMatchBox(offer) {
       "div",
       { class: "action-row" },
       fitChip("Date fit", match.dateFit, match.dateFitStatus),
-      fitChip("Requested duty", match.reciprocalFit, match.reciprocalFitStatus)
+      hasWanted(offer)
+        ? fitChip("Requested duty", match.reciprocalFit, match.reciprocalFitStatus)
+        : null
     ),
+    match.dateFit ? renderDateFitPreview(match.calendarPreview) : null,
     el("div", { class: "reason", text: match.reason || "No explanation." }),
     el("div", {
       class: "fine-print",
@@ -675,7 +758,7 @@ function renderOfferDetail(offer) {
         text: formatDateRange(offer.startDate, offer.endDate)
       })
     ),
-    el("div", { class: "action-row" }, expiryPill(offer), matchBadge(offer.match?.verdict))
+    el("div", { class: "action-row" }, expiryPill(offer), matchBadge(offer.match))
   );
   body.appendChild(head);
 

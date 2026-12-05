@@ -257,9 +257,11 @@ export function badge(text, kind = "neutral") {
   return el("span", { class: `badge ${kind}`, text });
 }
 
-export function matchBadge(verdict) {
-  if (verdict === "fit") return badge("Fits known dates and stated request", "fit");
+export function matchBadge(match) {
+  const verdict = match?.verdict;
+  if (verdict === "fit") return badge("Perfect day-for-day match", "fit");
   if (verdict === "conflict") return badge("Conflict", "conflict");
+  if (match?.hasRoster) return null;
   return badge("Possible — upload or check your roster", "possible");
 }
 

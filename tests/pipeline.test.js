@@ -17,7 +17,7 @@ const { processSource } = await import("../src/pipeline/process.js");
 const { parseLayout } = await import("../src/pipeline/layout.js");
 const { parseDutyCodeInput } = await import("../src/validation.js");
 const { extractStaffIds } = await import("../src/pipeline/staffIds.js");
-const { evaluateOfferForUser } = await import("../src/pipeline/matching.js");
+const { evaluateIncomingAgainstRoster, evaluateOfferForUser } = await import("../src/pipeline/matching.js");
 const { calendarResult, ocrResult, singleResult, token } = await import("./helpers.js");
 
 initializeDatabase();
@@ -225,6 +225,40 @@ test("two ambiguous pending posts from one sender do not receive a guessed staff
   assert.ok(rows.every((offer) => offer.staff_id_id === null));
   const source = getDb().prepare("SELECT status FROM sources WHERE id = ?").get(followup.sourceId);
   assert.equal(source.status, "needs_review");
+});
+
+test("a market duty entirely inside days off is a conflict, not a fit", () => {
+  const result = evaluateIncomingAgainstRoster({
+    incoming: { start_date: "2026-12-09", end_date: "2026-12-09" },
+    knownDuties: [
+      {
+        id: 1,
+        category: "off",
+        start_date: "2026-12-09",
+        end_date: "2026-12-09"
+      }
+    ],
+    outgoing: null
+  });
+  assert.equal(result.status, "conflict");
+  assert.equal(result.reason, "This duty would eat your days off.");
+});
+
+test("a market duty overlapping a SIM is a clear conflict", () => {
+  const result = evaluateIncomingAgainstRoster({
+    incoming: { start_date: "2026-12-11", end_date: "2026-12-11" },
+    knownDuties: [
+      {
+        id: 2,
+        category: "sim",
+        start_date: "2026-12-11",
+        end_date: "2026-12-11"
+      }
+    ],
+    outgoing: null
+  });
+  assert.equal(result.status, "conflict");
+  assert.match(result.reason, /replace your SIM/);
 });
 
 test("multiple high-confidence flights without a specific mention become separate offers", async () => {
