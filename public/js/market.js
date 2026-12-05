@@ -445,9 +445,12 @@ function hasWanted(offer) {
 function fitChip(label, fit, status) {
   if (fit) return badge(`${label}: fit`, "fit");
   if (status === "conflict") return badge(`${label}: conflict`, "conflict");
-  return label === "Date fit"
-    ? badge("Date fit: check roster", "possible")
-    : badge("Requested duty: check details", "possible");
+  if (label === "Date fit") {
+    return status === "possible"
+      ? badge("Date fit: possible", "possible")
+      : badge("Date fit: check roster", "possible");
+  }
+  return badge("Requested duty: check details", "possible");
 }
 
 function watchDateText(watch) {

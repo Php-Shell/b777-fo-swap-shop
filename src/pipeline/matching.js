@@ -199,7 +199,7 @@ function wantedRouteMatches(duty, wantedRoutes) {
   });
 }
 
-export function evaluateIncomingAgainstRoster({ incoming, knownDuties, outgoing }) {
+export function evaluateIncomingAgainstRoster({ incoming, knownDuties, outgoing, coverage = null }) {
   const dates = eachIsoDate(incoming.start_date, incoming.end_date);
   if (!dates.length) {
     return { status: "missing", dates: [], reason: "Incoming dates are incomplete." };
@@ -207,6 +207,13 @@ export function evaluateIncomingAgainstRoster({ incoming, knownDuties, outgoing 
   const removedRanges = outgoing
     ? new Set(eachIsoDate(outgoing.start_date, outgoing.end_date))
     : new Set();
+  const incomingSet = new Set(dates);
+  const outgoingWithinIncoming = Boolean(
+    outgoing && removedRanges.size && [...removedRanges].every((iso) => incomingSet.has(iso))
+  );
+  const incomingWithinOutgoing = Boolean(
+    outgoing && dates.length && dates.every((iso) => removedRanges.has(iso))
+  );
   const conflicts = [];
   const missing = [];
   const unknown = [];
@@ -229,6 +236,13 @@ export function evaluateIncomingAgainstRoster({ incoming, knownDuties, outgoing 
         visibility += 1;
       }
     } else if (removedRanges.has(iso)) {
+      visibility += 1;
+    } else if (
+      coverage?.start &&
+      coverage?.end &&
+      iso >= coverage.start &&
+      iso <= coverage.end
+    ) {
       visibility += 1;
     } else {
       missing.push(displayDate(iso));
@@ -268,6 +282,51 @@ export function evaluateIncomingAgainstRoster({ incoming, knownDuties, outgoing 
       visibility,
       reason: unknown[0],
       details: unknown
+    };
+  }
+  if (outgoing) {
+    if (outgoingWithinIncoming) {
+      if (offCoverage > 0) {
+        return {
+          status: "possible",
+          dates,
+          visibility,
+          reason: "This fits only by using your days off, so it is a possible fit.",
+          details: ["This duty would use your days off."]
+        };
+      }
+      return {
+        status: "fit",
+        dates,
+        visibility,
+        reason:
+          removedRanges.size === dates.length
+            ? "Your outgoing duty matches the incoming duty dates."
+            : "Your outgoing duty fits inside the incoming trip."
+      };
+    }
+    if (incomingWithinOutgoing) {
+      return {
+        status: "possible",
+        dates,
+        visibility,
+        reason: "The incoming duty fits inside your outgoing duty, so it is a possible fit."
+      };
+    }
+    if (offCoverage > 0) {
+      return {
+        status: "possible",
+        dates,
+        visibility,
+        reason: "This fits only by using your days off, so it is a possible fit.",
+        details: ["This duty would use your days off."]
+      };
+    }
+    return {
+      status: "possible",
+      dates,
+      visibility,
+      reason: "This is not a day-for-day containment fit."
     };
   }
   return {
@@ -432,12 +491,19 @@ export function evaluateOfferForUser(db, offerId, userId) {
       `SELECT * FROM duties WHERE owner_user_id = ? AND kind = 'roster_duty' AND removed = 0`
     )
     .all(userId);
+  const coverage = db
+    .prepare(
+      `SELECT MIN(coverage_start) AS start, MAX(coverage_end) AS end
+       FROM personal_rosters WHERE user_id = ? AND status = 'parsed'`
+    )
+    .get(userId);
   const evaluations = [];
   for (const outgoing of outgoingDuties) {
     const incoming = evaluateIncomingAgainstRoster({
       incoming: offer,
       knownDuties,
-      outgoing
+      outgoing,
+      coverage
     });
     const reciprocal = evaluateReciprocal({ offer, outgoing });
     let verdict = "possible";

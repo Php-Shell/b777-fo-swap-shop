@@ -227,6 +227,58 @@ test("two ambiguous pending posts from one sender do not receive a guessed staff
   assert.equal(source.status, "needs_review");
 });
 
+test("date fit distinguishes containment direction", () => {
+  const outgoing = {
+    id: 10,
+    category: "flight",
+    start_date: "2026-12-21",
+    end_date: "2026-12-21"
+  };
+  const inside = evaluateIncomingAgainstRoster({
+    incoming: { start_date: "2026-12-20", end_date: "2026-12-22" },
+    knownDuties: [outgoing],
+    outgoing,
+    coverage: { start: "2026-12-20", end: "2026-12-22" }
+  });
+  assert.equal(inside.status, "fit");
+
+  const contained = evaluateIncomingAgainstRoster({
+    incoming: { start_date: "2026-12-21", end_date: "2026-12-21" },
+    knownDuties: [
+      {
+        id: 11,
+        category: "flight",
+        start_date: "2026-12-20",
+        end_date: "2026-12-22"
+      }
+    ],
+    outgoing: {
+      id: 11,
+      category: "flight",
+      start_date: "2026-12-20",
+      end_date: "2026-12-22"
+    }
+  });
+  assert.equal(contained.status, "possible");
+
+  const usesDayOff = evaluateIncomingAgainstRoster({
+    incoming: { start_date: "2026-12-20", end_date: "2026-12-22" },
+    knownDuties: [
+      outgoing,
+      {
+        id: 12,
+        category: "off",
+        start_date: "2026-12-20",
+        end_date: "2026-12-20"
+      }
+    ],
+    outgoing,
+    coverage: { start: "2026-12-20", end: "2026-12-22" }
+  });
+  assert.equal(usesDayOff.status, "possible");
+  assert.match(usesDayOff.reason, /possible fit/i);
+});
+
 test("a market duty entirely inside days off is a conflict, not a fit", () => {
   const result = evaluateIncomingAgainstRoster({
     incoming: { start_date: "2026-12-09", end_date: "2026-12-09" },
