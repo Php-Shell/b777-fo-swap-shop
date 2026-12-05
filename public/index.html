@@ -153,6 +153,9 @@
         <button class="tab" type="button" data-view="market" aria-label="Market" aria-current="page">
           <span class="tab-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3 4 7l4 4"/><path d="M4 7h16"/><path d="m16 21 4-4-4-4"/><path d="M20 17H4"/></svg></span>
           <span class="tab-label">Market</span>
+          <span class="tab-expiry" id="marketExpiryBadge" hidden aria-hidden="true">
+            <span class="expiry-ring"><svg viewBox="0 0 20 20"><circle class="expiry-ring-track" cx="10" cy="10" r="8"/><circle class="expiry-ring-value" cx="10" cy="10" r="8" stroke-dasharray="50.265"/></svg></span>
+          </span>
         </button>
         <button class="tab" type="button" data-view="roster" aria-label="My roster">
           <span class="tab-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg></span>
@@ -488,7 +491,7 @@
           <section class="upload-card stack admin-notifications" id="notificationCard" hidden>
             <h3>Review notifications</h3>
             <p class="fine-print">Get a local notification on this device when a new duty needs manual review. Telegram alerts also go to your linked admin chat, even when the app is closed.</p>
-            <label class="checkline">
+            <label class="checkline switch-line">
               <input type="checkbox" id="reviewNotificationsToggle" />
               <span>Notify me on this device</span>
             </label>

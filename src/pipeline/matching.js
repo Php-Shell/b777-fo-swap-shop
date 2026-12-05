@@ -414,10 +414,7 @@ function evaluateReciprocal({ offer, outgoing }) {
     }
   }
   if (offer.wanted_text && !wantedDates.length && !wantedRoutes.length) {
-    return {
-      status: "missing",
-      reason: "The poster's request is free text without a parsed date or route."
-    };
+    return { status: "missing", reason: "" };
   }
   return {
     status: "fit",

@@ -14,7 +14,7 @@ import {
   toast
 } from "./ui.js";
 import { enhanceDatePicker } from "./datepicker.js";
-import { animateCards } from "./motion.js";
+import { animateCards, prefersReducedMotion } from "./motion.js";
 import { renderFreezeCard } from "./freeze.js";
 import { createTimeRangeField } from "./timeRange.js";
 import {
@@ -26,7 +26,7 @@ import {
 
 let offers = [];
 let watches = [];
-const seenOfferIds = new Set();
+let expiryTimer = null;
 let initialized = false;
 let editingOfferId = null;
 
@@ -70,6 +70,9 @@ export function initMarket() {
   });
   loadWatchlist();
   refreshMarket();
+  if (!expiryTimer) {
+    expiryTimer = window.setInterval(updateExpiryIndicators, 30_000);
+  }
 }
 
 async function loadWatchlist() {
@@ -201,6 +204,13 @@ function render() {
   const list = document.getElementById("marketList");
   const summary = document.getElementById("marketSummary");
   const dateError = document.getElementById("marketDateError");
+  const marketVisible = !document.getElementById("view-market")?.hidden;
+  const oldRects = new Map();
+  if (marketVisible) {
+    for (const card of list.querySelectorAll(".offer-card")) {
+      oldRects.set(card.dataset.offerId, card.getBoundingClientRect());
+    }
+  }
   renderWatchlist();
   clear(list);
   const range = dateRangeValues();
@@ -252,10 +262,49 @@ function render() {
     renderedCards.push(card);
     list.appendChild(card);
   }
-  const marketVisible = !document.getElementById("view-market")?.hidden;
-  const newCards = renderedCards.filter((card) => !seenOfferIds.has(card.dataset.offerId));
-  for (const card of renderedCards) seenOfferIds.add(card.dataset.offerId);
-  if (marketVisible && newCards.length) animateCards(newCards);
+  updateExpiryIndicators();
+  if (!marketVisible) return;
+  if (!oldRects.size) {
+    animateCards(renderedCards);
+    return;
+  }
+  const g = window.gsap;
+  if (!g || prefersReducedMotion()) return;
+  const freshCards = [];
+  for (const card of renderedCards) {
+    const old = oldRects.get(card.dataset.offerId);
+    if (!old) {
+      freshCards.push(card);
+      continue;
+    }
+    const delta = old.top - card.getBoundingClientRect().top;
+    if (Math.abs(delta) > 1) {
+      g.fromTo(
+        card,
+        { y: delta },
+        { y: 0, duration: 0.5, ease: "power3.out", clearProps: "transform" }
+      );
+    }
+  }
+  if (freshCards.length) {
+    g.fromTo(
+      freshCards,
+      {
+        x: -Math.min(window.innerWidth * 0.38, 320),
+        opacity: 0,
+        scale: 0.985
+      },
+      {
+        x: 0,
+        opacity: 1,
+        scale: 1,
+        duration: 0.55,
+        stagger: 0.07,
+        ease: "power3.out",
+        clearProps: "transform,opacity"
+      }
+    );
+  }
 }
 
 function expiryCountdown(expiresAt) {
@@ -270,14 +319,76 @@ function expiryCountdown(expiresAt) {
   return `Expires in ${days}d`;
 }
 
+const EXPIRY_WINDOW_MS = 72 * 3_600_000;
+const EXPIRY_RING_CIRC = 2 * Math.PI * 8;
+
+function setExpiryRing(ring, fraction) {
+  if (!ring) return;
+  const value = Math.max(0, Math.min(1, Number(fraction) || 0));
+  ring.style.setProperty("--expiry-progress", String(value));
+}
+
+function expiryRing(fraction) {
+  const ring = el("span", { class: "expiry-ring", attrs: { "aria-hidden": "true" } });
+  ring.innerHTML =
+    '<svg viewBox="0 0 20 20"><circle class="expiry-ring-track" cx="10" cy="10" r="8"/><circle class="expiry-ring-value" cx="10" cy="10" r="8" stroke-dasharray="50.265"/></svg>';
+  setExpiryRing(ring, fraction);
+  return ring;
+}
+
 function expiryPill(offer) {
   const text = expiryCountdown(offer.expiresAt);
   if (!text) return null;
   const ms = new Date(offer.expiresAt).getTime() - Date.now();
-  if (!Number.isFinite(ms) || ms > 72 * 3_600_000) return null;
-  const pill = badge(text, "expiring");
+  if (!Number.isFinite(ms) || ms > EXPIRY_WINDOW_MS) return null;
+  const pill = el("span", {
+    class: "badge expiring expiry-pill",
+    dataset: { expiresAt: offer.expiresAt },
+    attrs: { "aria-label": `${text} — offer expires soon` }
+  });
+  pill.appendChild(expiryRing(ms / EXPIRY_WINDOW_MS));
+  pill.appendChild(el("span", { class: "expiry-label", text }));
   pill.title = `This offer leaves the Market at ${formatDateTime(offer.expiresAt)} (24 hours before the duty, Dubai time).`;
   return pill;
+}
+
+function updateExpiryIndicators() {
+  const now = Date.now();
+  for (const pill of document.querySelectorAll(".expiry-pill")) {
+    const expiresAt = pill.dataset.expiresAt;
+    const ms = new Date(expiresAt).getTime() - now;
+    const text = expiryCountdown(expiresAt);
+    if (!text || !Number.isFinite(ms) || ms <= 0 || ms > EXPIRY_WINDOW_MS) {
+      pill.hidden = true;
+      continue;
+    }
+    pill.hidden = false;
+    const label = pill.querySelector(".expiry-label");
+    if (label) label.textContent = text;
+    pill.setAttribute("aria-label", `${text} — offer expires soon`);
+    setExpiryRing(pill.querySelector(".expiry-ring"), ms / EXPIRY_WINDOW_MS);
+  }
+  updateMarketExpiryBadge(now);
+}
+
+function updateMarketExpiryBadge(now = Date.now()) {
+  const badge = document.getElementById("marketExpiryBadge");
+  if (!badge) return;
+  const soonest = offers
+    .map((offer) => ({
+      offer,
+      ms: new Date(offer.expiresAt).getTime() - now
+    }))
+    .filter((item) => Number.isFinite(item.ms) && item.ms > 0 && item.ms <= EXPIRY_WINDOW_MS)
+    .sort((a, b) => a.ms - b.ms)[0];
+  if (!soonest) {
+    badge.hidden = true;
+    return;
+  }
+  badge.hidden = false;
+  badge.classList.toggle("is-urgent", soonest.ms < 24 * 3_600_000);
+  badge.title = `Nearest offer expires ${expiryCountdown(soonest.offer.expiresAt)}`;
+  setExpiryRing(badge.querySelector(".expiry-ring"), soonest.ms / EXPIRY_WINDOW_MS);
 }
 
 function offerCard(offer) {
@@ -343,14 +454,12 @@ function offerCard(offer) {
       wantBits.push(joined);
     }
   }
-  meta.appendChild(
-    el(
-      "div",
-      {},
-      el("strong", { text: "Wanted: " }),
-      el("span", { text: wantBits.filter(Boolean).join(" · ") || "Not stated" })
-    )
-  );
+  const wantedText = wantBits.filter(Boolean).join(" · ");
+  if (wantedText) {
+    meta.appendChild(
+      el("div", {}, el("strong", { text: "Wanted: " }), el("span", { text: wantedText }))
+    );
+  }
   if (offer.conditionsText) {
     meta.appendChild(el("div", {}, el("strong", { text: "Conditions: " }), el("span", { text: offer.conditionsText })));
   }
@@ -385,15 +494,9 @@ function offerCard(offer) {
   if (match.dateFit) {
     matchBox.appendChild(renderDateFitPreview(match.calendarPreview, { compact: true }));
   }
-  matchBox.appendChild(el("div", { class: "reason", text: match.reason || "No explanation." }));
-  matchBox.appendChild(
-    el("div", {
-      class: "fine-print",
-      text:
-        "Date fit uses your known roster after removing your selected outgoing duty. Requested duty checks the poster's stated dates and route. Unknown days are not treated as free."
-    })
-  );
-  matchBox.appendChild(el("div", { class: "fine-print", text: offer.matchDisclaimer }));
+  if (match.reason) {
+    matchBox.appendChild(el("div", { class: "reason", text: match.reason }));
+  }
   card.appendChild(matchBox);
   const footer = el(
     "div",
@@ -707,13 +810,7 @@ function detailMatchBox(offer) {
         : null
     ),
     match.calendarPreview ? renderDateFitPreview(match.calendarPreview) : null,
-    el("div", { class: "reason", text: match.reason || "No explanation." }),
-    el("div", {
-      class: "fine-print",
-      text:
-        "Date fit uses your known roster after removing your selected outgoing duty. Requested duty checks the poster's stated dates and route. Unknown days are not treated as free."
-    }),
-    el("div", { class: "fine-print", text: offer.matchDisclaimer })
+    match.reason ? el("div", { class: "reason", text: match.reason }) : null
   );
 }
 

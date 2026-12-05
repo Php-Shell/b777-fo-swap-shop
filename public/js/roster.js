@@ -172,11 +172,21 @@ async function addBiometricCredential() {
     await addBiometric();
     toast("Biometric sign-in added. You can use it at the sign-in screen.");
     await loadBiometrics();
+    pulseSuccess("biometricCard");
   } catch (error) {
     setFormError(errorNode, error);
   } finally {
     button.disabled = false;
   }
+}
+
+function pulseSuccess(id) {
+  const node = document.getElementById(id);
+  if (!node) return;
+  node.classList.remove("is-success-pulse");
+  void node.offsetWidth;
+  node.classList.add("is-success-pulse");
+  window.setTimeout(() => node.classList.remove("is-success-pulse"), 1400);
 }
 
 function renderAccount(account) {
@@ -221,6 +231,7 @@ async function saveStaffNumber(event) {
     if (accountNode && result.staffNumber) accountNode.textContent = result.staffNumber;
     rosterDirty = false;
     toast("Staff number saved.");
+    pulseSuccess("referralCard");
     refreshRoster();
   } catch (error) {
     setFormError(errorNode, error);
