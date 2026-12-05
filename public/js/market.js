@@ -368,28 +368,8 @@ function updateExpiryIndicators() {
     pill.setAttribute("aria-label", `${text} — offer expires soon`);
     setExpiryRing(pill.querySelector(".expiry-ring"), ms / EXPIRY_WINDOW_MS);
   }
-  updateMarketExpiryBadge(now);
 }
 
-function updateMarketExpiryBadge(now = Date.now()) {
-  const badge = document.getElementById("marketExpiryBadge");
-  if (!badge) return;
-  const soonest = offers
-    .map((offer) => ({
-      offer,
-      ms: new Date(offer.expiresAt).getTime() - now
-    }))
-    .filter((item) => Number.isFinite(item.ms) && item.ms > 0 && item.ms <= EXPIRY_WINDOW_MS)
-    .sort((a, b) => a.ms - b.ms)[0];
-  if (!soonest) {
-    badge.hidden = true;
-    return;
-  }
-  badge.hidden = false;
-  badge.classList.toggle("is-urgent", soonest.ms < 24 * 3_600_000);
-  badge.title = `Nearest offer expires ${expiryCountdown(soonest.offer.expiresAt)}`;
-  setExpiryRing(badge.querySelector(".expiry-ring"), soonest.ms / EXPIRY_WINDOW_MS);
-}
 
 function offerCard(offer) {
   const card = el("article", {

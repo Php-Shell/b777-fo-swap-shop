@@ -1486,6 +1486,56 @@ export function shiftContextDutiesAfterFlights(parsed) {
   return parsed;
 }
 
+function isoDaySpan(startIso, endIso) {
+  const start = String(startIso || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  const end = String(endIso || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!start || !end) return null;
+  const diff = dayDiff(
+    { year: +start[1], month: +start[2], day: +start[3] },
+    { year: +end[1], month: +end[2], day: +end[3] }
+  );
+  return diff === null ? null : diff + 1;
+}
+
+function iconInsideBox(icon, bbox) {
+  if (!icon?.box || !bbox) return false;
+  const cx = icon.box.x + icon.box.width / 2;
+  const cy = icon.box.y + icon.box.height / 2;
+  return (
+    cx >= bbox.x &&
+    cx <= bbox.x + bbox.width &&
+    cy >= bbox.y &&
+    cy <= bbox.y + bbox.height
+  );
+}
+
+export function applyFlightIconTypes(parsed, icons = []) {
+  for (const duty of parsed.duties || []) {
+    if (duty.category !== "flight") continue;
+    const inside = (icons || []).filter((icon) => iconInsideBox(icon, duty.bbox));
+    const types = inside.map((icon) => icon.type).filter(Boolean);
+    const hasLayover = types.includes("layover");
+    const hasTurnaround = types.includes("turnaround");
+    const parts = duty.evidence?.tripGroup?.sourceParts || [];
+    const partDates = parts
+      .map((part) => part.date)
+      .filter((date) => /^\d{4}-\d{2}-\d{2}$/.test(String(date || "")))
+      .sort();
+    const routeStart = partDates[0] || duty.startDate;
+    const routeEnd = partDates[partDates.length - 1] || duty.endDate;
+    const span = isoDaySpan(routeStart, routeEnd);
+    const flightType =
+      span !== null && span <= 2 && hasTurnaround && !hasLayover ? "TA" : "LO";
+    duty.flightType = flightType;
+    duty.evidence = {
+      ...(duty.evidence || {}),
+      flightType,
+      flightIcons: types
+    };
+  }
+  return parsed;
+}
+
 export function parseLayout(ocrResult, { referenceDate = null, extendRestDays = false } = {}) {
   const width = Number(ocrResult.width || 0);
   const height = Number(ocrResult.height || 0);

@@ -766,6 +766,17 @@ function dutyRow(roster, duty) {
       }
     }
   });
+  if (duty.category === "flight" && duty.flightType) {
+    row.appendChild(
+      el("span", {
+        class: `flight-type-pill ${duty.flightType === "TA" ? "ta" : "lo"}`,
+        text: duty.flightType,
+        attrs: {
+          title: duty.flightType === "TA" ? "Turnaround" : "Layover"
+        }
+      })
+    );
+  }
   row.appendChild(
     el(
       "label",
@@ -794,10 +805,9 @@ function dutyRow(roster, duty) {
   });
   const code = el("input", {
     type: "text",
-    inputmode: "numeric",
-    maxlength: "4",
+    maxlength: "8",
     value: duty.dutyCode || "",
-    placeholder: "045",
+    placeholder: "e.g. 81451 or 508-A",
     attrs: { "aria-label": "Duty code, kept as text" }
   });
   const route = el("input", {

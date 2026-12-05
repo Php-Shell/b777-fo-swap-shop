@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  applyFlightIconTypes,
   groupCalendarTrips,
   iconKindForMark,
   parseLayout,
@@ -131,6 +132,33 @@ test("an off duty is shifted after the flight when they overlap on the last day"
   assert.equal(parsed.duties[0].endDate, "2026-12-08");
   assert.equal(parsed.duties[1].startDate, "2026-12-09");
   assert.equal(parsed.duties[1].endDate, "2026-12-09");
+});
+
+test("flight icons classify short turnarounds and long layovers", () => {
+  const makeDuty = (start, end, parts, y) => ({
+    category: "flight",
+    startDate: start,
+    endDate: end,
+    bbox: { x: 0, y, width: 100, height: 100 },
+    evidence: { tripGroup: { sourceParts: parts.map((date) => ({ date, routes: ["FRA"] })) } }
+  });
+  const icon = (x, y, type) => ({ type, box: { x, y, width: 10, height: 10 } });
+  const parsed = {
+    duties: [
+      makeDuty("2026-12-01", "2026-12-01", ["2026-12-01"], 0),
+      makeDuty("2026-12-02", "2026-12-05", ["2026-12-02", "2026-12-05"], 200),
+      makeDuty("2026-12-06", "2026-12-08", ["2026-12-06", "2026-12-08"], 400)
+    ]
+  };
+  applyFlightIconTypes(parsed, [
+    icon(10, 10, "turnaround"),
+    icon(10, 210, "turnaround"),
+    icon(10, 410, "turnaround"),
+    icon(50, 410, "layover")
+  ]);
+  assert.equal(parsed.duties[0].flightType, "TA");
+  assert.equal(parsed.duties[1].flightType, "LO");
+  assert.equal(parsed.duties[2].flightType, "LO");
 });
 
 test("headerless calendar crops keep partial evidence and no confirmed dates", () => {

@@ -23,7 +23,7 @@ import cv2
 import numpy as np
 from PIL import Image, ImageOps
 
-OCR_VERSION = "paddleocr-3.3.2+opencv-4.10.0+ppocrv4"
+OCR_VERSION = "paddleocr-3.3.2+opencv-4.10.0+ppocrv4+flight-icons1"
 MAX_SIDE = 2800
 MIN_SIDE = 900
 MAX_RETRY_REGIONS = 4
@@ -353,6 +353,124 @@ def detect_color_marks(bgr):
     return marks[:80]
 
 
+_flight_icon_template = None
+
+
+def flight_icon_template():
+    global _flight_icon_template
+    if _flight_icon_template is not None:
+        return _flight_icon_template
+    template_path = Path(__file__).resolve().parent.parent / "img/icon-legend/layover.png"
+    if not template_path.is_file():
+        _flight_icon_template = False
+        return None
+    template = cv2.imread(str(template_path))
+    if template is None:
+        _flight_icon_template = False
+        return None
+    hsv = cv2.cvtColor(template, cv2.COLOR_BGR2HSV)
+    mask = ((hsv[:, :, 1] < 45) & (hsv[:, :, 2] > 205)).astype(np.uint8) * 255
+    _flight_icon_template = mask
+    return _flight_icon_template
+
+
+def classify_flight_icon(bgr, x, y, w, h):
+    pad = max(6, int(max(w, h) * 0.22))
+    x0 = max(0, x - pad)
+    y0 = max(0, y - pad)
+    x1 = min(bgr.shape[1], x + w + pad)
+    y1 = min(bgr.shape[0], y + h + pad)
+    crop = bgr[y0:y1, x0:x1]
+    if crop.size == 0:
+        return None
+    hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
+    saturation = hsv[:, :, 1]
+    value = hsv[:, :, 2]
+    border = np.concatenate(
+        [
+            hsv[0, :, :].reshape(-1, 3),
+            hsv[-1, :, :].reshape(-1, 3),
+            hsv[:, 0, :].reshape(-1, 3),
+            hsv[:, -1, :].reshape(-1, 3),
+        ]
+    )
+    bg = np.median(border, axis=0)
+    bg_s = float(bg[1])
+    bg_v = float(bg[2])
+    if bg_s < 55 or bg_v < 55:
+        return None
+    white = ((saturation < 45) & (value > 205)).astype(np.uint8)
+    ghost = (
+        (value > bg_v + 4)
+        & (value < 248)
+        & (saturation < bg_s * 0.82)
+        & (saturation > 8)
+    ).astype(np.uint8)
+    white_pixels = int(white.sum())
+    if white_pixels < 80:
+        return None
+    ghost_ratio = float(ghost.sum()) / max(1, white_pixels)
+    return "turnaround" if ghost_ratio >= 0.35 else "layover", round(ghost_ratio, 3)
+
+
+def detect_flight_icons(bgr):
+    template = flight_icon_template()
+    if template is None:
+        return []
+    hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
+    white_mask = ((hsv[:, :, 1] < 45) & (hsv[:, :, 2] > 205)).astype(np.uint8) * 255
+    matches = []
+    for scale in np.arange(0.55, 1.31, 0.05):
+        resized = cv2.resize(template, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+        if resized.shape[0] < 12 or resized.shape[1] < 12:
+            continue
+        if resized.shape[0] >= bgr.shape[0] or resized.shape[1] >= bgr.shape[1]:
+            continue
+        response = cv2.matchTemplate(white_mask, resized, cv2.TM_CCOEFF_NORMED)
+        ys, xs = np.where(response >= 0.86)
+        for y, x in zip(ys, xs):
+            matches.append(
+                (
+                    float(response[y, x]),
+                    int(x),
+                    int(y),
+                    int(resized.shape[1]),
+                    int(resized.shape[0]),
+                )
+            )
+    matches.sort(reverse=True)
+    kept = []
+    for score, x, y, w, h in matches:
+        if any(
+            abs(x - other[1]) < max(10, w * 0.45)
+            and abs(y - other[2]) < max(10, h * 0.45)
+            for other in kept
+        ):
+            continue
+        classified = classify_flight_icon(bgr, x, y, w, h)
+        if not classified:
+            continue
+        icon_type, ghost_ratio = classified
+        kept.append((score, x, y, w, h))
+        kept[-1] = (score, x, y, w, h, icon_type, ghost_ratio)
+        if len(kept) >= 60:
+            break
+    return [
+        {
+            "type": item[5],
+            "box": {
+                "x": float(item[1]),
+                "y": float(item[2]),
+                "width": float(item[3]),
+                "height": float(item[4]),
+            },
+            "score": round(float(item[0]), 3),
+            "ghost_ratio": item[6],
+        }
+        for item in kept
+    ]
+
+
 def write_preview(bgr, path):
     if not path:
         return
@@ -451,6 +569,7 @@ def main():
         color_source = selected["color"]
         height, width = color_source.shape[:2]
         marks = detect_color_marks(color_source)
+        flight_icons = detect_flight_icons(color_source)
         write_preview(color_source, args.preview_out)
         result = {
             "ocr_version": OCR_VERSION,
@@ -460,6 +579,7 @@ def main():
             "deskewed": selected["name"] == "deskewed",
             "tokens": tokens,
             "color_marks": marks,
+            "flight_icons": flight_icons,
             "attempts": selected["attempts"],
             "warnings": warnings,
             "cpu_seconds": round(time.process_time() - started, 4),
