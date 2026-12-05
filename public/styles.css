@@ -6338,15 +6338,17 @@ html[data-theme="dark"] .biometric-signup-icon {
   -webkit-mask-image: linear-gradient(
     to bottom,
     #000 0,
-    #000 calc(100% - 24px),
-    rgba(0, 0, 0, 0.35) calc(100% - 10px),
+    #000 calc(100% - 72px),
+    rgba(0, 0, 0, 0.72) calc(100% - 52px),
+    rgba(0, 0, 0, 0.32) calc(100% - 28px),
     transparent 100%
   );
   mask-image: linear-gradient(
     to bottom,
     #000 0,
-    #000 calc(100% - 24px),
-    rgba(0, 0, 0, 0.35) calc(100% - 10px),
+    #000 calc(100% - 72px),
+    rgba(0, 0, 0, 0.72) calc(100% - 52px),
+    rgba(0, 0, 0, 0.32) calc(100% - 28px),
     transparent 100%
   );
   opacity: 0;

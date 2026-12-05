@@ -4,7 +4,7 @@ const REVEAL_STYLE_ID = "crewsouk-theme-reveal";
 const REVEAL_CSS = `html[${REVEAL_ATTR}]::view-transition-old(root),html[${REVEAL_ATTR}]::view-transition-new(root){animation:none;mix-blend-mode:normal}`;
 const EASE_OUT = "cubic-bezier(0.23, 1, 0.32, 1)";
 const EASE_IN_OUT = "cubic-bezier(0.65, 0, 0.35, 1)";
-const EASE_REVEAL = "cubic-bezier(0.4, 0, 0.2, 1)";
+const EASE_REVEAL = "cubic-bezier(0.65, 0, 0.2, 1)";
 
 function currentTheme() {
   return document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light";
@@ -101,7 +101,7 @@ function morphParts(parts, snapshot, toDark) {
   }
 }
 
-function switchTheme(button, event) {
+function switchTheme(button) {
   const next = currentTheme() === "dark" ? "light" : "dark";
   const reduced = prefersReducedMotion();
   const parts = themeParts(button);
@@ -120,17 +120,8 @@ function switchTheme(button, event) {
   }
 
   const rect = button.getBoundingClientRect();
-  let x = rect.left + rect.width / 2;
-  let y = rect.top + rect.height / 2;
-  if (
-    event &&
-    Number.isFinite(event.clientX) &&
-    Number.isFinite(event.clientY) &&
-    (event.clientX || event.clientY)
-  ) {
-    x = event.clientX;
-    y = event.clientY;
-  }
+  const x = rect.left + rect.width / 2;
+  const y = rect.top + rect.height / 2;
   const radius = Math.hypot(
     Math.max(x, window.innerWidth - x),
     Math.max(y, window.innerHeight - y)
@@ -154,11 +145,13 @@ function switchTheme(button, event) {
         {
           clipPath: [
             `circle(0px at ${x}px ${y}px)`,
+            `circle(0px at ${x}px ${y}px)`,
             `circle(${radius}px at ${x}px ${y}px)`
-          ]
+          ],
+          offset: [0, 0.08, 1]
         },
         {
-          duration: 500,
+          duration: 700,
           easing: EASE_REVEAL,
           pseudoElement: "::view-transition-new(root)"
         }
@@ -184,7 +177,7 @@ export function initTheme() {
   }
   window.__swapThemeReady = true;
   for (const button of document.querySelectorAll("[data-theme-toggle]")) {
-    button.addEventListener("click", (event) => switchTheme(button, event));
+    button.addEventListener("click", () => switchTheme(button));
   }
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) meta.setAttribute("content", themeColor(currentTheme()));
