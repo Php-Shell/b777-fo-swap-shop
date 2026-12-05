@@ -1423,6 +1423,42 @@ export function extendDutiesWithRestDays(parsed) {
   return parsed;
 }
 
+export function trimFlightEndsAtContextDuties(parsed) {
+  const contextCategories = new Set(["off", "training", "sim", "sby", "office"]);
+  const contextDuties = (parsed.duties || []).filter(
+    (duty) => contextCategories.has(duty.category) && duty.startDate
+  );
+  if (!contextDuties.length) return parsed;
+  for (const flight of parsed.duties || []) {
+    if (flight.category !== "flight" || !flight.endDate) continue;
+    const lastRouteDate = flight.evidence?.tripGroup?.lastRouteDate;
+    if (!lastRouteDate) continue;
+    let endDate = flight.endDate;
+    for (const contextDuty of contextDuties) {
+      if (contextDuty.startDate <= lastRouteDate || contextDuty.startDate > endDate) continue;
+      const previous = previousDayIso(contextDuty.startDate);
+      if (previous && previous >= lastRouteDate && previous < endDate) endDate = previous;
+    }
+    if (endDate === flight.endDate) continue;
+    flight.endDate = endDate;
+    const [year, month, day] = endDate.split("-").map(Number);
+    flight.dateParts = {
+      ...(flight.dateParts || {}),
+      endYear: year,
+      endMonth: month,
+      endDay: day
+    };
+    flight.evidence = {
+      ...(flight.evidence || {}),
+      overlapTrim: {
+        source: "context_duty_start",
+        endDate
+      }
+    };
+  }
+  return parsed;
+}
+
 export function parseLayout(ocrResult, { referenceDate = null, extendRestDays = false } = {}) {
   const width = Number(ocrResult.width || 0);
   const height = Number(ocrResult.height || 0);

@@ -4,7 +4,11 @@ import { getDb, nowIso } from "../db.js";
 import { log } from "../logger.js";
 import { publishEvent } from "../sse.js";
 import { runOcrCached } from "../ocr.js";
-import { extendDutiesWithRestDays, parseLayout } from "./layout.js";
+import {
+  extendDutiesWithRestDays,
+  parseLayout,
+  trimFlightEndsAtContextDuties
+} from "./layout.js";
 import { applyCalendarBarEnds } from "./barEnds.js";
 import { extractStaffIds } from "./staffIds.js";
 import { classifyIntent, detectCompensation, extractWantedDetails, mentionsSingleDuty } from "./intent.js";
@@ -70,6 +74,7 @@ async function processImageSource(source, ocrRunner) {
   applyYearInference(parsed, source.occurred_at, { enabled: config.inferYearFromMessageDate });
   extendDutiesWithRestDays(parsed);
   await applyCalendarBarEnds(parsed, source, ocrResult.preview_path || null);
+  trimFlightEndsAtContextDuties(parsed);
   if (source.source_kind === "market" && config.trimContextDays) trimContextDuties(parsed);
   const timestamp = nowIso();
   const parseInsert = db

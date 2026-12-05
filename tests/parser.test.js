@@ -1,6 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { groupCalendarTrips, iconKindForMark, parseLayout, parseDutyFromText } from "../src/pipeline/layout.js";
+import {
+  groupCalendarTrips,
+  iconKindForMark,
+  parseLayout,
+  parseDutyFromText,
+  trimFlightEndsAtContextDuties
+} from "../src/pipeline/layout.js";
 import { parseDateText, extractContext, weekdayFor } from "../src/pipeline/dates.js";
 import { extractStaffIds, standaloneSixDigitValues } from "../src/pipeline/staffIds.js";
 import { classifyIntent, mentionsSingleDuty } from "../src/pipeline/intent.js";
@@ -100,6 +106,25 @@ test("an unlabeled coloured dot is unknown, never off", () => {
   assert.equal(parsed.duties[0].category, "unknown");
   assert.notEqual(parsed.duties[0].category, "off");
   assert.match(parsed.duties[0].evidence.rawText, /FRI 18 DEC 2026/);
+});
+
+test("a flight end is trimmed when an off duty starts on the same day", () => {
+  const parsed = {
+    duties: [
+      {
+        category: "flight",
+        route: "BOS",
+        startDate: "2026-12-05",
+        endDate: "2026-12-08",
+        dateParts: { year: 2026, month: 12, day: 5, endYear: 2026, endMonth: 12, endDay: 8 },
+        evidence: { tripGroup: { lastRouteDate: "2026-12-07" } }
+      },
+      { category: "off", startDate: "2026-12-08", endDate: "2026-12-09" }
+    ]
+  };
+  trimFlightEndsAtContextDuties(parsed);
+  assert.equal(parsed.duties[0].endDate, "2026-12-07");
+  assert.equal(parsed.duties[0].dateParts.endDay, 7);
 });
 
 test("headerless calendar crops keep partial evidence and no confirmed dates", () => {

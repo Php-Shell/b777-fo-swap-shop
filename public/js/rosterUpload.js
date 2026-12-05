@@ -4,7 +4,7 @@ import { errorText, toast } from "./ui.js";
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function waitForRoster(sourceIds, busy) {
+async function waitForRoster(sourceIds) {
   const started = Date.now();
   while (Date.now() - started < 3 * 60 * 1000) {
     try {
@@ -34,19 +34,34 @@ async function waitForRoster(sourceIds, busy) {
           )
         };
       }
-      const elapsed = Math.round((Date.now() - started) / 1000);
-      busy.update({
-        message: "Local OCR is reading your roster.",
-        detail: `Elapsed ${elapsed}s. You can continue in the background if it takes longer.`,
-        indeterminate: true,
-        progress: 45
-      });
     } catch {
-      busy.update({ detail: "Waiting for the processing queue…" });
+      // Keep the same progress animation running while the queue is unavailable.
     }
     await sleep(1500);
   }
   return { timedOut: true };
+}
+
+function startReadingProgress(busy, start = 45) {
+  const startedAt = Date.now();
+  let shown = start;
+  const tick = () => {
+    if (busy.isClosed()) return;
+    const elapsed = (Date.now() - startedAt) / 1000;
+    const target = elapsed < 35 ? start + (95 - start) * (elapsed / 35) : 95;
+    shown = Math.max(shown, Math.min(95, target));
+    const slow = elapsed >= 40;
+    busy.update({
+      progress: shown,
+      message: slow ? "Still reading your roster" : "Reading your roster",
+      detail: slow
+        ? "This is taking a little longer than usual. You can continue in the background and check My roster."
+        : "Finding your flights, rest days, SIM sessions, and leave days. This should take 30–40 seconds."
+    });
+  };
+  tick();
+  const timer = setInterval(tick, 700);
+  return { stop: () => clearInterval(timer) };
 }
 
 export async function uploadRosterFiles({
@@ -82,7 +97,7 @@ export async function uploadRosterFiles({
       form.append("image", files[index]);
       form.append("caption", caption);
       const data = await api.uploadWithProgress("/api/uploads", form, (percent) => {
-        const overall = Math.round(((index + percent / 100) / files.length) * 40);
+        const overall = Math.round(((index + percent / 100) / files.length) * 45);
         busy.update({
           progress: overall,
           message: `Uploading image ${index + 1} of ${files.length}…`,
@@ -90,19 +105,25 @@ export async function uploadRosterFiles({
         });
       });
       if (data?.sourceId) sourceIds.push(data.sourceId);
-      busy.update({ progress: Math.round(((index + 1) / files.length) * 40) });
+      busy.update({ progress: Math.round(((index + 1) / files.length) * 45) });
     }
 
     busy.update({
       title: "Reading your roster",
-      message: "Local OCR is checking the dates, routes, and staff numbers.",
-      detail: "This usually takes a few seconds. You can continue in the background if it takes longer.",
+      message: "Finding your flights, rest days, SIM sessions, and leave days.",
+      detail: "This should take 30–40 seconds. You can keep using the app in the background.",
       progress: 45,
-      indeterminate: true,
+      indeterminate: false,
       dismissible: true
     });
 
-    const result = await waitForRoster(sourceIds, busy);
+    const progress = startReadingProgress(busy, 45);
+    let result;
+    try {
+      result = await waitForRoster(sourceIds);
+    } finally {
+      progress.stop();
+    }
     closed = busy.isClosed() || dismissed;
     if (result.timedOut) {
       if (!closed) busy.close();
