@@ -65,7 +65,7 @@ async function processImageSource(source, ocrRunner) {
   ).run(ocrResult.width || source.media_width, ocrResult.height || source.media_height, nowIso(), source.id);
   const parsed = parseLayout(ocrResult, {
     referenceDate: config.inferYearFromMessageDate ? source.occurred_at : null,
-    extendRestDays: source.source_kind === "market"
+    extendRestDays: true
   });
   applyYearInference(parsed, source.occurred_at, { enabled: config.inferYearFromMessageDate });
   extendDutiesWithRestDays(parsed);

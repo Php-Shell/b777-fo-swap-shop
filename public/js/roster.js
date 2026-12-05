@@ -38,6 +38,22 @@ const CATEGORY_OPTIONS = [
   { value: "unknown", label: "Unknown" }
 ];
 
+const DUTY_CARD_CATEGORIES = new Set(["flight", "sim", "unknown", "other"]);
+
+function displayDutyCards(duties = []) {
+  return duties.filter((duty) => DUTY_CARD_CATEGORIES.has(duty.category || "unknown"));
+}
+
+function dutyCardRank(duty) {
+  if (duty.category === "flight") return 0;
+  if (duty.category === "sim") return 1;
+  return 2;
+}
+
+function isUnidentifiedDuty(duty) {
+  return duty.category === "unknown" || duty.category === "other" || !duty.category;
+}
+
 export function initRoster() {
   if (initialized) return;
   initialized = true;
@@ -414,8 +430,8 @@ function earlierRosters(rosters) {
           }),
           el("span", {
             class: "fine-print",
-            text: `${(roster.duties || []).length} duty card${
-              (roster.duties || []).length === 1 ? "" : "s"
+            text: `${displayDutyCards(roster.duties || []).length} duty card${
+              displayDutyCards(roster.duties || []).length === 1 ? "" : "s"
             } in the calendar${selected.length ? `, ${selected.length} selected` : ""}`
           })
         ),
@@ -469,11 +485,21 @@ function rosterCard(roster) {
     );
     return card;
   }
+  const cards = displayDutyCards(roster.duties);
+  if (!cards.length) {
+    card.appendChild(
+      el("p", {
+        class: "empty-state",
+        text: "No flight or SIM cards in this roster. Off, leave, standby, available, reserve, and visa days stay in the calendar only."
+      })
+    );
+    return card;
+  }
   const table = el("div", { class: "duty-table" });
-  const orderedDuties = [...roster.duties].sort((a, b) => {
-    const aUnknown = a.category === "unknown" ? 1 : 0;
-    const bUnknown = b.category === "unknown" ? 1 : 0;
-    if (aUnknown !== bUnknown) return aUnknown - bUnknown;
+  const orderedDuties = [...cards].sort((a, b) => {
+    const aRank = dutyCardRank(a);
+    const bRank = dutyCardRank(b);
+    if (aRank !== bRank) return aRank - bRank;
     const aDismissed = a.dismissed ? 1 : 0;
     const bDismissed = b.dismissed ? 1 : 0;
     if (aDismissed !== bDismissed) return aDismissed - bDismissed;
@@ -509,7 +535,7 @@ function rosterCard(roster) {
   }
   let unknownHeadingAdded = false;
   for (const duty of visibleDuties) {
-    if (duty.category === "unknown" && !unknownHeadingAdded) {
+    if (isUnidentifiedDuty(duty) && !unknownHeadingAdded) {
       table.appendChild(el("p", { class: "fine-print", text: "Unidentified duty cards" }));
       unknownHeadingAdded = true;
     }
@@ -520,7 +546,7 @@ function rosterCard(roster) {
     el("p", {
       class: "fine-print",
       text:
-        "Changes save automatically. Missing dates stay missing; they are not free days."
+        "Cards show flights, SIM, and unidentified items. Off, leave, standby, available, reserve, and visa days stay in the calendar. Missing dates stay missing; they are not free days."
     })
   );
   return card;
