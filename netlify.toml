@@ -20,6 +20,11 @@
   to = "/index.html"
   status = 200
 
+[[redirects]]
+  from = "/reset/*"
+  to = "/index.html"
+  status = 200
+
 [[headers]]
   for = "/*"
   [headers.values]
@@ -36,6 +41,11 @@
 
 [[headers]]
   for = "/invite/*"
+  [headers.values]
+    Cache-Control = "no-store"
+
+[[headers]]
+  for = "/reset/*"
   [headers.values]
     Cache-Control = "no-store"
 

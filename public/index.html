@@ -786,7 +786,10 @@
                 <div id="resetResult" class="secret-panel" hidden>
                   <p><strong>Reset code for <span id="resetUserName"></span> (shown once)</strong></p>
                   <code id="resetCodeOutput" class="secret-code"></code>
-                  <button class="button secondary small" id="copyResetCode" type="button">Copy reset code</button>
+                  <div class="action-row">
+                    <button class="button secondary small" id="emailResetCode" type="button" hidden>Email reset code</button>
+                    <button class="button ghost small" id="copyResetCode" type="button">Copy reset code</button>
+                  </div>
                   <p class="fine-print">Expires in 30 minutes. All existing sessions for that user are invalidated when redeemed.</p>
                 </div>
               </section>

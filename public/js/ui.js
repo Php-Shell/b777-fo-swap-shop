@@ -147,6 +147,8 @@ const ERROR_MESSAGES = {
   user_not_found: "Account not found.",
   user_inactive: "That account is inactive.",
   invalid_reset_code: "That reset code is invalid or expired.",
+  reset_email_unavailable: "This account has no six-digit staff number for an Emirates email.",
+  reset_email_failed: "The reset email could not be sent. Try again or share the code privately.",
   invalid_credentials: "Incorrect username or password.",
   biometric_not_registered: "No biometric sign-in is saved for this staff number. Use your password or add biometrics in Settings.",
   biometric_cancelled: "Biometric sign-in was cancelled. Try again or use your password.",

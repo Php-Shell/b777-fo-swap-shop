@@ -24,6 +24,7 @@ import {
 import {
   createInvite,
   createPasswordReset,
+  findValidPasswordResetCode,
   listInvites,
   listUsers,
   registerWithInvite,
@@ -32,7 +33,12 @@ import {
 } from "./accounts.js";
 import { applySettingsFromDb, getSettings, updateSettings } from "./settings.js";
 import { feedbackSignature, recordReviewFeedback } from "./learning.js";
-import { buildInvitationLink, isMailConfigured, sendInvitationEmail } from "./mailer.js";
+import {
+  buildInvitationLink,
+  isMailConfigured,
+  sendInvitationEmail,
+  sendPasswordResetEmail
+} from "./mailer.js";
 import { log } from "./logger.js";
 import { publishEvent, sseHandler } from "./sse.js";
 import { createSource, registerPersonalRoster, requeueSource } from "./ingest.js";
@@ -2011,6 +2017,41 @@ app.post("/api/admin/users/:id/reset-code", requireAdmin, (req, res, next) => {
   }
 });
 
+app.post("/api/admin/users/:id/reset-code/email", requireAdmin, async (req, res, next) => {
+  try {
+    const db = getDb();
+    const userId = Number(req.params.id);
+    const user = db
+      .prepare("SELECT id, username, staff_number, active FROM users WHERE id = ?")
+      .get(userId);
+    if (!user) {
+      throw Object.assign(new Error("user_not_found"), { code: "user_not_found" });
+    }
+    if (!user.active) {
+      throw Object.assign(new Error("user_inactive"), { code: "user_inactive" });
+    }
+    const code = String(req.body?.code || "").trim().toUpperCase();
+    if (!findValidPasswordResetCode({ userId, resetCode: code })) {
+      throw Object.assign(new Error("invalid_reset_code"), { code: "invalid_reset_code" });
+    }
+    const staffNumber = /^\d{6}$/.test(user.username) ? user.username : null;
+    if (!staffNumber) {
+      throw Object.assign(new Error("reset_email_unavailable"), {
+        code: "reset_email_unavailable"
+      });
+    }
+    const to = `s${staffNumber}@emirates.com`;
+    const mail = await sendPasswordResetEmail({ to, code, username: user.username });
+    if (!mail.sent) {
+      return res.status(502).json({ error: "reset_email_failed", reason: mail.reason || "send_failed" });
+    }
+    publishEvent("password_reset_emailed", "user", user.id, {});
+    res.json({ ok: true, sent: true, to });
+  } catch (error) {
+    next(error);
+  }
+});
+
 app.get("/api/admin/connection", requireAdmin, async (req, res, next) => {
   try {
     const state = await getWhatsAppAdminState();
@@ -2219,6 +2260,10 @@ app.get("/invite/:code", (req, res) => {
   res.setHeader("Cache-Control", "no-store");
   res.sendFile(path.join(publicDir, "index.html"));
 });
+app.get("/reset/:code", (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  res.sendFile(path.join(publicDir, "index.html"));
+});
 app.use("/api", (req, res) => res.status(404).json({ error: "not_found" }));
 
 app.use((error, req, res, next) => {
@@ -2249,6 +2294,7 @@ app.use((error, req, res, next) => {
     "invalid_credentials",
     "password_too_short",
     "password_needs_letter_and_number",
+    "reset_email_unavailable",
     "invalid_current_password",
     "authorization_required",
     "connector_disabled",

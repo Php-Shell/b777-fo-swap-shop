@@ -195,10 +195,14 @@ async function boot() {
   });
   window.addEventListener("open-telegram-settings", focusTelegramCard);
   const invite = readInviteLink();
+  const reset = readResetLink();
   try {
     const session = await api.get("/api/session");
     setCsrfToken(session.csrfToken);
-    if (session.user) {
+    if (reset) {
+      showLogin();
+      applyResetLink(reset);
+    } else if (session.user) {
       currentUser = session.user;
       enterApp(session);
     } else {
@@ -207,9 +211,53 @@ async function boot() {
     }
   } catch (error) {
     showLogin();
-    if (invite) applyInvite(invite);
+    if (reset) applyResetLink(reset);
+    else if (invite) applyInvite(invite);
     setFormError(document.getElementById("loginError"), error);
   }
+}
+
+function readResetLink() {
+  const url = new URL(location.href);
+  const pathMatch = url.pathname.match(/^\/reset\/([^/]+)\/?$/i);
+  let rawCode = pathMatch ? pathMatch[1] : url.searchParams.get("reset") || "";
+  try {
+    rawCode = decodeURIComponent(rawCode);
+  } catch {
+    return null;
+  }
+  const code = rawCode.trim().toUpperCase();
+  if (!/^RST-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(code)) return null;
+  const username = (url.searchParams.get("u") || url.searchParams.get("username") || "")
+    .trim()
+    .slice(0, 64);
+  return { code, username };
+}
+
+function applyResetLink({ code, username }) {
+  const codeInput = document.getElementById("resetCode");
+  const usernameInput = document.getElementById("resetUsername");
+  if (!codeInput || !usernameInput) return;
+  usernameInput.value = username;
+  codeInput.value = code;
+  setAuthMode("reset");
+  const intro = document.getElementById("loginIntro");
+  if (intro) {
+    intro.textContent = username
+      ? `Reset link ready for ${username}. Choose a new password — the reset code from the email is already filled in.`
+      : "Reset link ready. Choose a new password — the reset code from the email is already filled in.";
+  }
+  const cleanPath = location.pathname.startsWith("/reset/") ? "/" : location.pathname;
+  const clean = new URL(location.href);
+  clean.pathname = cleanPath;
+  clean.searchParams.delete("reset");
+  clean.searchParams.delete("u");
+  clean.searchParams.delete("username");
+  clean.hash = "";
+  history.replaceState(null, "", `${clean.pathname}${clean.search}${clean.hash}`);
+  requestAnimationFrame(() => {
+    (username ? document.getElementById("resetPassword") : usernameInput).focus();
+  });
 }
 
 function readInviteLink() {

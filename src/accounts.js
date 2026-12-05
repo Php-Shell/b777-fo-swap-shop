@@ -338,7 +338,13 @@ export function createPasswordReset({ userId, createdBy, expiresMinutes = 30 }) 
   const clamped = Math.min(24 * 60, Math.max(5, minutes));
   const timestamp = nowIso();
   const expiresAt = new Date(Date.now() + clamped * 60_000).toISOString();
-  const code = randomCode("RST", 3);
+  let code = "";
+  let hash = "";
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    code = randomCode("RST", 3);
+    hash = codeHash(code);
+    if (!db.prepare("SELECT 1 FROM password_resets WHERE code_hash = ?").get(hash)) break;
+  }
   db.transaction(() => {
     db.prepare("UPDATE password_resets SET used_at = ? WHERE user_id = ? AND used_at IS NULL").run(
       timestamp,
@@ -348,12 +354,24 @@ export function createPasswordReset({ userId, createdBy, expiresMinutes = 30 }) 
       `INSERT INTO password_resets
         (user_id, code_hash, code_hint, expires_at, created_by, created_at)
        VALUES (?, ?, ?, ?, ?, ?)`
-    ).run(userId, codeHash(code), codeHint(code), expiresAt, createdBy, timestamp);
+    ).run(userId, hash, codeHint(code), expiresAt, createdBy, timestamp);
     db.prepare(
       "INSERT INTO audit_log (actor_user_id, action, entity_type, entity_id, meta_json, created_at) VALUES (?, 'password_reset_created', 'user', ?, '{}', ?)"
     ).run(createdBy, userId, timestamp);
   })();
   return { code, username: user.username, expiresAt };
+}
+
+export function findValidPasswordResetCode({ userId, resetCode }) {
+  const hash = codeHash(resetCode);
+  if (!hash) return null;
+  return (
+    getDb()
+      .prepare(
+        "SELECT * FROM password_resets WHERE user_id = ? AND code_hash = ? AND used_at IS NULL AND expires_at > ?"
+      )
+      .get(userId, hash, nowIso()) || null
+  );
 }
 
 export function resetPasswordWithCode({ username, resetCode, newPassword }) {

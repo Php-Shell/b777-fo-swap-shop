@@ -13,6 +13,7 @@ const { initializeDatabase, getDb, nowIso, verifyPassword, closeDb } = await imp
 const {
   createInvite,
   createPasswordReset,
+  findValidPasswordResetCode,
   registerWithInvite,
   resetPasswordWithCode,
   revokeInvite,
@@ -22,7 +23,10 @@ const {
   buildInvitationEmailHtml,
   buildInvitationEmailText,
   buildInvitationLink,
-  buildInvitationSubject
+  buildInvitationSubject,
+  buildPasswordResetEmailHtml,
+  buildPasswordResetEmailText,
+  buildPasswordResetLink
 } = await import("../src/mailer.js");
 
 initializeDatabase();
@@ -127,6 +131,30 @@ test("invitation email includes a matching HTML link and escapes inviter text", 
     buildInvitationSubject({ inviterName: "Operations admin" }),
     "Operations admin invited you to CrewSouk"
   );
+});
+
+test("reset codes are unique and email links carry the code and username", () => {
+  const admin = adminUser();
+  const { code } = createInvite({ createdBy: admin.id, maxUses: 1, expiresInDays: 7 });
+  const user = registerWithInvite({
+    inviteCode: code,
+    username: "777788",
+    password: "password-long-enough-1"
+  });
+  const first = createPasswordReset({ userId: user.id, createdBy: admin.id });
+  const second = createPasswordReset({ userId: user.id, createdBy: admin.id });
+  assert.match(second.code, /^RST-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/);
+  assert.notEqual(first.code, second.code);
+  assert.ok(findValidPasswordResetCode({ userId: user.id, resetCode: second.code }));
+  const link = new URL(buildPasswordResetLink({ code: second.code, username: "777788" }));
+  assert.equal(link.pathname, `/reset/${second.code}`);
+  assert.equal(link.searchParams.get("u"), "777788");
+  const text = buildPasswordResetEmailText({ code: second.code, username: "777788" });
+  assert.match(text, /Reset code:/);
+  assert.ok(text.includes(second.code));
+  const html = buildPasswordResetEmailHtml({ code: second.code, username: "777788" });
+  assert.ok(html.includes(second.code));
+  assert.match(html, /777788/);
 });
 
 test("registration does not require a display name", () => {

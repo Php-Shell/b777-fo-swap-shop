@@ -11,6 +11,7 @@ import {
 } from "./ui.js";
 
 let initialized = false;
+let activeReset = null;
 
 export function initAccounts() {
   if (initialized) return;
@@ -18,6 +19,7 @@ export function initAccounts() {
   document.getElementById("inviteForm").addEventListener("submit", createInvitation);
   document.getElementById("copyInviteCode").addEventListener("click", () => copyCode("inviteCode"));
   document.getElementById("copyResetCode").addEventListener("click", () => copyCode("resetCodeOutput"));
+  document.getElementById("emailResetCode").addEventListener("click", emailResetCode);
   refreshAccounts();
 }
 
@@ -157,11 +159,36 @@ function renderUsers(users) {
 async function createResetCode(user) {
   try {
     const reset = await api.post(`/api/admin/users/${user.id}/reset-code`, {});
+    const staffNumber = /^\d{6}$/.test(String(user.username || "")) ? String(user.username) : null;
+    const email = staffNumber ? `s${staffNumber}@emirates.com` : null;
+    activeReset = { userId: user.id, code: reset.code, email };
     document.getElementById("resetUserName").textContent = `${user.displayName} (@${user.username})`;
+    const emailButton = document.getElementById("emailResetCode");
+    emailButton.hidden = !email;
+    emailButton.textContent = email ? `Email to ${email}` : "Email reset code";
     showSecret("resetResult", "resetCodeOutput", reset.code);
     toast("Reset code created. It expires in 30 minutes and is shown once.");
   } catch (error) {
     toast(errorText(error), "error");
+  }
+}
+
+async function emailResetCode() {
+  const button = document.getElementById("emailResetCode");
+  if (!activeReset?.code || !activeReset?.userId) return;
+  const original = button.textContent;
+  button.disabled = true;
+  button.textContent = "Sending…";
+  try {
+    const result = await api.post(`/api/admin/users/${activeReset.userId}/reset-code/email`, {
+      code: activeReset.code
+    });
+    toast(`Reset email sent to ${result.to}.`);
+  } catch (error) {
+    toast(errorText(error), "error");
+  } finally {
+    button.disabled = false;
+    button.textContent = original;
   }
 }
 

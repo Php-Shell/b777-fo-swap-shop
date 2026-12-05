@@ -177,6 +177,128 @@ export function buildInvitationEmailHtml({ code, referralId, inviterName, staffN
 </html>`;
 }
 
+export function buildPasswordResetLink({ code, username }) {
+  const base = String(config.appPublicUrl || "https://crewsouk.app").replace(/\/+$/, "");
+  const url = new URL(`${base}/reset/${encodeURIComponent(code)}`);
+  if (username) url.searchParams.set("u", username);
+  return url.toString();
+}
+
+export function buildPasswordResetEmailText({ code, username }) {
+  const url = buildPasswordResetLink({ code, username });
+  return [
+    `A password reset code was created for your CrewSouk account${username ? ` (${username})` : ""}.`,
+    "",
+    "Open this link to choose a new password:",
+    url,
+    "",
+    "The reset code is already filled in.",
+    "",
+    "Reset code:",
+    code,
+    "",
+    "This code expires in 30 minutes and can only be used once.",
+    "All existing sessions for the account are signed out when the reset is completed.",
+    "If you did not expect this email, you can ignore it; your password is unchanged."
+  ].join("\n");
+}
+
+export function buildPasswordResetEmailHtml({ code, username }) {
+  const url = buildPasswordResetLink({ code, username });
+  const safeUrl = escapeHtml(url);
+  const safeCode = escapeHtml(code);
+  const safeUsername = escapeHtml(username || "");
+  return `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light" />
+    <title>Reset your CrewSouk password</title>
+  </head>
+  <body style="margin:0;padding:0;background:#f4f0e7;color:#0f3345;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+    <div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;">Your CrewSouk password reset code is ready.</div>
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background:#f4f0e7;">
+      <tr>
+        <td align="center" style="padding:28px 16px;">
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;max-width:560px;background:#fffdf8;border:1px solid #ded6c7;border-radius:18px;overflow:hidden;">
+            <tr>
+              <td style="padding:24px 30px;background:#0f3345;">
+                <p style="margin:0;font-size:13px;font-weight:700;letter-spacing:0.2em;color:#fffdf8;">CREWSOUK</p>
+                <div style="width:46px;height:3px;margin-top:10px;background:#c99a2e;border-radius:3px;"></div>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:34px 30px 8px;">
+                <h1 style="margin:0;font-family:Georgia,'Times New Roman',serif;font-size:30px;line-height:1.15;letter-spacing:-0.02em;color:#0f3345;">Reset your password</h1>
+                <p style="margin:16px 0 0;font-size:16px;line-height:1.6;color:#3d4b52;">A reset code was created for your CrewSouk account${safeUsername ? ` <strong style="color:#0f3345;">${safeUsername}</strong>` : ""}.</p>
+                <p style="margin:12px 0 0;font-size:15px;line-height:1.6;color:#5d686d;">Open the link below to choose a new password. Your reset code is already filled in.</p>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:24px 30px 8px;">
+                <a href="${safeUrl}" style="display:inline-block;padding:14px 24px;border-radius:10px;background:#0f3345;color:#ffffff;font-size:15px;font-weight:700;text-decoration:none;">Choose a new password</a>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:8px 30px 0;">
+                <p style="margin:0;font-size:12px;line-height:1.6;color:#7a7469;">If the button does not work, copy this link into your browser:</p>
+                <p style="margin:6px 0 0;font-size:12px;line-height:1.6;color:#0f3345;word-break:break-all;"><a href="${safeUrl}" style="color:#0f3345;">${safeUrl}</a></p>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:24px 30px 0;">
+                <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background:#f7f3ea;border:1px solid #e5ddcf;border-radius:12px;">
+                  <tr>
+                    <td style="padding:16px 18px;">
+                      <p style="margin:0;font-size:12px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#7a7469;">Reset code</p>
+                      <p style="margin:6px 0 0;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:20px;letter-spacing:0.08em;color:#0f3345;">${safeCode}</p>
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:18px 30px 30px;">
+                <p style="margin:0;font-size:12px;line-height:1.6;color:#7a7469;">This code expires in 30 minutes and can only be used once. Completing the reset signs out all existing sessions. If you did not expect this email, you can ignore it; your password is unchanged.</p>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:20px 30px;border-top:1px solid #ece5d8;background:#faf7f0;">
+                <p style="margin:0;font-size:11px;line-height:1.6;color:#8a8378;">CrewSouk · Private duty swaps for B777 first officers</p>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>`;
+}
+
+export async function sendPasswordResetEmail({ to, code, username }) {
+  if (!isMailConfigured()) return { sent: false, reason: "not_configured" };
+  const text = buildPasswordResetEmailText({ code, username });
+  const html = buildPasswordResetEmailHtml({ code, username });
+  try {
+    await getTransporter().sendMail({
+      from: config.mailFrom,
+      to,
+      replyTo: config.mailReplyTo || undefined,
+      subject: "Reset your CrewSouk password",
+      text,
+      html,
+      messageId: `<reset-${randomUUID()}@${mailHost()}>`,
+      headers: {
+        "X-Auto-Response-Suppress": "OOF, AutoReply"
+      }
+    });
+    return { sent: true };
+  } catch (error) {
+    return { sent: false, reason: error.code || "send_failed" };
+  }
+}
+
 export async function sendInvitationEmail({ to, code, referralId, inviterName, staffNumber }) {
   if (!isMailConfigured()) return { sent: false, reason: "not_configured" };
   const text = buildInvitationEmailText({ code, referralId, inviterName, staffNumber });
