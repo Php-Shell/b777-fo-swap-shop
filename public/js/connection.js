@@ -104,7 +104,12 @@ function renderConnection(state) {
           stateLine("Last disconnection detected", formatDateTime(state.disconnectedAt))
         );
       }
-      if (state.connectedAt) {
+      const gapReference = state.gapStartedAt || state.disconnectedAt;
+      const reconnectedAfterGap =
+        state.connectedAt &&
+        (!gapReference ||
+          new Date(state.connectedAt).getTime() >= new Date(gapReference).getTime());
+      if (reconnectedAfterGap) {
         statusNode.appendChild(
           stateLine("Reconnection established", formatDateTime(state.connectedAt))
         );
