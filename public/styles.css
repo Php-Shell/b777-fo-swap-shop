@@ -1323,78 +1323,46 @@ input[type="radio"] {
   font-size: 0.7rem;
 }
 
-.layover-links {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.4rem 0.5rem;
-  padding: 0.6rem 0.7rem;
-  border: 1px dashed var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--surface-2);
-}
-
-.layover-links.is-compact {
-  padding: 0.45rem 0.55rem;
-}
-
-.layover-links-label {
-  font-size: 0.6rem;
-  font-weight: 750;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+.layover-line {
+  margin: 0;
   color: var(--ink-2);
+  font-size: 0.78rem;
+  line-height: 1.5;
 }
 
-.layover-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.35rem;
+.layover-line.is-compact {
+  font-size: 0.75rem;
 }
 
-.layover-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.32rem;
-  padding: 0.24rem 0.55rem;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--surface);
-  color: var(--ink);
-  font-size: 0.72rem;
+.layover-city-link {
+  color: var(--brand);
   font-weight: 650;
-  text-decoration: none;
-  transition: transform 160ms ease, border-color 160ms ease;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+  transition: color 180ms ease;
 }
 
-.layover-chip::before {
-  content: "";
-  width: 0.42rem;
-  height: 0.42rem;
-  border-radius: 50%;
-  background: #2f8fa1;
+.layover-city-link:hover {
+  color: var(--brand-2, var(--brand));
 }
 
-.layover-chip:hover {
-  transform: translateY(-1px);
-  border-color: #2f8fa1;
-}
-
-.layover-chip:focus-visible {
-  outline: 2px solid #2f8fa1;
+.layover-city-link:focus-visible {
+  outline: 2px solid var(--brand-3, var(--brand));
   outline-offset: 2px;
+  border-radius: 2px;
 }
 
-.layover-download {
-  margin-left: auto;
-  font-size: 0.66rem;
-  font-weight: 650;
-  color: var(--ink-2);
+.layover-get-app {
+  margin-left: 0.45rem;
+  color: var(--muted);
+  font-size: 0.7rem;
+  font-weight: 600;
   text-decoration: underline;
   text-underline-offset: 2px;
 }
 
-.layover-download:hover {
+.layover-get-app:hover {
   color: var(--ink);
 }
 
@@ -6357,18 +6325,26 @@ html[data-theme="dark"] .biometric-signup-icon {
 }
 
 .filters-body {
-  display: grid;
-  grid-template-rows: 1fr;
-  transition: grid-template-rows 0.32s cubic-bezier(0.4, 0, 0.2, 1);
+  height: 0;
+  overflow: hidden;
+  transition: height 640ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: height;
 }
 
-.filters-panel:not(.is-open) .filters-body {
-  grid-template-rows: 0fr;
+.filters-panel.is-open .filters-body {
+  height: auto;
 }
 
 .filters-body-inner {
-  min-height: 0;
-  overflow: hidden;
+  opacity: 0;
+  transform: translateY(-8px);
+  transition: opacity 500ms ease, transform 640ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: opacity, transform;
+}
+
+.filters-panel.is-open .filters-body-inner {
+  opacity: 1;
+  transform: none;
 }
 
 .filters-panel .filters {
@@ -6464,6 +6440,7 @@ html[data-theme="dark"] .biometric-signup-icon {
 @media (prefers-reduced-motion: reduce) {
   .notification-panel,
   .filters-body,
+  .filters-body-inner,
   .chevron {
     transition: none;
   }

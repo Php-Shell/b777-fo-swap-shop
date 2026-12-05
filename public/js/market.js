@@ -30,6 +30,8 @@ let expiryTimer = null;
 let initialized = false;
 let editingOfferId = null;
 let filtersBound = false;
+let filtersBodyTimer = null;
+let filtersAutoToggleAt = 0;
 
 const CATEGORY_OPTIONS = [
   { value: "flight", label: "Flight" },
@@ -81,11 +83,37 @@ function filtersPanel() {
   return document.getElementById("filtersPanel");
 }
 
-function setFiltersOpen(open) {
+function setFiltersOpen(open, { animate = true } = {}) {
   const panel = filtersPanel();
+  const body = document.getElementById("filtersBody");
   if (!panel) return;
+  const isOpen = panel.classList.contains("is-open");
+  if (open === isOpen && animate) return;
   panel.classList.toggle("is-open", open);
   document.getElementById("filtersToggle")?.setAttribute("aria-expanded", open ? "true" : "false");
+  if (!body) return;
+  if (filtersBodyTimer) {
+    clearTimeout(filtersBodyTimer);
+    filtersBodyTimer = null;
+  }
+  if (!animate) {
+    body.style.height = open ? "auto" : "0px";
+    return;
+  }
+  const inner = body.firstElementChild;
+  const startHeight = body.getBoundingClientRect().height;
+  body.style.height = `${startHeight}px`;
+  void body.offsetHeight;
+  if (open) {
+    const target = inner ? inner.scrollHeight : body.scrollHeight;
+    body.style.height = `${target}px`;
+    filtersBodyTimer = setTimeout(() => {
+      filtersBodyTimer = null;
+      if (panel.classList.contains("is-open")) body.style.height = "auto";
+    }, 680);
+  } else {
+    body.style.height = "0px";
+  }
 }
 
 function initFilterPanel() {
@@ -93,8 +121,9 @@ function initFilterPanel() {
   const toggle = document.getElementById("filtersToggle");
   if (!panel || !toggle || filtersBound) return;
   filtersBound = true;
-  setFiltersOpen(true);
+  setFiltersOpen(true, { animate: false });
   toggle.addEventListener("click", () => {
+    filtersAutoToggleAt = Date.now();
     setFiltersOpen(!panel.classList.contains("is-open"));
   });
   let lastY = window.scrollY;
@@ -114,13 +143,24 @@ function initFilterPanel() {
         const y = window.scrollY;
         const delta = y - lastY;
         if (Math.abs(delta) < 6) return;
+        const now = Date.now();
+        if (now - filtersAutoToggleAt < 900) {
+          lastY = y;
+          return;
+        }
         const rect = panel.getBoundingClientRect();
         const viewport = window.innerHeight || 0;
         if (delta > 0) {
-          if (panel.classList.contains("is-open") && rect.top < -12) {
+          if (panel.classList.contains("is-open") && rect.bottom < 80) {
+            filtersAutoToggleAt = now;
             setFiltersOpen(false);
           }
-        } else if (!panel.classList.contains("is-open") && rect.top >= -40 && rect.top < viewport * 0.6) {
+        } else if (
+          !panel.classList.contains("is-open") &&
+          rect.top > -80 &&
+          rect.top < viewport * 0.55
+        ) {
+          filtersAutoToggleAt = now;
           setFiltersOpen(true);
         }
         lastY = y;
@@ -427,15 +467,16 @@ function updateExpiryIndicators() {
 
 
 function layoverLinks(offer, { compact = false } = {}) {
-  const cities = offer.layoverCities || [];
+  const cities = Array.isArray(offer.layoverCities) ? offer.layoverCities : [];
   if (!cities.length) return null;
-  const wrapper = el("div", { class: compact ? "layover-links is-compact" : "layover-links" });
-  wrapper.appendChild(el("span", { class: "layover-links-label", text: "LayoverLoop" }));
-  const chips = el("div", { class: "layover-chips" });
-  for (const city of cities) {
-    chips.appendChild(
+  const parts = [];
+  cities.forEach((city, index) => {
+    if (index > 0) {
+      parts.push(index === cities.length - 1 ? " or " : ", ");
+    }
+    parts.push(
       el("a", {
-        class: "layover-chip",
+        class: "layover-city-link",
         href: city.url,
         target: "_blank",
         rel: "noopener noreferrer",
@@ -443,20 +484,23 @@ function layoverLinks(offer, { compact = false } = {}) {
         text: city.name
       })
     );
-  }
-  wrapper.appendChild(chips);
-  if (offer.layoverDownloadUrl) {
-    wrapper.appendChild(
-      el("a", {
-        class: "layover-download",
-        href: offer.layoverDownloadUrl,
-        target: "_blank",
-        rel: "noopener noreferrer",
-        text: "Get the app"
-      })
-    );
-  }
-  return wrapper;
+  });
+  return el(
+    compact ? "p" : "div",
+    { class: compact ? "layover-line is-compact" : "layover-line" },
+    "Check out ",
+    ...parts,
+    " on LayoverLoop",
+    !compact && offer.layoverDownloadUrl
+      ? el("a", {
+          class: "layover-get-app",
+          href: offer.layoverDownloadUrl,
+          target: "_blank",
+          rel: "noopener noreferrer",
+          text: "Get the app"
+        })
+      : null
+  );
 }
 
 function offerCard(offer) {
