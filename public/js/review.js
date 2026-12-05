@@ -1,5 +1,6 @@
 import { api } from "./api.js";
 import { enhanceDatePicker } from "./datepicker.js";
+import { applyRouteMask } from "./inputMasks.js";
 import {
   badge,
   clear,
@@ -287,6 +288,7 @@ function reviewOfferCard(offer) {
     placeholder: "e.g. GIG-EZE-GIG",
     attrs: { "aria-label": "Ordered route" }
   });
+  applyRouteMask(route);
   const category = el(
     "select",
     { attrs: { "aria-label": "Category" } },

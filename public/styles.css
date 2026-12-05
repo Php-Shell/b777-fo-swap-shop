@@ -1279,6 +1279,21 @@ input[type="radio"] {
   color: #46606f;
 }
 
+.badge.telegram {
+  background: #e3f0fb;
+  color: #1f6aa5;
+  border-color: #bcd8ef;
+}
+
+.badge.telegram::before {
+  content: "";
+  width: 0.42rem;
+  height: 0.42rem;
+  border-radius: 50%;
+  background: currentColor;
+  flex: 0 0 auto;
+}
+
 .badge.compensation {
   background: linear-gradient(135deg, #fff6d4, #ffe39c);
   color: #613d00;
@@ -4910,6 +4925,12 @@ html[data-theme="dark"] .badge.neutral {
   color: var(--ink-2);
 }
 
+html[data-theme="dark"] .badge.telegram {
+  background: rgba(77, 147, 207, 0.18);
+  color: #8fc7f2;
+  border-color: rgba(143, 199, 242, 0.3);
+}
+
 html[data-theme="dark"] .badge.fit {
   background: var(--ok-soft);
   color: var(--ok);
@@ -6314,6 +6335,20 @@ html[data-theme="dark"] .biometric-signup-icon {
     0 38px 90px -36px rgba(6, 24, 34, 0.62),
     0 10px 24px -16px rgba(6, 24, 34, 0.35),
     inset 0 1px 0 rgba(255, 255, 255, 0.5);
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    #000 0,
+    #000 calc(100% - 24px),
+    rgba(0, 0, 0, 0.35) calc(100% - 10px),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    #000 0,
+    #000 calc(100% - 24px),
+    rgba(0, 0, 0, 0.35) calc(100% - 10px),
+    transparent 100%
+  );
   opacity: 0;
   transform: translateY(-10px) scale(0.97);
   transform-origin: top right;

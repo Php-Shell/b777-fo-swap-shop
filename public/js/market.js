@@ -14,6 +14,7 @@ import {
   toast
 } from "./ui.js";
 import { enhanceDatePicker } from "./datepicker.js";
+import { applyDestinationMask, applyRouteMask } from "./inputMasks.js";
 import { animateCards, prefersReducedMotion } from "./motion.js";
 import { renderFreezeCard } from "./freeze.js";
 import { createTimeRangeField } from "./timeRange.js";
@@ -47,6 +48,8 @@ const CATEGORY_OPTIONS = [
 export function initMarket() {
   if (initialized) return;
   initialized = true;
+  applyDestinationMask(document.getElementById("filterDestination"));
+  applyRouteMask(document.getElementById("watchRoute"));
   for (const id of ["filterDateFrom", "filterDateTo", "filterDestination", "filterStatus", "filterMatch", "filterCompensation", "filterSafetyPilot", "filterContinent", "filterSort"]) {
     document.getElementById(id).addEventListener("input", render);
     document.getElementById(id).addEventListener("change", render);
@@ -1234,6 +1237,7 @@ async function openOfferEditor(card, offer) {
       value: detail.route || "",
       attrs: { "aria-label": "Ordered route" }
     });
+    applyRouteMask(route);
     const category = el(
       "select",
       { attrs: { "aria-label": "Category" } },

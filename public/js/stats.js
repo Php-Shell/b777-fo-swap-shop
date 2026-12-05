@@ -174,11 +174,27 @@ function renderStats(data) {
       ),
       el("td", { class: "wrap" }, referrer),
       el("td", {}, `${user.invitedSent || 0} sent · ${user.invitedJoined || 0} joined`),
-      el("td", {}, user.verified ? badge("Verified", "fit") : badge("Not verified", "possible"))
+      el("td", {}, user.verified ? badge("Verified", "fit") : badge("Not verified", "possible")),
+      el(
+        "td",
+        {},
+        user.telegramConnected
+          ? badge("Connected", "telegram")
+          : badge("Not connected", "neutral")
+      ),
+      el(
+        "td",
+        { class: "wrap" },
+        user.telegramConnected
+          ? user.telegramUsername
+            ? el("span", { text: `@${user.telegramUsername}` })
+            : el("span", { class: "muted", text: "Not shared" })
+          : el("span", { class: "muted", text: "—" })
+      )
     );
     tbody.appendChild(tr);
   }
   if (!data.users?.length) {
-    tbody.appendChild(el("tr", {}, el("td", { colspan: "9", class: "muted", text: "No crew accounts yet. Invited crew will appear here." })));
+    tbody.appendChild(el("tr", {}, el("td", { colspan: "11", class: "muted", text: "No crew accounts yet. Invited crew will appear here." })));
   }
 }

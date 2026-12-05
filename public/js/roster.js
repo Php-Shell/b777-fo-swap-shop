@@ -1,6 +1,8 @@
 import { api } from "./api.js";
 import { uploadRosterFiles } from "./rosterUpload.js";
 import { passwordProblem } from "./passwords.js";
+import { enhanceDatePicker } from "./datepicker.js";
+import { applyRouteMask } from "./inputMasks.js";
 import {
   badge,
   clear,
@@ -67,6 +69,7 @@ export function initRoster() {
   for (const option of CATEGORY_OPTIONS) {
     editCategory.appendChild(el("option", { value: option.value }, option.label));
   }
+  applyRouteMask(document.getElementById("dutyEditRoute"));
   document.getElementById("dutyEditForm").addEventListener("submit", saveDutyEditor);
   document.getElementById("closeDutyEdit").addEventListener("click", closeDutyEditor);
   document.getElementById("dutyEditToggleCard").addEventListener("click", toggleDutyCard);
@@ -816,7 +819,7 @@ function dutyRow(roster, duty) {
     maxlength: "10",
     value: formatDateField(duty.startDate),
     placeholder: "DD/MM/YYYY",
-    attrs: { "aria-label": "Duty start date in DD/MM/YYYY format" }
+    attrs: { "aria-label": "Duty start date in DD/MM/YYYY format", "data-date-picker": "true" }
   });
   const end = el("input", {
     type: "text",
@@ -824,7 +827,7 @@ function dutyRow(roster, duty) {
     maxlength: "10",
     value: formatDateField(duty.endDate),
     placeholder: "DD/MM/YYYY",
-    attrs: { "aria-label": "Duty end date in DD/MM/YYYY format" }
+    attrs: { "aria-label": "Duty end date in DD/MM/YYYY format", "data-date-picker": "true" }
   });
   const code = el("input", {
     type: "text",
@@ -853,6 +856,9 @@ function dutyRow(roster, duty) {
     el("label", {}, "Route", route),
     el("label", {}, "Category", category)
   );
+  enhanceDatePicker(start);
+  enhanceDatePicker(end);
+  applyRouteMask(route);
   row.appendChild(fields);
   const actions = el("div", { class: "action-row" });
   const saveStatus = el("span", { class: "fine-print", attrs: { "aria-live": "polite" } });

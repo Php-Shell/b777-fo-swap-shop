@@ -94,8 +94,9 @@ export function enhanceDatePicker(input) {
   bindDocument();
   input.dataset.datePickerReady = "true";
   input.setAttribute("autocomplete", "off");
-  input.setAttribute("inputmode", "numeric");
+  input.setAttribute("inputmode", "none");
   input.setAttribute("maxlength", "10");
+  input.readOnly = true;
   if (!input.getAttribute("placeholder")) input.setAttribute("placeholder", "DD/MM/YYYY");
 
   const wrapper = el("span", { class: "date-picker-field" });
@@ -349,6 +350,12 @@ export function enhanceDatePicker(input) {
     if (popover.isConnected) close();
     else open();
   });
+  const openFromField = (event) => {
+    event.preventDefault();
+    if (!popover.isConnected) open();
+  };
+  input.addEventListener("pointerdown", openFromField);
+  input.addEventListener("click", openFromField);
   input.addEventListener("keydown", (event) => {
     if (event.key === "ArrowDown" || (event.altKey && event.key === "ArrowDown")) {
       event.preventDefault();

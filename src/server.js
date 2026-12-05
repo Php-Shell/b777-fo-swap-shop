@@ -1838,6 +1838,7 @@ app.get("/api/admin/stats", requireAdmin, (req, res) => {
     .prepare(
       `SELECT u.id, u.username, u.display_name, u.role, u.active, u.created_at, u.last_login_at,
               u.staff_number, u.referral_id,
+              tl.chat_id, tl.telegram_username,
               ref.username AS referrer_username, ref.display_name AS referrer_name,
               ref.staff_number AS referrer_staff_number,
               (SELECT COUNT(*) FROM invites i WHERE i.created_by = u.id) AS invited_sent,
@@ -1849,7 +1850,9 @@ app.get("/api/admin/stats", requireAdmin, (req, res) => {
                WHERE pr.user_id = u.id AND pr.status <> 'deleted' ORDER BY pr.created_at DESC LIMIT 1) AS roster_start,
               (SELECT pr.coverage_end FROM personal_rosters pr
                WHERE pr.user_id = u.id AND pr.status <> 'deleted' ORDER BY pr.created_at DESC LIMIT 1) AS roster_end
-       FROM users u LEFT JOIN users ref ON ref.id = u.referred_by_user_id
+       FROM users u
+       LEFT JOIN users ref ON ref.id = u.referred_by_user_id
+       LEFT JOIN telegram_links tl ON tl.user_id = u.id
        WHERE lower(u.username) NOT IN ('admin', 'crew')
        ORDER BY u.created_at ASC, u.id ASC`
     )
@@ -1862,6 +1865,8 @@ app.get("/api/admin/stats", requireAdmin, (req, res) => {
       active: Boolean(row.active),
       staffNumber: row.staff_number,
       referralId: row.referral_id,
+      telegramConnected: Boolean(row.chat_id),
+      telegramUsername: row.telegram_username || null,
       referrerName: row.referrer_name,
       referrerUsername: row.referrer_username,
       referrerStaffNumber: row.referrer_staff_number,
