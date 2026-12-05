@@ -25,13 +25,15 @@ export function listNotifications(userId, { limit = MAX_LIST } = {}) {
     .prepare(
       `SELECT id, kind, title, body, link, read_at, created_at
        FROM notifications
-       WHERE user_id = ?
+       WHERE user_id = ? AND kind <> 'review'
        ORDER BY (read_at IS NULL) DESC, created_at DESC, id DESC
        LIMIT ?`
     )
     .all(userId, Math.max(1, Math.min(200, Number(limit) || MAX_LIST)));
   const unread = db
-    .prepare("SELECT COUNT(*) AS n FROM notifications WHERE user_id = ? AND read_at IS NULL")
+    .prepare(
+      "SELECT COUNT(*) AS n FROM notifications WHERE user_id = ? AND read_at IS NULL AND kind <> 'review'"
+    )
     .get(userId).n;
   return { notifications: rows.map(serialize), unread };
 }

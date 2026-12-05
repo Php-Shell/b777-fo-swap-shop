@@ -19,7 +19,7 @@ import { notifyWatchMatches } from "./watchlist.js";
 import { detectFreezePublication } from "./freeze.js";
 import { notifyFreezeTransition } from "./freezeAlerts.js";
 import { telegramChatForUser } from "./telegramLinks.js";
-import { createNotification, notifyAdmins } from "./notifications.js";
+import { createNotification } from "./notifications.js";
 import { detectMutualMatches } from "./mutualMatches.js";
 import {
   buildMarketPostResultTelegramText,
@@ -56,15 +56,6 @@ function notifyReviewNeeded(db, sourceId, result) {
     reason,
     caption: source?.caption || ""
   };
-  notifyAdmins(db, {
-    kind: "review",
-    title: "A duty needs review",
-    body: `Source #${sourceId} could not be published automatically (${reason.replaceAll("_", " ")}).`,
-    link: "/#review",
-    dedupeKey: `review:${sourceId}`,
-    mirror: false,
-    push: false
-  });
   sendTelegramMessage(buildReviewAlertTelegramText(alert))
     .then((outcome) => {
       log.info("review_alert_telegram", {
