@@ -538,7 +538,7 @@ function layoverLinks(offer, { compact = false } = {}) {
   return el(
     compact ? "p" : "div",
     { class: compact ? "layover-line is-compact" : "layover-line" },
-    "Check out colleagues’ tips and spots for ",
+    "Check out colleagues’ tips for ",
     ...parts,
     " on LayoverLoop",
     !compact && offer.layoverDownloadUrl
