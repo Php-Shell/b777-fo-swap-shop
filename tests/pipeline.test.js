@@ -17,7 +17,7 @@ const { processSource } = await import("../src/pipeline/process.js");
 const { parseLayout } = await import("../src/pipeline/layout.js");
 const { parseDutyCodeInput } = await import("../src/validation.js");
 const { evaluateOfferForUser } = await import("../src/pipeline/matching.js");
-const { ocrResult, singleResult, token } = await import("./helpers.js");
+const { calendarResult, ocrResult, singleResult, token } = await import("./helpers.js");
 
 initializeDatabase();
 
@@ -528,6 +528,57 @@ test("adjacent staff-ID images attribute and split multiple flights into offers"
   );
   const source = getDb().prepare("SELECT status FROM sources WHERE id = ?").get(second.sourceId);
   assert.equal(source.status, "parsed");
+});
+
+test("a named flight in a staff-ID roster publishes only that flight", async () => {
+  const result = ocrResult([
+    token("Sun 06 Dec", 50, 60, 260, 30),
+    token("Day Off", 50, 120, 160, 30),
+    token("Mon 07 Dec", 50, 260, 260, 30),
+    token("Day Off", 50, 320, 160, 30),
+    token("Tue 08 Dec - Thu 10 Dec", 50, 500, 430, 30),
+    token("175-LED", 50, 560, 280, 30),
+    token("Fri11Dec18:00-00:00", 50, 700, 430, 30),
+    token("B777 SIM 5 SESSION 7 - BLDG C - C757", 50, 760, 600, 30),
+    token("Sat12 Dec18:00-00:00", 50, 900, 430, 30),
+    token("B777 SIM 5 SESSION 7 - BLDG C - C757", 50, 960, 600, 30),
+    token("Sun 13 Dec", 50, 1100, 260, 30)
+  ]);
+  const source = createImageSource({
+    senderKey: unique("named-flight"),
+    caption: "LED for something else 453685",
+    result
+  });
+  await processImage(source, result);
+  const offers = offersForSource(source.sourceId);
+  assert.equal(offers.length, 1);
+  assert.equal(offers[0].status, "pending");
+  assert.equal(offers[0].auto_publish_blocked_reason, "automatic_publishing_disabled");
+  const duty = getDb().prepare("SELECT * FROM duties WHERE id = ?").get(offers[0].duty_id);
+  assert.equal(duty.category, "flight");
+  assert.equal(duty.duty_code, "175");
+  assert.equal(duty.route, "LED");
+  assert.equal(duty.start_date, "2026-12-08");
+  assert.equal(duty.end_date, "2026-12-10");
+});
+
+test("All Available makes every calendar flight a separate offer", async () => {
+  const result = calendarResult({ includeHeader: true });
+  const source = createImageSource({
+    senderKey: unique("all-available"),
+    caption: "All Available! 606519",
+    result
+  });
+  await processImage(source, result);
+  const offers = offersForSource(source.sourceId);
+  assert.equal(offers.length, 2);
+  assert.ok(offers.every((offer) => offer.status === "pending"));
+  const codes = offers
+    .map((offer) => getDb().prepare("SELECT duty_code FROM duties WHERE id = ?").get(offer.duty_id).duty_code)
+    .sort();
+  assert.deepEqual(codes, ["045", "112"]);
+  const sourceRow = getDb().prepare("SELECT status FROM sources WHERE id = ?").get(source.sourceId);
+  assert.equal(sourceRow.status, "parsed");
 });
 
 test("a calendar strip with a wanted caption publishes the trip and keeps the request", async () => {

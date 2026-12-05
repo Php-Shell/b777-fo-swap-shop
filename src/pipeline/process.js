@@ -62,7 +62,8 @@ async function processImageSource(source, ocrRunner) {
     "UPDATE sources SET media_width = ?, media_height = ?, updated_at = ? WHERE id = ?"
   ).run(ocrResult.width || source.media_width, ocrResult.height || source.media_height, nowIso(), source.id);
   const parsed = parseLayout(ocrResult, {
-    referenceDate: config.inferYearFromMessageDate ? source.occurred_at : null
+    referenceDate: config.inferYearFromMessageDate ? source.occurred_at : null,
+    extendRestDays: source.source_kind === "market"
   });
   applyYearInference(parsed, source.occurred_at, { enabled: config.inferYearFromMessageDate });
   extendDutiesWithRestDays(parsed);
@@ -220,6 +221,35 @@ function persistMarketSource(source, parsed, parseId, ocrResult) {
     parsed.duties.every(
       (duty) => duty.category === "flight" && duty.startDate && duty.endDate && !duty.uncertain
     );
+  const allAvailable =
+    /\ball (?:available|free|up for (?:swap|grabs))\b/i.test(captionText) &&
+    !/\?\s*$/.test(captionText);
+  if (allAvailable && intentResult.intent !== "withdrawn") {
+    intentResult.intent = "offered";
+    intentResult.confidence = Math.max(intentResult.confidence, 0.88);
+    intentResult.evidence = "all_available_roster";
+    intentResult.multiOffer = true;
+    intentResult.flightsOnly = true;
+    intentResult.maxOffers = 20;
+  }
+  const mentionedDuties = mentionsSingleDuty(source.caption, parsed.duties);
+  const mentionedFlight =
+    mentionedDuties.length === 1 &&
+    mentionedDuties[0].category === "flight" &&
+    mentionedDuties[0].startDate &&
+    mentionedDuties[0].endDate &&
+    !mentionedDuties[0].uncertain;
+  if (
+    config.implicitStaffAlbumOffer &&
+    !intentResult.multiOffer &&
+    intentResult.intent === "unclear" &&
+    staffResult.selected &&
+    mentionedFlight
+  ) {
+    intentResult.intent = "offered";
+    intentResult.confidence = Math.max(intentResult.confidence, 0.7);
+    intentResult.evidence = "staff_id_named_flight";
+  }
   if (
     config.implicitSingleDutyPostOffer &&
     intentResult.intent === "unclear" &&
@@ -422,9 +452,20 @@ function chooseOfferDuties(caption, parsed, intentResult) {
   const duties = parsed.duties || [];
   if (!duties.length) return [];
   const withIndex = duties.map((duty, index) => ({ ...duty, sourceIndex: index }));
+  if (intentResult.flightsOnly) {
+    const flights = withIndex.filter(
+      (duty) => duty.category === "flight" && duty.startDate && duty.endDate
+    );
+    const maxOffers = intentResult.maxOffers || 12;
+    return flights.slice(0, maxOffers).map((duty) => ({
+      ...duty,
+      needsAlternativeSelection: false
+    }));
+  }
   const mentioned = mentionsSingleDuty(caption, withIndex);
   if (mentioned.length === 1) return mentioned;
-  const contextOnly = (category) => category === "off" || category === "training" || category === "sim";
+  const contextOnly = (category) =>
+    category === "off" || category === "training" || category === "sim" || category === "sby";
   const nonContext = withIndex.filter((duty) => !contextOnly(duty.category));
   if (nonContext.length === 1) return nonContext;
   if (withIndex.length === 1) return withIndex;

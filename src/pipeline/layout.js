@@ -16,7 +16,7 @@ import { extractRouteNearDuty, extractRoutesFromText } from "./routes.js";
 const BASE_AIRPORTS = new Set(["DXB", "DWC"]);
 
 const DUTY_LABELS = {
-  off: /\b(OFF|DO|DAY OFF|REST|REST DAY|LEAVE|VACATION|VAC|HOLIDAY|ROSTERED OFF)\b/i,
+  off: /\b(OFF|DO|DAY OFF|REST|REST DAY|LEAVE|VACATION|VAC|HOLIDAY|ROSTERED OFF|XX(?:R|T|H)?)\b/i,
   sim: /\b(SIM|SIMULATOR|SIM SESSION)\b/i,
   training: /\b(TRG|TRAINING|COURSE|CBT|SEP|LPC|OPC|CHECK RIDE)\b/i,
   sby: /\b(SBY|STBY|STANDBY)\b/i,
@@ -200,7 +200,7 @@ function inferCalendarContext(cells, headerWeekdays, referenceDate) {
   return candidates[0] || null;
 }
 
-function buildCalendar(lines, tokens, context, referenceDate = null) {
+function buildCalendar(lines, tokens, context, referenceDate = null, { extendRestDays = false } = {}) {
   const header = findWeekdayHeader(lines);
   if (!header) return null;
   const columns = clusterCenters(header.headers.map((item) => item.x), Math.max(20, (header.line.box.width || 200) / 14));
@@ -258,20 +258,18 @@ function buildCalendar(lines, tokens, context, referenceDate = null) {
 
   const cells = [];
   const cellByKey = new Map();
-  for (const token of dayTokens) {
-    const row = rowIndexFor(token.cy);
-    const col = colIndexFor(token.cx);
-    const key = `${row}:${col}`;
-    if (!cellByKey.has(key)) {
+  for (let row = 0; row < rowCenters.length; row += 1) {
+    for (let col = 0; col < columns.length; col += 1) {
+      const key = `${row}:${col}`;
       const cell = {
         row,
         col,
         cx: columns[col].center,
-        cy: rowCenters[row] ?? token.cy,
+        cy: rowCenters[row],
         x: columnLefts[col],
         right: columnRightEdges[col],
-        y: (rowCenters[row] ?? token.cy) - rowTolerance,
-        bottom: (rowCenters[row] ?? token.cy) + rowTolerance,
+        y: rowCenters[row] - rowTolerance,
+        bottom: rowCenters[row] + rowTolerance,
         dayTokens: [],
         tokens: [],
         date: null,
@@ -280,7 +278,11 @@ function buildCalendar(lines, tokens, context, referenceDate = null) {
       cellByKey.set(key, cell);
       cells.push(cell);
     }
-    cellByKey.get(key).dayTokens.push(token);
+  }
+  for (const token of dayTokens) {
+    const row = rowIndexFor(token.cy);
+    const col = colIndexFor(token.cx);
+    cellByKey.get(`${row}:${col}`).dayTokens.push(token);
   }
 
   const rowDayTops = new Map();
@@ -302,7 +304,11 @@ function buildCalendar(lines, tokens, context, referenceDate = null) {
   });
   let inferredOrigin = null;
   if ((!context.year || !context.month) && referenceDate) {
-    const inferred = inferCalendarContext(cells, headerWeekdays, referenceDate);
+    const inferred = inferCalendarContext(
+      cells.filter((cell) => cell.dayTokens.length),
+      headerWeekdays,
+      referenceDate
+    );
     if (inferred) {
       context.year = inferred.year;
       context.month = inferred.month;
@@ -357,23 +363,8 @@ function buildCalendar(lines, tokens, context, referenceDate = null) {
   for (const cell of cells) {
     if (origin) {
       const date = addDays(origin, cell.row * 7 + cell.col);
-      if (cell.dayTokens.some((token) => token.day === date.day)) {
-        cell.date = date;
-        cell.day = date.day;
-      } else {
-        const matching = cell.dayTokens.find((token) => token.day === date.day);
-        cell.date = matching ? date : null;
-      }
-      if (!cell.date) {
-        const likely = cell.dayTokens.find((token) => {
-          const candidate = addDays(origin, cell.row * 7 + cell.col);
-          return candidate && Math.abs(candidate.day - token.day) <= 1;
-        });
-        if (likely) {
-          cell.date = addDays(origin, cell.row * 7 + cell.col);
-          cell.day = cell.date.day;
-        }
-      }
+      cell.date = date || null;
+      cell.day = date?.day ?? cell.dayTokens[0]?.day ?? null;
     } else {
       cell.day = cell.dayTokens[0]?.day ?? null;
     }
@@ -426,15 +417,17 @@ function buildCalendar(lines, tokens, context, referenceDate = null) {
       continue;
     }
     const details = parseDutyDetails(combined, { date, context, calendarCell: true });
-    if (
-      mark &&
-      (details.category === "unknown" || details.category === "other") &&
-      isOrangeMark(mark.color)
-    ) {
-      details.category = "sim";
-      details.uncertainReasons = (details.uncertainReasons || []).filter(
-        (reason) => reason !== "unlabeled duty marker"
-      );
+    if (mark && (details.category === "unknown" || details.category === "other")) {
+      if (isOrangeMark(mark.color)) {
+        details.category = "sim";
+        details.uncertainReasons = [];
+      } else if (isGreenMark(mark.color)) {
+        details.category = "off";
+        details.uncertainReasons = [];
+      } else if (isBlueMark(mark.color)) {
+        details.category = "sby";
+        details.uncertainReasons = [];
+      }
     }
     const hasEvidence = Boolean(
       details.dutyCode || details.route || details.category !== "unknown" || mark || cellText
@@ -483,7 +476,9 @@ function buildCalendar(lines, tokens, context, referenceDate = null) {
     layoutType: "calendar",
     confidence: context.year && context.month ? 0.82 : 0.5,
     context,
-    duties: groupCalendarTrips(duties),
+    duties: extendRestDays
+      ? extendCalendarTripsWithRestDays(groupCalendarTrips(duties), partial)
+      : groupCalendarTrips(duties),
     partial,
     evidence: {
       weekdayHeaders: header.headers.map((item) => item.text),
@@ -501,6 +496,30 @@ function buildCalendar(lines, tokens, context, referenceDate = null) {
       ...(!origin && context.year && context.month ? ["Could not anchor calendar grid to day 1."] : [])
     ]
   };
+}
+
+function extendCalendarTripsWithRestDays(trips, partial) {
+  const restDates = new Set((partial || []).map((item) => item.date).filter(Boolean));
+  if (!restDates.size) return trips;
+  for (const trip of trips) {
+    const start = previousDayIso(trip.startDate);
+    if (!start || !restDates.has(start)) continue;
+    const [year, month, day] = start.split("-").map(Number);
+    trip.startDate = start;
+    trip.dateParts = {
+      ...(trip.dateParts || {}),
+      year,
+      month,
+      day,
+      startYear: year
+    };
+    trip.weekday = weekdayFor({ year, month, day });
+    trip.evidence = {
+      ...(trip.evidence || {}),
+      restDaysBefore: true
+    };
+  }
+  return trips;
 }
 
 function unionDutyBox(parts) {
@@ -633,6 +652,27 @@ function isOrangeMark(color) {
   const g = (value >> 8) & 255;
   const b = value & 255;
   return r >= 145 && g >= 70 && g <= 205 && b <= 135 && r > g * 1.05 && g > b * 1.05;
+}
+
+function colorChannels(color) {
+  const match = String(color || "").match(/^#([0-9a-f]{6})$/i);
+  if (!match) return null;
+  const value = Number.parseInt(match[1], 16);
+  return { r: (value >> 16) & 255, g: (value >> 8) & 255, b: value & 255 };
+}
+
+function isGreenMark(color) {
+  const channels = colorChannels(color);
+  if (!channels) return false;
+  const { r, g, b } = channels;
+  return g >= 55 && g > r * 1.25 && g > b * 1.25;
+}
+
+function isBlueMark(color) {
+  const channels = colorChannels(color);
+  if (!channels) return false;
+  const { r, g, b } = channels;
+  return b >= 95 && b > r * 1.35 && b > g * 1.05;
 }
 
 function cellBox(cell) {
@@ -835,12 +875,13 @@ function buildList(lines, tokens, context) {
       const cy = (box.y || 0) + (box.height || 0) / 2;
       return cy >= bandTop && cy <= bandBottom;
     });
+    const blueRest = bandMarks.some((mark) => isBlueMark(mark.color));
     if (
       details.category === "unknown" &&
       !details.dutyCode &&
       !details.route &&
       bandTokens.length <= 1 &&
-      !bandMarks.length
+      (!bandMarks.length || blueRest)
     ) {
       restDays.push({
         startDate: dateToIso(anchor.range.start),
@@ -865,6 +906,15 @@ function buildList(lines, tokens, context) {
         }
       });
       continue;
+    }
+    if (bandMarks.length && (details.category === "unknown" || details.category === "other")) {
+      if (bandMarks.some((mark) => isGreenMark(mark.color))) {
+        details.category = "off";
+        details.uncertainReasons = [];
+      } else if (bandMarks.some((mark) => isOrangeMark(mark.color))) {
+        details.category = "sim";
+        details.uncertainReasons = [];
+      }
     }
     const union = bandTokens.reduce(
       (acc, token) => {
@@ -1273,14 +1323,14 @@ export function extendDutiesWithRestDays(parsed) {
   return parsed;
 }
 
-export function parseLayout(ocrResult, { referenceDate = null } = {}) {
+export function parseLayout(ocrResult, { referenceDate = null, extendRestDays = false } = {}) {
   const width = Number(ocrResult.width || 0);
   const height = Number(ocrResult.height || 0);
   const rawTokens = (ocrResult.tokens || []).map(normalizeToken).filter((token) => token.text);
   rawTokens.__colorMarks = ocrResult.color_marks || [];
   const lines = groupLines(rawTokens);
   const context = extractContext(rawTokens);
-  const calendar = buildCalendar(lines, rawTokens, context, referenceDate);
+  const calendar = buildCalendar(lines, rawTokens, context, referenceDate, { extendRestDays });
   if (calendar) {
     const hasDate = calendar.duties.some((duty) => duty.startDate);
     const confidence = calendar.confidence;

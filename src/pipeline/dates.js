@@ -101,8 +101,13 @@ export function dateToIso(date) {
 }
 
 function normalizedText(text) {
+  const compactDate = new RegExp(
+    `(?<![A-Za-z])${WEEKDAY_PATTERN}(\\d{1,2})\\s*${MONTH_PATTERN}(?=\\d{1,2}:|\\b)`,
+    "gi"
+  );
   return String(text || "")
     .replace(/[–—−]/g, "-")
+    .replace(compactDate, "$1 $2 $3 ")
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -266,11 +271,11 @@ export function parseDateText(rawText, context = {}) {
       })
     },
     {
-      re: new RegExp(`(?<![\\d/.-])(\\d{1,2})\\s+${MONTH_PATTERN}(?:\\s*,?\\s*(\\d{4}))?(?![\\d])`, "i"),
+      re: new RegExp(`(?<![\\d/.-])(\\d{1,2})\\s+${MONTH_PATTERN}(?:\\s*,?\\s*(\\d{4}))?(?![\\d:])`, "i"),
       build: (m) => ({ day: +m[1], month: monthNumber(m[2]), year: m[3] ? +m[3] : null })
     },
     {
-      re: new RegExp(`${MONTH_PATTERN}\\s+(\\d{1,2})(?:\\s*,?\\s*(\\d{4}))?(?![\\d])`, "i"),
+      re: new RegExp(`${MONTH_PATTERN}\\s+(\\d{1,2})(?:\\s*,?\\s*(\\d{4}))?(?![\\d:])`, "i"),
       build: (m) => ({ day: +m[2], month: monthNumber(m[1]), year: m[3] ? +m[3] : null })
     },
     {
