@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { getDb, hashPassword, nowIso } from "./db.js";
+import { config } from "./config.js";
 import { findDuplicateSignup } from "./device.js";
 
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -236,7 +237,8 @@ export function registerWithInvite({ inviteCode, username, displayName, password
       .prepare("SELECT id FROM users WHERE lower(username) = ? OR staff_number = ?")
       .get(normalizedUsername, staffNumber);
     if (existing) throw accountError("username_taken");
-    if (client && findDuplicateSignup(db, client)) {
+    const duplicateExempt = config.duplicateSignupStaffAllowlist.includes(staffNumber);
+    if (client && !duplicateExempt && findDuplicateSignup(db, client)) {
       throw accountError("duplicate_account_detected");
     }
     const userReferralId = generateReferralId(db);

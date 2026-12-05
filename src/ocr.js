@@ -10,6 +10,8 @@ export function ocrCacheKey(sha256, parserVersion = config.parserVersion, modelV
 }
 
 export function previewPathForSha(sha256) {
+  const webp = path.join(config.mediaDir, `${sha256}.ocr-preview.webp`);
+  if (fs.existsSync(webp)) return webp;
   return path.join(config.mediaDir, `${sha256}.ocr-preview.jpg`);
 }
 

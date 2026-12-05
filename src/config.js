@@ -74,6 +74,10 @@ export const config = {
   learnFromReviews: bool(process.env.LEARN_FROM_REVIEWS, true),
   inferYearFromMessageDate: bool(process.env.INFER_YEAR_FROM_MESSAGE_DATE, true),
   attributionWindowMinutes: int(process.env.ATTRIBUTION_WINDOW_MINUTES, 5, 1, 120),
+  duplicateSignupStaffAllowlist: String(process.env.DUPLICATE_SIGNUP_STAFF_ALLOWLIST || "")
+    .split(",")
+    .map((value) => value.trim())
+    .filter((value) => /^\d{6}$/.test(value)),
   sourceRetentionDays: int(process.env.SOURCE_RETENTION_DAYS, 3, 1, 365),
   offerExpiryDays: int(process.env.OFFER_EXPIRY_DAYS, 30, 1, 365),
   maxUploadBytes: int(process.env.MAX_UPLOAD_BYTES, 15 * 1024 * 1024, 1024, 100 * 1024 * 1024),

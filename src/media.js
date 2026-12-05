@@ -51,23 +51,34 @@ export async function validateAndStoreImage(buffer, maxBytes = config.maxUploadB
   if (meta.width * meta.height > config.maxImagePixels) {
     throw Object.assign(new Error("image_pixel_limit"), { code: "image_pixel_limit" });
   }
-  const sha256 = crypto.createHash("sha256").update(buffer).digest("hex");
-  const ext = meta.format === "jpeg" ? "jpg" : meta.format;
-  const filename = `${sha256}.${ext}`;
+  let encoded;
+  try {
+    encoded = await sharp(buffer)
+      .rotate()
+      .webp({ quality: 88, effort: 4, smartSubsample: true })
+      .toBuffer({ resolveWithObject: true });
+  } catch (error) {
+    throw Object.assign(new Error("webp_conversion_failed"), {
+      code: "webp_conversion_failed",
+      cause: error
+    });
+  }
+  const sha256 = crypto.createHash("sha256").update(encoded.data).digest("hex");
+  const filename = `${sha256}.webp`;
   const absolutePath = path.join(config.mediaDir, filename);
   if (!fs.existsSync(absolutePath)) {
     const temp = `${absolutePath}.tmp-${process.pid}-${crypto.randomBytes(4).toString("hex")}`;
-    fs.writeFileSync(temp, buffer, { mode: 0o600 });
+    fs.writeFileSync(temp, encoded.data, { mode: 0o600 });
     fs.renameSync(temp, absolutePath);
   }
-  const phash = await averageHash(buffer);
+  const phash = await averageHash(encoded.data);
   return {
     sha256,
     path: absolutePath,
-    mime: meta.format === "jpeg" ? "image/jpeg" : `image/${meta.format}`,
-    width: meta.width,
-    height: meta.height,
-    orientation: meta.orientation || 1,
+    mime: "image/webp",
+    width: encoded.info.width,
+    height: encoded.info.height,
+    orientation: 1,
     phash
   };
 }
