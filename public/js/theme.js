@@ -101,7 +101,7 @@ function morphParts(parts, snapshot, toDark) {
   }
 }
 
-function switchTheme(button) {
+function switchTheme(button, event) {
   const next = currentTheme() === "dark" ? "light" : "dark";
   const reduced = prefersReducedMotion();
   const parts = themeParts(button);
@@ -120,8 +120,17 @@ function switchTheme(button) {
   }
 
   const rect = button.getBoundingClientRect();
-  const x = rect.left + rect.width / 2;
-  const y = rect.top + rect.height / 2;
+  let x = rect.left + rect.width / 2;
+  let y = rect.top + rect.height / 2;
+  if (
+    event &&
+    Number.isFinite(event.clientX) &&
+    Number.isFinite(event.clientY) &&
+    (event.clientX || event.clientY)
+  ) {
+    x = event.clientX;
+    y = event.clientY;
+  }
   const buttonRadius = Math.hypot(rect.width, rect.height) / 2;
   const radius = Math.hypot(
     Math.max(x, window.innerWidth - x),
@@ -145,14 +154,14 @@ function switchTheme(button) {
       root.animate(
         {
           clipPath: [
-            `circle(0px at ${x}px ${y}px)`,
+            `circle(${buttonRadius}px at ${x}px ${y}px)`,
             `circle(${buttonRadius}px at ${x}px ${y}px)`,
             `circle(${radius}px at ${x}px ${y}px)`
           ],
-          offset: [0, 0.12, 1]
+          offset: [0, 0.16, 1]
         },
         {
-          duration: 650,
+          duration: 700,
           easing: EASE_REVEAL,
           pseudoElement: "::view-transition-new(root)"
         }
@@ -178,7 +187,7 @@ export function initTheme() {
   }
   window.__swapThemeReady = true;
   for (const button of document.querySelectorAll("[data-theme-toggle]")) {
-    button.addEventListener("click", () => switchTheme(button));
+    button.addEventListener("click", (event) => switchTheme(button, event));
   }
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) meta.setAttribute("content", themeColor(currentTheme()));

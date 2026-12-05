@@ -38,6 +38,7 @@ function nodes() {
     button: document.getElementById("notificationButton"),
     count: document.getElementById("notificationCount"),
     stack: document.getElementById("inboxToastStack"),
+    scrim: document.getElementById("inboxToastScrim"),
     frame: document.getElementById("inboxToastFrame"),
     headCount: document.getElementById("inboxToastUnread"),
     markAll: document.getElementById("inboxToastMarkAll"),
@@ -261,9 +262,11 @@ function openStack() {
   forceFanned = touchLike();
   fanned = forceFanned;
   ui.stack.hidden = false;
+  if (ui.scrim) ui.scrim.hidden = false;
   ui.button?.setAttribute("aria-expanded", "true");
   requestAnimationFrame(() => {
     ui.stack.classList.add("is-open");
+    ui.scrim?.classList.add("is-open");
     refreshInbox();
   });
 }
@@ -274,8 +277,10 @@ function closeStack() {
   isOpen = false;
   ui.button?.setAttribute("aria-expanded", "false");
   ui.stack.classList.remove("is-open");
+  ui.scrim?.classList.remove("is-open");
   closeTimer = setTimeout(() => {
     ui.stack.hidden = true;
+    if (ui.scrim) ui.scrim.hidden = true;
     closeTimer = null;
   }, OPEN_MS);
 }
@@ -377,6 +382,7 @@ export function initInbox() {
     toggleStack();
   });
   ui.close?.addEventListener("click", closeStack);
+  ui.scrim?.addEventListener("click", closeStack);
   ui.markAll?.addEventListener("click", markAllRead);
   ui.stack?.addEventListener("pointerenter", () => setFanned(true));
   ui.stack?.addEventListener("pointerleave", () => {

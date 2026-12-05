@@ -47,8 +47,6 @@ const CATEGORY_OPTIONS = [
 export function initMarket() {
   if (initialized) return;
   initialized = true;
-  const refresh = document.getElementById("refreshMarket");
-  refresh.addEventListener("click", () => refreshMarket(true));
   for (const id of ["filterDateFrom", "filterDateTo", "filterDestination", "filterStatus", "filterMatch", "filterCompensation", "filterSafetyPilot", "filterContinent", "filterSort"]) {
     document.getElementById(id).addEventListener("input", render);
     document.getElementById(id).addEventListener("change", render);
@@ -343,10 +341,6 @@ function render() {
       const clear = el("button", { class: "button ghost small", type: "button" }, "Reset filters");
       clear.addEventListener("click", resetMarketFilters);
       empty.appendChild(clear);
-    } else {
-      const refresh = el("button", { class: "button ghost small", type: "button" }, "Refresh now");
-      refresh.addEventListener("click", () => refreshMarket(true));
-      empty.appendChild(refresh);
     }
     list.appendChild(empty);
     return;
