@@ -1386,6 +1386,16 @@ function previousDayIso(iso) {
   return previous ? dateToIso(previous) : null;
 }
 
+function nextDayIso(iso) {
+  const match = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return null;
+  const next = addDays(
+    { year: +match[1], month: +match[2], day: +match[3] },
+    1
+  );
+  return next ? dateToIso(next) : null;
+}
+
 export function extendDutiesWithRestDays(parsed) {
   const restDays = parsed.restDays || [];
   if (!restDays.length) return parsed;
@@ -1423,39 +1433,52 @@ export function extendDutiesWithRestDays(parsed) {
   return parsed;
 }
 
-export function trimFlightEndsAtContextDuties(parsed) {
+export function shiftContextDutiesAfterFlights(parsed) {
   const contextCategories = new Set(["off", "training", "sim", "sby", "office"]);
-  const contextDuties = (parsed.duties || []).filter(
-    (duty) => contextCategories.has(duty.category) && duty.startDate
+  const flights = (parsed.duties || []).filter(
+    (duty) => duty.category === "flight" && duty.startDate && duty.endDate
   );
-  if (!contextDuties.length) return parsed;
-  for (const flight of parsed.duties || []) {
-    if (flight.category !== "flight" || !flight.endDate) continue;
-    const lastRouteDate = flight.evidence?.tripGroup?.lastRouteDate;
-    if (!lastRouteDate) continue;
-    let endDate = flight.endDate;
-    for (const contextDuty of contextDuties) {
-      if (contextDuty.startDate <= lastRouteDate || contextDuty.startDate > endDate) continue;
-      const previous = previousDayIso(contextDuty.startDate);
-      if (previous && previous >= lastRouteDate && previous < endDate) endDate = previous;
+  if (!flights.length) return parsed;
+  const kept = [];
+  for (const duty of parsed.duties || []) {
+    if (
+      !contextCategories.has(duty.category) ||
+      !duty.startDate ||
+      !duty.endDate
+    ) {
+      kept.push(duty);
+      continue;
     }
-    if (endDate === flight.endDate) continue;
-    flight.endDate = endDate;
-    const [year, month, day] = endDate.split("-").map(Number);
-    flight.dateParts = {
-      ...(flight.dateParts || {}),
-      endYear: year,
-      endMonth: month,
-      endDay: day
-    };
-    flight.evidence = {
-      ...(flight.evidence || {}),
-      overlapTrim: {
-        source: "context_duty_start",
-        endDate
+    let startDate = duty.startDate;
+    for (const flight of flights) {
+      if (duty.startDate <= flight.endDate && duty.endDate >= flight.startDate) {
+        const next = nextDayIso(flight.endDate);
+        if (next && next > startDate) startDate = next;
       }
-    };
+    }
+    if (startDate > duty.endDate) continue;
+    if (startDate !== duty.startDate) {
+      duty.startDate = startDate;
+      const [year, month, day] = startDate.split("-").map(Number);
+      duty.dateParts = {
+        ...(duty.dateParts || {}),
+        year,
+        month,
+        day,
+        startYear: year
+      };
+      duty.weekday = weekdayFor({ year, month, day });
+      duty.evidence = {
+        ...(duty.evidence || {}),
+        contextShift: {
+          source: "flight_end",
+          startDate
+        }
+      };
+    }
+    kept.push(duty);
   }
+  parsed.duties = kept;
   return parsed;
 }
 

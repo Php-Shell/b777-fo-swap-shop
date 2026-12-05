@@ -7,7 +7,7 @@ import { runOcrCached } from "../ocr.js";
 import {
   extendDutiesWithRestDays,
   parseLayout,
-  trimFlightEndsAtContextDuties
+  shiftContextDutiesAfterFlights
 } from "./layout.js";
 import { applyCalendarBarEnds } from "./barEnds.js";
 import { extractStaffIds } from "./staffIds.js";
@@ -74,7 +74,7 @@ async function processImageSource(source, ocrRunner) {
   applyYearInference(parsed, source.occurred_at, { enabled: config.inferYearFromMessageDate });
   extendDutiesWithRestDays(parsed);
   await applyCalendarBarEnds(parsed, source, ocrResult.preview_path || null);
-  trimFlightEndsAtContextDuties(parsed);
+  shiftContextDutiesAfterFlights(parsed);
   if (source.source_kind === "market" && config.trimContextDays) trimContextDuties(parsed);
   const timestamp = nowIso();
   const parseInsert = db

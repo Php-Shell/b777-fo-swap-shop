@@ -5,7 +5,7 @@ import {
   iconKindForMark,
   parseLayout,
   parseDutyFromText,
-  trimFlightEndsAtContextDuties
+  shiftContextDutiesAfterFlights
 } from "../src/pipeline/layout.js";
 import { parseDateText, extractContext, weekdayFor } from "../src/pipeline/dates.js";
 import { extractStaffIds, standaloneSixDigitValues } from "../src/pipeline/staffIds.js";
@@ -108,7 +108,7 @@ test("an unlabeled coloured dot is unknown, never off", () => {
   assert.match(parsed.duties[0].evidence.rawText, /FRI 18 DEC 2026/);
 });
 
-test("a flight end is trimmed when an off duty starts on the same day", () => {
+test("an off duty is shifted after the flight when they overlap on the last day", () => {
   const parsed = {
     duties: [
       {
@@ -119,12 +119,18 @@ test("a flight end is trimmed when an off duty starts on the same day", () => {
         dateParts: { year: 2026, month: 12, day: 5, endYear: 2026, endMonth: 12, endDay: 8 },
         evidence: { tripGroup: { lastRouteDate: "2026-12-07" } }
       },
-      { category: "off", startDate: "2026-12-08", endDate: "2026-12-09" }
+      {
+        category: "off",
+        startDate: "2026-12-08",
+        endDate: "2026-12-09",
+        dateParts: { year: 2026, month: 12, day: 8, endYear: 2026, endMonth: 12, endDay: 9 }
+      }
     ]
   };
-  trimFlightEndsAtContextDuties(parsed);
-  assert.equal(parsed.duties[0].endDate, "2026-12-07");
-  assert.equal(parsed.duties[0].dateParts.endDay, 7);
+  shiftContextDutiesAfterFlights(parsed);
+  assert.equal(parsed.duties[0].endDate, "2026-12-08");
+  assert.equal(parsed.duties[1].startDate, "2026-12-09");
+  assert.equal(parsed.duties[1].endDate, "2026-12-09");
 });
 
 test("headerless calendar crops keep partial evidence and no confirmed dates", () => {
