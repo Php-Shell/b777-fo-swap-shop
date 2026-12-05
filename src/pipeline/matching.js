@@ -538,10 +538,7 @@ export function evaluateOfferForUser(db, offerId, userId) {
       reason: reasons.filter(Boolean).map(sentence).join(" "),
       reasons,
       hasRoster: true,
-      calendarPreview:
-        incoming.status === "fit"
-          ? buildCalendarPreview(offer, knownDuties, outgoing)
-          : null
+      calendarPreview: buildCalendarPreview(offer, knownDuties, outgoing)
     });
   }
   const rank = { fit: 3, possible: 2, conflict: 1 };

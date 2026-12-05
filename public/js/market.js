@@ -706,7 +706,7 @@ function detailMatchBox(offer) {
         ? fitChip("Requested duty", match.reciprocalFit, match.reciprocalFitStatus)
         : null
     ),
-    match.dateFit ? renderDateFitPreview(match.calendarPreview) : null,
+    match.calendarPreview ? renderDateFitPreview(match.calendarPreview) : null,
     el("div", { class: "reason", text: match.reason || "No explanation." }),
     el("div", {
       class: "fine-print",
