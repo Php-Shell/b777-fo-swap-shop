@@ -7,6 +7,8 @@ const PEEK = 14;
 const SHOWN = 3;
 const LEAVE_MS = 220;
 const OPEN_MS = 200;
+const MIN_FRAME = 208;
+const FRAME_PAD = 46;
 
 const ICONS = {
   success:
@@ -86,17 +88,20 @@ function updateHead() {
   if (markAll) markAll.hidden = unread <= 0;
 }
 
-function place(index, count, open) {
-  if (open) {
-    return { y: index * (H + GAP), scale: 1 };
-  }
-  const depth = Math.min(index, count - 1);
-  return { y: depth * PEEK, scale: 1 - depth * 0.05 };
+function frameLayout(count, open) {
+  const content = count
+    ? open
+      ? count * H + (count - 1) * GAP
+      : H + (count - 1) * PEEK
+    : H;
+  const height = Math.max(MIN_FRAME, content + FRAME_PAD * 2);
+  return { height, offset: (height - content) / 2 };
 }
 
-function frameHeight(count, open) {
-  if (!count) return H;
-  return open ? count * H + (count - 1) * GAP : H + (count - 1) * PEEK;
+function place(index, count, open, offset) {
+  const depth = Math.min(index, Math.max(0, count - 1));
+  const y = open ? index * (H + GAP) : depth * PEEK;
+  return { y: offset + y, scale: open ? 1 : 1 - depth * 0.05 };
 }
 
 function createCard(item) {
@@ -181,12 +186,13 @@ function applyPositions() {
   const { stack, frame } = nodes();
   const visible = visibleItems();
   const open = fanned || forceFanned;
+  const layout = frameLayout(visible.length, open);
   stack?.classList.toggle("is-fanned", open);
-  if (frame) frame.style.height = `${frameHeight(visible.length, open)}px`;
+  if (frame) frame.style.height = `${layout.height}px`;
   visible.forEach((item, index) => {
     const card = cards.get(item.id);
     if (!card) return;
-    const spot = place(index, visible.length, open);
+    const spot = place(index, visible.length, open, layout.offset);
     card.style.transform = `translateY(${spot.y}px) scale(${spot.scale})`;
     card.style.opacity = "1";
   });
@@ -208,13 +214,16 @@ function render() {
   ui.frame.querySelectorAll(".inbox-toast-empty").forEach((node) => node.remove());
   const count = visible.length;
   const open = fanned || forceFanned;
-  ui.frame.style.height = `${frameHeight(count, open)}px`;
+  const layout = frameLayout(count, open);
+  ui.frame.style.height = `${layout.height}px`;
   ui.frame.classList.toggle("is-empty", count === 0);
 
   if (!count) {
     for (const [, card] of cards) card.remove();
     cards.clear();
-    ui.frame.appendChild(emptyCard());
+    const empty = emptyCard();
+    empty.style.transform = `translateY(${layout.offset}px)`;
+    ui.frame.appendChild(empty);
     updateHead();
     setBadge();
     return;
@@ -234,7 +243,7 @@ function render() {
     else delete card.dataset.front;
     card.style.zIndex = String(count - index);
     if (isNew) {
-      const spot = place(index, count, open);
+      const spot = place(index, count, open, layout.offset);
       card.style.opacity = "0";
       card.style.transform = `translateY(${spot.y + 24}px) scale(1)`;
     }

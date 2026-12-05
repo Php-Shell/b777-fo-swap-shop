@@ -355,7 +355,6 @@ export function enhanceDatePicker(input) {
     if (!popover.isConnected) open();
   };
   input.addEventListener("pointerdown", openFromField);
-  input.addEventListener("click", openFromField);
   input.addEventListener("keydown", (event) => {
     if (event.key === "ArrowDown" || (event.altKey && event.key === "ArrowDown")) {
       event.preventDefault();
