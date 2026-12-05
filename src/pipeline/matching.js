@@ -44,6 +44,38 @@ function isoShift(iso, days) {
   return shifted ? formatDate(shifted) : null;
 }
 
+function parseJsonArray(value) {
+  try {
+    const parsed = JSON.parse(value || "[]");
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function dutyRouteParts(duty) {
+  try {
+    const evidence = JSON.parse(duty.evidence_json || "{}");
+    return evidence?.evidence?.tripGroup?.sourceParts || [];
+  } catch {
+    return [];
+  }
+}
+
+function dutyCodesForDate(duty, iso, index, total) {
+  if (!duty) return [];
+  const part = dutyRouteParts(duty).find((item) => item.date === iso);
+  if (part?.routes?.length) return part.routes.filter(Boolean);
+  const codes = parseJsonArray(duty.route_codes_json).filter(Boolean);
+  if (!codes.length) return duty.duty_code ? [String(duty.duty_code)] : [];
+  if (codes.length === 1) return [codes[0]];
+  if (index >= 0 && total > 0) {
+    const codeIndex = Math.min(codes.length - 1, Math.floor((index * codes.length) / total));
+    return [codes[codeIndex]];
+  }
+  return [codes[0]];
+}
+
 function rosterCellLabel(duty) {
   if (!duty) return "Free";
   if (duty.category === "flight") return "Flight";
@@ -60,18 +92,36 @@ function buildCalendarPreview(incoming, knownDuties, outgoing) {
   const from = isoShift(incoming.start_date, -1);
   const to = isoShift(incoming.end_date, 1);
   if (!from || !to) return null;
+  const incomingDates = eachIsoDate(incoming.start_date, incoming.end_date);
   const days = [];
   let cursor = from;
   for (let index = 0; index < 45; index += 1) {
     const iso = cursor;
     if (!iso) break;
     const incomingDay = iso >= incoming.start_date && iso <= incoming.end_date;
+    const incomingCodes = incomingDay
+      ? dutyCodesForDate(
+          incoming,
+          iso,
+          incomingDates.indexOf(iso),
+          incomingDates.length
+        )
+      : [];
     const outgoingDay = Boolean(
       outgoing.start_date && outgoing.end_date && iso >= outgoing.start_date && iso <= outgoing.end_date
     );
-    let roster = { category: "free", label: "Free" };
+    let roster = { category: "free", label: "Free", codes: [] };
     if (outgoingDay) {
-      roster = { category: "outgoing", label: "Swap" };
+      roster = {
+        category: "outgoing",
+        label: "Swap",
+        codes: dutyCodesForDate(
+          outgoing,
+          iso,
+          eachIsoDate(outgoing.start_date, outgoing.end_date).indexOf(iso),
+          eachIsoDate(outgoing.start_date, outgoing.end_date).length
+        )
+      };
     } else {
       const covering = knownDuties.filter(
         (duty) => Number(duty.id) !== Number(outgoing.id) && dutyCoversIso(duty, iso)
@@ -81,11 +131,22 @@ function buildCalendarPreview(incoming, knownDuties, outgoing) {
       );
       const unknown = covering.find((duty) => duty.category === "unknown");
       const off = covering.find((duty) => duty.category === "off");
-      if (nonOff) roster = { category: nonOff.category, label: rosterCellLabel(nonOff) };
-      else if (unknown) roster = { category: "unknown", label: "?" };
-      else if (off) roster = { category: "off", label: "Off" };
+      const rosterDuty = nonOff || unknown || off || null;
+      if (rosterDuty) {
+        const rosterDates = eachIsoDate(rosterDuty.start_date, rosterDuty.end_date);
+        roster = {
+          category: nonOff ? nonOff.category : rosterDuty.category === "unknown" ? "unknown" : "off",
+          label: rosterCellLabel(rosterDuty),
+          codes: dutyCodesForDate(
+            rosterDuty,
+            iso,
+            rosterDates.indexOf(iso),
+            rosterDates.length
+          )
+        };
+      }
     }
-    days.push({ date: iso, incoming: incomingDay, roster });
+    days.push({ date: iso, incoming: incomingDay, incomingCodes, roster });
     if (iso === to) break;
     cursor = isoShift(iso, 1);
   }

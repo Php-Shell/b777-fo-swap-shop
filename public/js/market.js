@@ -382,6 +382,9 @@ function offerCard(offer) {
         : null
     )
   );
+  if (match.dateFit) {
+    matchBox.appendChild(renderDateFitPreview(match.calendarPreview, { compact: true }));
+  }
   matchBox.appendChild(el("div", { class: "reason", text: match.reason || "No explanation." }));
   matchBox.appendChild(
     el("div", {
@@ -609,20 +612,20 @@ function closeOfferDetail() {
   document.getElementById("offerDetailModal").hidden = true;
 }
 
-function renderDateFitPreview(preview) {
+function renderDateFitPreview(preview, { compact = false } = {}) {
   if (!preview?.days?.length) return null;
-  const wrapper = el("div", { class: "swap-preview" });
+  const wrapper = el("div", { class: compact ? "swap-preview is-compact" : "swap-preview" });
   wrapper.appendChild(
     el(
       "div",
       { class: "swap-preview-title" },
-      el("strong", { text: "Swap preview" }),
+      el("strong", { text: "Compare" }),
       el("span", { text: "One day either side" })
     )
   );
   const grid = el("div", { class: "swap-preview-grid" });
   grid.style.setProperty("--days", String(preview.days.length));
-  grid.style.gridTemplateColumns = `5.4rem repeat(${preview.days.length}, minmax(3rem, 1fr))`;
+  grid.style.gridTemplateColumns = `${compact ? "3.9rem" : "5.4rem"} repeat(${preview.days.length}, minmax(0, 1fr))`;
   grid.appendChild(el("div", { class: "swap-preview-corner", attrs: { "aria-hidden": "true" } }));
   for (const day of preview.days) {
     const date = new Date(`${day.date}T12:00:00Z`);
@@ -651,7 +654,9 @@ function renderDateFitPreview(preview) {
           class: day.incoming ? "swap-cell swap-offer is-on" : "swap-cell swap-offer",
           attrs: { "aria-label": `${day.date} ${day.incoming ? "duty to swap" : "outside the swap"}` }
         },
-        day.incoming ? el("span", { text: "Swap" }) : null
+        day.incoming
+          ? el("span", { text: day.incomingCodes?.length ? day.incomingCodes.join(" ") : "Duty" })
+          : null
       )
     );
   }
@@ -665,17 +670,23 @@ function renderDateFitPreview(preview) {
           class: `swap-cell roster-${category}`,
           attrs: { "aria-label": `${day.date} roster: ${day.roster?.label || "Free"}` }
         },
-        el("span", { text: day.roster?.label || "Free" })
+        el("span", {
+          text: day.roster?.codes?.length
+            ? day.roster.codes.join(" ")
+            : day.roster?.label || "Free"
+        })
       )
     );
   }
   wrapper.appendChild(grid);
-  wrapper.appendChild(
-    el("p", {
-      class: "fine-print",
-      text: "Your roster is shown as currently parsed. Unknown or unpictured days are not treated as free."
-    })
-  );
+  if (!compact) {
+    wrapper.appendChild(
+      el("p", {
+        class: "fine-print",
+        text: "Your roster is shown as currently parsed. Unknown or unpictured days are not treated as free."
+      })
+    );
+  }
   return wrapper;
 }
 

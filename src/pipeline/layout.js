@@ -600,7 +600,11 @@ function buildCalendarTrip(parts, droppedCode) {
       partCount: parts.length,
       droppedBase: droppedCode || null,
       lastRouteDate: last.startDate || null,
-      sourceRoutes: parts.map((part) => part.routeCodes || [])
+      sourceRoutes: parts.map((part) => part.routeCodes || []),
+      sourceParts: parts.map((part) => ({
+        date: part.startDate || null,
+        routes: part.routeCodes || []
+      }))
     }
   };
   return {
