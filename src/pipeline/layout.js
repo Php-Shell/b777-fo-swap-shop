@@ -459,6 +459,10 @@ function buildCalendar(lines, tokens, context, referenceDate = null, { extendRes
         details.uncertainReasons = [];
       }
     }
+    if (details.category === "unknown" && !details.dutyCode && !details.route) {
+      if (!mark && cell.day) partial.push({ day: cell.day, date: dateToIso(date), bbox: cellBox(cell) });
+      continue;
+    }
     const hasEvidence = Boolean(
       details.dutyCode || details.route || details.category !== "unknown" || mark || cellText
     );
@@ -509,6 +513,17 @@ function buildCalendar(lines, tokens, context, referenceDate = null, { extendRes
     duties: extendRestDays
       ? extendCalendarTripsWithRestDays(groupCalendarTrips(duties), partial)
       : groupCalendarTrips(duties),
+    cells: cells
+      .filter((cell) => cell.date)
+      .map((cell) => ({
+        date: dateToIso(cell.date),
+        x: cell.x,
+        right: cell.right,
+        y: cell.y,
+        bottom: cell.bottom,
+        row: cell.row,
+        col: cell.col
+      })),
     partial,
     evidence: {
       weekdayHeaders: header.headers.map((item) => item.text),
@@ -591,6 +606,7 @@ function buildCalendarTrip(parts, droppedCode) {
     tripGroup: {
       partCount: parts.length,
       droppedBase: droppedCode || null,
+      lastRouteDate: last.startDate || null,
       sourceRoutes: parts.map((part) => part.routeCodes || [])
     }
   };
@@ -1308,6 +1324,17 @@ function buildCalendarStrip(tokens, context, referenceDate, width, height) {
       evidence: inferred.inferred ? "calendar_strip_message_date" : "calendar_strip"
     },
     duties: [trip],
+    cells: cells
+      .filter((cell) => cell.dateIso)
+      .map((cell) => ({
+        date: cell.dateIso,
+        x: cell.bbox.x,
+        right: cell.bbox.x + cell.bbox.width,
+        y: cell.bbox.y,
+        bottom: cell.bbox.y + cell.bbox.height,
+        row: cell.row,
+        col: cell.col
+      })),
     restDays: [],
     partial: [],
     evidence: {

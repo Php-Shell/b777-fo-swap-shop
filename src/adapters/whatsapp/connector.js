@@ -507,13 +507,38 @@ async function ingestWhatsAppMessage(client, message) {
       log.warn("whatsapp_media_unavailable", { code: error.code || error.name });
     }
   }
+  let senderLabel = "Group member";
+  try {
+    const contact = await message.getContact();
+    const parts = [
+      contact?.name,
+      contact?.pushname,
+      contact?.shortName,
+      contact?.verifiedName,
+      contact?.sectionHeader,
+      contact?._data?.status,
+      contact?._data?.about,
+      message?._data?.notifyName
+    ];
+    if (Array.isArray(contact?.labels)) {
+      for (const label of contact.labels) {
+        parts.push(typeof label === "string" ? label : label?.name || label?.id || "");
+      }
+    }
+    const unique = [
+      ...new Set(parts.map((part) => (typeof part === "string" ? part.trim() : "")).filter(Boolean))
+    ];
+    if (unique.length) senderLabel = unique.join(" · ").slice(0, 240);
+  } catch (error) {
+    log.warn("whatsapp_contact_lookup_failed", { code: error.code || error.name });
+  }
   const created = createSource({
     adapter: "whatsapp",
     groupKey: groupId,
     groupName: getDb().prepare("SELECT display_name FROM wa_groups WHERE wa_group_id = ?").get(groupId)?.display_name || null,
     externalMessageId: messageId,
     senderKey,
-    senderLabel: "Group member",
+    senderLabel,
     occurredAt: new Date((message.timestamp || Date.now() / 1000) * 1000).toISOString(),
     quotedExternalId,
     caption: String(message.body || ""),

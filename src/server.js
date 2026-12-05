@@ -376,6 +376,7 @@ function serializeMarketOffer(db, row, userId, { verified = false, now = new Dat
     wantedText: verified ? row.wanted_text : redactSixDigit(row.wanted_text),
     conditionsText: verified ? row.conditions_text : redactSixDigit(row.conditions_text),
     posterNote: (verified ? String(row.source_caption || "") : redactSixDigit(row.source_caption || "")).slice(0, 400),
+    postedAt: row.source_occurred_at || row.created_at || null,
     compensation: Boolean(row.compensation_flag),
     expiresSoon: isDutyExpiringSoon(row.start_date, now),
     expiresAt:

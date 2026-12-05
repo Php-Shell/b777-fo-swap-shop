@@ -620,6 +620,28 @@ function detailMatchBox(offer) {
   );
 }
 
+function formatPostedAt(value) {
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return "Not recorded";
+  const weekday = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Dubai",
+    weekday: "long"
+  }).format(date);
+  const day = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Dubai",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric"
+  }).format(date);
+  const time = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Dubai",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false
+  }).format(date);
+  return `${weekday}, ${day} at ${time} Dubai`;
+}
+
 function renderOfferDetail(offer) {
   const body = document.getElementById("offerDetailBody");
   clear(body);
@@ -671,6 +693,7 @@ function renderOfferDetail(offer) {
     field("Compensation", offer.compensation ? "Offered" : "Not stated"),
     field("Safety pilot", offer.safetyPilot ? "Yes (-A)" : "No"),
     field("Staff ID", offer.staffIdMasked || "Not shown"),
+    field("Posted in group", formatPostedAt(offer.postedAt), true),
     field("Expires", expiryText),
     field("Conditions", offer.conditionsText || "None stated", true)
   );

@@ -5,6 +5,7 @@ import { log } from "../logger.js";
 import { publishEvent } from "../sse.js";
 import { runOcrCached } from "../ocr.js";
 import { extendDutiesWithRestDays, parseLayout } from "./layout.js";
+import { applyCalendarBarEnds } from "./barEnds.js";
 import { extractStaffIds } from "./staffIds.js";
 import { classifyIntent, detectCompensation, extractWantedDetails, mentionsSingleDuty } from "./intent.js";
 import { decideDuplicate, linkOfferSource } from "./dedupe.js";
@@ -52,6 +53,7 @@ async function processImageSource(source, ocrRunner) {
   });
   const ocrResult = ocrRun.result;
   if (ocrResult.preview_path) {
+    source.media_preview_path = ocrResult.preview_path;
     db.prepare("UPDATE sources SET media_preview_path = ?, updated_at = ? WHERE id = ?").run(
       ocrResult.preview_path,
       nowIso(),
@@ -67,6 +69,7 @@ async function processImageSource(source, ocrRunner) {
   });
   applyYearInference(parsed, source.occurred_at, { enabled: config.inferYearFromMessageDate });
   extendDutiesWithRestDays(parsed);
+  await applyCalendarBarEnds(parsed, source, ocrResult.preview_path || null);
   if (source.source_kind === "market" && config.trimContextDays) trimContextDuties(parsed);
   const timestamp = nowIso();
   const parseInsert = db
@@ -166,7 +169,8 @@ function persistMarketSource(source, parsed, parseId, ocrResult) {
   let staffResult = extractStaffIds({
     caption: source.caption,
     tokens: parsed.tokens || [],
-    replyText: ""
+    replyText: "",
+    senderTag: source.sender_label
   });
   if (!staffResult.selected && staffResult.status !== "conflicting") {
     const followup = findFollowupStaffIdSource(db, source);

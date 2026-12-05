@@ -1,10 +1,11 @@
 const SIX_DIGITS = /(?<![\p{L}\p{N}_])(\d{6})(?![\p{L}\p{N}_])/gu;
 
-export function extractStaffIds({ caption = "", tokens = [], followupText = "", replyText = "" } = {}) {
+export function extractStaffIds({ caption = "", tokens = [], followupText = "", replyText = "", senderTag = "" } = {}) {
   const candidates = [];
   collect(caption, "caption", null, 0.95, candidates);
   collect(followupText, "followup", null, 0.85, candidates);
   collect(replyText, "reply", null, 0.85, candidates);
+  collect(senderTag, "overlay", null, 0.9, candidates);
   for (const token of tokens) {
     const text = String(token.text || "");
     const confidence = Number(token.confidence || 0);

@@ -16,6 +16,7 @@ const { createSource } = await import("../src/ingest.js");
 const { processSource } = await import("../src/pipeline/process.js");
 const { parseLayout } = await import("../src/pipeline/layout.js");
 const { parseDutyCodeInput } = await import("../src/validation.js");
+const { extractStaffIds } = await import("../src/pipeline/staffIds.js");
 const { evaluateOfferForUser } = await import("../src/pipeline/matching.js");
 const { calendarResult, ocrResult, singleResult, token } = await import("./helpers.js");
 
@@ -370,6 +371,14 @@ test("whole-month screenshots do not create one offer per trip", async () => {
   assert.ok(parsedDuties >= 1);
   const sourceRow = getDb().prepare("SELECT status FROM sources WHERE id = ?").get(source.sourceId);
   assert.equal(sourceRow.status, "needs_review");
+});
+
+test("a staff number in the WhatsApp member tag is used", () => {
+  const tagged = extractStaffIds({ senderTag: "John Smith · Sn: 453685" });
+  assert.equal(tagged.status, "accepted");
+  assert.equal(tagged.selected.normalizedValue, "453685");
+  const conflicting = extractStaffIds({ caption: "LED 123456", senderTag: "Sn: 654321" });
+  assert.equal(conflicting.status, "conflicting");
 });
 
 test("five-digit flight codes and a leading rest day extend the trip", async () => {
