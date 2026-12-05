@@ -26,6 +26,14 @@ export function isPublicEvent(data) {
 }
 
 function visibleTo(client, data) {
+  if (data.type === "notification") {
+    return (
+      data.entityType === "user" &&
+      client.userId !== undefined &&
+      client.userId !== null &&
+      Number(client.userId) === Number(data.entityId)
+    );
+  }
   return client.role === "admin" || isPublicEvent(data);
 }
 
@@ -99,7 +107,11 @@ export function sseHandler(req, res) {
   res.setHeader("X-Accel-Buffering", "no");
   res.flushHeaders?.();
   ensureTimer();
-  const client = { res, role: req.user?.role === "admin" ? "admin" : "crew" };
+  const client = {
+    res,
+    role: req.user?.role === "admin" ? "admin" : "crew",
+    userId: req.user?.id ?? null
+  };
   clients.add(client);
   res.write(": connected\n\n");
   send(client, "hello", { now: nowIso() });

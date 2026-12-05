@@ -200,6 +200,69 @@ function wantedRouteMatches(duty, wantedRoutes) {
   });
 }
 
+function monthDayKey(date) {
+  if (!date) return null;
+  return `${String(date.month).padStart(2, "0")}-${String(date.day).padStart(2, "0")}`;
+}
+
+export function dutySatisfiesWanted({ duty, wantedDates = [], wantedRoutes = [] } = {}) {
+  if (!duty) return { status: "missing", reason: "No duty to compare." };
+  const dates = Array.isArray(wantedDates) ? wantedDates : [];
+  const routes = Array.isArray(wantedRoutes) ? wantedRoutes : [];
+  if (!dates.length && !routes.length) {
+    return {
+      status: "missing",
+      reason: "The poster did not state a structured date or route request."
+    };
+  }
+  if (!duty.start_date || !duty.end_date) {
+    return { status: "missing", reason: "The offered duty dates are incomplete." };
+  }
+  if (dates.length) {
+    let matched = false;
+    let conflicted = false;
+    for (const wanted of dates) {
+      const result = rangeIntersects(duty.start_date, duty.end_date, wanted);
+      if (result === "missing_year") {
+        const startKey = monthDayKey(wanted.startDate);
+        const endKey = monthDayKey(wanted.endDate || wanted.startDate);
+        if (startKey && endKey) {
+          const dutyStart = duty.start_date.slice(5);
+          const dutyEnd = duty.end_date.slice(5);
+          if (dutyStart <= endKey && dutyEnd >= startKey) matched = true;
+          else conflicted = true;
+        }
+      } else if (result === true) {
+        matched = true;
+      } else if (result === false) {
+        conflicted = true;
+      }
+    }
+    if (!matched) {
+      return {
+        status: conflicted ? "conflict" : "missing",
+        reason: "The offered dates do not match the requested dates."
+      };
+    }
+  }
+  if (routes.length) {
+    const routeMatch = wantedRouteMatches(duty, routes);
+    if (routeMatch === null) {
+      return { status: "missing", reason: "The offered duty has no readable route to compare." };
+    }
+    if (!routeMatch) {
+      return {
+        status: "conflict",
+        reason: `The offered route does not match the requested ${routes.join(" or ")}.`
+      };
+    }
+  }
+  return {
+    status: "fit",
+    reason: "The offered duty matches the requested dates and route."
+  };
+}
+
 export function evaluateIncomingAgainstRoster({ incoming, knownDuties, outgoing, coverage = null }) {
   const dates = eachIsoDate(incoming.start_date, incoming.end_date);
   if (!dates.length) {
@@ -423,6 +486,63 @@ function evaluateReciprocal({ offer, outgoing }) {
   };
 }
 
+function rosterDayKind(knownDuties, outgoing, iso) {
+  if (!iso) return "free";
+  const covering = knownDuties.filter(
+    (duty) => Number(duty.id) !== Number(outgoing?.id) && dutyCoversIso(duty, iso)
+  );
+  if (!covering.length) return "free";
+  if (covering.some((duty) => duty.category !== "off" && duty.category !== "unknown")) return "duty";
+  if (covering.some((duty) => duty.category === "unknown")) return "unknown";
+  return "off";
+}
+
+function factorStatus(status) {
+  if (status === "fit") return "fit";
+  if (status === "conflict") return "conflict";
+  return "possible";
+}
+
+function buildSwapFactors({ offer, outgoing, incoming, reciprocal, knownDuties }) {
+  const factors = [
+    {
+      key: "dates",
+      label: "Date containment",
+      status: factorStatus(incoming.status),
+      detail:
+        incoming.status === "fit"
+          ? "The incoming dates clear once your selected outgoing duty is removed."
+          : incoming.reason
+    },
+    {
+      key: "requested",
+      label: "Requested duty",
+      status: factorStatus(reciprocal.status),
+      detail:
+        reciprocal.status === "fit"
+          ? "Your outgoing duty matches the poster's stated dates and route."
+          : reciprocal.reason || "The poster did not state a structured request."
+    }
+  ];
+  const offDays = eachIsoDate(offer.start_date, offer.end_date).filter(
+    (iso) => rosterDayKind(knownDuties, outgoing, iso) === "off"
+  ).length;
+  const before = rosterDayKind(knownDuties, outgoing, isoShift(offer.start_date, -1));
+  const after = rosterDayKind(knownDuties, outgoing, isoShift(offer.end_date, 1));
+  const phrases = { free: "free", off: "an off day", duty: "a duty", unknown: "an unclear duty" };
+  const adjacency = `The day before is ${phrases[before]}; the day after is ${phrases[after]}.`;
+  factors.push({
+    key: "off-days",
+    label: "Days off",
+    status: offDays > 0 ? "possible" : "fit",
+    detail:
+      offDays > 0
+        ? `${offDays} day${offDays === 1 ? "" : "s"} of this swap fall on days off. ${adjacency}`
+        : `No days off are used by this swap. ${adjacency}`
+  });
+  return factors;
+}
+
 function sentence(text) {
   const value = String(text || "").trim();
   if (!value) return "";
@@ -536,6 +656,7 @@ export function evaluateOfferForUser(db, offerId, userId) {
             : "Possible — missing information",
       reason: reasons.filter(Boolean).map(sentence).join(" "),
       reasons,
+      factors: buildSwapFactors({ offer, outgoing, incoming, reciprocal, knownDuties }),
       hasRoster: true,
       calendarPreview: buildCalendarPreview(offer, knownDuties, outgoing)
     });

@@ -12,6 +12,7 @@ process.env.TELEGRAM_BOT_TOKEN = "test-token";
 process.env.TELEGRAM_CHAT_ID = "2010594025";
 
 const {
+  commandsText,
   helpText,
   mainMenuKeyboard,
   modeKeyboard,
@@ -58,6 +59,25 @@ test("normal menu has preferences and web app but no admin buttons", () => {
   assert.ok(callbackList.includes("prefs:quiet"));
   const urls = (crewKeyboard.inline_keyboard || []).flat().map((button) => button.url).filter(Boolean);
   assert.ok(urls.some((url) => url.includes("#market")));
+});
+
+test("main menu exposes button-only flows for watches, matches, help, and commands", () => {
+  const callbackList = callbacks(mainMenuKeyboard(false));
+  for (const value of ["watch:list", "match:list", "help:show", "commands:show"]) {
+    assert.ok(callbackList.includes(value), value);
+  }
+  const commands = commandsText(false);
+  assert.match(commands, /\/commands/);
+  assert.match(commands, /\/watches/);
+  assert.match(commands, /\/matches/);
+  assert.equal(commands.includes("/stats"), false);
+  assert.match(commandsText(true), /\/stats/);
+});
+
+test("every submenu includes a way back to the main menu", () => {
+  for (const keyboard of [modeKeyboard(), quietKeyboard(), statsKeyboard()]) {
+    assert.ok(callbacks(keyboard).includes("menu:main"));
+  }
 });
 
 test("stats menu exposes today, yesterday, and back", () => {

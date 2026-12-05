@@ -13,6 +13,7 @@ import {
   initAdminNotifications,
   syncAdminNotificationSettings
 } from "./notifications.js";
+import { handleNotificationEvent, initInbox, setInboxUser } from "./inbox.js";
 import { setFormError, toast } from "./ui.js";
 import { initMarket, refreshMarket } from "./market.js";
 import { initRoster, refreshRoster } from "./roster.js";
@@ -154,6 +155,7 @@ async function boot() {
   initInstallBanner();
   initLayoverLoopPromo();
   initAdminNotifications();
+  initInbox();
   initTelegram();
   enhancePasswordFields();
   initInfoBubbles();
@@ -471,6 +473,7 @@ function bindLogin() {
 function enterApp(session) {
   window.__swapUser = session.user;
   syncAdminNotificationSettings(session.user);
+  setInboxUser(session.user);
   document.getElementById("loginShell").hidden = true;
   document.getElementById("loginFocusNotice").hidden = true;
   document.getElementById("appShell").hidden = false;
@@ -528,6 +531,7 @@ function enterApp(session) {
 }
 
 function showLogin() {
+  setInboxUser(null);
   hideStaffNumberGate();
   document.querySelectorAll(".modal-backdrop").forEach((node) => {
     node.hidden = true;
@@ -717,6 +721,7 @@ function connectEvents() {
     }
     if (data.type === "offer_approved") toast("An offer was approved and published.");
     if (data.type === "job_dead") toast("An OCR job failed after bounded retries.", "error");
+    if (data.type === "notification") handleNotificationEvent();
     handleAdminReviewEvent(data);
     scheduleRefresh();
   });

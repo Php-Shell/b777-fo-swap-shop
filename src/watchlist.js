@@ -4,6 +4,7 @@ import { log } from "./logger.js";
 import { deliveryMode } from "./matchAlerts.js";
 import { isDutyVisible } from "./marketTime.js";
 import { sendTelegramMessageTo } from "./telegram.js";
+import { createNotification } from "./notifications.js";
 
 const DATE_KEY = /^\d{4}-\d{2}-\d{2}$/;
 const ROUTE = /^[A-Z0-9][A-Z0-9 -]{1,15}$/;
@@ -141,7 +142,6 @@ export function buildWatchTelegramText({ labels, offer }) {
 }
 
 export async function notifyWatchMatches(db, sourceId, now = new Date()) {
-  if (!config.telegramBotToken || !config.telegramChatId) return { sent: 0, queued: 0 };
   const offers = db
     .prepare(
       `SELECT o.id, o.compensation_flag, d.route, d.duty_code, d.route_codes_json,
@@ -156,7 +156,7 @@ export async function notifyWatchMatches(db, sourceId, now = new Date()) {
   const watches = db
     .prepare(
       `SELECT w.*, l.chat_id, l.alerts_mode, l.quiet_start, l.quiet_end
-       FROM watchlist w JOIN telegram_links l ON l.user_id = w.user_id`
+       FROM watchlist w LEFT JOIN telegram_links l ON l.user_id = w.user_id`
     )
     .all();
   if (!watches.length) return { sent: 0, queued: 0 };
@@ -181,8 +181,6 @@ export async function notifyWatchMatches(db, sourceId, now = new Date()) {
   let sent = 0;
   let queued = 0;
   for (const group of groups.values()) {
-    const mode = deliveryMode(group.watch, now);
-    if (mode === "off") continue;
     let claimed = false;
     for (const watch of group.matches) {
       const inserted = db
@@ -194,6 +192,18 @@ export async function notifyWatchMatches(db, sourceId, now = new Date()) {
     }
     if (!claimed) continue;
     const labels = group.matches.map((watch) => watchLabel(watch));
+    createNotification(db, {
+      userId: group.watch.user_id,
+      kind: "watch",
+      title: "New offer matches your watch",
+      body: `${labels.join(", ")} — ${group.offer.route || group.offer.duty_code || "duty"}`,
+      link: "/#market",
+      dedupeKey: `watch:${group.watch.user_id}:${group.offer.id}`,
+      mirror: false
+    });
+    if (!group.watch.chat_id) continue;
+    const mode = deliveryMode(group.watch, now);
+    if (mode === "off") continue;
     if (mode === "digest") {
       db.prepare(
         `INSERT OR IGNORE INTO telegram_match_digest (user_id, offer_id, kind, queued_at)

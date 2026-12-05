@@ -75,6 +75,13 @@ import {
   startOfDubaiDay
 } from "./marketTime.js";
 import { continentForRoute } from "./continents.js";
+import { layoverCitiesForCodes } from "./layoverLinks.js";
+import { detectMutualMatches, mutualMatchesForOffer } from "./mutualMatches.js";
+import {
+  listNotifications,
+  markAllNotificationsRead,
+  markNotificationRead
+} from "./notifications.js";
 import { getWhatsAppAdminState, runWhatsAppCommand } from "./adapters/whatsapp/connector.js";
 import {
   deleteBiometricCredential,
@@ -261,6 +268,21 @@ app.post("/api/auth/password", requireSession, changePassword);
 
 app.get("/api/events", requireAuth, sseHandler);
 
+app.get("/api/notifications", requireAuth, (req, res) => {
+  res.json(listNotifications(req.user.id));
+});
+
+app.post("/api/notifications/read-all", requireAuth, (req, res) => {
+  const changed = markAllNotificationsRead(req.user.id);
+  res.json({ ok: true, changed });
+});
+
+app.post("/api/notifications/:id/read", requireAuth, (req, res) => {
+  const changed = markNotificationRead(req.user.id, Number(req.params.id));
+  if (!changed) return res.status(404).json({ error: "notification_not_found" });
+  res.json({ ok: true });
+});
+
 app.get("/api/market", requireAuth, (req, res) => {
   const db = getDb();
   const now = new Date();
@@ -371,6 +393,9 @@ function serializeMarketOffer(db, row, userId, { verified = false, now = new Dat
     safetyPilot: isSafetyPilotDutyCode(row.duty_code),
     route: row.route,
     routeCodes,
+    layoverCities: layoverCitiesForCodes(routeCodes, row.route),
+    layoverDownloadUrl: "https://layoverloop.app/download",
+    mutualMatches: mutualMatchesForOffer(db, row.offer_id),
     continent: continentForRoute(routeCodes),
     category: row.category,
     startDate: row.start_date,
@@ -1326,6 +1351,11 @@ app.post("/api/admin/offers/:id/approve", requireAdmin, (req, res) => {
   void notifyWatchMatches(db, offer.source_id).catch((error) => {
     log.warn("watch_alerts_failed", { sourceId: offer.source_id, code: error.code || error.name });
   });
+  try {
+    detectMutualMatches(db);
+  } catch (error) {
+    log.warn("mutual_match_detection_failed", { code: error.code || error.name });
+  }
   res.json({ ok: true, status: "active" });
 });
 

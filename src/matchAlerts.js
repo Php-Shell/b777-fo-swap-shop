@@ -10,6 +10,7 @@ import { evaluateOfferForUser } from "./pipeline/matching.js";
 import { log } from "./logger.js";
 import { sendTelegramMessageTo } from "./telegram.js";
 import { getDb, nowIso } from "./db.js";
+import { createNotification } from "./notifications.js";
 
 const DIGEST_STATE_KEY = "telegram_digest_date";
 const MAX_DIGEST_ITEMS = 15;
@@ -118,21 +119,16 @@ export async function notifyNewMatches(db, sourceId, now = new Date()) {
   if (!offers.length) return { sent: 0 };
   const users = db
     .prepare(
-      `SELECT l.user_id, l.chat_id, l.alerts_mode, l.quiet_start, l.quiet_end
-       FROM telegram_links l`
+      `SELECT DISTINCT u.id AS user_id, l.chat_id, l.alerts_mode, l.quiet_start, l.quiet_end
+       FROM users u
+       LEFT JOIN telegram_links l ON l.user_id = u.id
+       JOIN duties d ON d.owner_user_id = u.id
+       WHERE d.kind = 'roster_duty' AND d.selected = 1 AND d.removed = 0`
     )
     .all();
   let sent = 0;
   let queued = 0;
   for (const user of users) {
-    const mode = deliveryMode(user, now);
-    if (mode === "off") continue;
-    const selected = db
-      .prepare(
-        "SELECT COUNT(*) AS n FROM duties WHERE owner_user_id = ? AND kind = 'roster_duty' AND selected = 1 AND removed = 0"
-      )
-      .get(user.user_id).n;
-    if (!selected) continue;
     for (const offer of offers) {
       let evaluation;
       try {
@@ -155,6 +151,21 @@ export async function notifyNewMatches(db, sourceId, now = new Date()) {
           isDutyExpiringSoon(offer.start_date, now) ? timestamp : null
         );
       if (inserted.changes !== 1) continue;
+      const summary = offerSummary(offer);
+      createNotification(db, {
+        userId: user.user_id,
+        kind: "match",
+        title: isDutyExpiringSoon(offer.start_date, now)
+          ? "Expiring swap fits your duty"
+          : "New swap fits your duty",
+        body: `${summary.route} · ${summary.dates}`,
+        link: "/#market",
+        dedupeKey: `match:${user.user_id}:${offer.id}`,
+        mirror: false
+      });
+      if (!user.chat_id) continue;
+      const mode = deliveryMode(user, now);
+      if (mode === "off") continue;
       if (mode === "digest") {
         queueDigest(db, user.user_id, offer.id, "new", timestamp);
         queued += 1;
@@ -162,10 +173,6 @@ export async function notifyNewMatches(db, sourceId, now = new Date()) {
       }
       const outcome = await sendTelegramMessageTo(user.chat_id, buildMatchTelegramText(offer));
       if (!outcome.sent) {
-        db.prepare("DELETE FROM telegram_match_alerts WHERE user_id = ? AND offer_id = ?").run(
-          user.user_id,
-          offer.id
-        );
         log.warn("telegram_match_alert_failed", {
           userId: user.user_id,
           offerId: offer.id,

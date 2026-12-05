@@ -29,6 +29,7 @@ let watches = [];
 let expiryTimer = null;
 let initialized = false;
 let editingOfferId = null;
+let filtersBound = false;
 
 const CATEGORY_OPTIONS = [
   { value: "flight", label: "Flight" },
@@ -68,11 +69,65 @@ export function initMarket() {
       closeOfferDetail();
     }
   });
+  initFilterPanel();
   loadWatchlist();
   refreshMarket();
   if (!expiryTimer) {
     expiryTimer = window.setInterval(updateExpiryIndicators, 30_000);
   }
+}
+
+function filtersPanel() {
+  return document.getElementById("filtersPanel");
+}
+
+function setFiltersOpen(open) {
+  const panel = filtersPanel();
+  if (!panel) return;
+  panel.classList.toggle("is-open", open);
+  document.getElementById("filtersToggle")?.setAttribute("aria-expanded", open ? "true" : "false");
+}
+
+function initFilterPanel() {
+  const panel = filtersPanel();
+  const toggle = document.getElementById("filtersToggle");
+  if (!panel || !toggle || filtersBound) return;
+  filtersBound = true;
+  setFiltersOpen(true);
+  toggle.addEventListener("click", () => {
+    setFiltersOpen(!panel.classList.contains("is-open"));
+  });
+  let lastY = window.scrollY;
+  let ticking = false;
+  window.addEventListener(
+    "scroll",
+    () => {
+      if (ticking) return;
+      ticking = true;
+      requestAnimationFrame(() => {
+        ticking = false;
+        const marketView = document.getElementById("view-market");
+        if (!marketView || marketView.hidden) {
+          lastY = window.scrollY;
+          return;
+        }
+        const y = window.scrollY;
+        const delta = y - lastY;
+        if (Math.abs(delta) < 6) return;
+        const rect = panel.getBoundingClientRect();
+        const viewport = window.innerHeight || 0;
+        if (delta > 0) {
+          if (panel.classList.contains("is-open") && rect.top < -12) {
+            setFiltersOpen(false);
+          }
+        } else if (!panel.classList.contains("is-open") && rect.top >= -40 && rect.top < viewport * 0.6) {
+          setFiltersOpen(true);
+        }
+        lastY = y;
+      });
+    },
+    { passive: true }
+  );
 }
 
 async function loadWatchlist() {
@@ -371,6 +426,39 @@ function updateExpiryIndicators() {
 }
 
 
+function layoverLinks(offer, { compact = false } = {}) {
+  const cities = offer.layoverCities || [];
+  if (!cities.length) return null;
+  const wrapper = el("div", { class: compact ? "layover-links is-compact" : "layover-links" });
+  wrapper.appendChild(el("span", { class: "layover-links-label", text: "LayoverLoop" }));
+  const chips = el("div", { class: "layover-chips" });
+  for (const city of cities) {
+    chips.appendChild(
+      el("a", {
+        class: "layover-chip",
+        href: city.url,
+        target: "_blank",
+        rel: "noopener noreferrer",
+        title: `Open the ${city.name} guide in LayoverLoop`,
+        text: city.name
+      })
+    );
+  }
+  wrapper.appendChild(chips);
+  if (offer.layoverDownloadUrl) {
+    wrapper.appendChild(
+      el("a", {
+        class: "layover-download",
+        href: offer.layoverDownloadUrl,
+        target: "_blank",
+        rel: "noopener noreferrer",
+        text: "Get the app"
+      })
+    );
+  }
+  return wrapper;
+}
+
 function offerCard(offer) {
   const card = el("article", {
     class: "offer-card",
@@ -458,6 +546,8 @@ function offerCard(offer) {
     )
   );
   card.appendChild(meta);
+  const layover = layoverLinks(offer, { compact: true });
+  if (layover) card.appendChild(layover);
 
   const match = offer.match || {};
   const matchBox = el("div", { class: "match-box" });
@@ -471,13 +561,18 @@ function offerCard(offer) {
         : null
     )
   );
+  if (Array.isArray(match.factors) && match.factors.length) {
+    matchBox.appendChild(renderMatchFactors(match.factors));
+  }
   if (match.dateFit) {
     matchBox.appendChild(renderDateFitPreview(match.calendarPreview, { compact: true }));
   }
-  if (match.reason) {
+  if (match.reason && !(Array.isArray(match.factors) && match.factors.length)) {
     matchBox.appendChild(el("div", { class: "reason", text: match.reason }));
   }
   card.appendChild(matchBox);
+  const mutual = renderMutualMatches(offer);
+  if (mutual) card.appendChild(mutual);
   const footer = el(
     "div",
     { class: "offer-footer" },
@@ -523,6 +618,56 @@ function hasWanted(offer) {
       (Array.isArray(offer?.wantedDates) && offer.wantedDates.length) ||
       (Array.isArray(offer?.wantedRoutes) && offer.wantedRoutes.length)
   );
+}
+
+function renderMatchFactors(factors) {
+  const list = el("ul", { class: "match-factors" });
+  for (const factor of factors) {
+    list.appendChild(
+      el(
+        "li",
+        { class: `match-factor is-${factor.status || "possible"}` },
+        el("span", { class: "match-factor-dot", attrs: { "aria-hidden": "true" } }),
+        el(
+          "span",
+          { class: "match-factor-copy" },
+          el("span", { class: "match-factor-label", text: `${factor.label}: ` }),
+          el("span", { text: factor.detail || "" })
+        )
+      )
+    );
+  }
+  return list;
+}
+
+function renderMutualMatches(offer) {
+  const matches = Array.isArray(offer.mutualMatches) ? offer.mutualMatches : [];
+  if (!matches.length) return null;
+  const box = el(
+    "div",
+    { class: "mutual-match" },
+    el("strong", { text: "Possible mutual swap" }),
+    el("span", {
+      class: "fine-print",
+      text: "Both offers match what the other is asking for. Open the other offer to compare."
+    })
+  );
+  const list = el("div", { class: "mutual-match-list" });
+  for (const match of matches) {
+    list.appendChild(
+      el(
+        "button",
+        {
+          class: "mutual-match-link",
+          type: "button",
+          onclick: () => openOfferDetail(match.offerId)
+        },
+        `Offer #${match.offerId} · ${match.label || match.route || match.dutyCode || "duty"}`
+      )
+    );
+  }
+  box.appendChild(list);
+  return box;
 }
 
 function fitChip(label, fit, status) {
@@ -789,8 +934,11 @@ function detailMatchBox(offer) {
         ? fitChip("Requested duty", match.reciprocalFit, match.reciprocalFitStatus)
         : null
     ),
+    Array.isArray(match.factors) && match.factors.length ? renderMatchFactors(match.factors) : null,
     match.calendarPreview ? renderDateFitPreview(match.calendarPreview) : null,
-    match.reason ? el("div", { class: "reason", text: match.reason }) : null
+    match.reason && !(Array.isArray(match.factors) && match.factors.length)
+      ? el("div", { class: "reason", text: match.reason })
+      : null
   );
 }
 
@@ -872,6 +1020,8 @@ function renderOfferDetail(offer) {
     field("Conditions", offer.conditionsText || "None stated", true)
   );
   body.appendChild(grid);
+  const layover = layoverLinks(offer);
+  if (layover) body.appendChild(layover);
 
   if (offer.posterNote) {
     body.appendChild(
@@ -885,6 +1035,8 @@ function renderOfferDetail(offer) {
   }
 
   body.appendChild(detailMatchBox(offer));
+  const mutual = renderMutualMatches(offer);
+  if (mutual) body.appendChild(mutual);
 
   const preview = el(
     "div",

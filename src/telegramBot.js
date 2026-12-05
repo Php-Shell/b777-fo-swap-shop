@@ -23,6 +23,8 @@ import { freezeStatus } from "./freeze.js";
 import { validateAndStoreImage } from "./media.js";
 import { createSource, registerPersonalRoster } from "./ingest.js";
 import { postPersonalRosterToMarket } from "./telegramPosts.js";
+import { listWatches, removeWatch, watchLabel } from "./watchlist.js";
+import { evaluateOfferForUser } from "./pipeline/matching.js";
 
 const OFFSET_KEY = "update_offset";
 const lastCommandAt = new Map();
@@ -50,6 +52,14 @@ export function mainMenuKeyboard(admin = false) {
       { text: "Alert mode", callback_data: "prefs:mode" },
       { text: "Quiet hours", callback_data: "prefs:quiet" }
     ],
+    [
+      { text: "My watches", callback_data: "watch:list" },
+      { text: "My matches", callback_data: "match:list" }
+    ],
+    [
+      { text: "Help", callback_data: "help:show" },
+      { text: "Commands", callback_data: "commands:show" }
+    ],
     [openWebButton(), telegramSettingsButton()]
   ];
   if (admin) {
@@ -61,6 +71,107 @@ export function mainMenuKeyboard(admin = false) {
     ]);
   }
   return { inline_keyboard: rows };
+}
+
+export function commandsText(admin = false) {
+  const lines = [
+    "CrewSouk commands",
+    "",
+    "/start <code> connect this chat to your account",
+    "/stop disconnect this chat",
+    "/preferences alert settings",
+    "/mode instant, digest, or off",
+    "/quiet HH:MM-HH:MM or off",
+    "/mute pause alerts, /unmute resume",
+    "/watches list and remove your watches",
+    "/matches show duties that fit you now",
+    "/commands show this list",
+    "/help show help, /list same as help"
+  ];
+  if (admin) {
+    lines.push("", "Admin commands:", "/status /stats /review /qr");
+  }
+  lines.push("", "You can do everything below with the buttons — no typing needed.");
+  return lines.join("\n");
+}
+
+function watchesMenuText(db, userId) {
+  const watches = listWatches(userId);
+  if (!watches.length) {
+    return [
+      "You have no watches yet.",
+      "",
+      "Add a route, date range, safety pilot, or compensation watch from the Market filters, or open the web app."
+    ].join("\n");
+  }
+  const lines = ["Your watches", ""];
+  watches.forEach((watch, index) => lines.push(`${index + 1}. ${watchLabel(watch)}`));
+  lines.push("", "Tap a watch below to remove it.");
+  return lines.join("\n");
+}
+
+function watchesKeyboard(userId) {
+  const rows = listWatches(userId).map((watch) => [
+    {
+      text: `Remove: ${watchLabel(watch).slice(0, 48)}`,
+      callback_data: `watch:remove:${watch.id}`
+    }
+  ]);
+  rows.push([{ text: "Add watch in web app", url: webAppUrl("market") }]);
+  rows.push([{ text: "Back to menu", callback_data: "menu:main" }]);
+  return { inline_keyboard: rows };
+}
+
+function userMatches(db, userId) {
+  const offers = db
+    .prepare(
+      `SELECT o.id, d.duty_code, d.route, d.start_date, d.end_date
+       FROM offers o JOIN duties d ON d.id = o.duty_id
+       WHERE o.status = 'active' AND o.intent = 'offered' AND d.start_date IS NOT NULL`
+    )
+    .all();
+  const results = [];
+  for (const offer of offers) {
+    let evaluation;
+    try {
+      evaluation = evaluateOfferForUser(db, offer.id, userId);
+    } catch {
+      continue;
+    }
+    if (evaluation?.verdict === "fit") results.push({ offer, evaluation });
+  }
+  return results.slice(0, 10);
+}
+
+function matchesMenuText(db, userId) {
+  const matches = userMatches(db, userId);
+  if (!matches.length) {
+    return [
+      "No perfect fits right now.",
+      "",
+      "Upload or select your roster, then open the Market to check possible matches."
+    ].join("\n");
+  }
+  const lines = ["Duties that fit you now", ""];
+  for (const { offer } of matches) {
+    const route = offer.duty_code || offer.route || "Duty";
+    const dates =
+      offer.start_date === offer.end_date
+        ? offer.start_date
+        : `${offer.start_date} – ${offer.end_date}`;
+    lines.push(`• Offer #${offer.id} · ${route} · ${dates}`);
+  }
+  lines.push("", "Open the Market to compare and act.");
+  return lines.join("\n");
+}
+
+function matchesKeyboard() {
+  return {
+    inline_keyboard: [
+      [{ text: "Open Market", url: webAppUrl("market") }],
+      [{ text: "Back to menu", callback_data: "menu:main" }]
+    ]
+  };
 }
 
 export function modeKeyboard() {
@@ -105,6 +216,9 @@ export function helpText(admin = false) {
     "/unmute resume alerts",
     "/mode choose instant, digest, or off",
     "/quiet choose quiet hours",
+    "/watches list and remove your watches",
+    "/matches show duties that fit you now",
+    "/commands show every command",
     "/list show this list and buttons",
     "/help show this message"
   ];
@@ -119,6 +233,7 @@ export function helpText(admin = false) {
     );
   }
   lines.push("", "Send one roster image to add it to your private roster. Only you can see it.");
+  lines.push("", "Use the buttons below — every action is one tap, no typing needed.");
   lines.push("", `Connect Telegram: ${telegramSettingsUrl()}`);
   return lines.join("\n");
 }
@@ -409,7 +524,8 @@ async function handleCallback(query) {
   const message = query?.message;
   const chatId = String(message?.chat?.id || query?.from?.id || "");
   const isPrivate = message ? message.chat.type === "private" : true;
-  const [action, value] = String(query?.data || "").split(":");
+  const parts = String(query?.data || "").split(":");
+  const [action, value] = parts;
 
   if (action === "stats") {
     if (!isPrivate) {
@@ -471,6 +587,14 @@ async function handleCallback(query) {
     return;
   }
 
+  if (action === "help" || action === "commands") {
+    const admin = isAdminTelegramChat(chatId);
+    await answerTelegramCallback(callbackId, action === "help" ? "Help" : "Commands");
+    const text = action === "help" ? helpText(admin) : commandsText(admin);
+    await updateMenu(query, chatId, text, mainMenuKeyboard(admin));
+    return;
+  }
+
   if (action === "admin") {
     if (!isAdminTelegramChat(chatId)) {
       await answerTelegramCallback(callbackId, "Admin only.");
@@ -514,6 +638,23 @@ async function handleCallback(query) {
   const db = getDb();
   const link = db.prepare("SELECT * FROM telegram_links WHERE chat_id = ?").get(chatId);
   const admin = isAdminTelegramChat(chatId);
+
+  if (action === "watch") {
+    if (value === "remove") {
+      const removed = removeWatch(user.id, Number(parts[2]));
+      await answerTelegramCallback(callbackId, removed ? "Watch removed" : "Watch not found");
+    } else {
+      await answerTelegramCallback(callbackId, "Watches");
+    }
+    await updateMenu(query, chatId, watchesMenuText(db, user.id), watchesKeyboard(user.id));
+    return;
+  }
+
+  if (action === "match") {
+    await answerTelegramCallback(callbackId, "Matches");
+    await updateMenu(query, chatId, matchesMenuText(db, user.id), matchesKeyboard());
+    return;
+  }
 
   if (action === "prefs") {
     if (value === "mode") {
@@ -675,14 +816,15 @@ async function handleUpdate(update) {
     return;
   }
 
-  if (["/help", "/list", "/start"].includes(command)) {
+  if (["/help", "/list", "/commands", "/start"].includes(command)) {
     if (!isPrivate) {
       await reply(chatId, "Telegram linking is private. Open a private chat with me.");
       return;
     }
-    if (command === "/help" || command === "/list") {
+    if (command === "/help" || command === "/list" || command === "/commands") {
       const admin = isAdminTelegramChat(chatId);
-      await reply(chatId, helpText(admin), { replyMarkup: mainMenuKeyboard(admin) });
+      const text = command === "/commands" ? commandsText(admin) : helpText(admin);
+      await reply(chatId, text, { replyMarkup: mainMenuKeyboard(admin) });
       return;
     }
     const code = args[0];
@@ -804,6 +946,29 @@ async function handleUpdate(update) {
       return;
     }
     await reply(chatId, preferencesText(link), { replyMarkup: mainMenuKeyboard(admin) });
+    return;
+  }
+
+  if (["/watches", "/matches"].includes(command)) {
+    if (!isPrivate) {
+      await reply(chatId, "Watches and matches are only available in a private chat.");
+      return;
+    }
+    const user = userForTelegramChat(chatId);
+    if (!user) {
+      await reply(
+        chatId,
+        `Connect this chat to your account first: open the web app, press Connect Telegram, then open the link here.\n${telegramSettingsUrl()}`,
+        { replyMarkup: { inline_keyboard: [[settingsButton()], [openWebButton()]] } }
+      );
+      return;
+    }
+    const db = getDb();
+    if (command === "/watches") {
+      await reply(chatId, watchesMenuText(db, user.id), { replyMarkup: watchesKeyboard(user.id) });
+    } else {
+      await reply(chatId, matchesMenuText(db, user.id), { replyMarkup: matchesKeyboard() });
+    }
     return;
   }
 

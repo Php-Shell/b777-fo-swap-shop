@@ -1,6 +1,5 @@
 import { api } from "./api.js";
 import { enhanceDatePicker } from "./datepicker.js";
-import { renderFreezeCard } from "./freeze.js";
 import {
   badge,
   clear,
@@ -135,9 +134,6 @@ export async function refreshReview(showToast = false) {
 }
 
 function renderReview(data) {
-  renderFreezeCard(document.getElementById("freezePreview"), data.freeze, {
-    preview: true
-  });
   const list = document.getElementById("reviewList");
   clear(list);
   const offers = data.offers || [];

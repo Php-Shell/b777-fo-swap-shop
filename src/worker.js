@@ -19,6 +19,8 @@ import { notifyWatchMatches } from "./watchlist.js";
 import { detectFreezePublication } from "./freeze.js";
 import { notifyFreezeTransition } from "./freezeAlerts.js";
 import { telegramChatForUser } from "./telegramLinks.js";
+import { createNotification, notifyAdmins } from "./notifications.js";
+import { detectMutualMatches } from "./mutualMatches.js";
 import {
   buildMarketPostResultTelegramText,
   buildPersonalRosterCompleteTelegramText,
@@ -54,6 +56,14 @@ function notifyReviewNeeded(db, sourceId, result) {
     reason,
     caption: source?.caption || ""
   };
+  notifyAdmins(db, {
+    kind: "review",
+    title: "A duty needs review",
+    body: `Source #${sourceId} could not be published automatically (${reason.replaceAll("_", " ")}).`,
+    link: "/#review",
+    dedupeKey: `review:${sourceId}`,
+    mirror: false
+  });
   sendTelegramMessage(buildReviewAlertTelegramText(alert))
     .then((outcome) => {
       log.info("review_alert_telegram", {
@@ -73,6 +83,18 @@ function notifyPersonalRosterComplete(db, sourceId, result) {
     .prepare("SELECT owner_user_id, caption FROM sources WHERE id = ?")
     .get(sourceId);
   if (!source?.owner_user_id) return;
+  const needsReview = ["non_roster", "uncertain"].includes(result.layout) || !result.duties;
+  createNotification(db, {
+    userId: source.owner_user_id,
+    kind: "roster",
+    title: needsReview ? "Roster needs a check" : "Roster processed",
+    body: needsReview
+      ? "Your roster was read, but some days need a quick check in My roster."
+      : `${result.duties || 0} duties were read into your private roster.`,
+    link: "/#roster",
+    dedupeKey: `roster:${sourceId}`,
+    mirror: false
+  });
   const chatId = telegramChatForUser(source.owner_user_id);
   if (!chatId) return;
   const inserted = db
@@ -82,7 +104,6 @@ function notifyPersonalRosterComplete(db, sourceId, result) {
     )
     .run(sourceId, chatId, nowIso());
   if (!inserted.changes) return;
-  const needsReview = ["non_roster", "uncertain"].includes(result.layout) || !result.duties;
   const canPost = Boolean(result.duties) && !needsReview && String(source.caption || "").trim();
   const text = buildPersonalRosterCompleteTelegramText({
     duties: result.duties || 0,
@@ -130,6 +151,17 @@ function notifyTelegramMarketPost(db, sourceId, result) {
   const activeOffers = statuses.find((row) => row.status === "active")?.n || 0;
   const published = !result?.needsReview && activeOffers > 0;
   void result;
+  createNotification(db, {
+    userId: post.user_id,
+    kind: "post",
+    title: published ? "Swap posted to Market" : "Swap needs review",
+    body: published
+      ? `${activeOffers} offer${activeOffers === 1 ? "" : "s"} from your post are live in the Market.`
+      : "Your post could not be published automatically and needs an admin check.",
+    link: "/#market",
+    dedupeKey: `market-post:${sourceId}`,
+    mirror: false
+  });
   const text = buildMarketPostResultTelegramText({ published, activeOffers, sourceId });
   sendTelegramMessageTo(chatId, text)
     .then((outcome) => {
@@ -180,6 +212,11 @@ async function runWorker(slot) {
       void notifyWatchMatches(getDb(), job.source_id).catch((error) => {
         log.warn("watch_alerts_failed", { sourceId: job.source_id, code: error.code || error.name });
       });
+      try {
+        detectMutualMatches(getDb());
+      } catch (error) {
+        log.warn("mutual_match_detection_failed", { code: error.code || error.name });
+      }
       publishEvent("source_processed", "source", job.source_id, {
         layout: result.layout,
         duties: result.duties,
