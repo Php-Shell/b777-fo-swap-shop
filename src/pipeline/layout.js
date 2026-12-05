@@ -16,8 +16,8 @@ import { extractRouteNearDuty, extractRoutesFromText } from "./routes.js";
 const BASE_AIRPORTS = new Set(["DXB", "DWC"]);
 
 const DUTY_LABELS = {
-  off: /\b(OFF|DO|DAY OFF|REST|REST DAY|LEAVE|VACATION|VAC|HOLIDAY|ROSTERED OFF|XX(?:R|T|H)?)\b/i,
-  sim: /\b(SIM|SIMULATOR|SIM SESSION)\b/i,
+  off: /\b(OFF|DO|DAY OFF|REST|REST DAY|LEAVE|VACATION|VAC|HOLIDAY|ROSTERED OFF|XX(?:R|T|H)?|AD|RSV(?:-?2)?|RESERVE|RES|US\s*VISA)\b/i,
+  sim: /(?:SIM(?![A-Z])|SIMULATOR|SIM\s*SESSION)/i,
   training: /\b(TRG|TRAINING|COURSE|CBT|SEP|LPC|OPC|CHECK RIDE)\b/i,
   sby: /\b(SBY|STBY|STANDBY)\b/i,
   office: /\bOFFICE\b/i,
@@ -446,18 +446,10 @@ function buildCalendar(lines, tokens, context, referenceDate = null, { extendRes
     if (/^\s*flight\s+[A-Z]{3}\s*$/i.test(cellText)) {
       continue;
     }
+    const markKind = mark ? iconKindForMark(mark) : null;
     const details = parseDutyDetails(combined, { date, context, calendarCell: true });
-    if (mark && (details.category === "unknown" || details.category === "other")) {
-      if (isOrangeMark(mark.color)) {
-        details.category = "sim";
-        details.uncertainReasons = [];
-      } else if (isGreenMark(mark.color)) {
-        details.category = "off";
-        details.uncertainReasons = [];
-      } else if (isBlueMark(mark.color)) {
-        details.category = "sby";
-        details.uncertainReasons = [];
-      }
+    if (markKind && (details.category === "unknown" || details.category === "other")) {
+      applyIconKind(details, markKind);
     }
     if (details.category === "unknown" && !details.dutyCode && !details.route) {
       if (!mark && cell.day) partial.push({ day: cell.day, date: dateToIso(date), bbox: cellBox(cell) });
@@ -497,6 +489,7 @@ function buildCalendar(lines, tokens, context, referenceDate = null, { extendRes
         day: cell.day,
         row: cell.row,
         col: cell.col,
+        iconType: details.iconType || markKind || null,
         coloredMark: mark ? { color: mark.color, box: mark.box } : null,
         calendarContext: context,
         partialDate: !date
@@ -707,16 +700,6 @@ export function groupCalendarTrips(duties) {
   return result;
 }
 
-function isOrangeMark(color) {
-  const match = String(color || "").match(/^#([0-9a-f]{6})$/i);
-  if (!match) return false;
-  const value = Number.parseInt(match[1], 16);
-  const r = (value >> 16) & 255;
-  const g = (value >> 8) & 255;
-  const b = value & 255;
-  return r >= 145 && g >= 70 && g <= 205 && b <= 135 && r > g * 1.05 && g > b * 1.05;
-}
-
 function colorChannels(color) {
   const match = String(color || "").match(/^#([0-9a-f]{6})$/i);
   if (!match) return null;
@@ -724,18 +707,65 @@ function colorChannels(color) {
   return { r: (value >> 16) & 255, g: (value >> 8) & 255, b: value & 255 };
 }
 
-function isGreenMark(color) {
-  const channels = colorChannels(color);
-  if (!channels) return false;
-  const { r, g, b } = channels;
-  return g >= 55 && g > r * 1.25 && g > b * 1.25;
+function hsvFromChannels({ r, g, b }) {
+  const rr = r / 255;
+  const gg = g / 255;
+  const bb = b / 255;
+  const max = Math.max(rr, gg, bb);
+  const min = Math.min(rr, gg, bb);
+  const delta = max - min;
+  let hue = 0;
+  if (delta > 0) {
+    if (max === rr) hue = ((gg - bb) / delta) % 6;
+    else if (max === gg) hue = (bb - rr) / delta + 2;
+    else hue = (rr - gg) / delta + 4;
+    hue *= 60;
+    if (hue < 0) hue += 360;
+  }
+  return { h: hue, s: max === 0 ? 0 : delta / max, v: max };
 }
 
-function isBlueMark(color) {
-  const channels = colorChannels(color);
-  if (!channels) return false;
-  const { r, g, b } = channels;
-  return b >= 95 && b > r * 1.35 && b > g * 1.05;
+export function iconKindForMark(mark) {
+  const channels = colorChannels(mark?.color);
+  if (!channels) return null;
+  const { h, s, v } = hsvFromChannels(channels);
+  if (s < 0.25 || v < 0.18) return null;
+  const box = mark.box || {};
+  const boxArea = Math.max(1, (box.width || 0) * (box.height || 0));
+  const fill = Number(mark.area || 0) / boxArea;
+  if (h >= 95 && h <= 150) return fill >= 0.42 ? "off" : "leave";
+  if (h >= 20 && h <= 70) return "sim";
+  if (h >= 170 && h <= 198) return "sby";
+  if (h >= 200 && h <= 220) return "ad";
+  if (h > 220 && h <= 250) return "rest";
+  if (h >= 255 && h <= 310) return "us_visa";
+  if (
+    (h <= 12 || h >= 348) &&
+    (box.width || 0) >= 60 &&
+    (box.height || 0) >= 60 &&
+    fill >= 0.5
+  ) {
+    return "flight";
+  }
+  return null;
+}
+
+function categoryForIcon(kind) {
+  if (kind === "sim") return "sim";
+  if (kind === "sby") return "sby";
+  if (kind === "flight") return "flight";
+  return "off";
+}
+
+function applyIconKind(details, kind) {
+  if (!kind) return;
+  details.category = categoryForIcon(kind);
+  details.iconType = kind;
+  details.uncertainReasons = [];
+  details.confidence = Math.max(
+    details.confidence || 0,
+    kind === "flight" ? 0.8 : kind === "sim" ? 0.88 : 0.9
+  );
 }
 
 function cellBox(cell) {
@@ -938,13 +968,14 @@ function buildList(lines, tokens, context) {
       const cy = (box.y || 0) + (box.height || 0) / 2;
       return cy >= bandTop && cy <= bandBottom;
     });
-    const blueRest = bandMarks.some((mark) => isBlueMark(mark.color));
+    const bandKinds = bandMarks.map((mark) => iconKindForMark(mark)).filter(Boolean);
+    const bandKind = bandKinds[0] || null;
     if (
       details.category === "unknown" &&
       !details.dutyCode &&
       !details.route &&
       bandTokens.length <= 1 &&
-      (!bandMarks.length || blueRest)
+      (!bandMarks.length || bandKind === "rest")
     ) {
       restDays.push({
         startDate: dateToIso(anchor.range.start),
@@ -970,14 +1001,8 @@ function buildList(lines, tokens, context) {
       });
       continue;
     }
-    if (bandMarks.length && (details.category === "unknown" || details.category === "other")) {
-      if (bandMarks.some((mark) => isGreenMark(mark.color))) {
-        details.category = "off";
-        details.uncertainReasons = [];
-      } else if (bandMarks.some((mark) => isOrangeMark(mark.color))) {
-        details.category = "sim";
-        details.uncertainReasons = [];
-      }
+    if (bandKind && (details.category === "unknown" || details.category === "other")) {
+      applyIconKind(details, bandKind);
     }
     const union = bandTokens.reduce(
       (acc, token) => {
@@ -1033,6 +1058,7 @@ function buildList(lines, tokens, context) {
         rawText: bandText,
         dateText: anchor.line.text,
         yearInferred: Boolean(start.yearInferred || end.yearInferred),
+        iconType: details.iconType || bandKind || null,
         weekdayCheck: start.weekdayCheck || null,
         sourceLine: lineTokens.map((token) => token.text),
         coloredMarks: bandMarks.map((mark) => ({ color: mark.color, box: mark.box }))

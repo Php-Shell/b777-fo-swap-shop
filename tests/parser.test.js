@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { groupCalendarTrips, parseLayout, parseDutyFromText } from "../src/pipeline/layout.js";
+import { groupCalendarTrips, iconKindForMark, parseLayout, parseDutyFromText } from "../src/pipeline/layout.js";
 import { parseDateText, extractContext, weekdayFor } from "../src/pipeline/dates.js";
 import { extractStaffIds, standaloneSixDigitValues } from "../src/pipeline/staffIds.js";
 import { classifyIntent, mentionsSingleDuty } from "../src/pipeline/intent.js";
@@ -144,6 +144,22 @@ test("calendar with month context maps day 1 and adjacent month cells", () => {
   assert.ok(duty);
   assert.equal(duty.startDate, "2026-12-17");
   assert.equal(duty.route, "FRA");
+});
+
+test("icon colours map off, leave, available, reserve, standby, sim, rest, and flight", () => {
+  const mark = (color, width, height, area) => ({
+    color,
+    area,
+    box: { width, height }
+  });
+  assert.equal(iconKindForMark(mark("#138e13", 60, 58, 2052)), "off");
+  assert.equal(iconKindForMark(mark("#207d1d", 62, 65, 1124)), "leave");
+  assert.equal(iconKindForMark(mark("#1583f9", 54, 51, 1218)), "ad");
+  assert.equal(iconKindForMark(mark("#3fecfb", 57, 61, 1891)), "sby");
+  assert.equal(iconKindForMark(mark("#e7a521", 37, 66, 1282)), "sim");
+  assert.equal(iconKindForMark(mark("#6572d0", 122, 123, 11464)), "rest");
+  assert.equal(iconKindForMark(mark("#c676e8", 40, 60, 2205)), "us_visa");
+  assert.equal(iconKindForMark(mark("#c0332e", 122, 123, 10513)), "flight");
 });
 
 test("SBY and Office are separate duty categories", () => {

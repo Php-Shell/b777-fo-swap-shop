@@ -469,7 +469,11 @@ function chooseOfferDuties(caption, parsed, intentResult) {
   const mentioned = mentionsSingleDuty(caption, withIndex);
   if (mentioned.length === 1) return mentioned;
   const contextOnly = (category) =>
-    category === "off" || category === "training" || category === "sim" || category === "sby";
+    category === "off" ||
+    category === "training" ||
+    category === "sim" ||
+    category === "sby" ||
+    category === "office";
   const nonContext = withIndex.filter((duty) => !contextOnly(duty.category));
   if (nonContext.length === 1) return nonContext;
   if (withIndex.length === 1) return withIndex;
