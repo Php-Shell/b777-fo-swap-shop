@@ -1,6 +1,7 @@
 import { config } from "./config.js";
 import { getDb, nowIso } from "./db.js";
 import { log } from "./logger.js";
+import { sendPushToUser } from "./push.js";
 import { publishEvent } from "./sse.js";
 import { sendTelegramMessageTo } from "./telegram.js";
 
@@ -76,7 +77,16 @@ async function mirrorToTelegram(db, userId, { title, body, link }) {
 
 export function createNotification(
   db = getDb(),
-  { userId, kind = "info", title, body = "", link = null, dedupeKey = null, mirror = true } = {}
+  {
+    userId,
+    kind = "info",
+    title,
+    body = "",
+    link = null,
+    dedupeKey = null,
+    mirror = true,
+    push = true
+  } = {}
 ) {
   if (!userId || !title) return null;
   let inserted;
@@ -109,12 +119,31 @@ export function createNotification(
       });
     });
   }
+  if (push && kind !== "review") {
+    void sendPushToUser(db, userId, {
+      title,
+      body,
+      link: link || "/#market",
+      kind,
+      urgency: kind === "match" || kind === "mutual" ? "high" : "normal"
+    }).catch((error) => {
+      log.warn("notification_push_failed", { userId, code: error.code || error.name });
+    });
+  }
   return { id };
 }
 
 export function notifyAdmins(
   db = getDb(),
-  { kind = "review", title, body = "", link = null, dedupeKey = null, mirror = false } = {}
+  {
+    kind = "review",
+    title,
+    body = "",
+    link = null,
+    dedupeKey = null,
+    mirror = false,
+    push = false
+  } = {}
 ) {
   const admins = db
     .prepare("SELECT id FROM users WHERE role = 'admin' AND active = 1")
@@ -128,7 +157,8 @@ export function notifyAdmins(
       body,
       link,
       dedupeKey: dedupeKey ? `${dedupeKey}:${admin.id}` : null,
-      mirror
+      mirror,
+      push
     });
     if (result) created += 1;
   }

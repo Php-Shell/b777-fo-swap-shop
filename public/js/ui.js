@@ -164,6 +164,8 @@ const ERROR_MESSAGES = {
   webauthn_verification_failed: "Biometric verification failed. Try again or use your password.",
   webauthn_credential_exists: "This device is already registered for biometric sign-in.",
   webauthn_origin_not_allowed: "Biometrics need CrewSouk's main address. Open the app from your usual link and try again.",
+  invalid_push_subscription: "This browser could not register for notifications. Try again.",
+  push_not_subscribed: "No browser notification is set up on this device. Turn it on in Settings first.",
   credential_not_found: "That biometric credential no longer exists. Refresh and try again."
 };
 

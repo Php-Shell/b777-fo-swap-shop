@@ -23,7 +23,8 @@
     "multer": "2.5.0",
     "nodemailer": "^10.6.3",
     "qrcode": "1.5.4",
-    "sharp": "0.35.6"
+    "sharp": "0.35.6",
+    "web-push": "^3.6.7"
   },
   "optionalDependencies": {
     "whatsapp-web.js": "1.34.8"

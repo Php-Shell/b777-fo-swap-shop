@@ -62,7 +62,8 @@ function notifyReviewNeeded(db, sourceId, result) {
     body: `Source #${sourceId} could not be published automatically (${reason.replaceAll("_", " ")}).`,
     link: "/#review",
     dedupeKey: `review:${sourceId}`,
-    mirror: false
+    mirror: false,
+    push: false
   });
   sendTelegramMessage(buildReviewAlertTelegramText(alert))
     .then((outcome) => {

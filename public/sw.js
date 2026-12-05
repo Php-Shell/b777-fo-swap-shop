@@ -11,9 +11,30 @@ self.addEventListener("fetch", (event) => {
   event.respondWith(fetch(event.request));
 });
 
+self.addEventListener("push", (event) => {
+  let payload = {};
+  try {
+    payload = event.data ? event.data.json() : {};
+  } catch {
+    payload = {};
+  }
+  const title = payload.title || "CrewSouk";
+  const options = {
+    body: payload.body || "",
+    icon: "/icons/icon-192.png?v=20261204",
+    badge: "/icons/icon-192.png?v=20261204",
+    tag: payload.tag || "crewsouk",
+    data: { url: payload.link || "/#market" }
+  };
+  event.waitUntil(self.registration.showNotification(title, options));
+});
+
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const target = new URL(event.notification.data?.url || "/#review", self.registration.scope).href;
+  const target = new URL(
+    event.notification.data?.url || "/#market",
+    self.registration.scope
+  ).href;
   event.waitUntil(
     (async () => {
       const clientList = await self.clients.matchAll({ type: "window", includeUncontrolled: true });

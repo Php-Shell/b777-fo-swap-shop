@@ -2897,7 +2897,7 @@ hr {
   gap: 0.75rem;
 }
 
-#reviewNotificationsToggle {
+.switch-toggle {
   appearance: none;
   -webkit-appearance: none;
   flex: 0 0 auto;
@@ -2916,7 +2916,7 @@ hr {
     box-shadow 280ms ease;
 }
 
-#reviewNotificationsToggle::after {
+.switch-toggle::after {
   content: "";
   position: absolute;
   top: 0.15rem;
@@ -2931,20 +2931,20 @@ hr {
   transition: transform 460ms cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
-#reviewNotificationsToggle:checked {
+.switch-toggle:checked {
   border-color: var(--brand-2);
   background: linear-gradient(135deg, var(--brand), var(--brand-3));
 }
 
-#reviewNotificationsToggle:checked::after {
+.switch-toggle:checked::after {
   transform: translateX(1.12rem);
 }
 
-#reviewNotificationsToggle:focus-visible {
+.switch-toggle:focus-visible {
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--focus) 28%, transparent);
 }
 
-#reviewNotificationsToggle:active::after {
+.switch-toggle:active::after {
   width: 1.28rem;
 }
 
@@ -2968,8 +2968,8 @@ hr {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  #reviewNotificationsToggle,
-  #reviewNotificationsToggle::after,
+  .switch-toggle,
+  .switch-toggle::after,
   .is-success-pulse {
     animation: none;
     transition: none;

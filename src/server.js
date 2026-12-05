@@ -82,6 +82,13 @@ import {
   markAllNotificationsRead,
   markNotificationRead
 } from "./notifications.js";
+import {
+  countPushSubscriptions,
+  ensureVapid,
+  removePushSubscription,
+  savePushSubscription,
+  sendPushToUser
+} from "./push.js";
 import { getWhatsAppAdminState, runWhatsAppCommand } from "./adapters/whatsapp/connector.js";
 import {
   deleteBiometricCredential,
@@ -281,6 +288,49 @@ app.post("/api/notifications/:id/read", requireAuth, (req, res) => {
   const changed = markNotificationRead(req.user.id, Number(req.params.id));
   if (!changed) return res.status(404).json({ error: "notification_not_found" });
   res.json({ ok: true });
+});
+
+app.get("/api/push/config", requireAuth, (req, res) => {
+  const db = getDb();
+  const keys = ensureVapid(db);
+  res.json({
+    enabled: Boolean(keys?.publicKey),
+    publicKey: keys?.publicKey || null,
+    subscriptions: countPushSubscriptions(db, req.user.id)
+  });
+});
+
+app.post("/api/push/subscribe", requireAuth, (req, res) => {
+  const saved = savePushSubscription(
+    getDb(),
+    req.user.id,
+    req.body?.subscription,
+    req.get("user-agent") || ""
+  );
+  if (!saved) return res.status(400).json({ error: "invalid_push_subscription" });
+  res.json({ ok: true });
+});
+
+app.post("/api/push/unsubscribe", requireAuth, (req, res) => {
+  const endpoint = String(req.body?.endpoint || "").trim();
+  if (!endpoint) return res.status(400).json({ error: "invalid_push_subscription" });
+  removePushSubscription(getDb(), req.user.id, endpoint);
+  res.json({ ok: true });
+});
+
+app.post("/api/push/test", requireAuth, async (req, res, next) => {
+  try {
+    const sent = await sendPushToUser(getDb(), req.user.id, {
+      title: "CrewSouk test notification",
+      body: "Browser notifications are working on this device.",
+      link: "/#market",
+      kind: "test"
+    });
+    if (!sent) return res.status(409).json({ error: "push_not_subscribed" });
+    res.json({ ok: true, sent });
+  } catch (error) {
+    next(error);
+  }
 });
 
 app.get("/api/market", requireAuth, (req, res) => {
@@ -2415,6 +2465,8 @@ app.use((error, req, res, next) => {
     "invite_staff_number_mismatch",
     "biometric_not_registered",
     "biometric_wrong_origin",
+    "invalid_push_subscription",
+    "push_not_subscribed",
     "credential_not_found",
     "webauthn_origin_not_allowed",
     "webauthn_challenge_expired",
@@ -2458,6 +2510,8 @@ app.use((error, req, res, next) => {
       invite_staff_number_mismatch: 409,
       biometric_not_registered: 404,
       biometric_wrong_origin: 409,
+      invalid_push_subscription: 400,
+      push_not_subscribed: 409,
       credential_not_found: 404,
       webauthn_origin_not_allowed: 400,
       webauthn_challenge_expired: 400,
