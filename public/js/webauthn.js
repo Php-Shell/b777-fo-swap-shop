@@ -15,13 +15,14 @@ function bytesToBase64url(value) {
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-function mapCredentialError(error) {
+function mapCredentialError(error, { mode = "create" } = {}) {
   if (error instanceof ApiError) return error;
-  if (error?.name === "NotAllowedError") return new ApiError("biometric_cancelled", 0);
-  if (error?.name === "InvalidStateError") return new ApiError("webauthn_credential_exists", 409);
-  if (error?.name === "NotSupportedError" || error?.name === "SecurityError") {
-    return new ApiError("biometric_failed", 0);
+  if (error?.name === "NotAllowedError") {
+    return new ApiError(mode === "get" ? "biometric_no_passkey" : "biometric_cancelled", 0);
   }
+  if (error?.name === "InvalidStateError") return new ApiError("webauthn_credential_exists", 409);
+  if (error?.name === "SecurityError") return new ApiError("webauthn_origin_not_allowed", 0);
+  if (error?.name === "NotSupportedError") return new ApiError("biometric_failed", 0);
   return new ApiError("biometric_failed", 0);
 }
 
@@ -51,7 +52,7 @@ export async function addBiometric() {
   try {
     credential = await navigator.credentials.create({ publicKey });
   } catch (error) {
-    throw mapCredentialError(error);
+    throw mapCredentialError(error, { mode: "create" });
   }
   if (!credential) throw new ApiError("biometric_failed", 0);
   const response = {
@@ -74,11 +75,11 @@ export async function addBiometric() {
   return api.post("/api/auth/webauthn/register/verify", { response });
 }
 
-export async function loginWithBiometric(username) {
+export async function loginWithBiometric(username = "") {
   if (!biometricsSupported()) throw new ApiError("webauthn_not_supported", 0);
   const options = await api.post(
     "/api/auth/webauthn/login/options",
-    { username },
+    username ? { username } : {},
     { noCsrf: true }
   );
   const publicKey = {
@@ -93,7 +94,7 @@ export async function loginWithBiometric(username) {
   try {
     credential = await navigator.credentials.get({ publicKey });
   } catch (error) {
-    throw mapCredentialError(error);
+    throw mapCredentialError(error, { mode: "get" });
   }
   if (!credential) throw new ApiError("biometric_failed", 0);
   const response = {
@@ -115,7 +116,9 @@ export async function loginWithBiometric(username) {
   };
   return api.post(
     "/api/auth/webauthn/login/verify",
-    { username, response, client: clientMetadata() },
+    username
+      ? { username, response, client: clientMetadata() }
+      : { response, client: clientMetadata() },
     { noCsrf: true }
   );
 }

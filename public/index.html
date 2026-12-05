@@ -99,10 +99,11 @@
           </label>
           <button class="button primary" type="submit">Sign in</button>
           <button class="button secondary" id="biometricLoginButton" type="button" hidden>
-            Use Face ID / fingerprint
+            Use Face ID / fingerprint / passkey
           </button>
           <p class="fine-print" id="biometricLoginHint" hidden>
-            Enter your username first, then use your saved biometrics or device passkey.
+            Username is optional. Use the passkey saved on this device. If none is offered, sign
+            in with your password and add biometrics again in Settings on this device.
           </p>
           <p class="form-error" id="loginError" role="alert"></p>
         </form>
@@ -517,6 +518,7 @@
               <div>
                 <h3>Biometric sign-in</h3>
                 <p class="fine-print">Use Face ID, fingerprint, Windows Hello, or a device passkey instead of your password.</p>
+                <p class="fine-print">Passkeys stay with the device and account where you add them. Add one on each device you use. If a device says no passkey is available, sign in there with your password and add biometrics again.</p>
               </div>
             </div>
             <div id="biometricList" class="account-list"></div>

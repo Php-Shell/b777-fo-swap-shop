@@ -159,10 +159,14 @@ function credentialRows(db, userId) {
   return db
     .prepare(
       `SELECT id, credential_id, public_key, counter, transports_json, device_type, backed_up,
-              aaguid, created_at, last_used_at
+              aaguid, rp_id, created_at, last_used_at
        FROM webauthn_credentials WHERE user_id = ? ORDER BY created_at DESC`
     )
     .all(userId);
+}
+
+function rowsForRp(rows, rpID) {
+  return rows.filter((row) => row.rp_id === rpID);
 }
 
 export function listBiometricCredentials(req, res) {
@@ -172,6 +176,7 @@ export function listBiometricCredentials(req, res) {
       id: row.id,
       deviceType: row.device_type || "unknown",
       backedUp: Boolean(row.backed_up),
+      rpId: row.rp_id || null,
       createdAt: row.created_at,
       lastUsedAt: row.last_used_at
     }))
@@ -192,6 +197,7 @@ export async function webauthnRegisterOptions(req, res, next) {
     const db = getDb();
     const { origin, rpID, secure } = webauthnContext(req);
     const rows = credentialRows(db, req.user.id);
+    const usable = rowsForRp(rows, rpID);
     const options = await generateRegistrationOptions({
       rpName: RP_NAME,
       rpID,
@@ -199,13 +205,14 @@ export async function webauthnRegisterOptions(req, res, next) {
       userName: req.user.staff_number || req.user.username,
       userDisplayName: req.user.display_name || req.user.staff_number || req.user.username,
       attestationType: "none",
-      excludeCredentials: rows.map((row) => ({
+      excludeCredentials: usable.map((row) => ({
         id: row.credential_id,
         transports: transportsFor(row)
       })),
       authenticatorSelection: {
-        residentKey: "preferred",
-        userVerification: "preferred"
+        residentKey: "required",
+        requireResidentKey: true,
+        userVerification: "required"
       },
       timeout: 60_000
     });
@@ -261,8 +268,8 @@ export async function webauthnRegisterVerify(req, res, next) {
       .prepare(
         `INSERT INTO webauthn_credentials
           (user_id, credential_id, public_key, counter, transports_json, device_type,
-           backed_up, aaguid, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+           backed_up, aaguid, rp_id, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         req.user.id,
@@ -273,6 +280,7 @@ export async function webauthnRegisterVerify(req, res, next) {
         info.credentialDeviceType || null,
         info.credentialBackedUp ? 1 : 0,
         info.aaguid || null,
+        challenge.rp_id,
         timestamp
       );
     clearChallengeCookie(res, challenge.origin.startsWith("https:"));
@@ -293,24 +301,34 @@ export async function webauthnLoginOptions(req, res, next) {
   try {
     const db = getDb();
     const username = String(req.body?.username || "").trim().toLowerCase();
-    if (!username) fail("missing_credentials", 400);
-    const user = db
-      .prepare("SELECT * FROM users WHERE lower(username) = ? AND active = 1")
-      .get(username);
-    const rows = user ? credentialRows(db, user.id) : [];
-    if (!user || !rows.length) fail("biometric_not_registered", 404);
     const { origin, rpID, secure } = webauthnContext(req);
+    let user = null;
+    let rows = [];
+    if (username) {
+      user = db
+        .prepare("SELECT * FROM users WHERE lower(username) = ? AND active = 1")
+        .get(username);
+      if (!user) fail("biometric_not_registered", 404);
+      const allRows = credentialRows(db, user.id);
+      rows = rowsForRp(allRows, rpID);
+      if (!rows.length) {
+        fail(
+          allRows.length ? "biometric_wrong_origin" : "biometric_not_registered",
+          allRows.length ? 409 : 404
+        );
+      }
+    }
     const options = await generateAuthenticationOptions({
       rpID,
       allowCredentials: rows.map((row) => ({
         id: row.credential_id,
         transports: transportsFor(row)
       })),
-      userVerification: "preferred",
+      userVerification: "required",
       timeout: 60_000
     });
     const challengeId = storeChallenge({
-      userId: user.id,
+      userId: user?.id ?? 0,
       type: "authentication",
       challenge: options.challenge,
       rpID,
@@ -328,20 +346,30 @@ export async function webauthnLoginVerify(req, res, next) {
     const db = getDb();
     const username = String(req.body?.username || "").trim().toLowerCase();
     const response = req.body?.response;
-    if (!username || !response) fail("webauthn_verification_failed", 400);
+    if (!response) fail("webauthn_verification_failed", 400);
+    const credentialId = response.id || response.rawId;
+    if (!credentialId) fail("webauthn_verification_failed", 400);
+    const stored = db
+      .prepare("SELECT * FROM webauthn_credentials WHERE credential_id = ?")
+      .get(credentialId);
+    if (!stored) fail("biometric_not_registered", 404);
     const user = db
-      .prepare("SELECT * FROM users WHERE lower(username) = ? AND active = 1")
-      .get(username);
+      .prepare("SELECT * FROM users WHERE id = ? AND active = 1")
+      .get(stored.user_id);
     if (!user) fail("biometric_not_registered", 404);
+    if (username && String(user.username || "").toLowerCase() !== username) {
+      fail("webauthn_verification_failed", 401);
+    }
     const challenge = consumeChallenge(req);
-    if (challenge.type !== "authentication" || challenge.user_id !== user.id) {
+    if (challenge.type !== "authentication") {
       fail("webauthn_challenge_expired", 400);
     }
-    const credentialId = response.id || response.rawId;
-    const stored = db
-      .prepare("SELECT * FROM webauthn_credentials WHERE user_id = ? AND credential_id = ?")
-      .get(user.id, credentialId);
-    if (!stored) fail("biometric_not_registered", 404);
+    if (challenge.user_id !== 0 && challenge.user_id !== user.id) {
+      fail("webauthn_challenge_expired", 400);
+    }
+    if (stored.rp_id && stored.rp_id !== challenge.rp_id) {
+      fail("biometric_wrong_origin", 409);
+    }
     let verification;
     try {
       verification = await verifyAuthenticationResponse({
@@ -364,13 +392,15 @@ export async function webauthnLoginVerify(req, res, next) {
     const info = verification.authenticationInfo;
     db.prepare(
       `UPDATE webauthn_credentials
-       SET counter = ?, last_used_at = ?, device_type = ?, backed_up = ?
+       SET counter = ?, last_used_at = ?, device_type = ?, backed_up = ?,
+           rp_id = COALESCE(rp_id, ?)
        WHERE id = ?`
     ).run(
       info.newCounter ?? stored.counter,
       nowIso(),
       info.credentialDeviceType || stored.device_type,
       info.credentialBackedUp ? 1 : 0,
+      challenge.rp_id,
       stored.id
     );
     clearChallengeCookie(res, challenge.origin.startsWith("https:"));

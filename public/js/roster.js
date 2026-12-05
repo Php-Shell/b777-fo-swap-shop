@@ -150,7 +150,7 @@ async function loadBiometrics() {
               class: "fine-print",
               text: `Added ${formatDateTime(credential.createdAt)}${
                 credential.lastUsedAt ? ` · Last used ${formatDateTime(credential.lastUsedAt)}` : " · Not used yet"
-              }`
+              }${credential.rpId ? ` · Saved for ${credential.rpId}` : ""}`
             })
           ),
           remove

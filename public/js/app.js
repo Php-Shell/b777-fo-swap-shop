@@ -351,17 +351,26 @@ function bindLogin() {
     const errorNode = document.getElementById("loginError");
     setFormError(errorNode, null);
     const username = document.getElementById("loginUsername").value.trim();
-    if (!username) {
-      errorNode.textContent = "Enter your username first.";
-      document.getElementById("loginUsername").focus();
-      return;
-    }
     setButtonBusy(biometricButton, true, "Checking…");
     try {
-      const session = await loginWithBiometric(username);
+      let session;
+      try {
+        session = await loginWithBiometric(username);
+      } catch (error) {
+        const canTryAnyPasskey =
+          username &&
+          (error.code === "biometric_not_registered" ||
+            error.code === "biometric_wrong_origin");
+        if (!canTryAnyPasskey) throw error;
+        try {
+          session = await loginWithBiometric("");
+        } catch {
+          throw error;
+        }
+      }
       setCsrfToken(session.csrfToken);
       currentUser = session.user;
-      localStorage.setItem("lastUsername", username);
+      if (username) localStorage.setItem("lastUsername", username);
       const fullSession = await api.get("/api/session");
       enterApp({ ...fullSession, user: session.user });
     } catch (error) {

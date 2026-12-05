@@ -152,7 +152,11 @@ const ERROR_MESSAGES = {
   reset_email_unavailable: "This account has no six-digit staff number for an Emirates email.",
   reset_email_failed: "The reset email could not be sent. Try again or share the code privately.",
   invalid_credentials: "Incorrect username or password.",
-  biometric_not_registered: "No biometric sign-in is saved for this staff number. Use your password or add biometrics in Settings.",
+  biometric_not_registered: "No biometric sign-in is saved for this account. Use your password or add biometrics in Settings on this device.",
+  biometric_wrong_origin:
+    "Your biometric was saved for a different site address. Sign in with your password, remove it, and add it again on this address.",
+  biometric_no_passkey:
+    "No passkey was available on this device. If none was offered, add biometrics on this device from Settings, or sign in with your password.",
   biometric_cancelled: "Biometric sign-in was cancelled. Try again or use your password.",
   biometric_failed: "Biometric sign-in failed. Try again or use your password.",
   webauthn_not_supported: "This browser does not support biometric sign-in. Use your password.",
