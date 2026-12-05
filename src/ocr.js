@@ -5,8 +5,10 @@ import { spawn } from "node:child_process";
 import { config } from "./config.js";
 import { getDb, nowIso } from "./db.js";
 
+const OCR_CACHE_VERSION = "2026-12-05-flight-icons1";
+
 export function ocrCacheKey(sha256, parserVersion = config.parserVersion, modelVersion = config.modelVersion) {
-  return `${sha256}:${parserVersion}:${modelVersion}`;
+  return `${sha256}:${parserVersion}:${modelVersion}:${OCR_CACHE_VERSION}`;
 }
 
 export function previewPathForSha(sha256) {

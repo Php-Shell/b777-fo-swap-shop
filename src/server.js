@@ -2207,7 +2207,10 @@ function serializeRosterDuty(duty) {
     category: duty.category,
     dutyCode: duty.duty_code,
     safetyPilot: isSafetyPilotDutyCode(duty.duty_code),
-    flightType: safeJson(duty.evidence_json, {}).flightType || null,
+    flightType: (() => {
+      const evidence = safeJson(duty.evidence_json, {});
+      return evidence.flightType || evidence.evidence?.flightType || null;
+    })(),
     route: duty.route,
     routeCodes: safeJson(duty.route_codes_json, []),
     startDate: duty.start_date,
