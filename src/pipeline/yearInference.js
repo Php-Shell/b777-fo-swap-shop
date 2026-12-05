@@ -101,5 +101,45 @@ export function applyYearInference(parsed, occurredAt, { enabled = true } = {}) 
     };
     duty.dateParts.yearInferred = true;
   }
+  for (const rest of parsed.restDays || []) {
+    if (rest.startDate) continue;
+    const parts = rest.dateParts;
+    if (!parts?.month || !parts?.day) continue;
+    const start = nearestYear(parts, reference);
+    if (!start) continue;
+    const weekdayValues = weekdayNumbersFromText(rest.evidence?.dateText || rest.evidence?.rawText);
+    if (weekdayValues.length && !matchesWeekday(start, weekdayValues[0])) continue;
+    let end = { ...start };
+    if (parts.endMonth && parts.endDay) {
+      let endYear = start.year + (parts.endMonth < start.month ? 1 : 0);
+      if (!isValidDate(endYear, parts.endMonth, parts.endDay)) continue;
+      end = { year: endYear, month: parts.endMonth, day: parts.endDay };
+    }
+    const startIso = formatDate(start);
+    const endIso = formatDate(end);
+    if (!startIso || !endIso) continue;
+    rest.startDate = startIso;
+    rest.endDate = endIso;
+    rest.datePrecision = "full";
+    rest.yearInferred = true;
+    rest.weekday = weekdayFor(start);
+    rest.dateParts = {
+      ...parts,
+      year: start.year,
+      endYear: end.year,
+      startYear: start.year
+    };
+    rest.confidence = Math.min(0.98, (rest.confidence || 0.5) + 0.05);
+    rest.evidence = {
+      ...(rest.evidence || {}),
+      yearInference: {
+        source: "message_timestamp",
+        reference: reference.toISOString(),
+        inferredStart: startIso,
+        inferredEnd: endIso,
+        weekdayChecks: weekdayValues
+      }
+    };
+  }
   return parsed;
 }

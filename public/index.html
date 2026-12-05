@@ -264,10 +264,16 @@
                 <option value="conflict">Conflict</option>
               </select>
             </label>
-            <label class="checkline filter-compensation">
-              <input type="checkbox" id="filterCompensation" />
-              <span>Compensation offered </span>
-            </label>
+            <div class="filter-check-group">
+              <label class="checkline">
+                <input type="checkbox" id="filterCompensation" />
+                <span>Compensation offered</span>
+              </label>
+              <label class="checkline">
+                <input type="checkbox" id="filterSafetyPilot" />
+                <span>Safety pilot <span class="info-dot" tabindex="0" aria-label="Filter safety pilot flights." data-tip="Shows flights whose duty code ends in -A, meaning a safety pilot duty.">i</span></span>
+              </label>
+            </div>
             <div class="filter-divider" aria-hidden="true"></div>
             <label class="filter-continent">
               <span>Continent</span>

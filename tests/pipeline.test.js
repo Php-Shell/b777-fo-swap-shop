@@ -14,6 +14,8 @@ process.env.SESSION_SECRET = "test-secret";
 const { initializeDatabase, getDb, nowIso, closeDb } = await import("../src/db.js");
 const { createSource } = await import("../src/ingest.js");
 const { processSource } = await import("../src/pipeline/process.js");
+const { parseLayout } = await import("../src/pipeline/layout.js");
+const { parseDutyCodeInput } = await import("../src/validation.js");
 const { evaluateOfferForUser } = await import("../src/pipeline/matching.js");
 const { ocrResult, singleResult, token } = await import("./helpers.js");
 
@@ -368,6 +370,193 @@ test("whole-month screenshots do not create one offer per trip", async () => {
   assert.ok(parsedDuties >= 1);
   const sourceRow = getDb().prepare("SELECT status FROM sources WHERE id = ?").get(source.sourceId);
   assert.equal(sourceRow.status, "needs_review");
+});
+
+test("five-digit flight codes and a leading rest day extend the trip", async () => {
+  const result = ocrResult([
+    token("Tue 22 Dec", 50, 60, 220, 30),
+    token("Wed 23 Dec - Thu 24 Dec", 50, 180, 430, 30),
+    token("81451- AMS", 50, 250, 300, 30)
+  ]);
+  const source = createImageSource({
+    senderKey: unique("rest-day"),
+    caption: "435309",
+    result
+  });
+  await processImage(source, result);
+  const offers = offersForSource(source.sourceId);
+  assert.equal(offers.length, 1);
+  assert.equal(offers[0].status, "pending");
+  assert.doesNotMatch(
+    offers[0].auto_publish_blocked_reason || "",
+    /duty not identifiable|unknown|uncertain/
+  );
+  const duty = getDb()
+    .prepare("SELECT * FROM duties WHERE source_id = ? AND kind = 'offer_duty'")
+    .get(source.sourceId);
+  assert.equal(duty.duty_code, "81451");
+  assert.equal(duty.route, "AMS");
+  assert.equal(duty.category, "flight");
+  assert.equal(duty.start_date, "2026-12-22");
+  assert.equal(duty.end_date, "2026-12-24");
+});
+
+test("safety pilot suffix stays in the flight number", async () => {
+  const result = ocrResult([
+    token("Sun 27 Dec - Mon 28 Dec", 50, 60, 430, 30),
+    token("508-A -BOM", 50, 180, 300, 30)
+  ]);
+  const source = createImageSource({
+    senderKey: unique("safety-pilot"),
+    caption: "Offering my 508-A BOM",
+    result
+  });
+  await processImage(source, result);
+  const duty = getDb()
+    .prepare("SELECT * FROM duties WHERE source_id = ? AND kind = 'offer_duty'")
+    .get(source.sourceId);
+  assert.equal(duty.duty_code, "508-A");
+  assert.equal(duty.route, "BOM");
+  assert.equal(parseDutyCodeInput("508-a"), "508-A");
+  assert.throws(() => parseDutyCodeInput("1234567"), /invalid_duty_code/);
+});
+
+test("a headerless calendar strip becomes one ordered trip", () => {
+  const tokens = [];
+  for (let day = 21; day <= 27; day += 1) {
+    tokens.push(token(String(day), 40 + (day - 21) * 160, 60, 32, 26));
+  }
+  tokens.push(token("GIG", 205, 250, 60, 26));
+  tokens.push(token("EZE", 365, 250, 60, 26));
+  tokens.push(token("GIG", 525, 250, 60, 26));
+  tokens.push(token("DXB", 845, 250, 60, 26));
+  const result = ocrResult(tokens, {
+    width: 1200,
+    height: 400,
+    colorMarks: [
+      { box: { x: 40, y: 100, width: 30, height: 30 }, color: "#28686f", area: 900 }
+    ]
+  });
+  const layout = parseLayout(result, { referenceDate: "2026-12-05T00:00:00.000Z" });
+  assert.equal(layout.layoutType, "calendar");
+  assert.equal(layout.duties.length, 1);
+  const trip = layout.duties[0];
+  assert.equal(trip.startDate, "2026-12-22");
+  assert.equal(trip.endDate, "2026-12-27");
+  assert.equal(trip.dutyCode, null);
+  assert.equal(trip.route, "GIG–EZE–GIG");
+  assert.deepEqual(trip.routeCodes, ["GIG", "EZE", "GIG"]);
+  assert.equal(trip.category, "flight");
+  assert.equal(trip.uncertain, false);
+  assert.equal(trip.evidence.stripGroup.droppedBase, "DXB");
+});
+
+test("a strip across two calendar rows still reads as one trip", () => {
+  const tokens = [];
+  [24, 25, 26, 27, 28, 29, 30].forEach((day, index) => {
+    tokens.push(token(String(day), 40 + index * 150, 60, 32, 26));
+  });
+  [31, 1, 2, 3].forEach((day, index) => {
+    tokens.push(token(String(day), 40 + index * 150, 260, 32, 26));
+  });
+  tokens.push(token("GIG", 190, 160, 60, 26));
+  tokens.push(token("EZE", 340, 160, 60, 26));
+  tokens.push(token("DXB", 640, 160, 60, 26));
+  const layout = parseLayout(ocrResult(tokens, { width: 1100, height: 500 }), {
+    referenceDate: "2026-12-20T00:00:00.000Z"
+  });
+  assert.equal(layout.layoutType, "calendar");
+  assert.equal(layout.duties.length, 1);
+  const trip = layout.duties[0];
+  assert.equal(trip.startDate, "2026-12-24");
+  assert.equal(trip.endDate, "2026-12-29");
+  assert.equal(trip.route, "GIG–EZE");
+});
+
+test("a leading empty strip cell extends the trip start", () => {
+  const tokens = [];
+  for (let day = 21; day <= 27; day += 1) {
+    tokens.push(token(String(day), 40 + (day - 21) * 160, 60, 32, 26));
+  }
+  tokens.push(token("GIG", 365, 250, 60, 26));
+  tokens.push(token("EZE", 525, 250, 60, 26));
+  const layout = parseLayout(ocrResult(tokens, { width: 1200, height: 400 }), {
+    referenceDate: "2026-12-05T00:00:00.000Z"
+  });
+  assert.equal(layout.duties[0].startDate, "2026-12-22");
+  assert.equal(layout.duties[0].endDate, "2026-12-24");
+});
+
+test("adjacent staff-ID images attribute and split multiple flights into offers", async () => {
+  const sender = unique("staff-album");
+  const firstResult = ocrResult([
+    token("Thu 17 Dec 2026", 50, 60, 320, 30),
+    token("045 - FRA", 50, 180, 300, 30)
+  ]);
+  const first = createImageSource({
+    senderKey: sender,
+    caption: "435309",
+    result: firstResult
+  });
+  await processImage(first, firstResult);
+
+  const secondResult = ocrResult([
+    token("Sun 20 Dec 2026", 50, 60, 320, 30),
+    token("333 - MNL", 50, 180, 300, 30),
+    token("Tue 22 Dec 2026", 50, 500, 320, 30),
+    token("045 - FRA", 50, 620, 300, 30)
+  ]);
+  const second = createImageSource({
+    senderKey: sender,
+    caption: "",
+    result: secondResult
+  });
+  await processImage(second, secondResult);
+
+  const offers = offersForSource(second.sourceId);
+  assert.equal(offers.length, 2);
+  assert.ok(offers.every((offer) => offer.status === "pending"));
+  assert.ok(offers.every((offer) => offer.staff_id_id));
+  const staffValues = offers.map((offer) =>
+    getDb().prepare("SELECT normalized_value FROM staff_ids WHERE id = ?").get(offer.staff_id_id).normalized_value
+  );
+  assert.deepEqual([...new Set(staffValues)], ["435309"]);
+  assert.ok(
+    offers.every(
+      (offer) => offer.auto_publish_blocked_reason === "automatic_publishing_disabled"
+    )
+  );
+  const source = getDb().prepare("SELECT status FROM sources WHERE id = ?").get(second.sourceId);
+  assert.equal(source.status, "parsed");
+});
+
+test("Anything to have 25th off records a dated wanted request", async () => {
+  const tokens = [];
+  for (let day = 21; day <= 27; day += 1) {
+    tokens.push(token(String(day), 40 + (day - 21) * 160, 60, 32, 26));
+  }
+  tokens.push(token("GIG", 205, 250, 60, 26));
+  tokens.push(token("EZE", 365, 250, 60, 26));
+  tokens.push(token("GIG", 525, 250, 60, 26));
+  tokens.push(token("DXB", 845, 250, 60, 26));
+  const result = ocrResult(tokens, { width: 1200, height: 400 });
+  const source = createImageSource({
+    senderKey: unique("wanted-strip"),
+    caption: "Anything to have 25th off, will accept multiple trips.",
+    result
+  });
+  await processImage(source, result);
+  const rows = offersForSource(source.sourceId);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].intent, "wanted");
+  const dates = JSON.parse(rows[0].wanted_dates_json);
+  assert.equal(dates.length, 1);
+  assert.equal(dates[0].startDate.year, 2026);
+  assert.equal(dates[0].startDate.month, 12);
+  assert.equal(dates[0].startDate.day, 25);
+  const sourceRow = getDb().prepare("SELECT status, intent FROM sources WHERE id = ?").get(source.sourceId);
+  assert.equal(sourceRow.status, "parsed");
+  assert.equal(sourceRow.intent, "wanted");
 });
 
 test("Looking for FRA creates wanted context, not an offered duty", async () => {

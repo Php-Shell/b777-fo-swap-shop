@@ -229,7 +229,8 @@ function reviewOfferCard(offer) {
       badge(offer.intent, "neutral"),
       offer.staff ? badge(`Staff ${offer.staff.value}`, "neutral") : badge("No staff ID", "possible"),
       offer.attributionStatus === "conflicting" ? badge("Attribution conflict", "conflict") : null,
-      offer.compensation ? badge("💰 Compensation offered", "compensation") : null
+      offer.compensation ? badge("💰 Compensation offered", "compensation") : null,
+      offer.duty?.safetyPilot ? badge("Safety pilot", "possible") : null
     )
   );
   grid.appendChild(visual);
@@ -279,9 +280,9 @@ function reviewOfferCard(offer) {
   });
   const code = el("input", {
     type: "text",
-    inputmode: "numeric",
-    maxlength: "4",
+    maxlength: "8",
     value: offer.duty.dutyCode || "",
+    placeholder: "e.g. 81451 or 508-A",
     attrs: { "aria-label": "Duty code as text" }
   });
   const route = el("input", {
@@ -539,7 +540,8 @@ function reviewSourceCard(source) {
       "div",
       { class: "action-row" },
       badge(source.layout, "neutral"),
-      badge(source.status.replaceAll("_", " "), "possible")
+      badge(source.status.replaceAll("_", " "), "possible"),
+      source.reviewReason ? badge(source.reviewReason.replaceAll("_", " "), "possible") : null
     )
   );
   grid.appendChild(visual);

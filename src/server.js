@@ -338,6 +338,10 @@ function isVerifiedCrew(db, userId) {
   return Boolean(getAccountProfile(db, userId)?.verified);
 }
 
+function isSafetyPilotDutyCode(value) {
+  return /-A$/i.test(String(value || "").trim());
+}
+
 function serializeMarketOffer(db, row, userId, { verified = false, now = new Date(), role = "crew" } = {}) {
   const match = evaluateOfferForUser(db, row.offer_id, userId);
   const canEdit = role === "admin" || (row.owner_user_id && Number(row.owner_user_id) === Number(userId));
@@ -357,6 +361,7 @@ function serializeMarketOffer(db, row, userId, { verified = false, now = new Dat
     offerId: row.offer_id,
     dutyId: row.duty_id,
     dutyCode: row.duty_code,
+    safetyPilot: isSafetyPilotDutyCode(row.duty_code),
     route: row.route,
     routeCodes,
     continent: continentForRoute(routeCodes),
@@ -816,6 +821,7 @@ function reviewOffer(db, offer) {
       id: duty.id,
       category: duty.category,
       dutyCode: duty.duty_code,
+      safetyPilot: isSafetyPilotDutyCode(duty.duty_code),
       route: duty.route,
       startDate: duty.start_date,
       endDate: duty.end_date,
@@ -854,6 +860,7 @@ function reviewOffer(db, offer) {
       id: offer.duty_row_id,
       category: offer.category,
       dutyCode: offer.duty_code,
+      safetyPilot: isSafetyPilotDutyCode(offer.duty_code),
       route: offer.route,
       startDate: offer.start_date,
       endDate: offer.end_date,
@@ -902,6 +909,19 @@ function reviewSource(db, source) {
   } catch {
     result = {};
   }
+  const reviewEvent = db
+    .prepare(
+      `SELECT payload_json FROM app_events
+       WHERE event_type = 'source_needs_review' AND entity_type = 'source' AND entity_id = ?
+       ORDER BY id DESC LIMIT 1`
+    )
+    .get(source.id);
+  let reviewReason = null;
+  try {
+    reviewReason = reviewEvent ? JSON.parse(reviewEvent.payload_json).reason || null : null;
+  } catch {
+    reviewReason = null;
+  }
   const duties = db
     .prepare(
       `SELECT id, category, duty_code, route, start_date, end_date, date_precision,
@@ -913,6 +933,7 @@ function reviewSource(db, source) {
       id: duty.id,
       category: duty.category,
       dutyCode: duty.duty_code,
+      safetyPilot: isSafetyPilotDutyCode(duty.duty_code),
       route: duty.route,
       startDate: duty.start_date,
       endDate: duty.end_date,
@@ -930,6 +951,7 @@ function reviewSource(db, source) {
     occurredAt: source.occurred_at,
     status: source.status,
     layout: parse?.layout_type || "unknown",
+    reviewReason,
     warnings: result.warnings || [],
     mediaWidth: source.media_width,
     mediaHeight: source.media_height,
@@ -975,6 +997,7 @@ app.get("/api/admin/offers/:id", requireAdmin, (req, res) => {
       intent: row.intent,
       dutyId: row.duty_row_id,
       dutyCode: row.duty_code,
+      safetyPilot: isSafetyPilotDutyCode(row.duty_code),
       route: row.route,
       startDate: row.start_date,
       endDate: row.end_date,
@@ -2139,6 +2162,7 @@ function serializeRosterDuty(duty) {
     id: duty.id,
     category: duty.category,
     dutyCode: duty.duty_code,
+    safetyPilot: isSafetyPilotDutyCode(duty.duty_code),
     route: duty.route,
     routeCodes: safeJson(duty.route_codes_json, []),
     startDate: duty.start_date,

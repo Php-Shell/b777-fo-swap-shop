@@ -82,6 +82,48 @@ export function findFollowupStaffIdSource(db, source) {
   return followup;
 }
 
+export function findPreviousStaffIdSource(db, source) {
+  if (!source?.sender_key || !source?.occurred_at) return null;
+  const start = new Date(source.occurred_at).getTime();
+  if (!Number.isFinite(start)) return null;
+  if (String(source.caption || "").trim()) return null;
+  const windowMs = Math.min(2, config.attributionWindowMinutes) * 60_000;
+  const windowStart = new Date(start - windowMs).toISOString();
+  const rows = db
+    .prepare(
+      `SELECT * FROM sources
+       WHERE id <> ?
+         AND source_kind = 'market'
+         AND sender_key = ?
+         AND group_key = ?
+         AND caption IS NOT NULL AND trim(caption) <> ''
+         AND occurred_at >= ? AND occurred_at <= ?
+         AND status <> 'deleted'
+         AND archived_at IS NULL
+         AND (intent IS NULL OR intent NOT IN ('staff_followup', 'withdrawn'))
+       ORDER BY occurred_at DESC, id DESC`
+    )
+    .all(source.id, source.sender_key, source.group_key, windowStart, source.occurred_at);
+  const candidates = [];
+  for (const row of rows) {
+    const caption = String(row.caption || "").trim();
+    if (caption.length > 160) continue;
+    const staff = extractStaffIds({ caption });
+    if (staff.status !== "accepted" || !staff.selected) continue;
+    const standalone = /^[\s\p{P}\p{S}]*\d{6}[\s\p{P}\p{S}]*$/u.test(caption);
+    const mentionsStaff = /\b(staff|id|number|badge|emp(?:loyee)?)\b/i.test(caption);
+    if (!standalone && !mentionsStaff) continue;
+    candidates.push({ source: row, staff: staff.selected });
+  }
+  if (!candidates.length) return null;
+  const values = new Set(candidates.map((candidate) => candidate.staff.normalizedValue));
+  if (values.size !== 1) {
+    log.warn("previous_staff_ambiguous", { sourceId: source.id, candidates: candidates.length });
+    return null;
+  }
+  return candidates[0];
+}
+
 export function correlateLateStaffId(db, source, staffResult) {
   if (!staffResult?.selected) return { status: "none", offers: [], reason: "no_staff_id" };
   const windowStart = new Date(

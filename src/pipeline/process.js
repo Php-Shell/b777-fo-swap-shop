@@ -4,7 +4,7 @@ import { getDb, nowIso } from "../db.js";
 import { log } from "../logger.js";
 import { publishEvent } from "../sse.js";
 import { runOcrCached } from "../ocr.js";
-import { parseLayout } from "./layout.js";
+import { extendDutiesWithRestDays, parseLayout } from "./layout.js";
 import { extractStaffIds } from "./staffIds.js";
 import { classifyIntent, detectCompensation, extractWantedDetails, mentionsSingleDuty } from "./intent.js";
 import { decideDuplicate, linkOfferSource } from "./dedupe.js";
@@ -12,6 +12,7 @@ import {
   attachStaffCandidates,
   correlateLateStaffId,
   findFollowupStaffIdSource,
+  findPreviousStaffIdSource,
   resolveQuotedOffers,
   withdrawOffers,
   withdrawalTargets
@@ -64,6 +65,7 @@ async function processImageSource(source, ocrRunner) {
     referenceDate: config.inferYearFromMessageDate ? source.occurred_at : null
   });
   applyYearInference(parsed, source.occurred_at, { enabled: config.inferYearFromMessageDate });
+  extendDutiesWithRestDays(parsed);
   if (source.source_kind === "market" && config.trimContextDays) trimContextDuties(parsed);
   const timestamp = nowIso();
   const parseInsert = db
@@ -186,21 +188,67 @@ function persistMarketSource(source, parsed, parseId, ocrResult) {
       });
     }
   }
+  if (!staffResult.selected && staffResult.status !== "conflicting") {
+    const previous = findPreviousStaffIdSource(db, source);
+    if (previous?.staff) {
+      staffResult = {
+        status: "accepted",
+        selected: { ...previous.staff, origin: "followup", origins: ["previous"] },
+        candidates: [
+          { ...previous.staff, origin: "followup", origins: ["previous"], status: "accepted" }
+        ],
+        followupSourceId: previous.source.id,
+        adjacent: "previous"
+      };
+      log.info("previous_staff_id_found", {
+        sourceId: source.id,
+        previousSourceId: previous.source.id
+      });
+    }
+  }
   const quoted = resolveQuotedOffers(db, source);
   const intentResult = classifyIntent(source.caption, {
     dutyCount: parsed.duties.length,
     hasImage: Boolean(source.media_path),
     implicitSingleCropOffer: config.implicitSingleCropOffer
   });
+  const captionText = String(source.caption || "").trim();
+  const staffOnlyCaption = !captionText || /^[\s\p{P}\p{S}]*\d{6}[\s\p{P}\p{S}]*$/u.test(captionText);
+  const allFlightDuties =
+    parsed.duties.length > 0 &&
+    parsed.duties.length <= 4 &&
+    parsed.duties.every(
+      (duty) => duty.category === "flight" && duty.startDate && duty.endDate && !duty.uncertain
+    );
   if (
     config.implicitSingleDutyPostOffer &&
     intentResult.intent === "unclear" &&
     parsed.duties.length === 1 &&
-    String(source.caption || "").trim()
+    captionText
   ) {
     intentResult.intent = "offered";
     intentResult.confidence = Math.max(intentResult.confidence, 0.6);
     intentResult.evidence = "group_convention_single_duty";
+  }
+  if (
+    config.implicitStaffAlbumOffer &&
+    intentResult.intent === "unclear" &&
+    staffResult.selected &&
+    staffOnlyCaption &&
+    allFlightDuties
+  ) {
+    intentResult.intent = "offered";
+    intentResult.confidence = Math.max(intentResult.confidence, 0.62);
+    intentResult.evidence = "staff_id_media_offer";
+    intentResult.multiOffer = parsed.duties.length > 1;
+  }
+  if (
+    config.implicitStaffAlbumOffer &&
+    intentResult.intent === "offered" &&
+    staffResult.selected &&
+    allFlightDuties
+  ) {
+    intentResult.multiOffer = parsed.duties.length > 1;
   }
   if (intentResult.intent === "withdrawn") {
     const target = withdrawalTargets(db, source);
@@ -228,6 +276,51 @@ function persistMarketSource(source, parsed, parseId, ocrResult) {
       needsReview: !target.confident
     };
   }
+  const wantedContext = { ...(parsed.context || {}) };
+  if (config.inferYearFromMessageDate && (!wantedContext.year || !wantedContext.month)) {
+    const reference = new Date(source.occurred_at);
+    if (Number.isFinite(reference.getTime())) {
+      if (!wantedContext.year) wantedContext.year = reference.getUTCFullYear();
+      if (!wantedContext.month) wantedContext.month = reference.getUTCMonth() + 1;
+    }
+  }
+  const wanted = extractWantedDetails(source.caption, { context: wantedContext });
+  const compensation = detectCompensation(source.caption);
+  wanted.compensation = compensation.offered;
+  if (compensation.offered) {
+    wanted.conditions = [wanted.conditions, "Compensation offered"]
+      .filter(Boolean)
+      .join("; ");
+  }
+  if (intentResult.intent === "wanted") {
+    const hasWantedDetails = Boolean(wanted.dates.length || wanted.routes.length || wanted.text);
+    const offerId = createWantedRecord({
+      source,
+      parseId,
+      wanted,
+      timestamp
+    });
+    db.prepare("UPDATE sources SET intent = 'wanted', status = ?, updated_at = ? WHERE id = ?").run(
+      hasWantedDetails ? "parsed" : "needs_review",
+      timestamp,
+      source.id
+    );
+    attachStaffCandidates(db, { source, staffResult, offerIds: [offerId] });
+    publishEvent("wanted_recorded", "offer", offerId, {
+      dates: wanted.dates.length,
+      routes: wanted.routes.length,
+      needsReview: !hasWantedDetails
+    });
+    return {
+      sourceId: source.id,
+      layout: parsed.layoutType,
+      duties: parsed.duties.length,
+      offers: 1,
+      needsReview: !hasWantedDetails,
+      wanted: true
+    };
+  }
+
   if (parsed.layoutType === "non_roster" || parsed.layoutType === "uncertain") {
     db.prepare("UPDATE sources SET intent = ?, status = 'needs_review', updated_at = ? WHERE id = ?").run(
       intentResult.intent,
@@ -247,14 +340,6 @@ function persistMarketSource(source, parsed, parseId, ocrResult) {
     };
   }
 
-  const wanted = extractWantedDetails(source.caption, { context: parsed.context || {} });
-  const compensation = detectCompensation(source.caption);
-  wanted.compensation = compensation.offered;
-  if (compensation.offered) {
-    wanted.conditions = [wanted.conditions, "Compensation offered"]
-      .filter(Boolean)
-      .join("; ");
-  }
   parsed.duties.forEach((duty, index) => {
     upsertDuty({
       source,
@@ -284,29 +369,6 @@ function persistMarketSource(source, parsed, parseId, ocrResult) {
       intentResult.evidence = "learned_from_approved_similar";
     }
   }
-  if (intentResult.intent === "wanted") {
-    const offerId = createWantedRecord({
-      source,
-      parseId,
-      wanted,
-      timestamp
-    });
-    db.prepare("UPDATE sources SET intent = 'wanted', status = 'needs_review', updated_at = ? WHERE id = ?").run(
-      timestamp,
-      source.id
-    );
-    attachStaffCandidates(db, { source, staffResult, offerIds: [offerId] });
-    publishEvent("wanted_recorded", "offer", offerId, {});
-    return {
-      sourceId: source.id,
-      layout: parsed.layoutType,
-      duties: parsed.duties.length,
-      offers: 1,
-      needsReview: true,
-      wanted: true
-    };
-  }
-
   const result = createOfferCandidates({
     source,
     parsed,
@@ -351,8 +413,15 @@ function chooseOfferDuties(caption, parsed, intentResult) {
   const nonContext = withIndex.filter((duty) => !contextOnly(duty.category));
   if (nonContext.length === 1) return nonContext;
   if (withIndex.length === 1) return withIndex;
-  if (intentResult.intent === "offered" && nonContext.length > 0 && nonContext.length <= 3) {
-    return nonContext.map((duty) => ({ ...duty, needsAlternativeSelection: true }));
+  if (
+    intentResult.intent === "offered" &&
+    nonContext.length > 0 &&
+    nonContext.length <= (intentResult.multiOffer ? 4 : 3)
+  ) {
+    return nonContext.map((duty) => ({
+      ...duty,
+      needsAlternativeSelection: !intentResult.multiOffer
+    }));
   }
   return [];
 }
@@ -421,7 +490,7 @@ function createOfferCandidates({
     reviewReason = parsed.layoutType === "calendar" ? "calendar_selection_required" : "no_selected_duty";
     return { created, needsReview: true, offersCreatedForReview, reviewReason };
   }
-  const alternatives = selected.length > 1;
+  const alternatives = selected.some((duty) => duty.needsAlternativeSelection);
   const groupId = crypto.randomUUID();
   if (alternatives) {
     needsReview = true;
@@ -530,6 +599,7 @@ function createOfferCandidates({
           intent: intentResult,
           staffStatus: staffResult.status,
           staffOrigin: staffResult.selected?.origin || null,
+          staffAdjacent: staffResult.adjacent || null,
           followupSourceId: staffResult.followupSourceId || null,
           quotedOffers: quoted.offers.map((offer) => offer.id),
           manualOperator: source.adapter === "manual"

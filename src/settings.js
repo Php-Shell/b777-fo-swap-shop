@@ -37,6 +37,13 @@ const DEFINITIONS = {
     help: "For a group convention where a single-duty screenshot is an offer even without the word offering. Off until validated; uncertain items still go to review.",
     default: config.implicitSingleDutyPostOffer
   },
+  implicit_staff_album_offer: {
+    configKey: "implicitStaffAlbumOffer",
+    type: "boolean",
+    label: "Treat staff-ID flight images as offers",
+    help: "When a post or adjacent image carries a staff ID and shows one to four clear flight duties, treat each flight as a separate offer. Non-flight or uncertain items still go to review.",
+    default: config.implicitStaffAlbumOffer
+  },
   infer_year_from_message_date: {
     configKey: "inferYearFromMessageDate",
     type: "boolean",

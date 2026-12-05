@@ -46,7 +46,7 @@ export function initMarket() {
   initialized = true;
   const refresh = document.getElementById("refreshMarket");
   refresh.addEventListener("click", () => refreshMarket(true));
-  for (const id of ["filterDateFrom", "filterDateTo", "filterDestination", "filterStatus", "filterMatch", "filterCompensation", "filterContinent", "filterSort"]) {
+  for (const id of ["filterDateFrom", "filterDateTo", "filterDestination", "filterStatus", "filterMatch", "filterCompensation", "filterSafetyPilot", "filterContinent", "filterSort"]) {
     document.getElementById(id).addEventListener("input", render);
     document.getElementById(id).addEventListener("change", render);
   }
@@ -142,6 +142,7 @@ function resetMarketFilters() {
   document.getElementById("filterStatus").value = "active";
   document.getElementById("filterMatch").value = "";
   document.getElementById("filterCompensation").checked = false;
+  document.getElementById("filterSafetyPilot").checked = false;
   document.getElementById("filterContinent").value = "";
   document.getElementById("filterSort").value = "fresh";
   render();
@@ -154,6 +155,7 @@ function filtered(range = dateRangeValues()) {
   const status = document.getElementById("filterStatus").value;
   const match = document.getElementById("filterMatch").value;
   const compensationOnly = document.getElementById("filterCompensation").checked;
+  const safetyPilotOnly = document.getElementById("filterSafetyPilot").checked;
   const now = Date.now();
   return offers.filter((offer) => {
     if (range.from && range.to) {
@@ -171,6 +173,7 @@ function filtered(range = dateRangeValues()) {
     if (status === "recent" && now - new Date(offer.freshness).getTime() > 86_400_000) return false;
     if (match && offer.match?.verdict !== match) return false;
     if (compensationOnly && !offer.compensation) return false;
+    if (safetyPilotOnly && !offer.safetyPilot) return false;
     return true;
   });
 }
@@ -323,6 +326,9 @@ function offerCard(offer) {
   const meta = el("div", { class: "offer-meta" });
   if (offer.compensation) {
     meta.appendChild(el("div", { class: "action-row" }, badge("💰 Compensation offered", "compensation")));
+  }
+  if (offer.safetyPilot) {
+    meta.appendChild(el("div", { class: "action-row" }, badge("Safety pilot", "possible")));
   }
   if (offer.posterNote) {
     meta.appendChild(el("div", {}, el("strong", { text: "Poster note: " }), el("span", { text: offer.posterNote })));
@@ -653,6 +659,7 @@ function renderOfferDetail(offer) {
     field("Wanted", wantedText, true),
     field("Times", times || "Not stated"),
     field("Compensation", offer.compensation ? "Offered" : "Not stated"),
+    field("Safety pilot", offer.safetyPilot ? "Yes (-A)" : "No"),
     field("Staff ID", offer.staffIdMasked || "Not shown"),
     field("Expires", expiryText),
     field("Conditions", offer.conditionsText || "None stated", true)

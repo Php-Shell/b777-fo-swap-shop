@@ -33,10 +33,11 @@ export function parseDutyCodeInput(value) {
   if (typeof value !== "string") {
     throw Object.assign(new Error("duty_code_must_be_a_string"), { code: "duty_code_must_be_a_string" });
   }
-  if (!/^\d{2,4}$/.test(value)) {
+  const code = value.trim().toUpperCase();
+  if (!/^\d{2,6}(?:-[A-Z])?$/.test(code)) {
     throw Object.assign(new Error("invalid_duty_code"), { code: "invalid_duty_code" });
   }
-  return value;
+  return code;
 }
 
 export function parseStaffIdInput(value) {

@@ -62,7 +62,7 @@ export function extractWantedDetails(caption, { context = {} } = {}) {
   const text = String(caption || "").replace(/\s+/g, " ").trim();
   if (!text) return { text: "", dates: [], routes: [], conditions: "" };
   const marker = text.match(
-    /(?:looking for|wanted|want(?:ed)?|need|prefer|iso|in search of|seeking|any(?:one|body) (?:have|has|got)|for)\b/i
+    /(?:looking for|wanted|want(?:ed)?|need|prefer|iso|in search of|seeking|any(?:one|body) (?:have|has|got)|anything to (?:have|get)|to have|for)\b/i
   );
   let wantedText = "";
   if (marker) {

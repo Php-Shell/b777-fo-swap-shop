@@ -258,6 +258,14 @@ export function parseDateText(rawText, context = {}) {
 
   const singlePatterns = [
     {
+      re: /(?<![\d/.-])(\d{1,2})(?:st|nd|rd|th)\b/i,
+      build: (m) => ({
+        day: +m[1],
+        month: context.month || null,
+        year: context.year || null
+      })
+    },
+    {
       re: new RegExp(`(?<![\\d/.-])(\\d{1,2})\\s+${MONTH_PATTERN}(?:\\s*,?\\s*(\\d{4}))?(?![\\d])`, "i"),
       build: (m) => ({ day: +m[1], month: monthNumber(m[2]), year: m[3] ? +m[3] : null })
     },

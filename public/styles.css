@@ -738,24 +738,24 @@ a {
   grid-column: 1 / -1;
 }
 
-.filter-compensation {
+.filter-check-group {
   align-self: end;
-  display: inline-flex;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding-bottom: 0.1rem;
+}
+
+.filter-check-group .checkline {
+  display: flex;
   align-items: center;
   gap: 0.5rem;
-  min-height: 2.55rem;
-  padding-bottom: 0;
+  min-height: 1.2rem;
   line-height: 1.2;
-  transform: translateY(9px);
 }
 
-.filter-compensation input {
+.filter-check-group input {
   margin: 0;
-}
-
-.filter-compensation span {
-  line-height: 1;
-  transform: translateY(3px);
 }
 
 .filter-divider {
