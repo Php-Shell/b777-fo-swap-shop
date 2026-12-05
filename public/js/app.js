@@ -29,7 +29,6 @@ import { initInfoBubbles } from "./info.js";
 import { initDatePickers } from "./datepicker.js";
 import { uploadRosterFiles } from "./rosterUpload.js";
 import { initRosterDrops } from "./rosterDrop.js";
-import { initRosterMonthSelects } from "./rosterMonth.js";
 import { setButtonBusy } from "./busy.js";
 import { showBiometricSignup } from "./biometricSignup.js";
 import { initTheme } from "./theme.js";
@@ -162,13 +161,11 @@ async function boot() {
   initInfoBubbles();
   bindLogin();
   initRosterDrops();
-  initRosterMonthSelects();
   bindOnboarding();
   bindStaffGate();
   bindStaffNumberInputs();
   document.getElementById("logoutButton").addEventListener("click", logout);
   document.getElementById("settingsButton").addEventListener("click", () => setView("settings"));
-  document.getElementById("openSettingsLink").addEventListener("click", () => setView("settings"));
   document.getElementById("backToRosterFromSettings").addEventListener("click", () => setView("roster"));
   window.addEventListener("session-expired", handleSessionExpired);
   window.addEventListener("api-mutation-busy", (event) => {
@@ -673,7 +670,6 @@ function bindOnboarding() {
     setFormError(errorNode, null);
     const files = [...document.getElementById("onboardingImages").files];
     const caption = document.getElementById("onboardingCaption").value;
-    const rosterMonth = document.getElementById("onboardingRosterMonth").value || "auto";
     if (!files.length) {
       setFormError(errorNode, { code: "image_required" });
       return;
@@ -682,7 +678,7 @@ function bindOnboarding() {
     await uploadRosterFiles({
       files,
       caption,
-      rosterMonth,
+      rosterMonth: "auto",
       button,
       onUploaded: async () => {
         localStorage.setItem("swap_onboarding_dismissed", "1");

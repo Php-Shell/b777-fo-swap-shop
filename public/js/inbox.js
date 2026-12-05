@@ -1,22 +1,67 @@
 import { api } from "./api.js";
 import { clear, el, relativeTime, toast } from "./ui.js";
 
+const H = 64;
+const GAP = 10;
+const PEEK = 14;
+const SHOWN = 3;
+const LEAVE_MS = 220;
+const OPEN_MS = 200;
+
+const ICONS = {
+  success:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m8.4 12.4 2.4 2.4 4.8-5.3"/></svg>',
+  info:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 7.6h.01"/></svg>',
+  warning:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 2.5 17.4A1.8 1.8 0 0 0 4 20h16a1.8 1.8 0 0 0 1.5-2.6L13.7 3.9a1.8 1.8 0 0 0-3.4 0Z"/><path d="M12 9v4"/><path d="M12 16.5h.01"/></svg>',
+  error:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m9 9 6 6"/><path d="m15 9-6 6"/></svg>'
+};
+const CLOSE_ICON =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="m6 6 12 12M18 6 6 18"/></svg>';
+
 let initialized = false;
 let active = false;
 let items = [];
 let unread = 0;
 let pollTimer = null;
 let closeTimer = null;
+let isOpen = false;
+let fanned = false;
+let forceFanned = false;
+const cards = new Map();
+const dismissing = new Set();
 
 function nodes() {
   return {
     button: document.getElementById("notificationButton"),
     count: document.getElementById("notificationCount"),
-    panel: document.getElementById("notificationPanel"),
-    list: document.getElementById("notificationList"),
-    markAll: document.getElementById("notificationMarkAll"),
-    close: document.getElementById("notificationClose")
+    stack: document.getElementById("inboxToastStack"),
+    frame: document.getElementById("inboxToastFrame"),
+    headCount: document.getElementById("inboxToastUnread"),
+    markAll: document.getElementById("inboxToastMarkAll"),
+    close: document.getElementById("inboxToastClose")
   };
+}
+
+function touchLike() {
+  return Boolean(
+    typeof window !== "undefined" && window.matchMedia?.("(hover: none)").matches
+  );
+}
+
+function toastKind(item) {
+  if (item.kind === "review") return "warning";
+  if (
+    item.kind === "match" ||
+    item.kind === "mutual" ||
+    item.kind === "roster" ||
+    item.kind === "post"
+  ) {
+    return "success";
+  }
+  return "info";
 }
 
 function setBadge() {
@@ -31,76 +76,226 @@ function setBadge() {
   );
 }
 
-function openPanel() {
-  const { button, panel } = nodes();
-  if (!panel || !button) return;
+function updateHead() {
+  const { headCount, markAll } = nodes();
+  if (headCount) {
+    headCount.hidden = unread <= 0;
+    headCount.textContent = unread > 99 ? "99+" : String(unread);
+  }
+  if (markAll) markAll.hidden = unread <= 0;
+}
+
+function place(index, count, open) {
+  if (open) {
+    return { y: index * (H + GAP), scale: 1 };
+  }
+  const depth = Math.min(index, count - 1);
+  return { y: depth * PEEK, scale: 1 - depth * 0.05 };
+}
+
+function frameHeight(count, open) {
+  if (!count) return H;
+  return open ? count * H + (count - 1) * GAP : H + (count - 1) * PEEK;
+}
+
+function createCard(item) {
+  const kind = toastKind(item);
+  const card = el("article", { class: "inbox-toast-card", dataset: { kind } });
+  const icon = el("span", { class: "inbox-toast-icon", attrs: { "aria-hidden": "true" } });
+  icon.innerHTML = ICONS[kind];
+  const copy = el(
+    "span",
+    { class: "inbox-toast-copy" },
+    el("strong", { class: "inbox-toast-title", text: item.title }),
+    item.body ? el("span", { class: "inbox-toast-body", text: item.body }) : null,
+    el("span", { class: "inbox-toast-time", text: relativeTime(item.createdAt) })
+  );
+  const actions = el("span", { class: "inbox-toast-actions" });
+  if (item.link) {
+    const open = el("button", { class: "inbox-toast-open", type: "button", text: "Open" });
+    open.addEventListener("click", (event) => {
+      event.stopPropagation();
+      openItem(item);
+    });
+    actions.appendChild(open);
+  }
+  const dismiss = el("button", {
+    class: "inbox-toast-x",
+    type: "button",
+    attrs: { "aria-label": `Dismiss ${item.title}` }
+  });
+  dismiss.innerHTML = CLOSE_ICON;
+  dismiss.addEventListener("click", (event) => {
+    event.stopPropagation();
+    dismissItem(item, card);
+  });
+  actions.appendChild(dismiss);
+  card.append(icon, copy, actions);
+  card.addEventListener("click", (event) => {
+    if (event.target.closest("button")) return;
+    openItem(item);
+  });
+  return card;
+}
+
+function emptyCard() {
+  const card = el("article", {
+    class: "inbox-toast-card inbox-toast-empty",
+    dataset: { kind: "success", front: "true" }
+  });
+  const icon = el("span", { class: "inbox-toast-icon", attrs: { "aria-hidden": "true" } });
+  icon.innerHTML = ICONS.success;
+  const copy = el(
+    "span",
+    { class: "inbox-toast-copy" },
+    el("strong", { class: "inbox-toast-title", text: "You're all caught up" }),
+    el("span", {
+      class: "inbox-toast-body",
+      text: "Matches, mutual swaps, and roster updates land here."
+    })
+  );
+  const actions = el("span", { class: "inbox-toast-actions" });
+  const close = el("button", {
+    class: "inbox-toast-x",
+    type: "button",
+    attrs: { "aria-label": "Close notifications" }
+  });
+  close.innerHTML = CLOSE_ICON;
+  close.addEventListener("click", (event) => {
+    event.stopPropagation();
+    closeStack();
+  });
+  actions.appendChild(close);
+  card.append(icon, copy, actions);
+  return card;
+}
+
+function visibleItems() {
+  return items
+    .filter((item) => !item.read && !dismissing.has(item.id))
+    .slice(0, SHOWN);
+}
+
+function applyPositions() {
+  const { stack, frame } = nodes();
+  const visible = visibleItems();
+  const open = fanned || forceFanned;
+  stack?.classList.toggle("is-fanned", open);
+  if (frame) frame.style.height = `${frameHeight(visible.length, open)}px`;
+  visible.forEach((item, index) => {
+    const card = cards.get(item.id);
+    if (!card) return;
+    const spot = place(index, visible.length, open);
+    card.style.transform = `translateY(${spot.y}px) scale(${spot.scale})`;
+    card.style.opacity = "1";
+  });
+}
+
+function render() {
+  const ui = nodes();
+  if (!ui.frame) return;
+  const visible = visibleItems();
+  const visibleIds = new Set(visible.map((item) => item.id));
+
+  for (const [id, card] of cards) {
+    if (!visibleIds.has(id) && !dismissing.has(id)) {
+      card.remove();
+      cards.delete(id);
+    }
+  }
+
+  ui.frame.querySelectorAll(".inbox-toast-empty").forEach((node) => node.remove());
+  const count = visible.length;
+  const open = fanned || forceFanned;
+  ui.frame.style.height = `${frameHeight(count, open)}px`;
+  ui.frame.classList.toggle("is-empty", count === 0);
+
+  if (!count) {
+    for (const [, card] of cards) card.remove();
+    cards.clear();
+    ui.frame.appendChild(emptyCard());
+    updateHead();
+    setBadge();
+    return;
+  }
+
+  const fresh = [];
+  visible.forEach((item, index) => {
+    let card = cards.get(item.id);
+    const isNew = !card;
+    if (!card) {
+      card = createCard(item);
+      cards.set(item.id, card);
+      fresh.push(card);
+    }
+    card.dataset.index = String(index);
+    if (index === 0) card.dataset.front = "true";
+    else delete card.dataset.front;
+    card.style.zIndex = String(count - index);
+    if (isNew) {
+      const spot = place(index, count, open);
+      card.style.opacity = "0";
+      card.style.transform = `translateY(${spot.y + 24}px) scale(1)`;
+    }
+  });
+
+  for (const card of fresh) ui.frame.appendChild(card);
+  requestAnimationFrame(() => applyPositions());
+  updateHead();
+  setBadge();
+}
+
+function setFanned(value) {
+  fanned = value;
+  applyPositions();
+}
+
+function openStack() {
+  const ui = nodes();
+  if (!ui.stack) return;
   if (closeTimer) {
     clearTimeout(closeTimer);
     closeTimer = null;
   }
-  panel.hidden = false;
-  button.setAttribute("aria-expanded", "true");
-  requestAnimationFrame(() => panel.classList.add("is-open"));
-  refreshInbox();
+  isOpen = true;
+  forceFanned = touchLike();
+  fanned = forceFanned;
+  ui.stack.hidden = false;
+  ui.button?.setAttribute("aria-expanded", "true");
+  requestAnimationFrame(() => {
+    ui.stack.classList.add("is-open");
+    refreshInbox();
+  });
 }
 
-function closePanel() {
-  const { button, panel } = nodes();
-  if (!panel || !button) return;
-  button.setAttribute("aria-expanded", "false");
-  panel.classList.remove("is-open");
+function closeStack() {
+  const ui = nodes();
+  if (!ui.stack) return;
+  isOpen = false;
+  ui.button?.setAttribute("aria-expanded", "false");
+  ui.stack.classList.remove("is-open");
   closeTimer = setTimeout(() => {
-    panel.hidden = true;
+    ui.stack.hidden = true;
     closeTimer = null;
-  }, 180);
+  }, OPEN_MS);
 }
 
-function togglePanel() {
-  const { panel } = nodes();
-  if (!panel) return;
-  if (panel.hidden || !panel.classList.contains("is-open")) openPanel();
-  else closePanel();
-}
-
-function render() {
-  const { list } = nodes();
-  if (!list) return;
-  clear(list);
-  if (!items.length) {
-    list.appendChild(
-      el("p", {
-        class: "empty-state",
-        text: "You're all caught up. Matches, mutual swaps, and roster updates land here."
-      })
-    );
-  } else {
-    for (const item of items) {
-      list.appendChild(
-        el(
-          "button",
-          {
-            class: `notification-item${item.read ? " is-read" : ""}`,
-            type: "button",
-            onclick: () => openItem(item)
-          },
-          el("span", { class: "notification-item-title", text: item.title }),
-          item.body ? el("span", { class: "notification-item-body", text: item.body }) : null,
-          el("span", { class: "notification-item-time", text: relativeTime(item.createdAt) })
-        )
-      );
-    }
-  }
-  setBadge();
+function toggleStack() {
+  const { stack } = nodes();
+  if (!stack) return;
+  if (stack.hidden || !stack.classList.contains("is-open")) openStack();
+  else closeStack();
 }
 
 async function openItem(item) {
   if (!item.read) {
     item.read = true;
     unread = Math.max(0, unread - 1);
-    render();
+    setBadge();
     api.post(`/api/notifications/${item.id}/read`, {}).catch(() => {});
   }
   const link = String(item.link || "");
+  closeStack();
   const hashIndex = link.indexOf("#");
   if (hashIndex >= 0) {
     const hash = link.slice(hashIndex);
@@ -108,13 +303,57 @@ async function openItem(item) {
   } else if (link) {
     window.location.href = link;
   }
-  closePanel();
+}
+
+function dismissItem(item, card) {
+  if (dismissing.has(item.id)) return;
+  dismissing.add(item.id);
+  card.classList.add("is-leaving");
+  card.style.transform = "translateX(64px) scale(0.92)";
+  card.style.opacity = "0";
+  if (!item.read) {
+    item.read = true;
+    unread = Math.max(0, unread - 1);
+    setBadge();
+    updateHead();
+  }
+  api.post(`/api/notifications/${item.id}/read`, {}).catch(() => {});
+  window.setTimeout(() => {
+    card.remove();
+    cards.delete(item.id);
+    dismissing.delete(item.id);
+    render();
+  }, LEAVE_MS);
+}
+
+async function markAllRead() {
+  try {
+    await api.post("/api/notifications/read-all", {});
+    items = items.map((item) => ({ ...item, read: true }));
+    unread = 0;
+    setBadge();
+    updateHead();
+    for (const [, card] of cards) {
+      card.classList.add("is-leaving");
+      card.style.transform = "translateX(64px) scale(0.92)";
+      card.style.opacity = "0";
+      card.style.pointerEvents = "none";
+    }
+    window.setTimeout(() => {
+      for (const [, card] of cards) card.remove();
+      cards.clear();
+      render();
+    }, LEAVE_MS);
+  } catch (error) {
+    toast(error?.message || "Could not mark notifications read.", "error");
+  }
 }
 
 export async function refreshInbox() {
   if (!active) return;
   try {
     const data = await api.get("/api/notifications");
+    if (!active) return;
     items = data.notifications || [];
     unread = Number(data.unread || 0);
     render();
@@ -135,41 +374,47 @@ export function initInbox() {
   if (!ui.button) return;
   ui.button.addEventListener("click", (event) => {
     event.stopPropagation();
-    togglePanel();
+    toggleStack();
   });
-  ui.close?.addEventListener("click", closePanel);
-  ui.markAll?.addEventListener("click", async () => {
-    try {
-      await api.post("/api/notifications/read-all", {});
-      items = items.map((item) => ({ ...item, read: true }));
-      unread = 0;
-      render();
-    } catch (error) {
-      toast(error?.message || "Could not mark notifications read.", "error");
+  ui.close?.addEventListener("click", closeStack);
+  ui.markAll?.addEventListener("click", markAllRead);
+  ui.stack?.addEventListener("pointerenter", () => setFanned(true));
+  ui.stack?.addEventListener("pointerleave", () => {
+    if (!forceFanned) setFanned(false);
+  });
+  ui.stack?.addEventListener("focusin", () => setFanned(true));
+  ui.stack?.addEventListener("focusout", (event) => {
+    if (!ui.stack?.contains(event.relatedTarget)) {
+      if (!forceFanned) setFanned(false);
     }
   });
   document.addEventListener("click", (event) => {
-    const { panel, button } = nodes();
-    if (!panel || panel.hidden) return;
-    if (panel.contains(event.target) || button?.contains(event.target)) return;
-    closePanel();
+    const { stack, button } = nodes();
+    if (!stack || stack.hidden) return;
+    if (stack.contains(event.target) || button?.contains(event.target)) return;
+    closeStack();
   });
   document.addEventListener("keydown", (event) => {
     if (event.key !== "Escape") return;
-    const { panel } = nodes();
-    if (panel && !panel.hidden) closePanel();
+    const { stack } = nodes();
+    if (stack && !stack.hidden) closeStack();
   });
 }
 
 export function setInboxUser(user) {
   active = Boolean(user);
+  const { frame } = nodes();
   if (!active) {
     if (pollTimer) clearInterval(pollTimer);
     pollTimer = null;
     items = [];
     unread = 0;
-    render();
-    closePanel();
+    cards.clear();
+    dismissing.clear();
+    if (frame) clear(frame);
+    closeStack();
+    updateHead();
+    setBadge();
     return;
   }
   refreshInbox();

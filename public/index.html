@@ -47,7 +47,7 @@
           <span>Invite a friend</span>
         </button>
         <span class="user-chip" id="userChip"></span>
-        <button class="button ghost small icon-button notification-bell" id="notificationButton" type="button" aria-label="Notifications" title="Notifications" aria-expanded="false" aria-controls="notificationPanel">
+        <button class="button ghost small icon-button notification-bell" id="notificationButton" type="button" aria-label="Notifications" title="Notifications" aria-expanded="false" aria-controls="inboxToastStack">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
           <span class="notification-count" id="notificationCount" hidden>0</span>
         </button>
@@ -79,15 +79,15 @@
       </div>
     </header>
 
-    <div class="notification-panel" id="notificationPanel" role="dialog" aria-label="Notifications" hidden>
-      <div class="notification-panel-head">
-        <strong>Notifications</strong>
-        <div class="action-row">
-          <button class="text-button" id="notificationMarkAll" type="button">Mark all read</button>
-          <button class="text-button" id="notificationClose" type="button">Close</button>
+    <div class="inbox-toast-stack" id="inboxToastStack" role="dialog" aria-label="Notifications" hidden>
+      <div class="inbox-toast-stack-head">
+        <strong>Notifications <span class="count-chip" id="inboxToastUnread" hidden>0</span></strong>
+        <div class="inbox-toast-stack-actions">
+          <button class="text-button" id="inboxToastMarkAll" type="button">Mark all read</button>
+          <button class="text-button" id="inboxToastClose" type="button">Close</button>
         </div>
       </div>
-      <div class="notification-list" id="notificationList"></div>
+      <div class="inbox-toast-stack-frame" id="inboxToastFrame"></div>
     </div>
 
     <div class="login-shell" id="loginShell" hidden>
@@ -245,13 +245,6 @@
                   <p class="roster-drop-note" data-drop-note aria-live="polite">1 screenshot · up to 15 MB</p>
                 </div>
               </div>
-              <label>
-                Roster month
-                <select id="onboardingRosterMonth">
-                  <option value="auto">Detect from the screenshot</option>
-                </select>
-                <span class="fine-print">Choose a month only if the screenshot is cropped. Only current and next months are managed.</span>
-              </label>
               <label>Optional caption<textarea id="onboardingCaption" rows="2" maxlength="1200" placeholder="December 2026 roster"></textarea></label>
               <button class="button primary" type="submit">Upload to start roster scan</button>
               <p class="form-error" id="onboardingError" role="alert"></p>
@@ -292,21 +285,6 @@
             Matches are hints, not approvals. This tool does not check legality, rest,
             qualification, or airline approval.
           </p>
-          <details class="help-panel">
-            <summary>How the Market and matching labels work</summary>
-            <ul>
-              <li><strong>Fits known dates and stated request:</strong> the incoming dates fit your remaining known roster, and your outgoing duty matches the poster's dates and route.</li>
-              <li><strong>Possible — upload or check your roster:</strong> we still need roster details, or the poster's request is incomplete.</li>
-              <li><strong>Conflict:</strong> a known duty overlaps the incoming date, or your outgoing duty does not match the request.</li>
-              <li><strong>Freshness:</strong> when the offer was last updated. Staff IDs are masked unless your account is referral-verified.</li>
-              <li><strong>Open offers:</strong> all active approved offers. <strong>Updated in 24h</strong> is a freshness filter, not another offer status.</li>
-              <li><strong>Compensation offered:</strong> found from money emojis or the words compensate/compensation. Treat it as a signal, not an agreement.</li>
-              <li><strong>Expires in:</strong> the countdown shows when the offer leaves the Market — 24 hours before the duty starts, using Dubai time. Offers within 72 hours show a countdown.</li>
-              <li><strong>Dates:</strong> typed as DD/MM/YYYY. Start date alone shows duties starting that day; end date alone shows duties finishing that day; both show duties that start and finish inside the window.</li>
-              <li><strong>Continent:</strong> derived from the first non-base airport in the route. Use it to narrow the Market by region.</li>
-              <li><strong>Sort:</strong> newest first, nearest duty first, or furthest duty first.</li>
-            </ul>
-          </details>
           <div class="filters-panel is-open" id="filtersPanel">
             <button class="filters-toggle" id="filtersToggle" type="button" aria-expanded="true" aria-controls="filtersBody">
               <span>Filters</span>
@@ -423,6 +401,21 @@
               <div class="watchlist-items" id="watchlistItems"></div>
             </div>
           </details>
+          <details class="help-panel">
+            <summary>How the Market and matching labels work</summary>
+            <ul>
+              <li><strong>Fits known dates and stated request:</strong> the incoming dates fit your remaining known roster, and your outgoing duty matches the poster's dates and route.</li>
+              <li><strong>Possible — upload or check your roster:</strong> we still need roster details, or the poster's request is incomplete.</li>
+              <li><strong>Conflict:</strong> a known duty overlaps the incoming date, or your outgoing duty does not match the request.</li>
+              <li><strong>Freshness:</strong> when the offer was last updated. Staff IDs are masked unless your account is referral-verified.</li>
+              <li><strong>Open offers:</strong> all active approved offers. <strong>Updated in 24h</strong> is a freshness filter, not another offer status.</li>
+              <li><strong>Compensation offered:</strong> found from money emojis or the words compensate/compensation. Treat it as a signal, not an agreement.</li>
+              <li><strong>Expires in:</strong> the countdown shows when the offer leaves the Market — 24 hours before the duty starts, using Dubai time. Offers within 72 hours show a countdown.</li>
+              <li><strong>Dates:</strong> typed as DD/MM/YYYY. Start date alone shows duties starting that day; end date alone shows duties finishing that day; both show duties that start and finish inside the window.</li>
+              <li><strong>Continent:</strong> derived from the first non-base airport in the route. Use it to narrow the Market by region.</li>
+              <li><strong>Sort:</strong> newest first, nearest duty first, or furthest duty first.</li>
+            </ul>
+          </details>
           <div class="market-summary" id="marketSummary" aria-live="polite"></div>
           <div class="card-grid" id="marketList"></div>
         </section>
@@ -438,20 +431,6 @@
           <p class="notice">
             Your uploads are private. Unknown or unpictured days are not treated as free days.
             Select one or more duties you are willing to exchange.
-          </p>
-          <details class="help-panel">
-            <summary>How private rosters and outgoing selection work</summary>
-            <ul>
-              <li>Upload a roster screenshot. The local scanner reads it; only you can review the result.</li>
-              <li>Correct dates, duty codes, routes, and categories before trusting a match. Corrections stay after OCR runs again.</li>
-              <li>Your outgoing duty is removed for the check. That keeps a same-date exchange from clashing with the duty you are trading away.</li>
-              <li>Unknown or unpictured days are not free days. They show as "Possible — upload or check your roster", not a confirmed fit.</li>
-              <li>Use the +/− controls or pinch to zoom into a roster image, then drag with one finger to pan.</li>
-            </ul>
-          </details>
-          <p class="fine-print">
-            Crew verification, password, and biometric sign-in are in
-            <button class="text-button" id="openSettingsLink" type="button">Settings</button>.
           </p>
           <form class="upload-card stack" id="personalUploadForm">
             <h3>Upload roster screenshot</h3>
@@ -479,18 +458,21 @@
               </div>
 
             <label>
-              Roster month
-              <select id="personalRosterMonth">
-                <option value="auto">Detect from the screenshot</option>
-              </select>
-              <span class="fine-print">Choose a month only if the screenshot is cropped. Only current and next months are managed.</span>
-            </label>
-            <label>
               Optional caption
               <textarea id="personalCaption" rows="2" maxlength="1200" placeholder="December 2026 roster"></textarea>
             </label>
-            <button class="button primary" type="submit">Upload for private review</button>
+            <button class="button primary upload-submit" type="submit">Upload for private review</button>
             <p class="form-error" id="personalUploadError" role="alert"></p>
+            <details class="help-panel">
+              <summary>How private rosters and outgoing selection work</summary>
+              <ul>
+                <li>Upload a roster screenshot. The local scanner reads it; only you can review the result.</li>
+                <li>Correct dates, duty codes, routes, and categories before trusting a match. Corrections stay after OCR runs again.</li>
+                <li>Your outgoing duty is removed for the check. That keeps a same-date exchange from clashing with the duty you are trading away.</li>
+                <li>Unknown or unpictured days are not free days. They show as "Possible — upload or check your roster", not a confirmed fit.</li>
+                <li>Use the +/− controls or pinch to zoom into a roster image, then drag with one finger to pan.</li>
+              </ul>
+            </details>
           </form>
           <section class="upload-card stack" id="rosterCalendarCard">
             <div class="section-heading compact">

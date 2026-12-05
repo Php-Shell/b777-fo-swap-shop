@@ -122,6 +122,7 @@ function switchTheme(button) {
   const rect = button.getBoundingClientRect();
   const x = rect.left + rect.width / 2;
   const y = rect.top + rect.height / 2;
+  const buttonRadius = Math.hypot(rect.width, rect.height) / 2;
   const radius = Math.hypot(
     Math.max(x, window.innerWidth - x),
     Math.max(y, window.innerHeight - y)
@@ -145,11 +146,13 @@ function switchTheme(button) {
         {
           clipPath: [
             `circle(0px at ${x}px ${y}px)`,
+            `circle(${buttonRadius}px at ${x}px ${y}px)`,
             `circle(${radius}px at ${x}px ${y}px)`
-          ]
+          ],
+          offset: [0, 0.12, 1]
         },
         {
-          duration: 500,
+          duration: 650,
           easing: EASE_REVEAL,
           pseudoElement: "::view-transition-new(root)"
         }

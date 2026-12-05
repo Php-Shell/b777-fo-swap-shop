@@ -305,7 +305,6 @@ async function uploadRoster(event) {
   setFormError(errorNode, null);
   const files = [...document.getElementById("personalImages").files];
   const caption = document.getElementById("personalCaption").value;
-  const rosterMonth = document.getElementById("personalRosterMonth").value || "auto";
   if (!files.length) {
     setFormError(errorNode, { code: "image_required" });
     return;
@@ -314,7 +313,7 @@ async function uploadRoster(event) {
   await uploadRosterFiles({
     files,
     caption,
-    rosterMonth,
+    rosterMonth: "auto",
     button,
     onUploaded: async () => {
       document.getElementById("personalUploadForm").reset();
