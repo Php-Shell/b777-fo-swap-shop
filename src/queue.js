@@ -1,6 +1,7 @@
 import { getDb, nowIso } from "./db.js";
 import { log } from "./logger.js";
 import { deleteMediaFile } from "./media.js";
+import { allowedRosterMonths } from "./rosterMonth.js";
 
 export function recoverStaleJobs() {
   const db = getDb();
@@ -78,14 +79,30 @@ export function failJob(job, errorCode) {
 export function cleanupRetention({ retentionDays, mediaDir }) {
   const db = getDb();
   const cutoff = new Date(Date.now() - retentionDays * 86_400_000).toISOString();
+  const [currentMonth, nextMonth] = allowedRosterMonths();
   const rows = db
     .prepare(
-      `SELECT id, media_path, media_preview_path FROM sources
-       WHERE media_status = 'available' AND created_at < ? AND status <> 'processing' LIMIT 100`
+      `SELECT s.id, s.media_path, s.media_preview_path FROM sources s
+       WHERE s.media_status = 'available' AND s.created_at < ? AND s.status <> 'processing'
+         AND NOT EXISTS (
+           SELECT 1 FROM personal_rosters pr
+           WHERE pr.source_id = s.id AND pr.roster_month IN (?, ?)
+         )
+       LIMIT 100`
     )
-    .all(cutoff);
+    .all(cutoff, currentMonth, nextMonth);
+  const pastRosterRows = db
+    .prepare(
+      `SELECT s.id, s.media_path, s.media_preview_path
+       FROM sources s JOIN personal_rosters pr ON pr.source_id = s.id
+       WHERE s.media_status = 'available'
+         AND ((pr.roster_month IS NOT NULL AND pr.roster_month < ?) OR pr.image_hidden = 1)
+       LIMIT 100`
+    )
+    .all(currentMonth || "9999-12");
+  const mediaRows = [...rows, ...pastRosterRows];
   let removed = 0;
-  for (const row of rows) {
+  for (const row of mediaRows) {
     try {
       db.prepare(
         "UPDATE sources SET media_status = 'deleted', media_path = NULL, media_preview_path = NULL, updated_at = ? WHERE id = ?"
@@ -116,8 +133,8 @@ export function cleanupRetention({ retentionDays, mediaDir }) {
   if (removed) {
     db.prepare(
       "INSERT INTO app_events (event_type, entity_type, entity_id, payload_json, created_at) VALUES ('media_retention_cleanup', NULL, NULL, ?, ?)"
-    ).run(JSON.stringify({ removed }), nowIso());
-    log.info("retention_cleanup", { removed });
+    ).run(JSON.stringify({ removed, personalPast: pastRosterRows.length }), nowIso());
+    log.info("retention_cleanup", { removed, personalPast: pastRosterRows.length });
   }
   void mediaDir;
   return removed;
