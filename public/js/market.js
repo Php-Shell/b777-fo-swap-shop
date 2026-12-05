@@ -466,6 +466,65 @@ function updateExpiryIndicators() {
 }
 
 
+function openLayoverCity(city, downloadUrl) {
+  const universal = city.url;
+  const isAndroid = /Android/i.test(navigator.userAgent || "");
+  if (!isAndroid) {
+    window.location.href = universal;
+    return;
+  }
+  const custom = `layoverloop://layoverloop.app/destination.html?city=${encodeURIComponent(
+    city.slug
+  )}`;
+  let opened = false;
+  let timer = null;
+  const cleanup = () => {
+    if (timer) window.clearTimeout(timer);
+    timer = null;
+    document.removeEventListener("visibilitychange", onVisibility);
+  };
+  const onVisibility = () => {
+    if (document.hidden) {
+      opened = true;
+      cleanup();
+    }
+  };
+  document.addEventListener("visibilitychange", onVisibility);
+  timer = window.setTimeout(() => {
+    cleanup();
+    if (!opened && !document.hidden) {
+      window.location.href = downloadUrl || universal;
+    }
+  }, 1500);
+  window.location.href = custom;
+}
+
+function layoverCityLink(city, downloadUrl) {
+  const link = el("a", {
+    class: "layover-city-link",
+    href: city.url,
+    target: "_blank",
+    rel: "noopener noreferrer",
+    title: `Open the ${city.name} guide in LayoverLoop`,
+    text: city.name
+  });
+  link.addEventListener("click", (event) => {
+    if (
+      event.defaultPrevented ||
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey
+    ) {
+      return;
+    }
+    event.preventDefault();
+    openLayoverCity(city, downloadUrl);
+  });
+  return link;
+}
+
 function layoverLinks(offer, { compact = false } = {}) {
   const cities = Array.isArray(offer.layoverCities) ? offer.layoverCities : [];
   if (!cities.length) return null;
@@ -474,21 +533,12 @@ function layoverLinks(offer, { compact = false } = {}) {
     if (index > 0) {
       parts.push(index === cities.length - 1 ? " or " : ", ");
     }
-    parts.push(
-      el("a", {
-        class: "layover-city-link",
-        href: city.url,
-        target: "_blank",
-        rel: "noopener noreferrer",
-        title: `Open the ${city.name} guide in LayoverLoop`,
-        text: city.name
-      })
-    );
+    parts.push(layoverCityLink(city, offer.layoverDownloadUrl));
   });
   return el(
     compact ? "p" : "div",
     { class: compact ? "layover-line is-compact" : "layover-line" },
-    "Check out ",
+    "Check out colleagues’ tips and spots for ",
     ...parts,
     " on LayoverLoop",
     !compact && offer.layoverDownloadUrl
