@@ -1950,6 +1950,286 @@ input[type="radio"] {
   font-size: 0.8rem;
 }
 
+.roster-drop {
+  position: relative;
+  width: 100%;
+  perspective: 1100px;
+}
+
+.roster-drop::before {
+  content: "";
+  position: absolute;
+  inset: -0.55rem;
+  z-index: 0;
+  border-radius: 1.7rem;
+  background: conic-gradient(
+    from 35deg,
+    var(--brand),
+    var(--brand-3),
+    var(--gold),
+    var(--brand-2),
+    var(--brand)
+  );
+  opacity: 0.16;
+  filter: blur(20px);
+  animation: roster-drop-glow 7s ease-in-out infinite;
+  pointer-events: none;
+}
+
+@keyframes roster-drop-glow {
+  0%, 100% { opacity: 0.1; transform: scale(0.985); }
+  50% { opacity: 0.24; transform: scale(1.01); }
+}
+
+.roster-drop-surface {
+  position: relative;
+  z-index: 1;
+  padding: 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background:
+    linear-gradient(180deg, var(--surface), var(--surface-2));
+  box-shadow:
+    0 28px 55px -38px rgba(15, 51, 69, 0.6),
+    inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  transform: rotateX(var(--drop-rx, 0deg)) rotateY(var(--drop-ry, 0deg));
+  transform-style: preserve-3d;
+  transition: transform 180ms ease, border-color 180ms ease;
+  overflow: hidden;
+}
+
+.roster-drop-surface::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    260px circle at var(--drop-glow-x, 50%) var(--drop-glow-y, 50%),
+    rgba(201, 154, 46, 0.14),
+    rgba(47, 143, 161, 0.08) 35%,
+    transparent 70%
+  );
+  opacity: 0;
+  transition: opacity 180ms ease;
+  pointer-events: none;
+}
+
+.roster-drop:hover .roster-drop-surface::before,
+.roster-drop.is-over .roster-drop-surface::before {
+  opacity: 1;
+}
+
+.roster-drop-target {
+  position: relative;
+  width: 100%;
+  min-height: 10.5rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55rem;
+  padding: 1.35rem 1rem 1.1rem;
+  border: 2px dashed var(--line-strong);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--surface) 62%, transparent);
+  color: var(--ink-2);
+  cursor: pointer;
+  outline: none;
+  transition:
+    border-color 180ms ease,
+    background 180ms ease,
+    transform 180ms ease;
+}
+
+.roster-drop-target:hover,
+.roster-drop-target:focus-visible {
+  border-color: var(--brand-3);
+  background: var(--brand-soft);
+}
+
+.roster-drop.is-over .roster-drop-target {
+  border-color: var(--brand-2);
+  background: var(--brand-soft);
+  transform: scale(1.015);
+}
+
+.roster-drop-target.has-file {
+  min-height: 8.5rem;
+  border-style: solid;
+  border-color: rgba(23, 115, 71, 0.34);
+  background: linear-gradient(180deg, var(--ok-soft), rgba(23, 115, 71, 0.06));
+}
+
+.roster-drop-type {
+  position: absolute;
+  top: 0.65rem;
+  right: 0.7rem;
+  padding: 0.2rem 0.48rem;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 0.56rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  line-height: 1.2;
+}
+
+.roster-drop-icon {
+  display: grid;
+  place-items: center;
+  width: 3.35rem;
+  height: 3.35rem;
+  border-radius: 1.05rem;
+  color: #fff;
+  background: linear-gradient(135deg, var(--brand), var(--brand-3) 58%, var(--gold));
+  box-shadow:
+    0 12px 26px -10px rgba(15, 51, 69, 0.65),
+    inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  transition: transform 220ms ease;
+}
+
+.roster-drop-target:hover .roster-drop-icon,
+.roster-drop.is-over .roster-drop-icon {
+  transform: translateY(-2px) rotate(-2deg) scale(1.04);
+}
+
+.roster-drop-icon svg {
+  width: 1.55rem;
+  height: 1.55rem;
+}
+
+.roster-drop-copy {
+  display: grid;
+  gap: 0.12rem;
+  text-align: center;
+}
+
+.roster-drop-copy strong {
+  font-size: 0.92rem;
+  font-weight: 650;
+  color: var(--ink);
+}
+
+.roster-drop-copy span {
+  font-size: 0.74rem;
+  color: var(--muted);
+}
+
+.roster-drop-note {
+  position: relative;
+  z-index: 1;
+  min-height: 1rem;
+  margin: 0.5rem 0.2rem 0.05rem;
+  font-size: 0.66rem;
+  color: var(--muted);
+}
+
+.roster-drop-note.is-error {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.roster-drop-file {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  margin-top: 0.55rem;
+  padding: 0.55rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 8px 20px -18px rgba(15, 51, 69, 0.55);
+}
+
+.roster-drop-thumb {
+  flex: 0 0 auto;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background-color: var(--surface-2);
+  background-size: cover;
+  background-position: center;
+}
+
+.roster-drop-file-copy {
+  min-width: 0;
+  flex: 1;
+  display: grid;
+  gap: 0.1rem;
+}
+
+.roster-drop-file-copy strong {
+  font-size: 0.76rem;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.roster-drop-file-copy span {
+  font-size: 0.66rem;
+  color: var(--muted);
+}
+
+.roster-drop-remove {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition: background 150ms ease, color 150ms ease;
+}
+
+.roster-drop-remove:hover,
+.roster-drop-remove:focus-visible {
+  background: var(--danger-soft);
+  color: var(--danger);
+  outline: none;
+}
+
+.roster-drop-remove svg {
+  width: 0.85rem;
+  height: 0.85rem;
+}
+
+html[data-theme="dark"] .roster-drop-surface {
+  box-shadow:
+    0 28px 55px -45px rgba(0, 0, 0, 0.8),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+html[data-theme="dark"] .roster-drop-target {
+  background: rgba(15, 51, 69, 0.34);
+}
+
+html[data-theme="dark"] .roster-drop-target.has-file {
+  background: linear-gradient(180deg, var(--ok-soft), rgba(23, 115, 71, 0.12));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .roster-drop::before {
+    animation: none;
+  }
+
+  .roster-drop-surface {
+    transform: none;
+  }
+
+  .roster-drop-target,
+  .roster-drop-icon {
+    transition: none;
+  }
+}
+
 .toast-stack {
   position: fixed;
   z-index: 100;

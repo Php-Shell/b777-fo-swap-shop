@@ -27,6 +27,7 @@ import { initReferral, setReferralAccount } from "./referral.js";
 import { initInfoBubbles } from "./info.js";
 import { initDatePickers } from "./datepicker.js";
 import { uploadRosterFiles } from "./rosterUpload.js";
+import { initRosterDrops } from "./rosterDrop.js";
 import { setButtonBusy } from "./busy.js";
 import { showBiometricSignup } from "./biometricSignup.js";
 import { initTheme } from "./theme.js";
@@ -156,6 +157,7 @@ async function boot() {
   enhancePasswordFields();
   initInfoBubbles();
   bindLogin();
+  initRosterDrops();
   bindOnboarding();
   bindStaffGate();
   bindStaffNumberInputs();

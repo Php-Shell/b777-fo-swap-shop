@@ -173,10 +173,28 @@
             <p class="muted">Upload your monthly roster before using the market. Select which of your own duties you'd like the matcher to compare to the market, to suggest you possible matching duties. Review and correct the roster analysis in &quot;My roster&quot; tab to ensure proper accurate matching.</p>
             <p class="notice">Company rosters usually arrive between the <strong>15th and 18th</strong> of each month. Upload the new version when it does.</p>
             <form class="stack" id="onboardingUploadForm">
-              <label class="file-field">
-                <span>Roster screenshot(s)</span>
-                <input id="onboardingImages" type="file" accept="image/jpeg,image/png,image/webp" multiple required />
-              </label>
+<div class="roster-drop" data-roster-drop data-input="onboardingImages">
+                <div class="roster-drop-surface">
+                  <button class="roster-drop-target" type="button" data-drop-target aria-label="Choose one roster screenshot">
+                    <span class="roster-drop-type">PNG · JPG · WEBP</span>
+                    <span class="roster-drop-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M20 16.5a4.5 4.5 0 0 0-2.2-8.4 6 6 0 0 0-11.6 1.7A3.5 3.5 0 0 0 6 16.5"/></svg></span>
+                    <span class="roster-drop-copy">
+                      <strong data-drop-title>Drop your roster here</strong>
+                      <span data-drop-hint>or click to choose a screenshot</span>
+                    </span>
+                  </button>
+                  <input id="onboardingImages" type="file" accept="image/jpeg,image/png,image/webp" hidden required />
+                  <div class="roster-drop-file" data-drop-file hidden>
+                    <span class="roster-drop-thumb" data-drop-thumb aria-hidden="true"></span>
+                    <span class="roster-drop-file-copy">
+                      <strong data-drop-name></strong>
+                      <span data-drop-size></span>
+                    </span>
+                    <button class="roster-drop-remove" type="button" data-drop-remove aria-label="Remove screenshot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+                  </div>
+                  <p class="roster-drop-note" data-drop-note aria-live="polite">1 screenshot · up to 15 MB</p>
+                </div>
+              </div>
               <label>Optional caption<textarea id="onboardingCaption" rows="2" maxlength="1200" placeholder="December 2026 roster"></textarea></label>
               <button class="button primary" type="submit">Upload to start roster scan</button>
               <p class="form-error" id="onboardingError" role="alert"></p>
@@ -355,7 +373,7 @@
           <details class="help-panel">
             <summary>How private rosters and outgoing selection work</summary>
             <ul>
-              <li>Upload roster screenshots or photos. The local OCR worker parses them; only you can review them.</li>
+              <li>Upload a roster screenshot. The local scanner reads it; only you can review the result.</li>
               <li>Correct dates, duty codes, routes, and categories before trusting a match. Corrections stay after OCR runs again.</li>
               <li>Your outgoing duty is removed for the check. That keeps a same-date exchange from clashing with the duty you are trading away.</li>
               <li>Unknown or unpictured days are not free days. They show as "Possible — upload or check your roster", not a confirmed fit.</li>
@@ -367,11 +385,30 @@
             <button class="text-button" id="openSettingsLink" type="button">Settings</button>.
           </p>
           <form class="upload-card stack" id="personalUploadForm">
-            <h3>Upload roster images</h3>
-            <label class="file-field">
-              <span>Roster screenshot(s)</span>
-              <input id="personalImages" name="images" type="file" accept="image/jpeg,image/png,image/webp" multiple required />
-            </label>
+            <h3>Upload roster screenshot</h3>
+            <div class="roster-drop" data-roster-drop data-input="personalImages">
+                <div class="roster-drop-surface">
+                  <button class="roster-drop-target" type="button" data-drop-target aria-label="Choose one roster screenshot">
+                    <span class="roster-drop-type">PNG · JPG · WEBP</span>
+                    <span class="roster-drop-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M20 16.5a4.5 4.5 0 0 0-2.2-8.4 6 6 0 0 0-11.6 1.7A3.5 3.5 0 0 0 6 16.5"/></svg></span>
+                    <span class="roster-drop-copy">
+                      <strong data-drop-title>Drop your roster here</strong>
+                      <span data-drop-hint>or click to choose a screenshot</span>
+                    </span>
+                  </button>
+                  <input id="personalImages" type="file" accept="image/jpeg,image/png,image/webp" hidden required />
+                  <div class="roster-drop-file" data-drop-file hidden>
+                    <span class="roster-drop-thumb" data-drop-thumb aria-hidden="true"></span>
+                    <span class="roster-drop-file-copy">
+                      <strong data-drop-name></strong>
+                      <span data-drop-size></span>
+                    </span>
+                    <button class="roster-drop-remove" type="button" data-drop-remove aria-label="Remove screenshot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+                  </div>
+                  <p class="roster-drop-note" data-drop-note aria-live="polite">1 screenshot · up to 15 MB</p>
+                </div>
+              </div>
+
             <label>
               Optional caption
               <textarea id="personalCaption" rows="2" maxlength="1200" placeholder="December 2026 roster"></textarea>

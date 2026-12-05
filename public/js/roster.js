@@ -324,7 +324,7 @@ function renderRosters(data) {
         "div",
         { class: "empty-state" },
         el("strong", { text: "No private roster uploaded yet." }),
-        el("p", { text: "Upload one or more roster images, then review the parsed timeline and select outgoing duties." })
+        el("p", { text: "Upload a roster screenshot, then review the parsed timeline and select outgoing duties." })
       )
     );
     return;
