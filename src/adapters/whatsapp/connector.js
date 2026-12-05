@@ -407,11 +407,14 @@ async function selectedGroupId() {
 }
 
 function gapLookbackHours(baseHours) {
-  const state = getDb().prepare("SELECT gap_started_at FROM wa_state WHERE id = 1").get();
-  if (!state?.gap_started_at) return baseHours;
-  const started = new Date(state.gap_started_at).getTime();
-  if (!Number.isFinite(started)) return baseHours;
-  return Math.max(baseHours, Math.ceil((Date.now() - started) / 3_600_000) + 1);
+  const state = getDb()
+    .prepare("SELECT gap_started_at, disconnected_at FROM wa_state WHERE id = 1")
+    .get();
+  const started = state?.gap_started_at || state?.disconnected_at;
+  if (!started) return baseHours;
+  const startedMs = new Date(started).getTime();
+  if (!Number.isFinite(startedMs)) return baseHours;
+  return Math.max(baseHours, Math.ceil((Date.now() - startedMs) / 3_600_000) + 1);
 }
 
 async function catchUp(client, { lookbackHours = null, reason = "reconnect" } = {}) {
@@ -452,9 +455,8 @@ async function catchUp(client, { lookbackHours = null, reason = "reconnect" } = 
     const oldest = messages[0];
     const windowIncomplete =
       Boolean(cutoff) && reachedLimit && oldest && oldest.timestamp * 1000 > cutoff;
-    const gapStartedMs = state?.gap_started_at
-      ? new Date(state.gap_started_at).getTime()
-      : null;
+    const gapStarted = state?.gap_started_at || state?.disconnected_at || null;
+    const gapStartedMs = gapStarted ? new Date(gapStarted).getTime() : null;
     const hadGap = Boolean(state?.possible_gap) || gapStartedMs !== null;
     let inserted = 0;
     for (const message of candidates) {
@@ -480,8 +482,8 @@ async function catchUp(client, { lookbackHours = null, reason = "reconnect" } = 
       last_seen_at: last ? new Date(last.timestamp * 1000).toISOString() : state?.last_seen_at || null,
       possible_gap: nextGap ? 1 : 0,
       gap_started_at: nextGap
-        ? state?.gap_started_at || (cutoff ? new Date(cutoff).toISOString() : timestamp)
-        : state?.gap_started_at || null,
+        ? gapStarted || (cutoff ? new Date(cutoff).toISOString() : timestamp)
+        : gapStarted || null,
       last_catchup_at: timestamp,
       last_catchup_reason: reason,
       last_catchup_ingested: inserted
@@ -696,7 +698,26 @@ async function pollCommands() {
   }
 }
 
+function ensureGapStart() {
+  try {
+    const db = getDb();
+    const state = db
+      .prepare(
+        "SELECT possible_gap, gap_started_at, disconnected_at FROM wa_state WHERE id = 1"
+      )
+      .get();
+    if (state?.possible_gap && !state.gap_started_at) {
+      db.prepare(
+        "UPDATE wa_state SET gap_started_at = ?, updated_at = ? WHERE id = 1"
+      ).run(state.disconnected_at || nowIso(), nowIso());
+    }
+  } catch {
+    // ignore transient database lock
+  }
+}
+
 export async function startWhatsAppIfEnabled() {
+  ensureGapStart();
   const instance = createController();
   const interval = setInterval(() => {
     pollCommands().catch(() => {});
@@ -792,7 +813,11 @@ export async function getWhatsAppAdminState() {
     lastSeenAt: state?.last_seen_at || null,
     lastMessageAt: state?.last_message_at || null,
     possibleGap: Boolean(state?.possible_gap) || Boolean(stale),
-    gapStartedAt: state?.gap_started_at || (stale ? state.updated_at : null) || null,
+    gapStartedAt:
+      state?.gap_started_at ||
+      state?.disconnected_at ||
+      (stale ? state.updated_at : null) ||
+      null,
     gapResolvedAt: state?.gap_resolved_at || null,
     gapResolvedCount: state?.gap_resolved_count ?? null,
     lastCatchupAt: state?.last_catchup_at || null,

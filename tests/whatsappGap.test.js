@@ -63,6 +63,21 @@ test("admin state exposes gap, catch-up, and next-backfill details", async () =>
   assert.equal(state.dailyCatchupEnabled, true);
 });
 
+test("a gap without its own start falls back to the last disconnect time", async () => {
+  const now = Date.now();
+  seedState({
+    status: "connected",
+    possible_gap: 1,
+    gap_started_at: null,
+    disconnected_at: new Date(now - 3_600_000).toISOString(),
+    connected_at: new Date(now - 1_800_000).toISOString(),
+    authorization_ack: 1,
+    notice_ack: 1
+  });
+  const state = await getWhatsAppAdminState();
+  assert.equal(state.gapStartedAt, new Date(now - 3_600_000).toISOString());
+});
+
 test("admin state exposes a resolved gap count for the 24h banner", async () => {
   const now = Date.now();
   seedState({
