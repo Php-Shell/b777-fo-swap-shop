@@ -54,7 +54,8 @@ export function detectMutualMatches(db = getDb(), now = new Date()) {
   const offers = db
     .prepare(
       `SELECT o.id AS offer_id, o.owner_user_id, o.wanted_dates_json, o.wanted_routes_json,
-              d.duty_code, d.route, d.route_codes_json, d.start_date, d.end_date
+              o.wanted_types_json, d.duty_code, d.route, d.route_codes_json,
+              d.start_date, d.end_date, d.evidence_json
        FROM offers o
        JOIN duties d ON d.id = o.duty_id
        WHERE o.status = 'active' AND o.intent = 'offered'
@@ -72,13 +73,15 @@ export function detectMutualMatches(db = getDb(), now = new Date()) {
       const aWants = dutySatisfiesWanted({
         duty: b,
         wantedDates: parseArray(a.wanted_dates_json),
-        wantedRoutes: parseArray(a.wanted_routes_json)
+        wantedRoutes: parseArray(a.wanted_routes_json),
+        wantedTypes: parseArray(a.wanted_types_json)
       });
       if (aWants.status !== "fit") continue;
       const bWants = dutySatisfiesWanted({
         duty: a,
         wantedDates: parseArray(b.wanted_dates_json),
-        wantedRoutes: parseArray(b.wanted_routes_json)
+        wantedRoutes: parseArray(b.wanted_routes_json),
+        wantedTypes: parseArray(b.wanted_types_json)
       });
       if (bWants.status !== "fit") continue;
 

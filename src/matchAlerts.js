@@ -288,3 +288,91 @@ export async function sendPendingDigests(db = getDb(), now = new Date()) {
   writeState(db, DIGEST_STATE_KEY, today);
   return { sent };
 }
+
+export async function notifyMatchesForUser(db, userId, now = new Date()) {
+  const user = db.prepare("SELECT id, active FROM users WHERE id = ?").get(userId);
+  if (!user?.active) return { matched: 0, created: 0, telegram: "skipped" };
+  const link = db
+    .prepare("SELECT * FROM telegram_links WHERE user_id = ?")
+    .get(userId);
+  const offers = db
+    .prepare(
+      `SELECT o.id, d.route, d.duty_code, d.start_date, d.end_date, d.category
+       FROM offers o JOIN duties d ON d.id = o.duty_id
+       WHERE o.status = 'active' AND o.intent = 'offered' AND d.start_date IS NOT NULL`
+    )
+    .all()
+    .filter((offer) => isDutyVisible(offer.start_date, now));
+  const matches = [];
+  let createdCount = 0;
+  for (const offer of offers) {
+    let evaluation;
+    try {
+      evaluation = evaluateOfferForUser(db, offer.id, userId);
+    } catch {
+      continue;
+    }
+    if (evaluation?.verdict !== "fit") continue;
+    matches.push(offer);
+    const timestamp = nowIso();
+    const inserted = db
+      .prepare(
+        `INSERT OR IGNORE INTO telegram_match_alerts
+          (user_id, offer_id, sent_at, expiry_sent_at)
+         VALUES (?, ?, ?, ?)`
+      )
+      .run(
+        userId,
+        offer.id,
+        timestamp,
+        isDutyExpiringSoon(offer.start_date, now) ? timestamp : null
+      );
+    if (inserted.changes === 1) createdCount += 1;
+    const summary = offerSummary(offer);
+    createNotification(db, {
+      userId,
+      kind: "match",
+      title: "New swap fits your duty",
+      body: `${summary.route} · ${summary.dates}`,
+      link: "/#market",
+      dedupeKey: `match:${userId}:${offer.id}`,
+      mirror: false
+    });
+  }
+
+  let telegram = "skipped";
+  if (createdCount > 0 && link?.chat_id) {
+    const mode = deliveryMode(link, now);
+    if (mode === "instant") {
+      const lines = [
+        createdCount === 1
+          ? "A swap fits your selected duty"
+          : `${createdCount} swaps fit your selected duty`,
+        ""
+      ];
+      for (const offer of matches.slice(0, 5)) {
+        const summary = offerSummary(offer);
+        lines.push(`• ${summary.route} · ${summary.dates}`);
+      }
+      if (matches.length > 5) lines.push(`…and ${matches.length - 5} more`);
+      lines.push("", `Open Market: ${config.appPublicUrl}/#market`);
+      const outcome = await sendTelegramMessageTo(link.chat_id, lines.join("\n"));
+      telegram = outcome.sent ? "sent" : "failed";
+      if (!outcome.sent) {
+        log.warn("initial_match_telegram_failed", {
+          userId,
+          reason: outcome.reason || null
+        });
+      }
+    } else if (mode === "digest") {
+      const timestamp = nowIso();
+      for (const offer of matches) {
+        queueDigest(db, userId, offer.id, "new", timestamp);
+      }
+      telegram = "queued";
+    } else {
+      telegram = "off";
+    }
+  }
+  return { matched: matches.length, created: createdCount, telegram };
+}

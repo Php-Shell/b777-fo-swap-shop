@@ -60,7 +60,7 @@ export function classifyIntent(caption, { dutyCount = 0, hasImage = false, impli
 
 export function extractWantedDetails(caption, { context = {} } = {}) {
   const text = String(caption || "").replace(/\s+/g, " ").trim();
-  if (!text) return { text: "", dates: [], routes: [], conditions: "" };
+  if (!text) return { text: "", dates: [], routes: [], types: [], conditions: "" };
   const marker = text.match(
     /(?:looking for|wanted|want(?:ed)?|need|prefer|iso|in search of|seeking|any(?:one|body) (?:have|has|got)|anything to (?:have|get)|to have|for)\b/i
   );
@@ -74,6 +74,13 @@ export function extractWantedDetails(caption, { context = {} } = {}) {
   }
   const dates = wantedText ? parseDateText(wantedText, context) : [];
   const routes = wantedText ? extractWantedRoutes(wantedText) : [];
+  const types = wantedText
+    ? [
+        ...new Set(
+          (wantedText.match(/\b(TA|NTA|LO)\b/gi) || []).map((type) => type.toUpperCase())
+        )
+      ]
+    : [];
   const conditions = (text.match(/\b(?:only|must|prefer|ideally|no|not|except|unless)\b[^.;]{0,140}/gi) || [])
     .join("; ")
     .slice(0, 260);
@@ -89,6 +96,7 @@ export function extractWantedDetails(caption, { context = {} } = {}) {
       evidence: range.evidence
     })),
     routes: routes.map((route) => route.route),
+    types,
     conditions
   };
 }

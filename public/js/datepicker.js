@@ -350,11 +350,42 @@ export function enhanceDatePicker(input) {
     if (popover.isConnected) close();
     else open();
   });
-  const openFromField = (event) => {
-    event.preventDefault();
-    if (!popover.isConnected) open();
+  let fieldTap = null;
+  const clearFieldTap = () => {
+    if (!fieldTap) return;
+    window.removeEventListener("pointermove", onFieldPointerMove, true);
+    window.removeEventListener("pointerup", onFieldPointerUp, true);
+    window.removeEventListener("pointercancel", onFieldPointerCancel, true);
+    fieldTap = null;
   };
-  input.addEventListener("pointerdown", openFromField);
+  const onFieldPointerMove = (event) => {
+    if (!fieldTap || event.pointerId !== fieldTap.pointerId) return;
+    const limit = fieldTap.pointerType === "mouse" ? 8 : 14;
+    if (Math.hypot(event.clientX - fieldTap.x, event.clientY - fieldTap.y) > limit) {
+      clearFieldTap();
+    }
+  };
+  const onFieldPointerUp = (event) => {
+    if (!fieldTap || event.pointerId !== fieldTap.pointerId) return;
+    const elapsed = Date.now() - fieldTap.time;
+    clearFieldTap();
+    if (elapsed <= 900 && !popover.isConnected) open();
+  };
+  const onFieldPointerCancel = () => clearFieldTap();
+  input.addEventListener("pointerdown", (event) => {
+    if (event.button !== undefined && event.button !== 0) return;
+    clearFieldTap();
+    fieldTap = {
+      x: event.clientX,
+      y: event.clientY,
+      time: Date.now(),
+      pointerId: event.pointerId,
+      pointerType: event.pointerType
+    };
+    window.addEventListener("pointermove", onFieldPointerMove, true);
+    window.addEventListener("pointerup", onFieldPointerUp, true);
+    window.addEventListener("pointercancel", onFieldPointerCancel, true);
+  });
   input.addEventListener("keydown", (event) => {
     if (event.key === "ArrowDown" || (event.altKey && event.key === "ArrowDown")) {
       event.preventDefault();

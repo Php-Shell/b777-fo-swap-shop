@@ -789,6 +789,17 @@ test("wanted alternatives accept BKK or HKT", () => {
   assert.deepEqual(wanted.routes, ["BKK", "HKT"]);
 });
 
+test("wanted TA/NTA/LO flight types are extracted", () => {
+  assert.deepEqual(
+    extractWantedDetails("Looking for TA/NTA, can use off days").types,
+    ["TA", "NTA"]
+  );
+  assert.deepEqual(
+    extractWantedDetails("Looking for LO or a shorter trip").types,
+    ["LO"]
+  );
+});
+
 test("a leading empty strip cell extends the trip start", () => {
   const tokens = [];
   for (let day = 21; day <= 27; day += 1) {

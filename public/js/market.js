@@ -554,37 +554,46 @@ function wantedDisplayText(offer) {
   const routes = Array.isArray(offer.wantedRoutes)
     ? offer.wantedRoutes.map((route) => String(route || "").trim()).filter(Boolean)
     : [];
+  const types = Array.isArray(offer.wantedTypes)
+    ? [
+        ...new Set(
+          offer.wantedTypes
+            .map((type) => String(type || "").toUpperCase())
+            .filter(Boolean)
+        )
+      ]
+    : [];
   const text = String(offer.wantedText || "").trim();
   const routeLabel = routes.join(" or ");
+  const typeLabel = types.join("/");
   const codes = new Set();
   for (const route of routes) {
     for (const code of route.toUpperCase().split(/[^A-Z]+/)) {
       if (code.length === 3) codes.add(code);
     }
   }
-  const leftover = text
+  let leftover = text
     .replace(
       /\b(?:looking|for|want|wanted|need|needed|prefer|iso|in|search|of|seeking|any|anyone|anybody|have|has|got|anything|to|get|or|and)\b/gi,
       " "
     )
     .replace(/\b\d{6}\b/g, " ")
-    .replace(/\b[A-Z]{3}\b/gi, (code) => (codes.has(code.toUpperCase()) ? " " : code))
-    .replace(/[^A-Za-z0-9]+/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-  const onlyCodes = Boolean(routeLabel) && !leftover;
+    .replace(/\b[A-Z]{3}\b/gi, (code) => (codes.has(code.toUpperCase()) ? " " : code));
+  for (const type of types) {
+    leftover = leftover.replace(new RegExp(`\\b${type}\\b`, "gi"), " ");
+  }
+  leftover = leftover.replace(/[^A-Za-z0-9]+/g, " ").replace(/\s+/g, " ").trim();
+  const structured = [routeLabel, typeLabel].filter(Boolean);
+  const onlyStructured = structured.length > 0 && !leftover;
   const bits = [];
-  if (onlyCodes) bits.push(routeLabel);
+  if (onlyStructured) bits.push(structured.join(" · "));
   else if (text) bits.push(text);
   const wantedDates = formatWantedDates(offer.wantedDates);
   if (wantedDates) bits.push(wantedDates);
-  if (
-    routeLabel &&
-    !onlyCodes &&
-    text &&
-    !text.toUpperCase().includes(routeLabel.toUpperCase())
-  ) {
-    bits.push(routeLabel);
+  if (!onlyStructured && text) {
+    const upper = text.toUpperCase();
+    if (routeLabel && !upper.includes(routeLabel.toUpperCase())) bits.push(routeLabel);
+    if (typeLabel && !upper.includes(typeLabel.toUpperCase())) bits.push(typeLabel);
   }
   return bits.filter(Boolean).join(" · ");
 }

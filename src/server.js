@@ -64,7 +64,7 @@ import {
   removeWatch,
   serializeWatch
 } from "./watchlist.js";
-import { notifyNewMatches } from "./matchAlerts.js";
+import { notifyMatchesForUser, notifyNewMatches } from "./matchAlerts.js";
 import { detectFreezePublication } from "./freeze.js";
 import {
   addDaysToDateKey,
@@ -341,7 +341,7 @@ app.get("/api/market", requireAuth, (req, res) => {
   const rows = db
     .prepare(
       `SELECT o.id AS offer_id, o.owner_user_id, o.sender_key, o.intent, o.status, o.attribution_status,
-              o.offered_dates_json, o.wanted_dates_json, o.wanted_routes_json,
+              o.offered_dates_json, o.wanted_dates_json, o.wanted_routes_json, o.wanted_types_json,
               o.wanted_text, o.conditions_text, o.confidence, o.created_at, o.updated_at,
               d.id AS duty_id, d.category, d.duty_code, d.route, d.route_codes_json,
               d.start_date, d.end_date, d.date_precision, d.year_inferred, d.times_json,
@@ -454,6 +454,7 @@ function serializeMarketOffer(db, row, userId, { verified = false, now = new Dat
     yearInferred: Boolean(row.year_inferred),
     times: safeJson(row.times_json, []),
     wantedRoutes,
+    wantedTypes: safeJson(row.wanted_types_json, []),
     wantedDates: safeJson(row.wanted_dates_json, []),
     wantedText: verified ? row.wanted_text : redactSixDigit(row.wanted_text),
     conditionsText: verified ? row.conditions_text : redactSixDigit(row.conditions_text),
@@ -484,7 +485,7 @@ app.get("/api/offers/:id", requireAuth, (req, res) => {
   const row = db
     .prepare(
       `SELECT o.id AS offer_id, o.owner_user_id, o.sender_key, o.intent, o.status, o.attribution_status,
-              o.offered_dates_json, o.wanted_dates_json, o.wanted_routes_json,
+              o.offered_dates_json, o.wanted_dates_json, o.wanted_routes_json, o.wanted_types_json,
               o.wanted_text, o.conditions_text, o.confidence, o.created_at, o.updated_at,
               d.id AS duty_id, d.category, d.duty_code, d.route, d.route_codes_json,
               d.start_date, d.end_date, d.date_precision, d.year_inferred, d.times_json,
@@ -754,6 +755,14 @@ app.post("/api/my-roster/duties/:id/select", requireAuth, (req, res) => {
     duty.id
   );
   publishEvent("roster_selection_changed", "duty", duty.id, { selected });
+  if (selected) {
+    void notifyMatchesForUser(db, req.user.id).catch((error) => {
+      log.warn("initial_match_alerts_failed", {
+        userId: req.user.id,
+        code: error.code || error.name
+      });
+    });
+  }
   res.json({ ok: true, selected });
 });
 
@@ -971,6 +980,7 @@ function reviewOffer(db, offer) {
     attributionEvidence: safeJson(offer.attribution_evidence_json, {}),
     wantedText: offer.wanted_text,
     wantedRoutes: safeJson(offer.wanted_routes_json, []),
+    wantedTypes: safeJson(offer.wanted_types_json, []),
     wantedDates: safeJson(offer.wanted_dates_json, []),
     conditionsText: offer.conditions_text,
     compensation: Boolean(offer.compensation_flag),
@@ -1124,6 +1134,7 @@ app.get("/api/admin/offers/:id", requireAdmin, (req, res) => {
       category: row.category,
       staffId: row.staff_number || "",
       wantedText: row.wanted_text || "",
+      wantedTypes: safeJson(row.wanted_types_json, []),
       conditionsText: row.conditions_text || "",
       times: safeJson(row.times_json, []),
       compensation: Boolean(row.compensation_flag)
@@ -1176,11 +1187,12 @@ function updateOfferFromBody(req, res, next) {
     db.transaction(() => {
       db.prepare(
         `UPDATE offers SET wanted_text = ?, wanted_dates_json = ?, wanted_routes_json = ?,
-           conditions_text = ?, compensation_flag = ?, updated_at = ? WHERE id = ?`
+           wanted_types_json = ?, conditions_text = ?, compensation_flag = ?, updated_at = ? WHERE id = ?`
       ).run(
         wantedText,
         JSON.stringify(wantedDetails.dates || []),
         JSON.stringify(wantedDetails.routes || []),
+        JSON.stringify(wantedDetails.types || []),
         conditionsText,
         compensation ? 1 : 0,
         timestamp,

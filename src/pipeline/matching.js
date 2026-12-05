@@ -200,19 +200,84 @@ function wantedRouteMatches(duty, wantedRoutes) {
   });
 }
 
+function parseWantedTypes(offer) {
+  try {
+    const types = JSON.parse(offer?.wanted_types_json || "[]");
+    return Array.isArray(types)
+      ? types.map((type) => String(type).toUpperCase()).filter(Boolean)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function dutyFlightType(duty) {
+  try {
+    const evidence = JSON.parse(duty?.evidence_json || "{}");
+    return evidence.flightType || evidence.evidence?.flightType || null;
+  } catch {
+    return null;
+  }
+}
+
+function evaluateWantedTypes({ offer, outgoing }) {
+  const wantedTypes = parseWantedTypes(offer);
+  if (!wantedTypes.length) return null;
+  const label = wantedTypes.join("/");
+  const outgoingType = dutyFlightType(outgoing);
+  if (!outgoingType) {
+    return {
+      status: "missing",
+      reason: `The poster wants ${label}. Your selected duty's TA/LO type is not confirmed; check it in My roster.`,
+      wantedTypes
+    };
+  }
+  const normalized = new Set(
+    wantedTypes.map((type) => (type === "NTA" ? "TA" : type))
+  );
+  if (!normalized.has(outgoingType)) {
+    return {
+      status: "conflict",
+      reason: `The poster wants ${label}, but your selected duty is ${outgoingType}.`,
+      wantedTypes
+    };
+  }
+  if (wantedTypes.every((type) => type === "NTA")) {
+    return {
+      status: "possible",
+      reason:
+        "The poster wants NTA (night turnaround). Night timings are not confirmed yet, so check the official times.",
+      wantedTypes
+    };
+  }
+  return {
+    status: "fit",
+    reason: `Your selected duty is ${outgoingType}, matching the requested ${label}.`,
+    wantedTypes
+  };
+}
+
 function monthDayKey(date) {
   if (!date) return null;
   return `${String(date.month).padStart(2, "0")}-${String(date.day).padStart(2, "0")}`;
 }
 
-export function dutySatisfiesWanted({ duty, wantedDates = [], wantedRoutes = [] } = {}) {
+export function dutySatisfiesWanted({
+  duty,
+  wantedDates = [],
+  wantedRoutes = [],
+  wantedTypes = []
+} = {}) {
   if (!duty) return { status: "missing", reason: "No duty to compare." };
   const dates = Array.isArray(wantedDates) ? wantedDates : [];
   const routes = Array.isArray(wantedRoutes) ? wantedRoutes : [];
-  if (!dates.length && !routes.length) {
+  const types = Array.isArray(wantedTypes)
+    ? wantedTypes.map((type) => String(type).toUpperCase()).filter(Boolean)
+    : [];
+  if (!dates.length && !routes.length && !types.length) {
     return {
       status: "missing",
-      reason: "The poster did not state a structured date or route request."
+      reason: "The poster did not state a structured date, route, or flight type request."
     };
   }
   if (!duty.start_date || !duty.end_date) {
@@ -257,9 +322,33 @@ export function dutySatisfiesWanted({ duty, wantedDates = [], wantedRoutes = [] 
       };
     }
   }
+  if (types.length) {
+    const offeredType = dutyFlightType(duty);
+    const label = types.join("/");
+    if (!offeredType) {
+      return {
+        status: "missing",
+        reason: `The offered duty's TA/LO type is not confirmed for the requested ${label}.`
+      };
+    }
+    const normalized = new Set(types.map((type) => (type === "NTA" ? "TA" : type)));
+    if (!normalized.has(offeredType)) {
+      return {
+        status: "conflict",
+        reason: `The offered duty is ${offeredType}, but the poster wants ${label}.`
+      };
+    }
+    if (types.every((type) => type === "NTA")) {
+      return {
+        status: "possible",
+        reason:
+          "The poster wants NTA (night turnaround); night timings are not confirmed, so check the official times."
+      };
+    }
+  }
   return {
     status: "fit",
-    reason: "The offered duty matches the requested dates and route."
+    reason: "The offered duty matches the requested dates, route, and flight type."
   };
 }
 
@@ -414,7 +503,13 @@ function evaluateReciprocal({ offer, outgoing }) {
   } catch {
     wantedRoutes = [];
   }
-  const hasWanted = Boolean(offer.wanted_text || wantedDates.length || wantedRoutes.length);
+  const wantedTypes = parseWantedTypes(offer);
+  const hasWanted = Boolean(
+    offer.wanted_text ||
+      wantedDates.length ||
+      wantedRoutes.length ||
+      wantedTypes.length
+  );
   if (!hasWanted) {
     return {
       status: "missing",
@@ -477,12 +572,38 @@ function evaluateReciprocal({ offer, outgoing }) {
       };
     }
   }
-  if (offer.wanted_text && !wantedDates.length && !wantedRoutes.length) {
+  const typeResult = evaluateWantedTypes({ offer, outgoing });
+  if (typeResult?.status === "conflict" || typeResult?.status === "missing") {
+    return {
+      status: typeResult.status,
+      reason: typeResult.reason,
+      typeStatus: typeResult.status,
+      typeReason: typeResult.reason,
+      wantedTypes
+    };
+  }
+  if (typeResult?.status === "possible") {
+    return {
+      status: "possible",
+      reason: typeResult.reason,
+      typeStatus: "possible",
+      typeReason: typeResult.reason,
+      wantedTypes
+    };
+  }
+  if (offer.wanted_text && !wantedDates.length && !wantedRoutes.length && !wantedTypes.length) {
     return { status: "missing", reason: "" };
   }
   return {
     status: "fit",
-    reason: "Your outgoing duty fits the poster's stated dates and route request."
+    reason: wantedTypes.length
+      ? wantedDates.length || wantedRoutes.length
+        ? "Your outgoing duty fits the poster's stated dates, route, and flight type request."
+        : "Your outgoing duty matches the poster's requested flight type."
+      : "Your outgoing duty fits the poster's stated dates and route request.",
+    typeStatus: typeResult?.status || null,
+    typeReason: typeResult?.reason || null,
+    wantedTypes
   };
 }
 
@@ -520,10 +641,22 @@ function buildSwapFactors({ offer, outgoing, incoming, reciprocal, knownDuties }
       status: factorStatus(reciprocal.status),
       detail:
         reciprocal.status === "fit"
-          ? "Your outgoing duty matches the poster's stated dates and route."
+          ? reciprocal.wantedTypes?.length
+            ? "Your outgoing duty matches the poster's request."
+            : "Your outgoing duty matches the poster's stated dates and route."
           : reciprocal.reason || "The poster did not state a structured request."
     }
   ];
+  if (reciprocal.wantedTypes?.length) {
+    factors.splice(2, 0, {
+      key: "flight-type",
+      label: "Flight type",
+      status: factorStatus(reciprocal.typeStatus || "missing"),
+      detail:
+        reciprocal.typeReason ||
+        `The poster requested ${reciprocal.wantedTypes.join("/")}.`
+    });
+  }
   const offDays = eachIsoDate(offer.start_date, offer.end_date).filter(
     (iso) => rosterDayKind(knownDuties, outgoing, iso) === "off"
   ).length;

@@ -18,6 +18,7 @@ const {
 } = await import("../src/notifications.js");
 const { dutySatisfiesWanted, evaluateOfferForUser } = await import("../src/pipeline/matching.js");
 const { detectMutualMatches } = await import("../src/mutualMatches.js");
+const { notifyMatchesForUser } = await import("../src/matchAlerts.js");
 
 initializeDatabase();
 
@@ -288,4 +289,114 @@ test("swap-fit evaluation exposes structured factors", () => {
     ["dates", "requested", "off-days"]
   );
   assert.ok(evaluation.factors.every((factor) => typeof factor.detail === "string"));
+});
+
+test("wanted TA/NTA/LO matches the selected outgoing flight type", () => {
+  const db = getDb();
+  const owner = createUser();
+  const crew = createUser();
+  const outgoingId = createRosterDuty(crew, {
+    route: "DXB–MNL–DXB",
+    codes: ["MNL"],
+    start: "2026-12-19",
+    end: "2026-12-19"
+  });
+  const offerId = createOffer({
+    owner,
+    route: "DXB–MNL–DXB",
+    codes: ["MNL"],
+    start: "2026-12-19",
+    end: "2026-12-19",
+    wantedCodes: ["MNL"],
+    wantedDates: []
+  });
+  db.prepare("UPDATE offers SET wanted_text = ?, wanted_types_json = ? WHERE id = ?").run(
+    "Looking for TA",
+    '["TA"]',
+    offerId
+  );
+  db.prepare("UPDATE duties SET evidence_json = ? WHERE id = ?").run(
+    '{"flightType":"TA"}',
+    outgoingId
+  );
+  let evaluation = evaluateOfferForUser(db, offerId, crew);
+  assert.equal(evaluation.verdict, "fit");
+  assert.ok(
+    evaluation.factors.some(
+      (factor) => factor.key === "flight-type" && factor.status === "fit"
+    )
+  );
+
+  db.prepare("UPDATE duties SET evidence_json = ? WHERE id = ?").run(
+    '{"flightType":"LO"}',
+    outgoingId
+  );
+  evaluation = evaluateOfferForUser(db, offerId, crew);
+  assert.equal(evaluation.verdict, "conflict");
+
+  db.prepare("UPDATE duties SET evidence_json = ? WHERE id = ?").run(
+    '{"flightType":"TA"}',
+    outgoingId
+  );
+  db.prepare("UPDATE offers SET wanted_text = ?, wanted_types_json = ? WHERE id = ?").run(
+    "Looking for NTA",
+    '["NTA"]',
+    offerId
+  );
+  evaluation = evaluateOfferForUser(db, offerId, crew);
+  assert.equal(evaluation.verdict, "possible");
+  assert.ok(
+    evaluation.factors.some(
+      (factor) => factor.key === "flight-type" && /NTA/.test(factor.detail)
+    )
+  );
+
+  db.prepare("UPDATE offers SET wanted_text = ?, wanted_types_json = ? WHERE id = ?").run(
+    "Looking for LO",
+    '["LO"]',
+    offerId
+  );
+  evaluation = evaluateOfferForUser(db, offerId, crew);
+  assert.equal(evaluation.verdict, "conflict");
+});
+
+test("selecting a duty immediately notifies matching market offers", async () => {
+  const db = getDb();
+  const owner = createUser();
+  const crew = createUser();
+  createRosterDuty(crew, {
+    route: "DXB–MNL–DXB",
+    codes: ["MNL"],
+    start: "2026-12-19",
+    end: "2026-12-19"
+  });
+  createOffer({
+    owner,
+    route: "DXB–MNL–DXB",
+    codes: ["MNL"],
+    start: "2026-12-19",
+    end: "2026-12-19",
+    wantedCodes: ["MNL"],
+    wantedDates: []
+  });
+
+  const first = await notifyMatchesForUser(db, crew);
+  assert.ok(first.matched >= 1);
+  const inbox = listNotifications(crew).notifications;
+  assert.ok(
+    inbox.some(
+      (item) => item.kind === "match" && item.title.includes("fits your duty")
+    )
+  );
+  const alerts = db
+    .prepare("SELECT COUNT(*) AS n FROM telegram_match_alerts WHERE user_id = ?")
+    .get(crew).n;
+  assert.ok(alerts >= 1);
+
+  const second = await notifyMatchesForUser(db, crew);
+  assert.equal(second.created, 0);
+  const matchesNow = listNotifications(crew).notifications.filter(
+    (item) => item.kind === "match"
+  ).length;
+  assert.equal(matchesNow, inbox.filter((item) => item.kind === "match").length);
 });
