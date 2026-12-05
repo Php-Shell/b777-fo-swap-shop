@@ -18,6 +18,8 @@ const { parseLayout } = await import("../src/pipeline/layout.js");
 const { parseDutyCodeInput } = await import("../src/validation.js");
 const { extractStaffIds } = await import("../src/pipeline/staffIds.js");
 const { evaluateIncomingAgainstRoster, evaluateOfferForUser } = await import("../src/pipeline/matching.js");
+const { applyTripDetailCard } = await import("../src/pipeline/detailCard.js");
+const { classifyIntent } = await import("../src/pipeline/intent.js");
 const { calendarResult, ocrResult, singleResult, token } = await import("./helpers.js");
 
 initializeDatabase();
@@ -612,6 +614,79 @@ test("safety pilot suffix stays in the flight number", async () => {
   assert.equal(duty.route, "BOM");
   assert.equal(parseDutyCodeInput("508-a"), "508-A");
   assert.throws(() => parseDutyCodeInput("1234567"), /invalid_duty_code/);
+});
+
+test("a four-row headerless calendar is read as a calendar grid", () => {
+  const tokens = [];
+  const rows = [
+    { y: 60, cells: [["8", 1], ["9", 2], ["10", 3], ["11", 4], ["12", 5], ["13", 6]] },
+    { y: 220, cells: [["14", 0], ["15", 1], ["16", 2], ["17", 3], ["18", 4], ["19", 5], ["20", 6]] },
+    { y: 380, cells: [["21", 0], ["22", 1], ["23", 2], ["24", 3], ["25", 4], ["26", 5], ["27", 6]] },
+    { y: 540, cells: [["28", 0], ["29", 1], ["30", 2], ["31", 3], ["2", 5], ["3", 6]] }
+  ];
+  for (const row of rows) {
+    for (const [day, col] of row.cells) {
+      tokens.push(token(day, 100 + col * 140, row.y, 32, 26));
+    }
+  }
+  tokens.push(token("CPT", 100, 300, 60, 26));
+  tokens.push(token("DXB", 240, 300, 60, 26));
+  const layout = parseLayout(
+    ocrResult(tokens, {
+      width: 1100,
+      height: 650,
+      colorMarks: [
+        { box: { x: 940, y: 100, width: 30, height: 30 }, color: "#138e13", area: 900 }
+      ]
+    }),
+    { referenceDate: "2026-12-05T00:00:00.000Z" }
+  );
+  assert.equal(layout.layoutType, "calendar");
+  assert.equal(layout.context.year, 2026);
+  assert.equal(layout.context.month, 12);
+  assert.equal(layout.context.patternConfirmed, true);
+  const cpt = layout.duties.find((duty) => duty.route === "CPT");
+  assert.ok(cpt);
+  assert.equal(cpt.startDate, "2026-12-14");
+  assert.equal(cpt.endDate, "2026-12-16");
+});
+
+test("a matching trip detail card supplies flight number and times", () => {
+  const ocr = ocrResult([
+    token("770-CPT", 50, 60, 200, 30),
+    token("Operating EK 0770", 50, 100, 300, 30),
+    token("DXB CPT", 50, 140, 300, 30),
+    token("14DeC-09:10 14Dec-16:45", 50, 180, 500, 30),
+    token("Reporting time 14DeC-07:45", 50, 220, 500, 30)
+  ]);
+  const parsed = {
+    context: { year: 2026, month: 12 },
+    duties: [
+      {
+        category: "flight",
+        dutyCode: null,
+        route: "CPT",
+        routeCodes: ["CPT"],
+        startDate: "2026-12-14",
+        endDate: "2026-12-16",
+        times: [],
+        confidence: 0.7,
+        evidence: {}
+      }
+    ]
+  };
+  applyTripDetailCard(parsed, ocr, "2026-12-05T00:00:00.000Z");
+  assert.equal(parsed.duties[0].dutyCode, "770");
+  assert.deepEqual(parsed.duties[0].times, ["09:10", "16:45"]);
+  assert.equal(parsed.duties[0].evidence.detailCard.reportingTime, "07:45");
+});
+
+test("for anything is offered language", () => {
+  const intent = classifyIntent(
+    "770 Cape Town for anything - can use off days either side. 492379",
+    { dutyCount: 5, hasImage: true }
+  );
+  assert.equal(intent.intent, "offered");
 });
 
 test("a headerless calendar strip becomes one ordered trip", () => {

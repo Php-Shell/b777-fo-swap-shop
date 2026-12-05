@@ -11,6 +11,7 @@ import {
   shiftContextDutiesAfterFlights
 } from "./layout.js";
 import { applyCalendarBarEnds } from "./barEnds.js";
+import { applyTripDetailCard } from "./detailCard.js";
 import { allowedRosterMonths, rosterMonthLabel } from "../rosterMonth.js";
 import { extractStaffIds } from "./staffIds.js";
 import { classifyIntent, detectCompensation, extractWantedDetails, mentionsSingleDuty } from "./intent.js";
@@ -153,7 +154,8 @@ export function evaluateRosterMonth({ source, parsed, requestedMonth }) {
   if (
     !detectedMonth &&
     parsed.evidence?.calendarStrip &&
-    context.inferredFromReference
+    context.inferredFromReference &&
+    !context.patternConfirmed
   ) {
     return {
       ok: false,
@@ -200,6 +202,7 @@ async function processImageSource(source, ocrRunner) {
   extendDutiesWithRestDays(parsed);
   await applyCalendarBarEnds(parsed, source, ocrResult.preview_path || null);
   shiftContextDutiesAfterFlights(parsed);
+  applyTripDetailCard(parsed, ocrResult, source.occurred_at);
   applyFlightIconTypes(parsed, ocrResult.flight_icons || []);
   if (source.source_kind === "market" && config.trimContextDays) trimContextDuties(parsed);
   const timestamp = nowIso();
