@@ -70,6 +70,7 @@ export const config = {
   implicitSingleCropOffer: bool(process.env.IMPLICIT_SINGLE_CROP_OFFER, false),
   implicitSingleDutyPostOffer: bool(process.env.IMPLICIT_SINGLE_DUTY_POST_OFFER, false),
   implicitStaffAlbumOffer: bool(process.env.IMPLICIT_STAFF_ALBUM_OFFER, true),
+  implicitMultiDutyOffer: bool(process.env.IMPLICIT_MULTI_DUTY_OFFER, true),
   trimContextDays: bool(process.env.TRIM_CONTEXT_DAYS, true),
   learnFromReviews: bool(process.env.LEARN_FROM_REVIEWS, true),
   inferYearFromMessageDate: bool(process.env.INFER_YEAR_FROM_MESSAGE_DATE, true),

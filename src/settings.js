@@ -44,6 +44,13 @@ const DEFINITIONS = {
     help: "When a post or adjacent image carries a staff ID and shows one to four clear flight duties, treat each flight as a separate offer. Non-flight or uncertain items still go to review.",
     default: config.implicitStaffAlbumOffer
   },
+  implicit_multi_duty_offer: {
+    configKey: "implicitMultiDutyOffer",
+    type: "boolean",
+    label: "Treat unexplained multi-flight rosters as offers",
+    help: "When a list screenshot has multiple high-confidence flights and the caption does not name a specific duty, route, or city, treat every flight as a separate offer.",
+    default: config.implicitMultiDutyOffer
+  },
   infer_year_from_message_date: {
     configKey: "inferYearFromMessageDate",
     type: "boolean",

@@ -243,6 +243,36 @@ function persistMarketSource(source, parsed, parseId, ocrResult) {
     mentionedDuties[0].startDate &&
     mentionedDuties[0].endDate &&
     !mentionedDuties[0].uncertain;
+  const contextCategories = new Set(["off", "training", "sim", "sby", "office"]);
+  const nonContextDuties = parsed.duties.filter(
+    (duty) => !contextCategories.has(duty.category)
+  );
+  const highConfidenceFlights =
+    nonContextDuties.length > 1 &&
+    nonContextDuties.every(
+      (duty) =>
+        duty.category === "flight" &&
+        duty.startDate &&
+        duty.endDate &&
+        !duty.uncertain &&
+        (duty.confidence || 0) >= 0.8
+    );
+  if (
+    config.implicitMultiDutyOffer &&
+    !intentResult.multiOffer &&
+    intentResult.intent === "unclear" &&
+    parsed.layoutType === "list" &&
+    captionText &&
+    !mentionedDuties.length &&
+    highConfidenceFlights
+  ) {
+    intentResult.intent = "offered";
+    intentResult.confidence = Math.max(intentResult.confidence, 0.72);
+    intentResult.evidence = "multi_flight_roster_offer";
+    intentResult.multiOffer = true;
+    intentResult.flightsOnly = true;
+    intentResult.maxOffers = 12;
+  }
   if (
     config.implicitStaffAlbumOffer &&
     !intentResult.multiOffer &&

@@ -227,6 +227,35 @@ test("two ambiguous pending posts from one sender do not receive a guessed staff
   assert.equal(source.status, "needs_review");
 });
 
+test("multiple high-confidence flights without a specific mention become separate offers", async () => {
+  const result = ocrResult([
+    token("Sun 13 Dec - Sun 13 Dec", 50, 60, 500, 30),
+    token("618-A-SKT", 50, 120, 260, 30),
+    token("Mon 14 Dec", 50, 260, 260, 30),
+    token("Tue 15 Dec - Thu 17 Dec", 50, 420, 500, 30),
+    token("304 -PVG", 50, 480, 260, 30)
+  ]);
+  const source = createImageSource({
+    senderKey: unique("multi-flight"),
+    caption: "For anything else. 457021",
+    result
+  });
+  await processImage(source, result);
+  const offers = offersForSource(source.sourceId);
+  assert.equal(offers.length, 2);
+  assert.ok(offers.every((offer) => offer.status === "pending"));
+  assert.ok(
+    offers.every((offer) => offer.auto_publish_blocked_reason === "automatic_publishing_disabled")
+  );
+  const staffValues = offers.map((offer) =>
+    getDb().prepare("SELECT normalized_value FROM staff_ids WHERE id = ?").get(offer.staff_id_id).normalized_value
+  );
+  assert.deepEqual([...new Set(staffValues)], ["457021"]);
+  const sourceRow = getDb().prepare("SELECT status, intent FROM sources WHERE id = ?").get(source.sourceId);
+  assert.equal(sourceRow.status, "parsed");
+  assert.equal(sourceRow.intent, "offered");
+});
+
 test("changed conditions are a revision, not a duplicate discard", async () => {
   const sender = unique("revision");
   const first = createImageSource({
