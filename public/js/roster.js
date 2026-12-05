@@ -305,6 +305,7 @@ async function uploadRoster(event) {
   setFormError(errorNode, null);
   const files = [...document.getElementById("personalImages").files];
   const caption = document.getElementById("personalCaption").value;
+  const rosterMonth = document.getElementById("personalRosterMonth").value || "auto";
   if (!files.length) {
     setFormError(errorNode, { code: "image_required" });
     return;
@@ -313,6 +314,7 @@ async function uploadRoster(event) {
   await uploadRosterFiles({
     files,
     caption,
+    rosterMonth,
     button,
     onUploaded: async () => {
       document.getElementById("personalUploadForm").reset();
@@ -328,7 +330,7 @@ function renderRosters(data) {
   renderCalendar(data);
   const container = document.getElementById("rosterList");
   clear(container);
-  const rosters = data.rosters || [];
+  const rosters = (data.rosters || []).filter((roster) => !roster.imageHidden);
   if (!rosters.length) {
     container.appendChild(
       el(
@@ -347,11 +349,8 @@ function renderRosters(data) {
     data.note
   );
   container.appendChild(summary);
-  const latestMonth = latestRosterMonth(rosters[0]);
-  const currentRosters = rosters.filter(
-    (roster) => roster === rosters[0] || rosterTouchesMonth(roster, latestMonth)
-  );
-  const earlierRostersList = rosters.filter((roster) => !currentRosters.includes(roster));
+  const currentRosters = rosters.filter((roster) => !roster.archived);
+  const earlierRostersList = rosters.filter((roster) => roster.archived);
   for (const roster of currentRosters) container.appendChild(rosterCard(roster));
   if (earlierRostersList.length) {
     container.appendChild(earlierRosters(earlierRostersList));
@@ -359,18 +358,21 @@ function renderRosters(data) {
 }
 
 function latestRosterMonth(roster) {
+  if (roster?.rosterMonth) return roster.rosterMonth;
   const iso = roster?.coverageEnd || roster?.coverageStart || roster?.uploadedAt;
   return /^\d{4}-\d{2}/.test(iso || "") ? iso.slice(0, 7) : null;
 }
 
-function rosterTouchesMonth(roster, monthKey) {
-  if (!monthKey) return true;
-  const start = roster.coverageStart ? roster.coverageStart.slice(0, 7) : null;
-  const end = roster.coverageEnd ? roster.coverageEnd.slice(0, 7) : null;
-  if (start && end) return start <= monthKey && monthKey <= end;
-  if (start) return start === monthKey;
-  return (roster.uploadedAt || "").slice(0, 7) === monthKey;
+function formatRosterMonth(monthKey) {
+  if (!/^\d{4}-\d{2}$/.test(String(monthKey || ""))) return null;
+  const [year, month] = String(monthKey).split("-").map(Number);
+  return new Intl.DateTimeFormat("en-GB", {
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC"
+  }).format(new Date(Date.UTC(year, month - 1, 1)));
 }
+
 
 async function deleteRoster(roster, button) {
   button.disabled = true;
@@ -468,11 +470,14 @@ function rosterCard(roster) {
     el(
       "div",
       {},
-      el("h3", { text: `Private roster • ${formatDateTime(roster.uploadedAt)}` }),
+      el("h3", {
+        text: `Private roster • ${formatRosterMonth(roster.rosterMonth) || formatDateTime(roster.uploadedAt)}`
+      }),
       el(
         "div",
         { class: "action-row", style: "margin-top:.4rem" },
         badge(statusLabel(roster.status), roster.status === "needs_review" ? "possible" : "neutral"),
+        roster.archived ? badge("Past month • view only", "neutral") : null,
         roster.coverageStart
           ? badge(`Visible ${formatDate(roster.coverageStart)} – ${formatDate(roster.coverageEnd)}`, "neutral")
           : null
@@ -485,6 +490,9 @@ function rosterCard(roster) {
   if (roster.imageUrl) {
     card.appendChild(buildRosterImage(roster));
   }
+  if (roster.coverageNotes) {
+    card.appendChild(el("p", { class: "notice", text: roster.coverageNotes }));
+  }
   if (roster.warnings?.length) {
     card.appendChild(
       ul("warning-list", roster.warnings)
@@ -492,7 +500,12 @@ function rosterCard(roster) {
   }
   if (!roster.duties?.length) {
     card.appendChild(
-      el("p", { class: "empty-state", text: "Queued or no readable duties. OCR may still be running; refresh in a moment." })
+      el("p", {
+        class: "empty-state",
+        text: roster.coverageNotes
+          ? "No duties were added from this upload."
+          : "Queued or no readable duties. OCR may still be running; refresh in a moment."
+      })
     );
     return card;
   }
@@ -777,12 +790,23 @@ function dutyRow(roster, duty) {
       })
     );
   }
+  const archived = Boolean(duty.archived);
+  if (archived) {
+    row.classList.add("archived");
+    select.disabled = true;
+  }
   row.appendChild(
     el(
       "label",
       { class: "select-line" },
       select,
-      el("span", { text: duty.selected ? "Selected outgoing duty" : "Willing to exchange" })
+      el("span", {
+        text: archived
+          ? "Past month — view only"
+          : duty.selected
+            ? "Selected outgoing duty"
+            : "Willing to exchange"
+      })
     )
   );
 
@@ -1009,6 +1033,12 @@ function dutyRow(roster, duty) {
   if (!duty.startDate) {
     row.appendChild(el("p", { class: "warning-line", text: "No defensible date is visible. Set the date before relying on a fit." }));
   }
+  if (archived) {
+    for (const input of [start, end, code, route, category]) input.disabled = true;
+    saveHide.disabled = true;
+    remove.disabled = true;
+    saveStatus.textContent = "Past month — read only";
+  }
   return row;
 }
 
@@ -1071,10 +1101,23 @@ function renderCalendar(data) {
   clear(container);
   const duties = [];
   const partial = [];
+  const seenDuties = new Set();
   for (const roster of data?.rosters || []) {
     for (const duty of roster.duties || []) {
-      if (duty.startDate) duties.push(duty);
-      else partial.push(duty);
+      if (duty.startDate) {
+        const key = [
+          duty.startDate,
+          duty.endDate || duty.startDate,
+          duty.category || "",
+          duty.dutyCode || "",
+          duty.route || ""
+        ].join("|");
+        if (seenDuties.has(key)) continue;
+        seenDuties.add(key);
+        duties.push(duty);
+      } else {
+        partial.push(duty);
+      }
     }
   }
   const months = rosterMonths(data);
@@ -1122,14 +1165,15 @@ function renderCalendar(data) {
           type: "button",
           class: `calendar-duty ${duty.category || "unknown"} ${duty.selected ? "selected" : ""} ${
             duty.uncertain ? "uncertain" : ""
-          }`,
+          } ${duty.archived ? "archived" : ""}`,
           text,
           attrs: {
             title: `${text} • ${duty.startDate}${
               duty.endDate && duty.endDate !== duty.startDate ? ` to ${duty.endDate}` : ""
-            } • Click to edit`
+            } • ${duty.archived ? "Past month — view only" : "Click to edit"}`,
+            ...(duty.archived ? { disabled: "disabled" } : {})
           },
-          onclick: () => openDutyEditor(duty)
+          onclick: duty.archived ? undefined : () => openDutyEditor(duty)
         });
         day.appendChild(chip);
       }

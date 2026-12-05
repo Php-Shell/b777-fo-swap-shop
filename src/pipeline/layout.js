@@ -1536,13 +1536,44 @@ export function applyFlightIconTypes(parsed, icons = []) {
   return parsed;
 }
 
-export function parseLayout(ocrResult, { referenceDate = null, extendRestDays = false } = {}) {
+function resolveMonthYear(month, referenceDate) {
+  if (!month) return null;
+  const reference = new Date(referenceDate);
+  if (!Number.isFinite(reference.getTime())) return null;
+  const refIndex = reference.getUTCFullYear() * 12 + reference.getUTCMonth();
+  let best = null;
+  for (const delta of [-1, 0, 1]) {
+    const year = reference.getUTCFullYear() + delta;
+    const distance = Math.abs(year * 12 + (month - 1) - refIndex);
+    if (!best || distance < best.distance) best = { year, distance };
+  }
+  return best?.year ?? null;
+}
+
+export function parseLayout(
+  ocrResult,
+  { referenceDate = null, extendRestDays = false, forcedMonth = null } = {}
+) {
   const width = Number(ocrResult.width || 0);
   const height = Number(ocrResult.height || 0);
   const rawTokens = (ocrResult.tokens || []).map(normalizeToken).filter((token) => token.text);
   rawTokens.__colorMarks = ocrResult.color_marks || [];
   const lines = groupLines(rawTokens);
   const context = extractContext(rawTokens);
+  context.detectedMonth = context.month;
+  context.detectedYear = context.year;
+  context.detectedEvidence = context.evidence;
+  if (context.monthOnly && !context.year && referenceDate) {
+    context.year = resolveMonthYear(context.month, referenceDate);
+  }
+  if (forcedMonth && /^\d{4}-\d{2}$/.test(String(forcedMonth))) {
+    const [year, month] = String(forcedMonth).split("-").map(Number);
+    context.year = year;
+    context.month = month;
+    context.calendarSpan = true;
+    context.forcedFromUpload = true;
+    context.evidence = "upload_month_confirmation";
+  }
   const calendar = buildCalendar(lines, rawTokens, context, referenceDate, { extendRestDays });
   if (calendar) {
     const hasDate = calendar.duties.some((duty) => duty.startDate);

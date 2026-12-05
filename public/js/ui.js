@@ -107,6 +107,8 @@ const ERROR_MESSAGES = {
   watch_route_invalid: "Use a short route code such as FRA.",
   watch_dates_invalid: "Use DD/MM/YYYY dates.",
   watch_dates_reversed: "The start date is after the end date.",
+  roster_month_invalid: "Choose the current or next month for this roster.",
+  past_roster_read_only: "Past month rosters are view-only.",
   watch_route_or_dates_required: "Add a route, a date, safety pilot, or compensation.",
   watch_limit_reached: "You can keep up to 25 watches. Remove one to add another.",
   watch_not_found: "That watch was already removed.",

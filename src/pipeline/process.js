@@ -11,6 +11,7 @@ import {
   shiftContextDutiesAfterFlights
 } from "./layout.js";
 import { applyCalendarBarEnds } from "./barEnds.js";
+import { allowedRosterMonths, rosterMonthLabel } from "../rosterMonth.js";
 import { extractStaffIds } from "./staffIds.js";
 import { classifyIntent, detectCompensation, extractWantedDetails, mentionsSingleDuty } from "./intent.js";
 import { decideDuplicate, linkOfferSource } from "./dedupe.js";
@@ -49,8 +50,130 @@ export async function processSource(sourceId, { ocrRunner = runOcrCached } = {})
   }
 }
 
+function monthKeyFromContext(context) {
+  if (!context?.year || !context?.month) return null;
+  return `${context.year}-${String(context.month).padStart(2, "0")}`;
+}
+
+export function evaluateRosterMonth({ source, parsed, requestedMonth }) {
+  const reference = new Date(source.occurred_at || Date.now());
+  const allowed = allowedRosterMonths(reference);
+  const current = allowed[0];
+  const next = allowed[1];
+  const context = parsed.context || {};
+  const contextMonth = monthKeyFromContext(context);
+  const detectedMonth = context.detectedMonth || null;
+  const detectedYear = context.detectedYear || null;
+
+  if (requestedMonth) {
+    if (!allowed.includes(requestedMonth)) {
+      return {
+        ok: false,
+        monthKey: requestedMonth,
+        code: requestedMonth < current ? "past_roster_month" : "future_roster_month",
+        message: requestedMonth < current
+          ? `This roster is for ${rosterMonthLabel(
+              requestedMonth
+            )}, which is a past month. CrewSouk only manages current and next month rosters.`
+          : `This roster is for ${rosterMonthLabel(
+              requestedMonth
+            )}, which is not the current or next month. CrewSouk only manages current and next month rosters.`
+      };
+    }
+    const [requestedYear, requestedNumber] = requestedMonth.split("-").map(Number);
+    if (detectedMonth && detectedMonth !== requestedNumber) {
+      return {
+        ok: false,
+        monthKey: requestedMonth,
+        code: "roster_month_mismatch",
+        message: `The screenshot shows ${rosterMonthLabel(
+          `${detectedYear || requestedYear}-${String(detectedMonth).padStart(2, "0")}`
+        )}, but you selected ${rosterMonthLabel(requestedMonth)}. Upload again with the month shown in the image.`
+      };
+    }
+    if (detectedYear && requestedYear && detectedYear !== requestedYear) {
+      return {
+        ok: false,
+        monthKey: requestedMonth,
+        code: "roster_month_mismatch",
+        message: `The screenshot shows ${detectedYear}, but you selected ${rosterMonthLabel(
+          requestedMonth
+        )}. Upload again with the month shown in the image.`
+      };
+    }
+    return { ok: true, monthKey: requestedMonth };
+  }
+
+  let monthKey = contextMonth;
+  if (!monthKey && detectedMonth && detectedYear) {
+    monthKey = `${detectedYear}-${String(detectedMonth).padStart(2, "0")}`;
+  }
+  if (!monthKey) {
+    const dutyMonths = (parsed.duties || [])
+      .map((duty) => String(duty.startDate || "").slice(0, 7))
+      .filter((value) => /^\d{4}-\d{2}$/.test(value));
+    const counts = new Map();
+    for (const value of dutyMonths) counts.set(value, (counts.get(value) || 0) + 1);
+    const allowedHit = [...counts.entries()]
+      .filter(([value]) => allowed.includes(value))
+      .sort((a, b) => b[1] - a[1])[0];
+    if (allowedHit) monthKey = allowedHit[0];
+    else if (counts.size === 1) monthKey = [...counts.keys()][0];
+  }
+
+  if (!monthKey) {
+    return {
+      ok: false,
+      monthKey: null,
+      code: "roster_month_unconfirmed",
+      message:
+        "The roster month could not be confirmed from the image. Upload it again and choose the roster month."
+    };
+  }
+  if (!allowed.includes(monthKey)) {
+    if (monthKey < current) {
+      return {
+        ok: false,
+        monthKey,
+        code: "past_roster_month",
+        message: `This roster looks like ${rosterMonthLabel(
+          monthKey
+        )}, which is a past month. CrewSouk only manages current and next month rosters.`
+      };
+    }
+    return {
+      ok: false,
+      monthKey,
+      code: "future_roster_month",
+      message: `This roster looks like ${rosterMonthLabel(
+        monthKey
+      )}, which is not the current or next month. CrewSouk only manages current and next month rosters.`
+    };
+  }
+  if (
+    !detectedMonth &&
+    parsed.evidence?.calendarStrip &&
+    context.inferredFromReference
+  ) {
+    return {
+      ok: false,
+      monthKey,
+      code: "roster_month_unconfirmed",
+      message:
+        "The month is cropped from this roster. Upload it again and choose the roster month."
+    };
+  }
+  return { ok: true, monthKey };
+}
+
 async function processImageSource(source, ocrRunner) {
   const db = getDb();
+  const rosterRequest =
+    source.source_kind === "personal"
+      ? db.prepare("SELECT requested_month FROM personal_rosters WHERE source_id = ?").get(source.id)
+      : null;
+  const requestedMonth = rosterRequest?.requested_month || null;
+  const forcedMonth = requestedMonth && requestedMonth !== "auto" ? requestedMonth : null;
   const ocrRun = await ocrRunner({
     sourceId: source.id,
     imagePath: source.media_path,
@@ -70,7 +193,8 @@ async function processImageSource(source, ocrRunner) {
   ).run(ocrResult.width || source.media_width, ocrResult.height || source.media_height, nowIso(), source.id);
   const parsed = parseLayout(ocrResult, {
     referenceDate: config.inferYearFromMessageDate ? source.occurred_at : null,
-    extendRestDays: true
+    extendRestDays: true,
+    forcedMonth
   });
   applyYearInference(parsed, source.occurred_at, { enabled: config.inferYearFromMessageDate });
   extendDutiesWithRestDays(parsed);
@@ -99,14 +223,63 @@ async function processImageSource(source, ocrRunner) {
     );
   const parseId = Number(parseInsert.lastInsertRowid);
   if (source.source_kind === "personal") {
-    return persistPersonalRoster(source, parsed, parseId);
+    const monthCheck = evaluateRosterMonth({ source, parsed, requestedMonth });
+    return persistPersonalRoster(source, parsed, parseId, { monthCheck, requestedMonth });
   }
   return persistMarketSource(source, parsed, parseId, ocrResult);
 }
 
-function persistPersonalRoster(source, parsed, parseId) {
+function persistPersonalRoster(source, parsed, parseId, { monthCheck = null, requestedMonth = null } = {}) {
   const db = getDb();
   const timestamp = nowIso();
+  if (monthCheck && !monthCheck.ok) {
+    db.transaction(() => {
+      db.prepare("UPDATE duties SET removed = 1, selected = 0, updated_at = ? WHERE source_id = ?").run(
+        timestamp,
+        source.id
+      );
+      db.prepare(
+        `INSERT INTO personal_rosters
+          (source_id, user_id, parse_id, status, roster_month, requested_month, coverage_notes, created_at, updated_at)
+         VALUES (?, ?, ?, 'needs_review', ?, ?, ?, ?, ?)
+         ON CONFLICT(source_id) DO UPDATE SET
+           parse_id = excluded.parse_id, status = excluded.status,
+           roster_month = excluded.roster_month, requested_month = excluded.requested_month,
+           coverage_notes = excluded.coverage_notes, updated_at = excluded.updated_at`
+      ).run(
+        source.id,
+        source.owner_user_id,
+        parseId,
+        monthCheck.monthKey || null,
+        requestedMonth || null,
+        monthCheck.message,
+        timestamp,
+        timestamp
+      );
+      db.prepare("UPDATE sources SET status = 'needs_review', updated_at = ? WHERE id = ?").run(
+        timestamp,
+        source.id
+      );
+    })();
+    publishEvent("personal_roster_month_rejected", "source", source.id, {
+      code: monthCheck.code,
+      month: monthCheck.monthKey
+    });
+    log.warn("personal_roster_month_rejected", {
+      sourceId: source.id,
+      code: monthCheck.code,
+      month: monthCheck.monthKey
+    });
+    return {
+      sourceId: source.id,
+      layout: parsed.layoutType,
+      duties: 0,
+      offers: 0,
+      personal: true,
+      needsReview: true,
+      monthRejected: true
+    };
+  }
   let count = 0;
   db.transaction(() => {
     for (let index = 0; index < parsed.duties.length; index += 1) {
@@ -137,19 +310,43 @@ function persistPersonalRoster(source, parsed, parseId) {
       ? dated.reduce((max, duty) => (duty.endDate > max ? duty.endDate : max), dated[0].endDate)
       : null;
     const notes = parsed.warnings?.join(" ") || null;
+    const rosterMonth = monthCheck?.monthKey || null;
+    if (rosterMonth) {
+      const older = db
+        .prepare(
+          `SELECT source_id FROM personal_rosters
+           WHERE user_id = ? AND roster_month = ? AND source_id <> ? AND status <> 'deleted'`
+        )
+        .all(source.owner_user_id, rosterMonth, source.id);
+      for (const row of older) {
+        db.prepare("UPDATE personal_rosters SET image_hidden = 1, updated_at = ? WHERE source_id = ?").run(
+          timestamp,
+          row.source_id
+        );
+        db.prepare("UPDATE duties SET selected = 0, updated_at = ? WHERE source_id = ?").run(
+          timestamp,
+          row.source_id
+        );
+      }
+    }
     db.prepare(
       `INSERT INTO personal_rosters
-        (source_id, user_id, parse_id, status, coverage_start, coverage_end, coverage_notes, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        (source_id, user_id, parse_id, status, roster_month, requested_month, image_hidden,
+         coverage_start, coverage_end, coverage_notes, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?)
        ON CONFLICT(source_id) DO UPDATE SET
          parse_id = excluded.parse_id, status = excluded.status,
-         coverage_start = excluded.coverage_start, coverage_end = excluded.coverage_end,
-         coverage_notes = excluded.coverage_notes, updated_at = excluded.updated_at`
+         roster_month = excluded.roster_month, requested_month = excluded.requested_month,
+         image_hidden = 0, coverage_start = excluded.coverage_start,
+         coverage_end = excluded.coverage_end, coverage_notes = excluded.coverage_notes,
+         updated_at = excluded.updated_at`
     ).run(
       source.id,
       source.owner_user_id,
       parseId,
       parsed.layoutType === "non_roster" ? "needs_review" : parsed.duties.length ? "parsed" : "needs_review",
+      rosterMonth,
+      requestedMonth || null,
       coverageStart,
       coverageEnd,
       notes,
@@ -262,7 +459,7 @@ function persistMarketSource(source, parsed, parseId, ocrResult) {
         duty.startDate &&
         duty.endDate &&
         !duty.uncertain &&
-        (duty.confidence || 0) >= 0.8
+        (duty.confidence || 0) >= 0.75
     );
   if (
     config.implicitMultiDutyOffer &&

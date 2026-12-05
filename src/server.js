@@ -42,6 +42,7 @@ import {
 import { log } from "./logger.js";
 import { publishEvent, sseHandler } from "./sse.js";
 import { createSource, registerPersonalRoster, requeueSource } from "./ingest.js";
+import { allowedRosterMonths, currentRosterMonth } from "./rosterMonth.js";
 import { deleteMediaFile, safeMediaPath, validateAndStoreImage } from "./media.js";
 import { maskStaffId } from "./pipeline/staffIds.js";
 import { evaluateOfferForUser } from "./pipeline/matching.js";
@@ -542,6 +543,13 @@ app.post("/api/uploads", requireAuth, upload.single("image"), async (req, res, n
     if (!req.file) return res.status(400).json({ error: "image_required" });
     const caption = String(req.body.caption || "").slice(0, 1200);
     if (caption.length > 1200) return res.status(400).json({ error: "caption_too_long" });
+    const requestedRaw = String(req.body?.rosterMonth || "auto").trim();
+    const requestedMonth = kind === "personal" && requestedRaw !== "auto" && requestedRaw
+      ? requestedRaw
+      : null;
+    if (requestedMonth && !allowedRosterMonths().includes(requestedMonth)) {
+      return res.status(400).json({ error: "roster_month_invalid" });
+    }
     const media = await validateAndStoreImage(req.file.buffer);
     const sourceKind = kind;
     const ownerUserId = sourceKind === "personal" ? req.user.id : null;
@@ -561,7 +569,7 @@ app.post("/api/uploads", requireAuth, upload.single("image"), async (req, res, n
       ownerUserId
     });
     if (sourceKind === "personal" && created.inserted) {
-      registerPersonalRoster(created.sourceId, req.user.id);
+      registerPersonalRoster(created.sourceId, req.user.id, { requestedMonth });
     }
     res.status(201).json({
       sourceId: created.sourceId,
@@ -585,7 +593,9 @@ app.get("/api/my-roster", requireAuth, (req, res) => {
        ORDER BY pr.created_at DESC`
     )
     .all(req.user.id);
+  const currentMonth = currentRosterMonth();
   const result = rosters.map((roster) => {
+    const archived = Boolean(roster.roster_month && roster.roster_month < currentMonth);
     const duties = db
       .prepare(
         `SELECT id, category, duty_code, route, route_codes_json, start_date, end_date,
@@ -595,7 +605,11 @@ app.get("/api/my-roster", requireAuth, (req, res) => {
          ORDER BY COALESCE(start_date, '9999-12-31'), id`
       )
       .all(roster.source_id)
-      .map(serializeRosterDuty);
+      .map((duty) => ({
+        ...serializeRosterDuty(duty),
+        archived,
+        selected: archived ? false : Boolean(duty.selected)
+      }));
     const parse = db
       .prepare(
         "SELECT layout_type, confidence, result_json FROM parses WHERE source_id = ? ORDER BY id DESC LIMIT 1"
@@ -615,6 +629,10 @@ app.get("/api/my-roster", requireAuth, (req, res) => {
       coverageStart: roster.coverage_start,
       coverageEnd: roster.coverage_end,
       coverageNotes: roster.coverage_notes,
+      rosterMonth: roster.roster_month || null,
+      requestedMonth: roster.requested_month || null,
+      imageHidden: Boolean(roster.image_hidden),
+      archived,
       uploadedAt: roster.uploaded_at,
       layoutType: parse?.layout_type || null,
       warnings,
@@ -637,6 +655,7 @@ app.put("/api/my-roster/duties/:id", requireAuth, (req, res, next) => {
     const duty = db.prepare("SELECT * FROM duties WHERE id = ? AND kind = 'roster_duty'").get(Number(req.params.id));
     if (!duty) return res.status(404).json({ error: "duty_not_found" });
     if (duty.owner_user_id !== req.user.id) return res.status(403).json({ error: "owner_required" });
+    if (rejectArchivedRosterDuty(db, duty, req.user.id, res)) return;
     const fields = buildDutyEditFields(req.body || {});
     if (!Object.keys(fields).length) return res.status(400).json({ error: "no_editable_fields" });
     setDutyOverrides(duty.id, fields, req.user.id);
@@ -652,6 +671,7 @@ app.post("/api/my-roster/duties/:id/select", requireAuth, (req, res) => {
   const duty = db.prepare("SELECT * FROM duties WHERE id = ? AND kind = 'roster_duty'").get(Number(req.params.id));
   if (!duty) return res.status(404).json({ error: "duty_not_found" });
   if (duty.owner_user_id !== req.user.id) return res.status(403).json({ error: "owner_required" });
+  if (rejectArchivedRosterDuty(db, duty, req.user.id, res)) return;
   const selected = Boolean(req.body?.selected);
   db.prepare("UPDATE duties SET selected = ?, updated_at = ? WHERE id = ?").run(
     selected ? 1 : 0,
@@ -669,6 +689,7 @@ app.post("/api/my-roster/duties/:id/dismiss", requireAuth, (req, res) => {
     .get(Number(req.params.id));
   if (!duty) return res.status(404).json({ error: "duty_not_found" });
   if (duty.owner_user_id !== req.user.id) return res.status(403).json({ error: "owner_required" });
+  if (rejectArchivedRosterDuty(db, duty, req.user.id, res)) return;
   const dismissed = Boolean(req.body?.dismissed);
   db.prepare("UPDATE duties SET card_dismissed = ?, updated_at = ? WHERE id = ?").run(
     dismissed ? 1 : 0,
@@ -686,6 +707,7 @@ app.delete("/api/my-roster/duties/:id", requireAuth, (req, res) => {
     .get(Number(req.params.id));
   if (!duty) return res.status(404).json({ error: "duty_not_found" });
   if (duty.owner_user_id !== req.user.id) return res.status(403).json({ error: "owner_required" });
+  if (rejectArchivedRosterDuty(db, duty, req.user.id, res)) return;
   db.prepare("UPDATE duties SET removed = 1, selected = 0, updated_at = ? WHERE id = ?").run(
     nowIso(),
     duty.id
@@ -699,9 +721,23 @@ app.delete("/api/my-roster/:sourceId", requireAuth, (req, res) => {
   const source = db.prepare("SELECT * FROM sources WHERE id = ?").get(Number(req.params.sourceId));
   if (!source) return res.status(404).json({ error: "source_not_found" });
   if (source.owner_user_id !== req.user.id) return res.status(403).json({ error: "owner_required" });
-  deleteSourceAndMedia(db, source);
-  publishEvent("personal_roster_deleted", "source", source.id, {});
-  res.json({ ok: true });
+  const roster = db
+    .prepare("SELECT roster_month FROM personal_rosters WHERE source_id = ? AND user_id = ?")
+    .get(source.id, req.user.id);
+  const monthSources = roster?.roster_month
+    ? db
+        .prepare(
+          `SELECT s.* FROM sources s JOIN personal_rosters pr ON pr.source_id = s.id
+           WHERE pr.user_id = ? AND pr.roster_month = ? AND pr.status <> 'deleted'`
+        )
+        .all(req.user.id, roster.roster_month)
+    : [source];
+  for (const item of monthSources) deleteSourceAndMedia(db, item);
+  publishEvent("personal_roster_deleted", "source", source.id, {
+    month: roster?.roster_month || null,
+    count: monthSources.length
+  });
+  res.json({ ok: true, month: roster?.roster_month || null, deleted: monthSources.length });
 });
 
 app.get("/api/sources/:id/image", requireAuth, (req, res) => {
@@ -2201,6 +2237,20 @@ function deleteMediaIfUnreferenced(db, storedPath) {
   if (count === 0) deleteMediaFile(storedPath);
 }
 
+function rosterDutyArchived(db, duty, userId) {
+  if (!duty?.source_id) return false;
+  const roster = db
+    .prepare("SELECT roster_month FROM personal_rosters WHERE source_id = ? AND user_id = ?")
+    .get(duty.source_id, userId);
+  return Boolean(roster?.roster_month && roster.roster_month < currentRosterMonth());
+}
+
+function rejectArchivedRosterDuty(db, duty, userId, res) {
+  if (!rosterDutyArchived(db, duty, userId)) return false;
+  res.status(403).json({ error: "past_roster_read_only" });
+  return true;
+}
+
 function serializeRosterDuty(duty) {
   return {
     id: duty.id,
@@ -2298,6 +2348,9 @@ app.use((error, req, res, next) => {
     "invalid_credentials",
     "password_too_short",
     "password_needs_letter_and_number",
+    "roster_month_invalid",
+    "past_roster_month",
+    "past_roster_read_only",
     "reset_email_unavailable",
     "invalid_current_password",
     "authorization_required",

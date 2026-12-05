@@ -1,4 +1,5 @@
 import { addDays, dayDiff, formatDate, isValidDate } from "./dates.js";
+import { currentRosterMonth } from "../rosterMonth.js";
 
 const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -465,12 +466,13 @@ export function evaluateOfferForUser(db, offerId, userId) {
       hasRoster
     };
   }
+  const currentMonthStart = `${currentRosterMonth()}-01`;
   const outgoingDuties = db
     .prepare(
       `SELECT * FROM duties WHERE owner_user_id = ? AND kind = 'roster_duty'
-       AND selected = 1 AND removed = 0 ORDER BY start_date, id`
+       AND selected = 1 AND removed = 0 AND start_date >= ? ORDER BY start_date, id`
     )
-    .all(userId);
+    .all(userId, currentMonthStart);
   if (!outgoingDuties.length) {
     return {
       verdict: "possible",

@@ -86,14 +86,15 @@ export function createSource(input) {
   return { sourceId, inserted };
 }
 
-export function registerPersonalRoster(sourceId, userId) {
+export function registerPersonalRoster(sourceId, userId, { requestedMonth = null } = {}) {
   const db = getDb();
   const timestamp = nowIso();
   db.prepare(
-    `INSERT INTO personal_rosters (source_id, user_id, status, created_at, updated_at)
-     VALUES (?, ?, 'queued', ?, ?)
+    `INSERT INTO personal_rosters
+      (source_id, user_id, status, requested_month, created_at, updated_at)
+     VALUES (?, ?, 'queued', ?, ?, ?)
      ON CONFLICT(source_id) DO NOTHING`
-  ).run(sourceId, userId, timestamp, timestamp);
+  ).run(sourceId, userId, requestedMonth || null, timestamp, timestamp);
 }
 
 export function requeueSource(sourceId) {

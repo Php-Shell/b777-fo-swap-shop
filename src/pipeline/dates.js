@@ -332,7 +332,8 @@ export function parseDateText(rawText, context = {}) {
 
 export function extractContext(tokens) {
   const context = { year: null, month: null, calendarSpan: false, evidence: null };
-  for (const token of tokens) {
+  const candidates = tokens.filter((token) => !/\bupdated\s+at\b/i.test(token.text));
+  for (const token of candidates) {
     const text = normalizedText(token.text);
     const monthMatch = text.match(new RegExp(`\\b${MONTH_PATTERN}\\b`, "i"));
     const yearMatch = text.match(/\b(20\d{2})\b/);
@@ -341,16 +342,30 @@ export function extractContext(tokens) {
       context.year = +yearMatch[1];
       context.calendarSpan = true;
       context.evidence = text;
-      break;
-    }
-    if (!context.year && yearMatch && /calendar|roster|month|year|bids?|schedule/i.test(text)) {
-      context.year = +yearMatch[1];
-      context.evidence = text;
+      return context;
     }
   }
-  if (!context.month && context.year) {
-    const monthToken = tokens.find((token) => monthNumber(token.text) !== null);
-    if (monthToken) context.month = monthNumber(monthToken.text);
+  for (const token of candidates) {
+    const text = normalizedText(token.text);
+    const monthMatch = text.match(new RegExp(`\\b${MONTH_PATTERN}\\b`, "i"));
+    if (monthMatch) {
+      context.month = monthNumber(monthMatch[1]);
+      context.monthOnly = true;
+      context.calendarSpan = true;
+      context.evidence = text;
+      break;
+    }
+  }
+  if (!context.year) {
+    for (const token of candidates) {
+      const text = normalizedText(token.text);
+      const yearMatch = text.match(/\b(20\d{2})\b/);
+      if (yearMatch && /calendar|roster|month|year|bids?|schedule/i.test(text)) {
+        context.year = +yearMatch[1];
+        context.evidence = text;
+        break;
+      }
+    }
   }
   return context;
 }

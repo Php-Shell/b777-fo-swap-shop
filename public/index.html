@@ -195,6 +195,13 @@
                   <p class="roster-drop-note" data-drop-note aria-live="polite">1 screenshot · up to 15 MB</p>
                 </div>
               </div>
+              <label>
+                Roster month
+                <select id="onboardingRosterMonth">
+                  <option value="auto">Detect from the screenshot</option>
+                </select>
+                <span class="fine-print">Choose a month only if the screenshot is cropped.</span>
+              </label>
               <label>Optional caption<textarea id="onboardingCaption" rows="2" maxlength="1200" placeholder="December 2026 roster"></textarea></label>
               <button class="button primary" type="submit">Upload to start roster scan</button>
               <p class="form-error" id="onboardingError" role="alert"></p>
@@ -409,6 +416,13 @@
                 </div>
               </div>
 
+            <label>
+              Roster month
+              <select id="personalRosterMonth">
+                <option value="auto">Detect from the screenshot</option>
+              </select>
+              <span class="fine-print">Choose a month only if the screenshot is cropped.</span>
+            </label>
             <label>
               Optional caption
               <textarea id="personalCaption" rows="2" maxlength="1200" placeholder="December 2026 roster"></textarea>

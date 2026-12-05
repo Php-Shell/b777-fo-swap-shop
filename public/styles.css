@@ -2762,6 +2762,16 @@ hr {
   opacity: 0.76;
 }
 
+.duty-row.archived {
+  background: var(--surface);
+  opacity: 0.78;
+}
+
+.calendar-duty.archived {
+  opacity: 0.7;
+  cursor: default;
+}
+
 .flight-type-pill {
   position: absolute;
   top: 0.55rem;

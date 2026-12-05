@@ -13,7 +13,7 @@ process.env.SESSION_SECRET = "test-secret";
 
 const { initializeDatabase, getDb, nowIso, closeDb } = await import("../src/db.js");
 const { createSource } = await import("../src/ingest.js");
-const { processSource } = await import("../src/pipeline/process.js");
+const { evaluateRosterMonth, processSource } = await import("../src/pipeline/process.js");
 const { parseLayout } = await import("../src/pipeline/layout.js");
 const { parseDutyCodeInput } = await import("../src/validation.js");
 const { extractStaffIds } = await import("../src/pipeline/staffIds.js");
@@ -494,6 +494,75 @@ test("a staff number in the WhatsApp member tag is used", () => {
   assert.equal(tagged.selected.normalizedValue, "453685");
   const conflicting = extractStaffIds({ caption: "LED 123456", senderTag: "Sn: 654321" });
   assert.equal(conflicting.status, "conflicting");
+});
+
+test("private roster month validation accepts current and next, rejects past", () => {
+  const source = { occurred_at: "2026-12-05T10:00:00.000Z" };
+  const current = evaluateRosterMonth({
+    source,
+    parsed: {
+      context: {
+        month: 12,
+        year: 2026,
+        detectedMonth: 12,
+        detectedYear: 2026
+      },
+      duties: [{ startDate: "2026-12-05", endDate: "2026-12-08" }]
+    },
+    requestedMonth: null
+  });
+  assert.equal(current.ok, true);
+  assert.equal(current.monthKey, "2026-12");
+
+  const past = evaluateRosterMonth({
+    source,
+    parsed: {
+      context: {
+        month: 11,
+        year: 2026,
+        detectedMonth: 11,
+        detectedYear: 2026
+      },
+      duties: [{ startDate: "2026-11-05", endDate: "2026-11-08" }]
+    },
+    requestedMonth: null
+  });
+  assert.equal(past.ok, false);
+  assert.equal(past.code, "past_roster_month");
+
+  const next = evaluateRosterMonth({
+    source,
+    parsed: {
+      context: { month: 1, year: 2027, detectedMonth: 1, detectedYear: 2027 },
+      duties: [{ startDate: "2027-01-02", endDate: "2027-01-03" }]
+    },
+    requestedMonth: "2027-01"
+  });
+  assert.equal(next.ok, true);
+  assert.equal(next.monthKey, "2027-01");
+
+  const mismatch = evaluateRosterMonth({
+    source,
+    parsed: {
+      context: { month: 12, year: 2026, detectedMonth: 12, detectedYear: 2026 },
+      duties: [{ startDate: "2026-12-05", endDate: "2026-12-08" }]
+    },
+    requestedMonth: "2027-01"
+  });
+  assert.equal(mismatch.ok, false);
+  assert.equal(mismatch.code, "roster_month_mismatch");
+
+  const croppedStrip = evaluateRosterMonth({
+    source,
+    parsed: {
+      context: { month: 12, year: 2026, inferredFromReference: true },
+      evidence: { calendarStrip: true },
+      duties: [{ startDate: "2026-12-05", endDate: "2026-12-08" }]
+    },
+    requestedMonth: null
+  });
+  assert.equal(croppedStrip.ok, false);
+  assert.equal(croppedStrip.code, "roster_month_unconfirmed");
 });
 
 test("five-digit flight codes and a leading rest day extend the trip", async () => {
