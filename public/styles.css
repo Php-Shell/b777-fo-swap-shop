@@ -2897,55 +2897,112 @@ hr {
   gap: 0.75rem;
 }
 
-.switch-toggle {
+.liquid-toggle {
+  position: relative;
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 52px;
+  height: 32px;
+}
+
+.liquid-toggle .liquid-toggle-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+  cursor: pointer;
   appearance: none;
   -webkit-appearance: none;
-  flex: 0 0 auto;
-  width: 2.65rem;
-  height: 1.5rem;
-  min-height: 1.5rem;
-  border: 1px solid var(--line-strong);
+  border: 0;
   border-radius: 999px;
-  background: var(--line-strong);
-  position: relative;
-  cursor: pointer;
+  background: #d2d6e9;
+  box-shadow: none;
   outline: none;
-  transition:
-    background 280ms ease,
-    border-color 280ms ease,
-    box-shadow 280ms ease;
+  transition: background-color 500ms ease, box-shadow 200ms ease;
 }
 
-.switch-toggle::after {
-  content: "";
-  position: absolute;
-  top: 0.15rem;
-  left: 0.17rem;
-  width: 1.1rem;
-  height: 1.1rem;
-  border-radius: 50%;
-  background: #fff;
+.liquid-toggle-input:hover {
+  background: #c7cbdf;
+}
+
+html[data-theme="dark"] .liquid-toggle-input {
+  background: #3a4356;
+}
+
+html[data-theme="dark"] .liquid-toggle-input:hover {
+  background: #444e63;
+}
+
+.liquid-toggle-input:checked {
+  background: #1d6d7f;
+}
+
+html[data-theme="dark"] .liquid-toggle-input:checked {
+  background: #2f93a4;
+}
+
+.liquid-toggle-input:focus-visible {
   box-shadow:
-    0 1px 2px rgba(9, 32, 44, 0.28),
-    0 4px 10px -4px rgba(9, 32, 44, 0.36);
-  transition: transform 460ms cubic-bezier(0.34, 1.56, 0.64, 1);
+    0 0 0 2px var(--surface),
+    0 0 0 4px color-mix(in srgb, var(--focus) 55%, transparent);
 }
 
-.switch-toggle:checked {
-  border-color: var(--brand-2);
-  background: linear-gradient(135deg, var(--brand), var(--brand-3));
+.liquid-toggle-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  fill: #fff;
 }
 
-.switch-toggle:checked::after {
-  transform: translateX(1.12rem);
+.liquid-toggle-circle {
+  transform-box: view-box;
+  transition: transform 500ms cubic-bezier(0.34, 1.56, 0.64, 1), opacity 500ms ease;
 }
 
-.switch-toggle:focus-visible {
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--focus) 28%, transparent);
+.liquid-toggle-off {
+  transform-origin: 16px 16px;
 }
 
-.switch-toggle:active::after {
-  width: 1.28rem;
+.liquid-toggle-on {
+  transform-origin: 36px 16px;
+  transform: translateX(-12px) scale(0);
+  opacity: 0;
+}
+
+.liquid-toggle-input:checked + .liquid-toggle-svg .liquid-toggle-off {
+  transform: translateX(12px) scale(0);
+  opacity: 0;
+}
+
+.liquid-toggle-input:checked + .liquid-toggle-svg .liquid-toggle-on {
+  transform: translateX(0) scale(1);
+  opacity: 1;
+}
+
+.liquid-toggle-drop {
+  transform-box: view-box;
+  transform-origin: 35px -1px;
+  transform: scale(0);
+  opacity: 0;
+  transition: transform 700ms cubic-bezier(0.34, 1.56, 0.64, 1), opacity 350ms ease;
+}
+
+.liquid-toggle-input:checked + .liquid-toggle-svg .liquid-toggle-drop {
+  transform: scale(1);
+  opacity: 1;
+}
+
+.goo-filter {
+  position: fixed;
+  width: 0;
+  height: 0;
+  overflow: hidden;
 }
 
 .is-success-pulse {
@@ -2968,8 +3025,9 @@ hr {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .switch-toggle,
-  .switch-toggle::after,
+  .liquid-toggle-input,
+  .liquid-toggle-circle,
+  .liquid-toggle-drop,
   .is-success-pulse {
     animation: none;
     transition: none;
@@ -4538,21 +4596,43 @@ body.nav-bottom .app-shell {
   }
 }
 
-/* Theme toggle icons. */
-.theme-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-.theme-icon svg {
+/* Theme toggle: morphing sun/moon icon. */
+.theme-morph {
+  display: block;
   width: 18px;
   height: 18px;
+  overflow: visible;
 }
-html:not([data-theme="dark"]) .theme-icon-sun {
-  display: none;
+
+.theme-ray {
+  transform-box: view-box;
+  transform-origin: 12px 12px;
+  transform: scale(1);
+  opacity: 1;
 }
-html[data-theme="dark"] .theme-icon-moon {
-  display: none;
+
+.theme-disc {
+  transform-box: view-box;
+  transform-origin: 12px 12px;
+  transform: scale(1);
+}
+
+.theme-bite {
+  transform-box: view-box;
+  transform: translate(10px, -10px);
+}
+
+html[data-theme="dark"] .theme-ray {
+  transform: scale(0.5);
+  opacity: 0;
+}
+
+html[data-theme="dark"] .theme-disc {
+  transform: scale(1.8);
+}
+
+html[data-theme="dark"] .theme-bite {
+  transform: translate(0, 0);
 }
 .theme-toggle-login {
   position: absolute;

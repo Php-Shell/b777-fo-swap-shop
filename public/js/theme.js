@@ -1,6 +1,10 @@
-import { pulseElement } from "./motion.js";
-
 const STORAGE_KEY = "swap_theme";
+const REVEAL_ATTR = "data-theme-reveal";
+const REVEAL_STYLE_ID = "crewsouk-theme-reveal";
+const REVEAL_CSS = `html[${REVEAL_ATTR}]::view-transition-old(root),html[${REVEAL_ATTR}]::view-transition-new(root){animation:none;mix-blend-mode:normal}`;
+const EASE_OUT = "cubic-bezier(0.23, 1, 0.32, 1)";
+const EASE_IN_OUT = "cubic-bezier(0.65, 0, 0.35, 1)";
+const EASE_REVEAL = "cubic-bezier(0.4, 0, 0.2, 1)";
 
 function currentTheme() {
   return document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light";
@@ -35,6 +39,135 @@ function applyTheme(theme, { persist = true } = {}) {
   updateButtons();
 }
 
+function prefersReducedMotion() {
+  return Boolean(
+    typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+  );
+}
+
+function ensureRevealStyle() {
+  if (document.getElementById(REVEAL_STYLE_ID)) return;
+  const style = document.createElement("style");
+  style.id = REVEAL_STYLE_ID;
+  style.textContent = REVEAL_CSS;
+  document.head.appendChild(style);
+}
+
+function themeParts(button) {
+  return Array.from(button.querySelectorAll(".theme-ray, .theme-disc, .theme-bite")).map(
+    (el) => {
+      let kind = "disc";
+      if (el.classList.contains("theme-ray")) kind = "ray";
+      else if (el.classList.contains("theme-bite")) kind = "bite";
+      return { el, kind, index: Number(el.dataset.index || 0) };
+    }
+  );
+}
+
+function snapshotParts(parts) {
+  const snapshot = new Map();
+  for (const { el } of parts) {
+    const style = getComputedStyle(el);
+    snapshot.set(el, { opacity: style.opacity, transform: style.transform });
+    for (const animation of el.getAnimations()) animation.cancel();
+  }
+  return snapshot;
+}
+
+function timingFor(kind, index, toDark) {
+  if (kind === "ray") {
+    return {
+      delay: toDark ? index * 18 : 140 + index * 22,
+      duration: 260,
+      easing: EASE_OUT
+    };
+  }
+  if (kind === "bite") {
+    return { delay: toDark ? 60 : 0, duration: 380, easing: EASE_IN_OUT };
+  }
+  return { delay: toDark ? 40 : 0, duration: 380, easing: EASE_OUT };
+}
+
+function morphParts(parts, snapshot, toDark) {
+  if (prefersReducedMotion()) return;
+  for (const part of parts) {
+    const frame = snapshot.get(part.el);
+    if (!frame) continue;
+    part.el.animate([frame, {}], {
+      ...timingFor(part.kind, part.index, toDark),
+      fill: "backwards"
+    });
+  }
+}
+
+function switchTheme(button) {
+  const next = currentTheme() === "dark" ? "light" : "dark";
+  const reduced = prefersReducedMotion();
+  const parts = themeParts(button);
+  const snapshot = reduced ? null : snapshotParts(parts);
+  const apply = () => {
+    applyTheme(next);
+    if (!reduced && snapshot) morphParts(parts, snapshot, next === "dark");
+  };
+  const canReveal =
+    typeof document.startViewTransition === "function" &&
+    !reduced &&
+    !document.activeViewTransition;
+  if (!canReveal) {
+    apply();
+    return;
+  }
+
+  const rect = button.getBoundingClientRect();
+  const x = rect.left + rect.width / 2;
+  const y = rect.top + rect.height / 2;
+  const radius = Math.hypot(
+    Math.max(x, window.innerWidth - x),
+    Math.max(y, window.innerHeight - y)
+  );
+  const root = document.documentElement;
+  ensureRevealStyle();
+  root.setAttribute(REVEAL_ATTR, "");
+
+  let transition;
+  try {
+    transition = document.startViewTransition(() => apply());
+  } catch {
+    root.removeAttribute(REVEAL_ATTR);
+    apply();
+    return;
+  }
+
+  transition.ready
+    .then(() => {
+      root.animate(
+        {
+          clipPath: [
+            `circle(0px at ${x}px ${y}px)`,
+            `circle(${radius}px at ${x}px ${y}px)`
+          ]
+        },
+        {
+          duration: 500,
+          easing: EASE_REVEAL,
+          pseudoElement: "::view-transition-new(root)"
+        }
+      );
+    })
+    .catch(() => {
+      // The theme is already applied if the transition is skipped.
+    });
+
+  transition.finished
+    .catch(() => {
+      // The theme is already applied if the transition is aborted.
+    })
+    .finally(() => {
+      root.removeAttribute(REVEAL_ATTR);
+    });
+}
+
 export function initTheme() {
   if (window.__swapThemeReady) {
     updateButtons();
@@ -42,10 +175,7 @@ export function initTheme() {
   }
   window.__swapThemeReady = true;
   for (const button of document.querySelectorAll("[data-theme-toggle]")) {
-    button.addEventListener("click", () => {
-      applyTheme(currentTheme() === "dark" ? "light" : "dark");
-      pulseElement(button);
-    });
+    button.addEventListener("click", () => switchTheme(button));
   }
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) meta.setAttribute("content", themeColor(currentTheme()));
