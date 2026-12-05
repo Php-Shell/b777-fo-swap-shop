@@ -196,7 +196,14 @@ function inferCalendarContext(cells, headerWeekdays, referenceDate) {
       }
     }
   }
-  candidates.sort((a, b) => b.matches - a.matches || a.misses - b.misses);
+  const referenceIndex = refYear * 12 + (refMonth - 1);
+  candidates.sort(
+    (a, b) =>
+      b.matches - a.matches ||
+      a.misses - b.misses ||
+      Math.abs(a.year * 12 + (a.month - 1) - referenceIndex) -
+        Math.abs(b.year * 12 + (b.month - 1) - referenceIndex)
+  );
   return candidates[0] || null;
 }
 
