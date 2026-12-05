@@ -763,6 +763,27 @@ test("a redacted strip keeps only the visible trips", () => {
   );
 });
 
+test("a standby-for-ULR day becomes the first day of the following flight", () => {
+  const ocr = JSON.parse(
+    fs.readFileSync(
+      new URL("./fixtures/sea-standby-ocr.json", import.meta.url),
+      "utf8"
+    )
+  );
+  const layout = parseLayout(ocr, {
+    referenceDate: "2026-12-05T09:08:42.000Z",
+    extendRestDays: true
+  });
+  const sea = layout.duties.find(
+    (duty) => duty.category === "flight" && duty.route === "SEA"
+  );
+  assert.ok(sea);
+  assert.equal(sea.startDate, "2026-12-09");
+  assert.equal(sea.endDate, "2026-12-13");
+  assert.equal(sea.dutyCode, "5229");
+  assert.equal(sea.evidence.standby.times[0], "07:00");
+});
+
 test("wanted alternatives accept BKK or HKT", () => {
   const wanted = extractWantedDetails("Looking for bkk or hkt 463429");
   assert.deepEqual(wanted.routes, ["BKK", "HKT"]);

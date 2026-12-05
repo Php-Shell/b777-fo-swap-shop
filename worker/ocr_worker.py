@@ -23,7 +23,7 @@ import cv2
 import numpy as np
 from PIL import Image, ImageOps
 
-OCR_VERSION = "paddleocr-3.3.2+opencv-4.10.0+ppocrv4+flight-icons1+scribbles1"
+OCR_VERSION = "paddleocr-3.3.2+opencv-4.10.0+ppocrv4+flight-icons1+scribbles2"
 MAX_SIDE = 2800
 MIN_SIDE = 900
 MAX_RETRY_REGIONS = 4
@@ -354,48 +354,72 @@ def detect_color_marks(bgr):
 
 
 def detect_scribbles(bgr):
-    """Detect large red ink marks people use to redact roster segments.
+    """Detect large hand-drawn ink marks people use to redact roster segments.
 
-    This is intentionally separate from colour marks: roster bars are regular
-    rectangles, while a hand-drawn scribble spans many cells and has holes.
+    This is deliberately colour-agnostic. Roster bars and status icons are
+    regular solid shapes; a scribble is a large irregular stroke. Very vivid
+    ink is detected by saturation, and dark ink is detected separately while
+    ignoring the page background that touches the image border.
     """
     hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
     height, width = bgr.shape[:2]
     image_area = max(1, height * width)
-    mask = (
-        ((hsv[:, :, 0] <= 10) | (hsv[:, :, 0] >= 170))
-        & (hsv[:, :, 1] > 110)
-        & (hsv[:, :, 2] > 70)
-    ).astype(np.uint8) * 255
+    hue = hsv[:, :, 0]
+    saturation = hsv[:, :, 1]
+    value = hsv[:, :, 2]
+    masks = [
+        # Any vivid marker/pen colour, including red, blue, green, etc.
+        ((saturation > 200) & (value > 40), False),
+        # Black ink, but skip the large page background touching the border.
+        ((value < 55), True),
+    ]
     kernel = np.ones((5, 5), np.uint8)
-    mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel, iterations=2)
-    contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     scribbles = []
-    for contour in contours:
-        area = cv2.contourArea(contour)
-        if area < image_area * 0.004:
-            continue
-        x, y, w, h = cv2.boundingRect(contour)
-        if w < width * 0.25 and h < height * 0.15:
-            continue
-        fill = area / max(1, w * h)
-        # Solid rectangles are roster bars, not scribbles.
-        if fill < 0.25 or fill > 0.9:
-            continue
-        scribbles.append(
-            {
-                "box": {
-                    "x": float(x),
-                    "y": float(y),
-                    "width": float(w),
-                    "height": float(h),
-                },
-                "area": round(area, 1),
-                "fill": round(fill, 3),
-            }
-        )
+    for pixels, exclude_border in masks:
+        mask = pixels.astype(np.uint8) * 255
+        mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel, iterations=2)
+        contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        for contour in contours:
+            area = cv2.contourArea(contour)
+            if area < image_area * 0.01:
+                continue
+            x, y, w, h = cv2.boundingRect(contour)
+            if w < width * 0.25 and h < height * 0.15:
+                continue
+            fill = area / max(1, w * h)
+            # Solid rectangles are roster bars, not scribbles; thin outlines
+            # are deliberate circles/highlights, not redactions.
+            if fill < 0.2 or fill > 0.85:
+                continue
+            if exclude_border and (
+                x <= 1 or y <= 1 or x + w >= width - 1 or y + h >= height - 1
+            ):
+                continue
+            scribbles.append(
+                {
+                    "box": {
+                        "x": float(x),
+                        "y": float(y),
+                        "width": float(w),
+                        "height": float(h),
+                    },
+                    "area": round(area, 1),
+                    "fill": round(fill, 3),
+                }
+            )
     scribbles.sort(key=lambda item: (item["box"]["y"], item["box"]["x"]))
-    return scribbles[:10]
+    unique = []
+    for scribble in scribbles:
+        box = scribble["box"]
+        if any(
+            abs(box["x"] - other["box"]["x"]) < 12
+            and abs(box["y"] - other["box"]["y"]) < 12
+            and abs(box["width"] - other["box"]["width"]) < 12
+            for other in unique
+        ):
+            continue
+        unique.append(scribble)
+    return unique[:10]
 
 
 _flight_icon_template = None

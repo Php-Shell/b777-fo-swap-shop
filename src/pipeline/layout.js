@@ -1084,6 +1084,60 @@ function buildList(lines, tokens, context) {
       }
     });
   }
+  const isoParts = (value) => {
+    const match = String(value || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    return match ? { year: +match[1], month: +match[2], day: +match[3] } : null;
+  };
+  for (let index = 0; index < duties.length; index += 1) {
+    const standby = duties[index];
+    if (standby.category !== "sby") continue;
+    const rawStandby = String(standby.evidence?.rawText || "");
+    if (!/\bstandby\s+for\s+ulr\s*\d*\b/i.test(rawStandby)) continue;
+    const standbyParts = isoParts(standby.startDate);
+    if (!standbyParts) continue;
+    const nextIndex = duties.findIndex(
+      (candidate, candidateIndex) =>
+        candidateIndex > index && candidate.category === "flight" && candidate.startDate
+    );
+    if (nextIndex < 0) continue;
+    const flight = duties[nextIndex];
+    const flightParts = isoParts(flight.startDate);
+    if (!flightParts) continue;
+    const gap = dayDiff(standbyParts, flightParts);
+    if (gap === null || gap < 0 || gap > 1) continue;
+    flight.startDate = standby.startDate;
+    flight.dateParts = {
+      ...flight.dateParts,
+      year: standby.dateParts?.year ?? standbyParts.year,
+      month: standby.dateParts?.month ?? standbyParts.month,
+      day: standby.dateParts?.day ?? standbyParts.day
+    };
+    flight.weekday = standby.weekday || flight.weekday;
+    flight.yearInferred = Boolean(flight.yearInferred || standby.yearInferred);
+    const flightBox = flight.bbox || { x: 0, y: 0, width: 0, height: 0 };
+    const standbyBox = standby.bbox || flightBox;
+    flight.bbox = {
+      x: Math.min(flightBox.x, standbyBox.x),
+      y: Math.min(flightBox.y, standbyBox.y),
+      width:
+        Math.max(flightBox.x + flightBox.width, standbyBox.x + standbyBox.width) -
+        Math.min(flightBox.x, standbyBox.x),
+      height:
+        Math.max(flightBox.y + flightBox.height, standbyBox.y + standbyBox.height) -
+        Math.min(flightBox.y, standbyBox.y)
+    };
+    flight.evidence = {
+      ...(flight.evidence || {}),
+      standby: {
+        startDate: standby.startDate,
+        endDate: standby.endDate,
+        times: standby.times || [],
+        rawText: rawStandby
+      }
+    };
+    duties.splice(index, 1);
+    index -= 1;
+  }
   if (!duties.length) return null;
   return {
     layoutType: "list",

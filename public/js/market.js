@@ -550,6 +550,45 @@ function layoverLinks(offer, { compact = false } = {}) {
   );
 }
 
+function wantedDisplayText(offer) {
+  const routes = Array.isArray(offer.wantedRoutes)
+    ? offer.wantedRoutes.map((route) => String(route || "").trim()).filter(Boolean)
+    : [];
+  const text = String(offer.wantedText || "").trim();
+  const routeLabel = routes.join(" or ");
+  const codes = new Set();
+  for (const route of routes) {
+    for (const code of route.toUpperCase().split(/[^A-Z]+/)) {
+      if (code.length === 3) codes.add(code);
+    }
+  }
+  const leftover = text
+    .replace(
+      /\b(?:looking|for|want|wanted|need|needed|prefer|iso|in|search|of|seeking|any|anyone|anybody|have|has|got|anything|to|get|or|and)\b/gi,
+      " "
+    )
+    .replace(/\b\d{6}\b/g, " ")
+    .replace(/\b[A-Z]{3}\b/gi, (code) => (codes.has(code.toUpperCase()) ? " " : code))
+    .replace(/[^A-Za-z0-9]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  const onlyCodes = Boolean(routeLabel) && !leftover;
+  const bits = [];
+  if (onlyCodes) bits.push(routeLabel);
+  else if (text) bits.push(text);
+  const wantedDates = formatWantedDates(offer.wantedDates);
+  if (wantedDates) bits.push(wantedDates);
+  if (
+    routeLabel &&
+    !onlyCodes &&
+    text &&
+    !text.toUpperCase().includes(routeLabel.toUpperCase())
+  ) {
+    bits.push(routeLabel);
+  }
+  return bits.filter(Boolean).join(" · ");
+}
+
 function offerCard(offer) {
   const card = el("article", {
     class: "offer-card",
@@ -603,17 +642,7 @@ function offerCard(offer) {
   if (offer.posterNote) {
     meta.appendChild(el("div", {}, el("strong", { text: "Poster note: " }), el("span", { text: offer.posterNote })));
   }
-  const wantBits = [];
-  if (offer.wantedText) wantBits.push(offer.wantedText);
-  const wantedDates = formatWantedDates(offer.wantedDates);
-  if (wantedDates) wantBits.push(wantedDates);
-  if (offer.wantedRoutes?.length) {
-    const joined = offer.wantedRoutes.join(" or ");
-    if (!offer.wantedText || !offer.wantedText.toUpperCase().includes(joined.toUpperCase())) {
-      wantBits.push(joined);
-    }
-  }
-  const wantedText = wantBits.filter(Boolean).join(" · ");
+  const wantedText = wantedDisplayText(offer);
   if (wantedText) {
     meta.appendChild(
       el("div", {}, el("strong", { text: "Wanted: " }), el("span", { text: wantedText }))
@@ -1058,12 +1087,7 @@ function formatPostedAt(value) {
 function renderOfferDetail(offer) {
   const body = document.getElementById("offerDetailBody");
   clear(body);
-  const wantBits = [];
-  if (offer.wantedText) wantBits.push(offer.wantedText);
-  const wantedDates = formatWantedDates(offer.wantedDates);
-  if (wantedDates) wantBits.push(wantedDates);
-  if (offer.wantedRoutes?.length) wantBits.push(offer.wantedRoutes.join(" or "));
-  const wantedText = wantBits.filter(Boolean).join(" · ") || "Not stated";
+  const wantedText = wantedDisplayText(offer) || "Not stated";
   const times = Array.isArray(offer.times) ? offer.times.filter(Boolean).join(", ") : "";
   const expiryText = `${expiryCountdown(offer.expiresAt) || "—"} · ${formatDateTime(offer.expiresAt)}`;
 
