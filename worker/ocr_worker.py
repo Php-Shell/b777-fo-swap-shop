@@ -23,7 +23,7 @@ import cv2
 import numpy as np
 from PIL import Image, ImageOps
 
-OCR_VERSION = "paddleocr-3.3.2+opencv-4.10.0+ppocrv4+flight-icons1"
+OCR_VERSION = "paddleocr-3.3.2+opencv-4.10.0+ppocrv4+flight-icons1+scribbles1"
 MAX_SIDE = 2800
 MIN_SIDE = 900
 MAX_RETRY_REGIONS = 4
@@ -353,6 +353,51 @@ def detect_color_marks(bgr):
     return marks[:80]
 
 
+def detect_scribbles(bgr):
+    """Detect large red ink marks people use to redact roster segments.
+
+    This is intentionally separate from colour marks: roster bars are regular
+    rectangles, while a hand-drawn scribble spans many cells and has holes.
+    """
+    hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
+    height, width = bgr.shape[:2]
+    image_area = max(1, height * width)
+    mask = (
+        ((hsv[:, :, 0] <= 10) | (hsv[:, :, 0] >= 170))
+        & (hsv[:, :, 1] > 110)
+        & (hsv[:, :, 2] > 70)
+    ).astype(np.uint8) * 255
+    kernel = np.ones((5, 5), np.uint8)
+    mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel, iterations=2)
+    contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    scribbles = []
+    for contour in contours:
+        area = cv2.contourArea(contour)
+        if area < image_area * 0.004:
+            continue
+        x, y, w, h = cv2.boundingRect(contour)
+        if w < width * 0.25 and h < height * 0.15:
+            continue
+        fill = area / max(1, w * h)
+        # Solid rectangles are roster bars, not scribbles.
+        if fill < 0.25 or fill > 0.9:
+            continue
+        scribbles.append(
+            {
+                "box": {
+                    "x": float(x),
+                    "y": float(y),
+                    "width": float(w),
+                    "height": float(h),
+                },
+                "area": round(area, 1),
+                "fill": round(fill, 3),
+            }
+        )
+    scribbles.sort(key=lambda item: (item["box"]["y"], item["box"]["x"]))
+    return scribbles[:10]
+
+
 _flight_icon_template = None
 
 
@@ -569,6 +614,7 @@ def main():
         color_source = selected["color"]
         height, width = color_source.shape[:2]
         marks = detect_color_marks(color_source)
+        scribbles = detect_scribbles(color_source)
         flight_icons = detect_flight_icons(color_source)
         write_preview(color_source, args.preview_out)
         result = {
@@ -579,6 +625,7 @@ def main():
             "deskewed": selected["name"] == "deskewed",
             "tokens": tokens,
             "color_marks": marks,
+            "scribbles": scribbles,
             "flight_icons": flight_icons,
             "attempts": selected["attempts"],
             "warnings": warnings,

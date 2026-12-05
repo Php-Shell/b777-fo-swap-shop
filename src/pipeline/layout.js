@@ -711,6 +711,14 @@ export function groupCalendarTrips(duties) {
   return result;
 }
 
+function rectOverlapArea(a, b) {
+  const left = Math.max(a.x, b.x);
+  const top = Math.max(a.y, b.y);
+  const right = Math.min(a.x + a.width, b.x + b.width);
+  const bottom = Math.min(a.y + a.height, b.y + b.height);
+  return Math.max(0, right - left) * Math.max(0, bottom - top);
+}
+
 function colorChannels(color) {
   const match = String(color || "").match(/^#([0-9a-f]{6})$/i);
   if (!match) return null;
@@ -1249,6 +1257,15 @@ function buildCalendarStrip(tokens, context, referenceDate, width, height) {
       : row.center + 220
   );
   const colorMarks = tokens.__colorMarks || [];
+  const scribbleBoxes = (tokens.__scribbles || [])
+    .map((scribble) => scribble.box)
+    .filter(Boolean);
+  const scribbleFraction = (box) => {
+    const area = Math.max(1, box.width * box.height);
+    let covered = 0;
+    for (const scribble of scribbleBoxes) covered += rectOverlapArea(box, scribble);
+    return Math.min(1, covered / area);
+  };
   const cells = ordered.map((cell, index) => {
     const { row, col, token } = cell;
     const x = columnLefts[col];
@@ -1276,6 +1293,12 @@ function buildCalendarStrip(tokens, context, referenceDate, width, height) {
       return cx >= x && cx < right && cy >= top && cy <= bottom;
     });
     const date = inferred.dates[index];
+    const bbox = {
+      x,
+      y: top,
+      width: Math.max(1, right - x),
+      height: Math.max(1, bottom - top)
+    };
     return {
       row,
       col,
@@ -1284,13 +1307,10 @@ function buildCalendarStrip(tokens, context, referenceDate, width, height) {
       dateIso: dateToIso(date),
       text,
       routeCodes,
+      marks,
+      scribbleFraction: scribbleFraction(bbox),
       empty: !routeCodes.length && !marks.length && !others.length,
-      bbox: {
-        x,
-        y: top,
-        width: Math.max(1, right - x),
-        height: Math.max(1, bottom - top)
-      }
+      bbox
     };
   });
 
@@ -1329,6 +1349,82 @@ function buildCalendarStrip(tokens, context, referenceDate, width, height) {
   let trips = groupCalendarTrips(parts);
   if (rowClusters.length === 1 && parts.length > 1 && trips.length === parts.length) {
     trips = [buildCalendarTrip(parts, null)];
+  }
+  const scribbleSegments = [];
+  {
+    const sortedCells = [...cells]
+      .filter((cell) => cell.dateIso)
+      .sort((a, b) => String(a.dateIso).localeCompare(String(b.dateIso)));
+    let current = null;
+    for (const cell of sortedCells) {
+      const kinds = (cell.marks || []).map((mark) => iconKindForMark(mark));
+      const off =
+        /\bXX\b/i.test(String(cell.text || "")) ||
+        kinds.some((kind) => kind === "off" || kind === "leave");
+      const tripCell =
+        !off &&
+        (cell.routeCodes.length > 0 ||
+          kinds.some((kind) => kind && kind !== "off" && kind !== "leave"));
+      if (!tripCell) {
+        if (current) scribbleSegments.push(current);
+        current = null;
+        continue;
+      }
+      if (current) {
+        const previous = current.cells[current.cells.length - 1];
+        const gap = Math.abs(
+          (Date.parse(cell.dateIso) - Date.parse(previous.dateIso)) / 86_400_000
+        );
+        if (gap > 1) {
+          scribbleSegments.push(current);
+          current = null;
+        }
+      }
+      if (!current) {
+        current = { startDate: cell.dateIso, endDate: cell.dateIso, cells: [], scribbled: false };
+      }
+      current.cells.push(cell);
+      current.endDate = cell.dateIso;
+      if (cell.scribbleFraction > 0.12) current.scribbled = true;
+    }
+    if (current) scribbleSegments.push(current);
+  }
+  if (scribbleSegments.some((segment) => segment.scribbled)) {
+    const kept = [];
+    for (const trip of trips) {
+      const overlapping = scribbleSegments.filter(
+        (segment) =>
+          segment.startDate <= trip.endDate && segment.endDate >= trip.startDate
+      );
+      const scribbled = overlapping.some((segment) => segment.scribbled);
+      if (!scribbled) {
+        kept.push(trip);
+        continue;
+      }
+      const hasNonBase = (trip.routeCodes || []).some((code) => !BASE_AIRPORTS.has(code));
+      const readableLabels = overlapping
+        .filter((segment) => segment.scribbled)
+        .every((segment) =>
+          segment.cells.every(
+            (cell) => !cell.routeCodes.length || cell.scribbleFraction < 0.1
+          )
+        );
+      if (hasNonBase && readableLabels) {
+        kept.push(trip);
+        continue;
+      }
+      if (hasNonBase) {
+        kept.push({
+          ...trip,
+          uncertain: true,
+          uncertainReasons: [
+            ...new Set([...(trip.uncertainReasons || []), "scribbled_content"])
+          ],
+          confidence: Math.min(Number(trip.confidence) || 0.5, 0.55)
+        });
+      }
+    }
+    trips = kept;
   }
   const partial = cells
     .filter((cell) => cell.empty && cell.dateIso)
@@ -1568,6 +1664,7 @@ export function parseLayout(
   const height = Number(ocrResult.height || 0);
   const rawTokens = (ocrResult.tokens || []).map(normalizeToken).filter((token) => token.text);
   rawTokens.__colorMarks = ocrResult.color_marks || [];
+  rawTokens.__scribbles = ocrResult.scribbles || [];
   const lines = groupLines(rawTokens);
   const context = extractContext(rawTokens);
   context.detectedMonth = context.month;

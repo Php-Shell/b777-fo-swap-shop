@@ -19,7 +19,7 @@ const { parseDutyCodeInput } = await import("../src/validation.js");
 const { extractStaffIds } = await import("../src/pipeline/staffIds.js");
 const { evaluateIncomingAgainstRoster, evaluateOfferForUser } = await import("../src/pipeline/matching.js");
 const { applyTripDetailCard } = await import("../src/pipeline/detailCard.js");
-const { classifyIntent } = await import("../src/pipeline/intent.js");
+const { classifyIntent, extractWantedDetails } = await import("../src/pipeline/intent.js");
 const { calendarResult, ocrResult, singleResult, token } = await import("./helpers.js");
 
 initializeDatabase();
@@ -739,6 +739,33 @@ test("a strip across two calendar rows still reads as one trip", () => {
   assert.equal(trip.startDate, "2026-12-24");
   assert.equal(trip.endDate, "2026-12-29");
   assert.equal(trip.route, "GIG–EZE");
+});
+
+test("a redacted strip keeps only the visible trips", () => {
+  const ocr = JSON.parse(
+    fs.readFileSync(new URL("./fixtures/offer97-ocr.json", import.meta.url), "utf8")
+  );
+  const layout = parseLayout(ocr, {
+    referenceDate: "2026-12-05T10:17:32.000Z",
+    extendRestDays: true
+  });
+  assert.equal(layout.layoutType, "calendar");
+  assert.deepEqual(
+    layout.duties.map((duty) => ({
+      route: duty.route,
+      start: duty.startDate,
+      end: duty.endDate
+    })),
+    [
+      { route: "SZX", start: "2026-12-15", end: "2026-12-17" },
+      { route: "GVA", start: "2026-12-31", end: "2027-01-02" }
+    ]
+  );
+});
+
+test("wanted alternatives accept BKK or HKT", () => {
+  const wanted = extractWantedDetails("Looking for bkk or hkt 463429");
+  assert.deepEqual(wanted.routes, ["BKK", "HKT"]);
 });
 
 test("a leading empty strip cell extends the trip start", () => {

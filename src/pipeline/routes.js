@@ -126,6 +126,27 @@ export function extractRouteNearDuty(rawText, { hasDutyCode = false, hasFlightLa
 
 export function extractWantedRoutes(rawText) {
   const text = String(rawText || "");
+  const alternatives = text.match(
+    /(?:looking for|want(?:ed)?|need|prefer|iso|in search of|seeking|any(?:one|body) (?:have|has|got)|anything to (?:have|get)|to have|for)\s+((?:[A-Z]{3}\b\s*(?:or|and|,|\/)\s*)+[A-Z]{3})/i
+  );
+  if (alternatives) {
+    const codes = [
+      ...new Set(
+        (alternatives[1].match(/\b[A-Z]{3}\b/gi) || [])
+          .map((code) => code.toUpperCase())
+          .filter(isCode)
+      )
+    ];
+    if (codes.length > 1) {
+      return codes.map((code) => ({
+        route: code,
+        codes: [code],
+        raw: code,
+        confidence: 0.66,
+        kind: "alternative"
+      }));
+    }
+  }
   const wanted = text.match(
     /(?:looking for|want(?:ed)?|need|prefer|iso|in search of|seeking|any(?:one)? (?:have|has)|for)\s+([A-Z]{3}(?:\s*(?:-|>|TO|\/)\s*[A-Z]{3})*[A-Z]?)/i
   );
