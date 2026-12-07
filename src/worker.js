@@ -369,6 +369,15 @@ async function main() {
   }, 3000);
   settingsTimer.unref?.();
   recoverStaleJobs();
+  const recoveryTimer = setInterval(() => {
+    try {
+      const recovered = recoverStaleJobs();
+      if (recovered) log.info("stale_jobs_recovered_periodic", { count: recovered });
+    } catch {
+      // transient SQLite lock; retry next tick
+    }
+  }, 5 * 60 * 1000);
+  recoveryTimer.unref?.();
   db.prepare("UPDATE wa_state SET status = 'disconnected', updated_at = ? WHERE id = 1").run(nowIso());
   log.info("worker_started", { concurrency: config.workerConcurrency, parser: config.parserVersion });
   const loops = [];
@@ -385,6 +394,7 @@ async function main() {
     if (stopping) return;
     stopping = true;
     log.info("worker_stopping", { signal });
+    clearInterval(recoveryTimer);
     await whatsapp?.stop?.();
     process.exit(0);
   };
