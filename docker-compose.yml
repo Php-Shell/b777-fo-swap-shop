@@ -47,6 +47,17 @@ services:
       RESEND_FROM: "${RESEND_FROM:-CrewSouk <hello@crewsouk.app>}"
       MAIL_REPLY_TO: ${MAIL_REPLY_TO:-}
       BILLING_MOCK: ${BILLING_MOCK:-false}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURE: ${SMTP_SECURE:-false}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      MAIL_FROM: "${MAIL_FROM:-CrewSouk <hello@crewsouk.app>}"
+      WEBAUTHN_RP_ID: ${WEBAUTHN_RP_ID:-crewsouk.app}
+      WEBAUTHN_ORIGINS: ${WEBAUTHN_ORIGINS:-}
+      DUPLICATE_SIGNUP_STAFF_ALLOWLIST: ${DUPLICATE_SIGNUP_STAFF_ALLOWLIST:-}
       PYTHON_BIN: /opt/venv/bin/python
       OCR_MODEL_ROOT: /models/ocr
       PADDLEOCR_DET_MODEL_DIR: /models/ocr/det
@@ -118,6 +129,17 @@ services:
       RESEND_FROM: "${RESEND_FROM:-CrewSouk <hello@crewsouk.app>}"
       MAIL_REPLY_TO: ${MAIL_REPLY_TO:-}
       BILLING_MOCK: ${BILLING_MOCK:-false}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURE: ${SMTP_SECURE:-false}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      MAIL_FROM: "${MAIL_FROM:-CrewSouk <hello@crewsouk.app>}"
+      WEBAUTHN_RP_ID: ${WEBAUTHN_RP_ID:-crewsouk.app}
+      WEBAUTHN_ORIGINS: ${WEBAUTHN_ORIGINS:-}
+      DUPLICATE_SIGNUP_STAFF_ALLOWLIST: ${DUPLICATE_SIGNUP_STAFF_ALLOWLIST:-}
       PYTHON_BIN: /opt/venv/bin/python
       OCR_MODEL_ROOT: /models/ocr
       PADDLEOCR_DET_MODEL_DIR: /models/ocr/det
