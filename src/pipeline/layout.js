@@ -16,6 +16,7 @@ import { isUlorRoute } from "../ulrAirports.js";
 
 const BASE_AIRPORTS = new Set(["DXB", "DWC"]);
 const OFF_ROUTE_CODES = new Set(["XX", "XXR", "XXH", "XXT"]);
+const REST_TEXT = /\bREST(?:\s+DAY)?\b/i;
 
 const DUTY_LABELS = {
   off: /\b(OFF|DO|DAY OFF|REST|REST DAY|LEAVE|VACATION|VAC|HOLIDAY|ROSTERED OFF|XX(?:R|T|H)?|AD|RSV(?:-?2)?|RESERVE|RES|US\s*VISA|AVAILABLE(?:\s+DUTY(?:\s+DAY)?)?)\b/i,
@@ -452,6 +453,7 @@ function buildCalendar(lines, tokens, context, referenceDate = null, { extendRes
 
   const duties = [];
   const partial = [];
+  const restDays = [];
   for (const cell of cells) {
     const cellText = cell.tokens.map((token) => token.text).join(" ");
     const dayText = cell.dayTokens.map((token) => token.text).join(" ");
@@ -474,6 +476,25 @@ function buildCalendar(lines, tokens, context, referenceDate = null, { extendRes
     const details = parseDutyDetails(combined, { date, context, calendarCell: true });
     if (markKind && (details.category === "unknown" || details.category === "other")) {
       applyIconKind(details, markKind);
+    }
+    const explicitRest =
+      Boolean(date) &&
+      !details.dutyCode &&
+      !details.route &&
+      (markKind === "rest" || (details.category === "off" && REST_TEXT.test(combined)));
+    if (explicitRest) {
+      restDays.push({
+        startDate: dateToIso(date),
+        endDate: dateToIso(date),
+        dateParts: { year: date.year, month: date.month, day: date.day },
+        datePrecision: "full",
+        yearInferred: Boolean(context.inferredFromReference),
+        weekday: weekdayFor(date),
+        confidence: 0.9,
+        explicitRest: true,
+        bbox: cellBox(cell),
+        evidence: { rawText: combined }
+      });
     }
     if (details.category === "unknown" && !details.dutyCode && !details.route) {
       if (!mark && cell.day) partial.push({ day: cell.day, date: dateToIso(date), bbox: cellBox(cell) });
@@ -543,6 +564,7 @@ function buildCalendar(lines, tokens, context, referenceDate = null, { extendRes
         col: cell.col
       })),
     partial,
+    restDays,
     evidence: {
       weekdayHeaders: header.headers.map((item) => item.text),
       columns: columns.length,
@@ -1024,6 +1046,39 @@ function buildList(lines, tokens, context) {
     });
     const bandKinds = bandMarks.map((mark) => iconKindForMark(mark)).filter(Boolean);
     const bandKind = bandKinds[0] || null;
+    if (
+      REST_TEXT.test(bandText) &&
+      !details.dutyCode &&
+      !details.route &&
+      bandKind !== "flight"
+    ) {
+      restDays.push({
+        startDate: dateToIso(anchor.range.start),
+        endDate: dateToIso(anchor.range.end) || dateToIso(anchor.range.start),
+        dateParts: {
+          year: anchor.range.start.year,
+          month: anchor.range.start.month,
+          day: anchor.range.start.day,
+          endYear: anchor.range.end.year,
+          endMonth: anchor.range.end.month,
+          endDay: anchor.range.end.day
+        },
+        datePrecision: "full",
+        yearInferred: Boolean(anchor.range.start.yearInferred || anchor.range.end.yearInferred),
+        weekday: anchor.range.start.weekdayCheck
+          ? anchor.range.start.weekday
+          : weekdayFor(anchor.range.start),
+        confidence: anchor.range.confidence,
+        explicitRest: true,
+        bbox: { ...anchor.line.box },
+        evidence: {
+          rawText: bandText,
+          dateText: anchor.line.text,
+          sourceLine: lineTokens.map((token) => token.text)
+        }
+      });
+      continue;
+    }
     if (
       details.category === "unknown" &&
       !details.dutyCode &&
@@ -1536,6 +1591,48 @@ function buildCalendarStrip(tokens, context, referenceDate, width, height, capti
     };
   });
 
+  const stripRestDays = [];
+  const stripContextDuties = [];
+  for (const cell of cells) {
+    if (!cell.dateIso) continue;
+    const restMark = cell.marks.some((mark) => iconKindForMark(mark) === "rest");
+    if (!cell.routeCodes.length && (restMark || REST_TEXT.test(cell.text))) {
+      stripRestDays.push({
+        startDate: cell.dateIso,
+        endDate: cell.dateIso,
+        dateParts: { year: cell.date.year, month: cell.date.month, day: cell.date.day },
+        datePrecision: "full",
+        yearInferred: Boolean(inferred.inferred),
+        weekday: weekdayFor(cell.date),
+        confidence: 0.9,
+        explicitRest: true,
+        bbox: cell.bbox,
+        evidence: { rawText: cell.text }
+      });
+    }
+    if (!cell.routeCodes.length && DUTY_LABELS.sby.test(cell.text)) {
+      stripContextDuties.push({
+        category: "sby",
+        dutyCode: null,
+        safetyPilot: false,
+        route: null,
+        routeCodes: [],
+        times: [],
+        startDate: cell.dateIso,
+        endDate: cell.dateIso,
+        dateParts: { year: cell.date.year, month: cell.date.month, day: cell.date.day },
+        datePrecision: "full",
+        yearInferred: Boolean(inferred.inferred),
+        weekday: weekdayFor(cell.date),
+        confidence: 0.9,
+        uncertain: false,
+        uncertainReasons: [],
+        bbox: cell.bbox,
+        evidence: { rawText: cell.text, calendarStrip: true, iconType: "sby" }
+      });
+    }
+  }
+
   const routeCells = cells.filter((cell) => cell.routeCodes.length > 0);
   if (!routeCells.length) return null;
   const parts = routeCells.map((cell) => ({
@@ -1677,7 +1774,9 @@ function buildCalendarStrip(tokens, context, referenceDate, width, height, capti
       patternConfirmed: Boolean(inferred.patternConfirmed),
       evidence: inferred.inferred ? "calendar_strip_message_date" : "calendar_strip"
     },
-    duties: trips,
+    duties: [...trips, ...stripContextDuties].sort((a, b) =>
+      String(a.startDate || "").localeCompare(String(b.startDate || ""))
+    ),
     cells: cells
       .filter((cell) => cell.dateIso)
       .map((cell) => ({
@@ -1689,7 +1788,7 @@ function buildCalendarStrip(tokens, context, referenceDate, width, height, capti
         row: cell.row,
         col: cell.col
       })),
-    restDays: [],
+    restDays: stripRestDays,
     partial: [],
     evidence: {
       calendarStrip: true,
@@ -1728,7 +1827,16 @@ export function extendDutiesWithRestDays(parsed) {
   const restDays = parsed.restDays || [];
   if (!restDays.length) return parsed;
   for (const duty of parsed.duties || []) {
-    if (!duty.startDate || ["off", "training", "sim"].includes(duty.category)) continue;
+    if (!duty.startDate || ["off", "training", "sim", "sby"].includes(duty.category)) continue;
+    // ULR lead-ins are attached after the standby link exists, so leave them
+    // to attachUlorRestDays to keep the SBY and rest in the right order.
+    if (
+      duty.category === "flight" &&
+      Array.isArray(duty.routeCodes) &&
+      isUlorRoute(duty.routeCodes)
+    ) {
+      continue;
+    }
     const rest = restDays.find((item) => {
       if (!item.startDate) return false;
       // Only a marked rest day may extend a trip. A blank row is a day off.
@@ -1924,19 +2032,34 @@ export function attachUlorRestDays(parsed) {
     if (!Array.isArray(flight.routeCodes) || !isUlorRoute(flight.routeCodes)) continue;
     if (flight.evidence?.restDayBefore) continue;
     const standby = flight.evidence?.standby || null;
-    // Without an attached standby the trip starts on its first flight day.
-    // Never pull a plain day off into the trip.
-    if (!standby?.startDate) continue;
-    // With an attached standby, only a marked rest day immediately before the
-    // standby may extend the trip further; a plain day off must not.
-    const previous = previousDayIso(standby.startDate);
+    // A marked rest day immediately before the trip, or immediately before an
+    // attached standby, belongs to the trip. A plain day off never does.
+    const followDate = standby?.startDate || flight.startDate;
+    const previous = previousDayIso(followDate);
     if (!previous) continue;
-    const restDay = (parsed.restDays || []).find(
+    let restDay = (parsed.restDays || []).find(
       (item) =>
         item.explicitRest === true &&
         item.startDate &&
         (item.endDate || item.startDate) === previous
     );
+    if (!restDay) {
+      const restDuty = duties.find(
+        (duty) =>
+          duty !== flight &&
+          (duty.iconType === "rest" || duty.evidence?.iconType === "rest") &&
+          duty.startDate &&
+          (duty.endDate || duty.startDate) === previous &&
+          (!duty.bbox || !flight.bbox || duty.bbox.y <= flight.bbox.y)
+      );
+      if (restDuty) {
+        restDay = {
+          startDate: restDuty.startDate,
+          endDate: restDuty.endDate || restDuty.startDate,
+          evidence: restDuty.evidence
+        };
+      }
+    }
     if (!restDay) continue;
     const rest = {
       startDate: restDay.startDate,

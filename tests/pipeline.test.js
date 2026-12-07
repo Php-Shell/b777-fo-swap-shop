@@ -900,6 +900,51 @@ test("a calendar grid never pulls the blank day before a trip into the trip", ()
   assert.equal(byRoute["GIG–EZE–GIG"], "2026-12-19");
 });
 
+test("a marked rest cell before a calendar ULR trip is included", () => {
+  const base = calendarResult();
+  const restMark = {
+    box: { x: 446, y: 356, width: 80, height: 60 },
+    color: "#8888ff",
+    area: 3000
+  };
+  const parsed = parseLayout(
+    { ...base, color_marks: [restMark] },
+    { referenceDate: "2026-12-01T00:00:00.000Z", extendRestDays: true }
+  );
+  const rest = parsed.restDays.find((item) => item.startDate === "2026-12-18");
+  assert.ok(rest);
+  assert.equal(rest.explicitRest, true);
+  attachUlorRestDays(parsed);
+  const gig = parsed.duties.find((duty) => duty.route === "GIG–EZE–GIG");
+  assert.equal(gig.startDate, "2026-12-18");
+  assert.equal(gig.evidence.restDayBefore.startDate, "2026-12-18");
+});
+
+test("a calendar ULR trip includes a rest day and standby but not the day off before them", () => {
+  const base = calendarResult();
+  const tokens = base.tokens.filter(
+    (item) => !/045 FRA/.test(item.text) && !/112 GIG-EZE-GIG/.test(item.text)
+  );
+  // Dec 16 has a marked rest, Dec 17 is standby, Dec 18 is the ULR flight.
+  tokens.push(token("STANDBY FOR ULR1", 346, 382, 90, 18));
+  tokens.push(token("112 GIG-EZE-GIG", 446, 382, 92, 16));
+  const restMark = {
+    box: { x: 246, y: 356, width: 80, height: 60 },
+    color: "#8888ff",
+    area: 3000
+  };
+  const parsed = parseLayout(
+    { ...base, tokens, color_marks: [restMark] },
+    { referenceDate: "2026-12-01T00:00:00.000Z", extendRestDays: true }
+  );
+  attachUlorStandbys(parsed);
+  attachUlorRestDays(parsed);
+  const gig = parsed.duties.find((duty) => duty.route === "GIG–EZE–GIG");
+  assert.equal(gig.startDate, "2026-12-16");
+  assert.equal(gig.evidence.standby.startDate, "2026-12-17");
+  assert.equal(gig.evidence.restDayBefore.startDate, "2026-12-16");
+});
+
 test("compact list dates with a space before the day are parsed", () => {
   const context = { year: 2026, month: 12 };
   assert.equal(parseDateText("Sun 13Dec", context)[0]?.start.day, 13);
@@ -907,7 +952,7 @@ test("compact list dates with a space before the day are parsed", () => {
   assert.equal(parseDateText("Sat12 Dec", context)[0]?.start.day, 12);
 });
 
-test("a ULR trip starts on its first flight day, not the day before", () => {
+test("a date-only line before a ULR is not treated as a rest day", () => {
   const parsed = {
     context: { year: 2026, month: 12 },
     restDays: [],
@@ -985,6 +1030,43 @@ test("a plain day off before a ULR is not pulled into the trip", () => {
   const flight = parsed.duties.find((duty) => duty.category === "flight");
   assert.equal(flight.startDate, "2026-12-14");
   assert.equal(flight.evidence.restDayBefore, undefined);
+});
+
+test("a marked rest day immediately before a ULR trip is included", () => {
+  const box = (y) => ({ x: 0, y, width: 10, height: 10 });
+  const parsed = {
+    context: { year: 2026, month: 12 },
+    restDays: [
+      {
+        startDate: "2026-12-13",
+        endDate: "2026-12-13",
+        explicitRest: true,
+        evidence: { rawText: "REST" }
+      }
+    ],
+    duties: [
+      {
+        category: "off",
+        startDate: "2026-12-12",
+        endDate: "2026-12-12",
+        bbox: box(0),
+        evidence: { rawText: "Day Off" }
+      },
+      {
+        category: "flight",
+        routeCodes: ["BNE"],
+        startDate: "2026-12-14",
+        endDate: "2026-12-16",
+        bbox: box(20),
+        dateParts: {},
+        evidence: { sourceLine: [], dateText: "" }
+      }
+    ]
+  };
+  attachUlorRestDays(parsed);
+  const flight = parsed.duties.find((duty) => duty.category === "flight");
+  assert.equal(flight.startDate, "2026-12-13");
+  assert.equal(flight.evidence.restDayBefore.startDate, "2026-12-13");
 });
 
 test("only flight duties with a destination and a plane icon get TA/LO", () => {
@@ -1360,7 +1442,7 @@ test("a multi-day standby before a ULR sets the trip start", () => {
   assert.equal(bne.evidence.restDayBefore, undefined);
 });
 
-test("a rest day before a standby extends the ULR trip but a day off does not", () => {
+test("a rest day and standby before a ULR are both included, but a day off is not", () => {
   const box = (y) => ({ x: 0, y, width: 10, height: 10 });
   const parsed = {
     context: { year: 2026, month: 12 },

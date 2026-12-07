@@ -2936,8 +2936,9 @@ body.modal-open {
 }
 
 .calendar-duty.sby {
-  background: #fff0cf;
-  color: #7a4b00;
+  background: #d6f6fb;
+  color: #0b5f6b;
+  border-color: #9adfe8;
 }
 
 .calendar-duty.unknown {
@@ -5101,8 +5102,9 @@ html[data-theme="dark"] .calendar-duty.office {
 }
 
 html[data-theme="dark"] .calendar-duty.sby {
-  background: rgba(251, 146, 60, 0.18);
-  color: #ffc69a;
+  background: rgba(34, 211, 238, 0.2);
+  color: #a5f3fc;
+  border-color: rgba(34, 211, 238, 0.4);
 }
 
 html[data-theme="dark"] .layoverloop-banner {
