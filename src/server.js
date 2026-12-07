@@ -387,6 +387,11 @@ app.get("/api/market", requireAuth, (req, res) => {
   });
 });
 
+app.get("/api/freeze", requireAuth, (req, res) => {
+  const db = getDb();
+  res.json({ freeze: detectFreezePublication(db).status });
+});
+
 function getAccountProfile(db, userId) {
   const row = db
     .prepare(

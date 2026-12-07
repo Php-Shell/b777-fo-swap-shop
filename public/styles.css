@@ -7104,3 +7104,57 @@ textarea {
 .roster-drop.is-over .roster-drop-icon {
   transform: translateY(-1px);
 }
+
+/* Sliding active-tab bubble */
+.tab-indicator {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 0;
+  border-radius: 10px;
+  background: linear-gradient(180deg, #144a5f, var(--brand));
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.12),
+    0 8px 18px -12px rgba(10, 40, 54, 0.9);
+  pointer-events: none;
+  transition:
+    transform 320ms var(--ease),
+    width 320ms var(--ease),
+    height 320ms var(--ease),
+    opacity 180ms ease;
+}
+
+html[data-theme="dark"] .tab-indicator {
+  background: linear-gradient(180deg, #8fdce6, #5ec0cc);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.25),
+    0 10px 20px -12px rgba(0, 0, 0, 0.8);
+}
+
+.tab {
+  position: relative;
+  z-index: 1;
+}
+
+.tab[aria-current="page"],
+.tab[aria-current="page"]:hover {
+  background: transparent;
+  box-shadow: none;
+}
+
+html[data-theme="dark"] .tab[aria-current="page"],
+html[data-theme="dark"] .tab[aria-current="page"]:hover {
+  background: transparent;
+  box-shadow: none;
+  color: #06181f;
+}
+
+body.nav-bottom .tab-indicator {
+  border-radius: 14px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tab-indicator {
+    transition: none;
+  }
+}

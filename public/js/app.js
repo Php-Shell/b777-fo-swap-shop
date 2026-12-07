@@ -26,6 +26,7 @@ import { initReferralTree, refreshReferralTree } from "./referralTree.js";
 import { enhancePasswordFields, passwordProblem } from "./passwords.js";
 import { initReferral, setReferralAccount } from "./referral.js";
 import { initInfoBubbles } from "./info.js";
+import { renderFreezeCard } from "./freeze.js";
 import { initDatePickers } from "./datepicker.js";
 import { uploadRosterFiles } from "./rosterUpload.js";
 import { initRosterDrops } from "./rosterDrop.js";
@@ -106,10 +107,12 @@ function initFloatingNav() {
       document.body.classList.add("nav-bottom");
       tabs.style.visibility = "";
     }
+    updateTabIndicator();
   };
   window.__measureTabsFlow = measure;
   measure();
   window.addEventListener("resize", measure);
+  window.addEventListener("resize", updateTabIndicator);
 
   let targetBottom = document.body.classList.contains("nav-bottom");
   let animating = false;
@@ -123,6 +126,7 @@ function initFloatingNav() {
     if (targetBottom) {
       animateNavOut(tabs, () => {
         document.body.classList.add("nav-bottom");
+        updateTabIndicator();
         animateNavIn(tabs, {
           centered: true,
           onComplete: () => {
@@ -134,6 +138,7 @@ function initFloatingNav() {
     } else {
       animateNavOut(tabs, () => {
         document.body.classList.remove("nav-bottom");
+        updateTabIndicator();
         animateNavIn(tabs, {
           centered: false,
           onComplete: () => {
@@ -151,10 +156,43 @@ function initFloatingNav() {
   };
   if ("IntersectionObserver" in window) {
     const observer = new IntersectionObserver(
-      ([entry]) => setBottom(!entry.isIntersecting),
+      ([entry]) => {
+        // The first callback can fire before layout settles (scrollY 0). Never
+        // collapse the bar while the page is at the top.
+        setBottom(!entry.isIntersecting && window.scrollY > 0);
+      },
       { rootMargin: "-1px 0px 0px 0px", threshold: 0 }
     );
     observer.observe(sentinel);
+  }
+}
+
+function updateTabIndicator() {
+  const tabs = document.querySelector(".tabs");
+  if (!tabs) return;
+  let indicator = tabs.querySelector(".tab-indicator");
+  const created = !indicator;
+  if (created) {
+    indicator = document.createElement("span");
+    indicator.className = "tab-indicator";
+    indicator.setAttribute("aria-hidden", "true");
+    tabs.prepend(indicator);
+  }
+  const active = tabs.querySelector('.tab[aria-current="page"]');
+  if (!active || active.hidden) {
+    indicator.style.opacity = "0";
+    return;
+  }
+  indicator.style.opacity = "1";
+  indicator.style.width = `${active.offsetWidth}px`;
+  indicator.style.height = `${active.offsetHeight}px`;
+  indicator.style.transform = `translate(${active.offsetLeft}px, ${active.offsetTop}px)`;
+  if (created) {
+    indicator.style.transition = "none";
+    void indicator.offsetWidth;
+    requestAnimationFrame(() => {
+      indicator.style.transition = "";
+    });
   }
 }
 
@@ -482,6 +520,15 @@ function enterApp(session) {
   document.getElementById("appShell").hidden = false;
   document.getElementById("headerActions").hidden = false;
   document.body.classList.remove("nav-bottom");
+  // Fetch the roster status on its own so the freeze card lands before the
+  // heavier market list finishes loading.
+  void api
+    .get("/api/freeze")
+    .then((data) => {
+      const banner = document.getElementById("freezeBanner");
+      if (banner) renderFreezeCard(banner, data.freeze, { preview: false });
+    })
+    .catch(() => {});
   const navBar = document.querySelector(".tabs");
   if (navBar && window.gsap) window.gsap.set(navBar, { clearProps: "transform,opacity" });
   window.__measureTabsFlow?.();
@@ -492,6 +539,8 @@ function enterApp(session) {
   document.querySelectorAll(".tab").forEach((tab) => {
     tab.onclick = () => setView(tab.dataset.view);
   });
+  updateTabIndicator();
+  setTimeout(updateTabIndicator, 320);
   const staffNumber = session.account?.staffNumber || session.user?.staffNumber;
   if (!hasValidStaffNumber(staffNumber)) {
     showStaffNumberGate();
@@ -640,6 +689,7 @@ function setView(view) {
     if (tab.dataset.view === view) tab.setAttribute("aria-current", "page");
     else tab.removeAttribute("aria-current");
   }
+  updateTabIndicator();
   const settingsButton = document.getElementById("settingsButton");
   if (settingsButton) {
     settingsButton.setAttribute("aria-pressed", view === "settings" ? "true" : "false");
