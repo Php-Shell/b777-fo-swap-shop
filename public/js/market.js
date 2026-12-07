@@ -408,7 +408,9 @@ function render() {
   dateError.textContent = range.error || "";
   const visible = filtered(range);
   const signature = filterSignature();
-  if (signature !== lastFilterSignature) {
+  const previousSignature = lastFilterSignature;
+  const filterChanged = signature !== previousSignature;
+  if (filterChanged) {
     lastFilterSignature = signature;
     renderedCount = 0;
   }
@@ -466,6 +468,15 @@ function render() {
   updateExpiryIndicators();
   ensureMarketProgress();
   updateMarketProgress();
+  if (filterChanged && previousSignature && marketVisible) {
+    const anchor = document.getElementById("marketList");
+    if (anchor) {
+      window.scrollTo({
+        top: anchor.getBoundingClientRect().top + window.scrollY - 64,
+        behavior: "auto"
+      });
+    }
+  }
   if (marketVisible && renderedCount < orderedOffers.length && marketProgress) {
     requestAnimationFrame(() => {
       if (renderedCount >= orderedOffers.length || !marketProgress) return;
