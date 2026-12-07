@@ -34,6 +34,17 @@ import { showBiometricSignup } from "./biometricSignup.js";
 import { initTheme } from "./theme.js";
 import { animateNavIn, animateNavOut, animateView, initMotion } from "./motion.js";
 
+const canonicalHost = "crewsouk.app";
+const hostname = location.hostname.toLowerCase();
+if (
+  hostname === "www.crewsouk.app" ||
+  hostname === "b777-fo-swap-shop.netlify.app"
+) {
+  location.replace(
+    `https://${canonicalHost}${location.pathname}${location.search}${location.hash}`
+  );
+}
+
 let currentUser = null;
 let staffGateBound = false;
 let currentView = "market";
@@ -351,21 +362,7 @@ function bindLogin() {
     const username = document.getElementById("loginUsername").value.trim();
     setButtonBusy(biometricButton, true, "Checking…");
     try {
-      let session;
-      try {
-        session = await loginWithBiometric(username);
-      } catch (error) {
-        const canTryAnyPasskey =
-          username &&
-          (error.code === "biometric_not_registered" ||
-            error.code === "biometric_wrong_origin");
-        if (!canTryAnyPasskey) throw error;
-        try {
-          session = await loginWithBiometric("");
-        } catch {
-          throw error;
-        }
-      }
+      const session = await loginWithBiometric("");
       setCsrfToken(session.csrfToken);
       currentUser = session.user;
       if (username) localStorage.setItem("lastUsername", username);

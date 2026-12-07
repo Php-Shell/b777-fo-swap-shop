@@ -563,7 +563,12 @@ function wantedDisplayText(offer) {
         )
       ]
     : [];
-  const text = String(offer.wantedText || "").trim();
+  const text = String(offer.wantedText || "")
+    .replace(/\b\d{6}\b/g, " ")
+    .replace(/[•*]{6}/g, " ")
+    .replace(/\s+([,.;:!?])/g, "$1")
+    .replace(/\s{2,}/g, " ")
+    .trim();
   const routeLabel = routes.join(" or ");
   const typeLabel = types.join("/");
   const codes = new Set();
@@ -959,6 +964,8 @@ async function openOfferDetail(offerId) {
   clear(body);
   body.appendChild(el("p", { class: "fine-print", text: "Loading offer…" }));
   modal.hidden = false;
+  document.documentElement.classList.add("modal-open");
+  document.body.classList.add("modal-open");
   try {
     const data = await api.get(`/api/offers/${offerId}`);
     renderOfferDetail(data.offer);
@@ -970,6 +977,8 @@ async function openOfferDetail(offerId) {
 
 function closeOfferDetail() {
   document.getElementById("offerDetailModal").hidden = true;
+  document.documentElement.classList.remove("modal-open");
+  document.body.classList.remove("modal-open");
 }
 
 function renderDateFitPreview(preview, { compact = false } = {}) {

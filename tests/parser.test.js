@@ -137,6 +137,7 @@ test("an off duty is shifted after the flight when they overlap on the last day"
 test("flight icons classify short turnarounds and long layovers", () => {
   const makeDuty = (start, end, parts, y) => ({
     category: "flight",
+    routeCodes: ["FRA"],
     startDate: start,
     endDate: end,
     bbox: { x: 0, y, width: 100, height: 100 },

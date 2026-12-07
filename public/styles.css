@@ -1691,11 +1691,15 @@ input[type="radio"] {
   position: relative;
   height: 22rem;
   overflow: hidden;
-  touch-action: none;
+  touch-action: pan-y;
   background: var(--paper-2);
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   cursor: grab;
+}
+
+.roster-image-viewport.zoomed {
+  touch-action: none;
 }
 
 .roster-image-viewport.dragging {
@@ -1720,28 +1724,36 @@ input[type="radio"] {
   display: flex;
   gap: 0.28rem;
   padding: 0.25rem;
-  background: rgba(255, 255, 255, 0.88);
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
   border: 1px solid var(--line);
   border-radius: 9px;
   backdrop-filter: blur(6px);
 }
 
 .roster-zoom-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   min-width: 2rem;
   height: 2rem;
   padding: 0 0.45rem;
   border: 1px solid var(--line-strong);
   border-radius: 6px;
-  background: #fff;
+  background: var(--surface-2);
   color: var(--ink);
   font-size: 1rem;
   line-height: 1;
   font-weight: 650;
 }
 
+.roster-zoom-button svg {
+  width: 1rem;
+  height: 1rem;
+}
+
 .roster-zoom-button:hover {
   border-color: var(--brand-3);
-  color: var(--brand);
+  color: var(--brand-2);
 }
 
 .roster-zoom-button.reset {
@@ -2676,10 +2688,17 @@ hr {
   }
 }
 
+html.modal-open,
+body.modal-open {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
 .modal-card {
   width: min(34rem, 100%);
   max-height: min(90vh, 46rem);
   overflow-y: auto;
+  overscroll-behavior: contain;
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: calc(var(--radius) + 4px);

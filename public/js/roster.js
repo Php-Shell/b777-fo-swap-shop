@@ -601,6 +601,7 @@ function buildRosterImage(roster) {
   const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
   const apply = () => {
     image.style.transform = `translate(${offsetX}px, ${offsetY}px) scale(${scale})`;
+    viewport.classList.toggle("zoomed", scale > 1.001);
   };
   const panBounds = () => ({
     x: Math.max(0, (viewport.clientWidth * (scale - 1)) / 2),
@@ -627,6 +628,20 @@ function buildRosterImage(roster) {
     offsetY = 0;
     apply();
   };
+  const fitToWidth = () => {
+    const naturalWidth = image.naturalWidth || 1;
+    const naturalHeight = image.naturalHeight || 1;
+    const containScale = Math.min(
+      viewport.clientWidth / naturalWidth,
+      viewport.clientHeight / naturalHeight
+    );
+    const baseWidth = naturalWidth * containScale;
+    const target = viewport.clientWidth / Math.max(1, baseWidth);
+    setScale(target);
+    offsetX = 0;
+    offsetY = 0;
+    apply();
+  };
   const distanceBetweenPointers = () => {
     const values = [...pointers.values()];
     if (values.length < 2) return 0;
@@ -645,6 +660,13 @@ function buildRosterImage(roster) {
     text: "+",
     attrs: { "aria-label": "Zoom in" }
   });
+  const fitButton = el("button", {
+    class: "roster-zoom-button fit",
+    type: "button",
+    attrs: { "aria-label": "Fit roster to the container width" }
+  });
+  fitButton.innerHTML =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6v12M20 6v12"/><path d="M8 12h8"/><path d="m10 9-3 3 3 3"/><path d="m14 9 3 3-3 3"/></svg>';
   const resetButton = el("button", {
     class: "roster-zoom-button reset",
     type: "button",
@@ -653,8 +675,9 @@ function buildRosterImage(roster) {
   });
   zoomOut.addEventListener("click", () => setScale(scale / 1.3));
   zoomIn.addEventListener("click", () => setScale(scale * 1.3));
+  fitButton.addEventListener("click", fitToWidth);
   resetButton.addEventListener("click", reset);
-  controls.append(zoomOut, zoomIn, resetButton);
+  controls.append(zoomOut, zoomIn, fitButton, resetButton);
   controls.addEventListener("pointerdown", (event) => event.stopPropagation());
   controls.addEventListener("wheel", (event) => event.stopPropagation());
 
@@ -662,16 +685,20 @@ function buildRosterImage(roster) {
     "pointerdown",
     (event) => {
       if (event.target.closest(".roster-zoom-controls")) return;
-      try {
-        viewport.setPointerCapture(event.pointerId);
-      } catch {
-        // ignore unsupported capture
-      }
       pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
       if (pointers.size === 1) {
         const point = [...pointers.values()][0];
         panStart = { x: point.x, y: point.y, offsetX, offsetY };
         pinchStart = null;
+        if (scale > 1.001) {
+          try {
+            viewport.setPointerCapture(event.pointerId);
+          } catch {
+            // ignore unsupported capture
+          }
+          viewport.classList.add("dragging");
+          event.preventDefault();
+        }
       } else if (pointers.size === 2) {
         pinchStart = {
           distance: distanceBetweenPointers(),
@@ -680,9 +707,14 @@ function buildRosterImage(roster) {
           offsetY
         };
         panStart = null;
+        try {
+          viewport.setPointerCapture(event.pointerId);
+        } catch {
+          // ignore unsupported capture
+        }
+        viewport.classList.add("dragging");
+        event.preventDefault();
       }
-      viewport.classList.add("dragging");
-      event.preventDefault();
     },
     { passive: false }
   );
@@ -693,10 +725,12 @@ function buildRosterImage(roster) {
       if (!pointers.has(event.pointerId)) return;
       pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
       if (pointers.size === 1 && panStart) {
+        if (scale <= 1.001) return;
         offsetX = panStart.offsetX + (event.clientX - panStart.x);
         offsetY = panStart.offsetY + (event.clientY - panStart.y);
         clampPan();
         apply();
+        event.preventDefault();
       } else if (pointers.size === 2 && pinchStart) {
         const distance = distanceBetweenPointers();
         if (pinchStart.distance > 0) {
@@ -711,8 +745,8 @@ function buildRosterImage(roster) {
           }
           apply();
         }
+        event.preventDefault();
       }
-      event.preventDefault();
     },
     { passive: false }
   );
@@ -752,7 +786,7 @@ function buildRosterImage(roster) {
     viewport,
     el("p", {
       class: "fine-print",
-      text: "Pinch or use +/− to zoom. Drag with one finger to pan."
+      text: "Pinch or use +/− to zoom. Drag with one finger to pan when zoomed in."
     })
   );
 }

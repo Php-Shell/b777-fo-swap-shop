@@ -12,6 +12,7 @@ import {
   weekdayNumber
 } from "./dates.js";
 import { extractRouteNearDuty, extractRoutesFromText } from "./routes.js";
+import { isUlorRoute } from "../ulrAirports.js";
 
 const BASE_AIRPORTS = new Set(["DXB", "DWC"]);
 
@@ -1669,13 +1670,112 @@ function iconInsideBox(icon, bbox) {
   );
 }
 
+export function attachUlorStandbys(parsed) {
+  const duties = parsed?.duties || [];
+  const isoParts = (value) => {
+    const match = String(value || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    return match ? { year: +match[1], month: +match[2], day: +match[3] } : null;
+  };
+  for (let index = 0; index < duties.length; index += 1) {
+    const standby = duties[index];
+    if (standby.category !== "sby") continue;
+    const standbyStart = isoParts(standby.startDate);
+    if (!standbyStart) continue;
+    const nextIndex = duties.findIndex(
+      (candidate, candidateIndex) =>
+        candidateIndex > index &&
+        candidate.category === "flight" &&
+        candidate.startDate &&
+        Array.isArray(candidate.routeCodes) &&
+        isUlorRoute(candidate.routeCodes)
+    );
+    if (nextIndex < 0) continue;
+    const flight = duties[nextIndex];
+    const flightStart = isoParts(flight.startDate);
+    if (!flightStart) continue;
+    const gap = dayDiff(standbyStart, flightStart);
+    if (gap === null || gap < 0 || gap > 1) continue;
+
+    if (
+      !/^\d{4}-\d{2}-\d{2}$/.test(String(flight.startDate)) ||
+      standby.startDate < flight.startDate
+    ) {
+      flight.startDate = standby.startDate;
+      flight.dateParts = {
+        ...flight.dateParts,
+        year: standby.dateParts?.year ?? standbyStart.year,
+        month: standby.dateParts?.month ?? standbyStart.month,
+        day: standby.dateParts?.day ?? standbyStart.day
+      };
+      flight.weekday = standby.weekday || flight.weekday;
+    }
+    flight.yearInferred = Boolean(flight.yearInferred || standby.yearInferred);
+    const flightBox = flight.bbox || { x: 0, y: 0, width: 0, height: 0 };
+    const standbyBox = standby.bbox || flightBox;
+    flight.bbox = {
+      x: Math.min(flightBox.x, standbyBox.x),
+      y: Math.min(flightBox.y, standbyBox.y),
+      width:
+        Math.max(flightBox.x + flightBox.width, standbyBox.x + standbyBox.width) -
+        Math.min(flightBox.x, standbyBox.x),
+      height:
+        Math.max(flightBox.y + flightBox.height, standbyBox.y + standbyBox.height) -
+        Math.min(flightBox.y, standbyBox.y)
+    };
+    const tripGroup = flight.evidence?.tripGroup;
+    if (tripGroup) {
+      const parts = Array.isArray(tripGroup.sourceParts) ? tripGroup.sourceParts : [];
+      if (!parts.some((part) => part.date === standby.startDate)) {
+        parts.push({ date: standby.startDate, routes: [] });
+        parts.sort((a, b) => String(a.date).localeCompare(String(b.date)));
+      }
+      tripGroup.sourceParts = parts;
+      tripGroup.partCount = parts.length;
+    }
+    flight.evidence = {
+      ...(flight.evidence || {}),
+      standby: {
+        startDate: standby.startDate,
+        endDate: standby.endDate,
+        times: standby.times || [],
+        rawText: standby.evidence?.rawText || ""
+      }
+    };
+    if (tripGroup) flight.evidence.tripGroup = tripGroup;
+    duties.splice(index, 1);
+    index -= 1;
+  }
+  return parsed;
+}
+
 export function applyFlightIconTypes(parsed, icons = []) {
   for (const duty of parsed.duties || []) {
-    if (duty.category !== "flight") continue;
+    if (duty.category !== "flight") {
+      duty.flightType = null;
+      if (duty.evidence) duty.evidence.flightType = null;
+      continue;
+    }
+    if (
+      !Array.isArray(duty.routeCodes) ||
+      !duty.routeCodes.some((code) => !BASE_AIRPORTS.has(String(code).toUpperCase()))
+    ) {
+      duty.flightType = null;
+      if (duty.evidence) duty.evidence.flightType = null;
+      continue;
+    }
     const inside = (icons || []).filter((icon) => iconInsideBox(icon, duty.bbox));
     const types = inside.map((icon) => icon.type).filter(Boolean);
     const hasLayover = types.includes("layover");
     const hasTurnaround = types.includes("turnaround");
+    if (!hasLayover && !hasTurnaround) {
+      duty.flightType = null;
+      duty.evidence = {
+        ...(duty.evidence || {}),
+        flightType: null,
+        flightIcons: types
+      };
+      continue;
+    }
     const parts = duty.evidence?.tripGroup?.sourceParts || [];
     const partDates = parts
       .map((part) => part.date)

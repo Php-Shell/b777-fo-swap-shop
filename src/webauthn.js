@@ -155,6 +155,11 @@ function transportsFor(row) {
   }
 }
 
+function localTransports(row) {
+  const values = transportsFor(row).filter((transport) => transport !== "hybrid");
+  return values.length ? values : ["internal"];
+}
+
 function credentialRows(db, userId) {
   return db
     .prepare(
@@ -210,6 +215,7 @@ export async function webauthnRegisterOptions(req, res, next) {
         transports: transportsFor(row)
       })),
       authenticatorSelection: {
+        authenticatorAttachment: "platform",
         residentKey: "required",
         requireResidentKey: true,
         userVerification: "required"
@@ -322,11 +328,12 @@ export async function webauthnLoginOptions(req, res, next) {
       rpID,
       allowCredentials: rows.map((row) => ({
         id: row.credential_id,
-        transports: transportsFor(row)
+        transports: localTransports(row)
       })),
       userVerification: "required",
       timeout: 60_000
     });
+    options.hints = ["client-device"];
     const challengeId = storeChallenge({
       userId: user?.id ?? 0,
       type: "authentication",

@@ -14,7 +14,9 @@ process.env.SESSION_SECRET = "test-secret";
 const { initializeDatabase, getDb, nowIso, closeDb } = await import("../src/db.js");
 const { createSource } = await import("../src/ingest.js");
 const { evaluateRosterMonth, processSource } = await import("../src/pipeline/process.js");
-const { parseLayout } = await import("../src/pipeline/layout.js");
+const { applyFlightIconTypes, attachUlorStandbys, parseLayout } = await import(
+  "../src/pipeline/layout.js"
+);
 const { parseDutyCodeInput } = await import("../src/validation.js");
 const { extractStaffIds } = await import("../src/pipeline/staffIds.js");
 const { evaluateIncomingAgainstRoster, evaluateOfferForUser } = await import("../src/pipeline/matching.js");
@@ -761,6 +763,81 @@ test("a redacted strip keeps only the visible trips", () => {
       { route: "GVA", start: "2026-12-31", end: "2027-01-02" }
     ]
   );
+});
+
+test("an SBY before a ULR trip becomes the trip's first day", () => {
+  const parsed = {
+    duties: [
+      {
+        category: "sby",
+        startDate: "2026-12-05",
+        endDate: "2026-12-05",
+        weekday: "Sat",
+        dateParts: { year: 2026, month: 12, day: 5 },
+        bbox: { x: 0, y: 0, width: 100, height: 100 },
+        evidence: { rawText: "5 SBY" }
+      },
+      {
+        category: "flight",
+        routeCodes: ["BOS"],
+        startDate: "2026-12-06",
+        endDate: "2026-12-08",
+        weekday: "Sun",
+        dateParts: { year: 2026, month: 12, day: 6, endYear: 2026, endMonth: 12, endDay: 8 },
+        bbox: { x: 100, y: 0, width: 300, height: 100 },
+        evidence: {
+          tripGroup: {
+            sourceParts: [
+              { date: "2026-12-06", routes: ["BOS"] },
+              { date: "2026-12-07", routes: ["DXB"] }
+            ]
+          }
+        }
+      }
+    ]
+  };
+  attachUlorStandbys(parsed);
+  assert.equal(parsed.duties.length, 1);
+  const flight = parsed.duties[0];
+  assert.equal(flight.startDate, "2026-12-05");
+  assert.equal(flight.endDate, "2026-12-08");
+  assert.ok(flight.evidence.tripGroup.sourceParts.some((part) => part.date === "2026-12-05"));
+  assert.equal(flight.evidence.standby.startDate, "2026-12-05");
+});
+
+test("only flight duties with a destination and a plane icon get TA/LO", () => {
+  const parsed = {
+    duties: [
+      {
+        category: "sim",
+        routeCodes: [],
+        bbox: { x: 0, y: 0, width: 100, height: 100 },
+        evidence: {}
+      },
+      {
+        category: "flight",
+        routeCodes: ["DXB"],
+        bbox: { x: 0, y: 0, width: 100, height: 100 },
+        evidence: {}
+      },
+      {
+        category: "flight",
+        routeCodes: ["BOS"],
+        startDate: "2026-12-06",
+        endDate: "2026-12-08",
+        bbox: { x: 100, y: 100, width: 100, height: 100 },
+        evidence: {
+          tripGroup: { sourceParts: [{ date: "2026-12-06", routes: ["BOS"] }] }
+        }
+      }
+    ]
+  };
+  applyFlightIconTypes(parsed, [
+    { type: "layover", box: { x: 140, y: 140, width: 20, height: 20 } }
+  ]);
+  assert.equal(parsed.duties[0].flightType, null);
+  assert.equal(parsed.duties[1].flightType, null);
+  assert.equal(parsed.duties[2].flightType, "LO");
 });
 
 test("a standby-for-ULR day becomes the first day of the following flight", () => {

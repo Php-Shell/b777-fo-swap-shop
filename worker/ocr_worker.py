@@ -23,7 +23,7 @@ import cv2
 import numpy as np
 from PIL import Image, ImageOps
 
-OCR_VERSION = "paddleocr-3.3.2+opencv-4.10.0+ppocrv4+flight-icons1+scribbles2"
+OCR_VERSION = "paddleocr-3.3.2+opencv-4.10.0+ppocrv4+flight-icons2+scribbles2"
 MAX_SIDE = 2800
 MIN_SIDE = 900
 MAX_RETRY_REGIONS = 4
@@ -478,8 +478,34 @@ def classify_flight_icon(bgr, x, y, w, h):
     white_pixels = int(white.sum())
     if white_pixels < 80:
         return None
+    coords = np.argwhere(white > 0)
+    if coords.size == 0:
+        return None
+    white_cy, white_cx = coords.mean(axis=0)
+    ghost_mask = cv2.morphologyEx(
+        ghost * 255, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8), iterations=1
+    )
+    count, _labels, stats, centroids = cv2.connectedComponentsWithStats(ghost_mask, 8)
+    largest_area = 0
+    largest_dist = 0.0
+    for index in range(1, count):
+        area = int(stats[index, cv2.CC_STAT_AREA])
+        if area > largest_area:
+            largest_area = area
+            largest_dist = float(
+                (
+                    (centroids[index][0] - white_cx) ** 2
+                    + (centroids[index][1] - white_cy) ** 2
+                )
+                ** 0.5
+            )
+    icon_size = max(crop.shape[0], crop.shape[1])
+    is_turnaround = (
+        largest_area / max(1, white_pixels) >= 0.12
+        and largest_dist >= max(9.0, 0.28 * icon_size)
+    )
     ghost_ratio = float(ghost.sum()) / max(1, white_pixels)
-    return "turnaround" if ghost_ratio >= 0.35 else "layover", round(ghost_ratio, 3)
+    return ("turnaround" if is_turnaround else "layover"), round(ghost_ratio, 3)
 
 
 def detect_flight_icons(bgr):

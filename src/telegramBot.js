@@ -18,7 +18,12 @@ import {
 } from "./telegramLinks.js";
 import { getWhatsAppAdminState, runWhatsAppCommand } from "./adapters/whatsapp/connector.js";
 import { config } from "./config.js";
-import { addDaysToDateKey, dubaiDateKey, minimumVisibleDutyDate } from "./marketTime.js";
+import {
+  addDaysToDateKey,
+  dubaiDateKey,
+  isDutyVisible,
+  minimumVisibleDutyDate
+} from "./marketTime.js";
 import { freezeStatus } from "./freeze.js";
 import { validateAndStoreImage } from "./media.js";
 import { createSource, registerPersonalRoster } from "./ingest.js";
@@ -54,7 +59,7 @@ export function mainMenuKeyboard(admin = false) {
     ],
     [
       { text: "My watches", callback_data: "watch:list" },
-      { text: "My matches", callback_data: "match:list" }
+      { text: "Market recap", callback_data: "match:list" }
     ],
     [
       { text: "Help", callback_data: "help:show" },
@@ -84,7 +89,7 @@ export function commandsText(admin = false) {
     "/quiet HH:MM-HH:MM or off",
     "/mute pause alerts, /unmute resume",
     "/watches list and remove your watches",
-    "/matches show duties that fit you now",
+    "/matches market recap: perfect and possible duties",
     "/commands show this list",
     "/help show help, /list same as help"
   ];
@@ -122,15 +127,17 @@ function watchesKeyboard(userId) {
   return { inline_keyboard: rows };
 }
 
-function userMatches(db, userId) {
+function userMatches(db, userId, now = new Date()) {
   const offers = db
     .prepare(
       `SELECT o.id, d.duty_code, d.route, d.start_date, d.end_date
        FROM offers o JOIN duties d ON d.id = o.duty_id
        WHERE o.status = 'active' AND o.intent = 'offered' AND d.start_date IS NOT NULL`
     )
-    .all();
-  const results = [];
+    .all()
+    .filter((offer) => isDutyVisible(offer.start_date, now));
+  const fits = [];
+  const possible = [];
   for (const offer of offers) {
     let evaluation;
     try {
@@ -138,29 +145,37 @@ function userMatches(db, userId) {
     } catch {
       continue;
     }
-    if (evaluation?.verdict === "fit") results.push({ offer, evaluation });
+    if (evaluation?.verdict === "fit") fits.push({ offer, evaluation });
+    else if (evaluation?.verdict === "possible") possible.push({ offer, evaluation });
   }
-  return results.slice(0, 10);
+  return { fits: fits.slice(0, 5), possible: possible.slice(0, 8) };
 }
 
 function matchesMenuText(db, userId) {
-  const matches = userMatches(db, userId);
-  if (!matches.length) {
+  const { fits, possible } = userMatches(db, userId);
+  if (!fits.length && !possible.length) {
     return [
-      "No perfect fits right now.",
+      "No active duties match your selected roster right now.",
       "",
-      "Upload or select your roster, then open the Market to check possible matches."
+      "Upload or select your roster, then use Market recap again later."
     ].join("\n");
   }
-  const lines = ["Duties that fit you now", ""];
-  for (const { offer } of matches) {
-    const route = offer.duty_code || offer.route || "Duty";
-    const dates =
-      offer.start_date === offer.end_date
-        ? offer.start_date
-        : `${offer.start_date} – ${offer.end_date}`;
-    lines.push(`• Offer #${offer.id} · ${route} · ${dates}`);
-  }
+  const lines = [];
+  const append = (title, items) => {
+    if (!items.length) return;
+    if (lines.length) lines.push("");
+    lines.push(title, "");
+    for (const { offer } of items) {
+      const route = offer.duty_code || offer.route || "Duty";
+      const dates =
+        offer.start_date === offer.end_date
+          ? offer.start_date
+          : `${offer.start_date} – ${offer.end_date}`;
+      lines.push(`• Offer #${offer.id} · ${route} · ${dates}`);
+    }
+  };
+  append("Perfect fits", fits);
+  append("Possible — check dates, roster, or flight type", possible);
   lines.push("", "Open the Market to compare and act.");
   return lines.join("\n");
 }
@@ -217,7 +232,7 @@ export function helpText(admin = false) {
     "/mode choose instant, digest, or off",
     "/quiet choose quiet hours",
     "/watches list and remove your watches",
-    "/matches show duties that fit you now",
+    "/matches market recap: perfect and possible duties",
     "/commands show every command",
     "/list show this list and buttons",
     "/help show this message"

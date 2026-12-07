@@ -6,6 +6,7 @@ import { publishEvent } from "../sse.js";
 import { runOcrCached } from "../ocr.js";
 import {
   applyFlightIconTypes,
+  attachUlorStandbys,
   extendDutiesWithRestDays,
   parseLayout,
   shiftContextDutiesAfterFlights
@@ -203,6 +204,7 @@ async function processImageSource(source, ocrRunner) {
   await applyCalendarBarEnds(parsed, source, ocrResult.preview_path || null);
   shiftContextDutiesAfterFlights(parsed);
   applyTripDetailCard(parsed, ocrResult, source.occurred_at);
+  attachUlorStandbys(parsed);
   applyFlightIconTypes(parsed, ocrResult.flight_icons || []);
   if (source.source_kind === "market" && config.trimContextDays) trimContextDuties(parsed);
   const timestamp = nowIso();
