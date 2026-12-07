@@ -18,6 +18,7 @@ import { allowedRosterMonths, rosterMonthLabel } from "../rosterMonth.js";
 import { extractStaffIds } from "./staffIds.js";
 import { classifyIntent, detectCompensation, extractWantedDetails, mentionsSingleDuty } from "./intent.js";
 import { decideDuplicate, linkOfferSource } from "./dedupe.js";
+import { dubaiDateKey } from "../marketTime.js";
 import { eachIsoDate } from "./matching.js";
 import {
   attachStaffCandidates,
@@ -776,7 +777,9 @@ function persistMarketSource(source, parsed, parseId, ocrResult) {
     timestamp,
     ocrResult
   });
-  const needsReview = result.needsReview || result.created.length === 0;
+  const needsReview = result.allPast
+    ? false
+    : result.needsReview || result.created.length === 0;
   const sourceStatus = needsReview ? "needs_review" : "parsed";
   db.prepare("UPDATE sources SET intent = ?, status = ?, updated_at = ? WHERE id = ?").run(
     intentResult.intent,
@@ -885,6 +888,8 @@ function createOfferCandidates({
   const db = getDb();
   const created = [];
   const reasons = [];
+  const todayKey = dubaiDateKey();
+  let pastSkipped = 0;
   let needsReview = false;
   let offersCreatedForReview = false;
   let reviewReason = null;
@@ -916,6 +921,11 @@ function createOfferCandidates({
   }
   for (let index = 0; index < selected.length; index += 1) {
     const duty = { ...selected[index], conditionsText: wanted.conditions };
+    const dutyStart = String(duty.startDate || "");
+    if (/^\d{4}-\d{2}-\d{2}$/.test(dutyStart) && dutyStart < todayKey) {
+      pastSkipped += 1;
+      continue;
+    }
     const dutyReasons = [...(duty.uncertainReasons || [])];
     if (!duty.startDate || !duty.endDate) dutyReasons.push("confirmed_date_range_missing");
     if (duty.uncertain) dutyReasons.push("uncertain_extraction");
@@ -1057,6 +1067,15 @@ function createOfferCandidates({
     attachStaffCandidates(db, { source, staffResult, offerIds: [] });
   }
   void ocrResult;
+  if (!created.length && pastSkipped > 0) {
+    return {
+      created,
+      needsReview: false,
+      offersCreatedForReview: false,
+      reviewReason: null,
+      allPast: true
+    };
+  }
   return { created, needsReview, offersCreatedForReview, reviewReason };
 }
 

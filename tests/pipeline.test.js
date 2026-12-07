@@ -1021,6 +1021,39 @@ test("roster duty counting ignores rest, visa, and attached standby", () => {
   assert.equal(countRosterDuties(duties), 5);
 });
 
+test("past duties are skipped and never create offers", async () => {
+  const sender = unique("past-mixed");
+  const result = ocrResult([
+    token("MON 05 JAN 2026", 100, 100, 350, 30),
+    token("045", 420, 100, 60, 26),
+    token("FRA", 500, 100, 60, 26),
+    token("FRI 18 JUN 2027", 100, 220, 350, 30),
+    token("112", 420, 220, 60, 26),
+    token("GIG", 500, 220, 60, 26)
+  ]);
+  const source = createImageSource({ senderKey: sender, caption: "Offering both 045 FRA and 112 GIG", result });
+  await processImage(source, result);
+  const offers = offersForSource(source.sourceId);
+  assert.equal(offers.length, 1);
+  const duty = getDb().prepare("SELECT start_date FROM duties WHERE id = ?").get(offers[0].duty_id);
+  assert.equal(duty.start_date, "2027-06-18");
+});
+
+test("a source whose only duties are past does not enter review", async () => {
+  const sender = unique("past-only");
+  const result = ocrResult([
+    token("MON 05 JAN 2026", 100, 100, 350, 30),
+    token("045", 420, 100, 60, 26),
+    token("FRA", 500, 100, 60, 26)
+  ]);
+  const source = createImageSource({ senderKey: sender, caption: "Offering 045 FRA", result });
+  const processed = await processImage(source, result);
+  assert.equal(offersForSource(source.sourceId).length, 0);
+  assert.equal(processed.needsReview, false);
+  const row = getDb().prepare("SELECT status FROM sources WHERE id = ?").get(source.sourceId);
+  assert.equal(row.status, "parsed");
+});
+
 test("a non-calendar private roster is rejected with a calendar-view reason", async () => {
   const db = getDb();
   const crew = db.prepare("SELECT * FROM users WHERE username = 'crew'").get();

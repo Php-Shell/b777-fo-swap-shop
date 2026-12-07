@@ -887,6 +887,7 @@ app.get("/api/admin/queue-status", requireAdmin, (req, res) => {
 
 app.get("/api/admin/review", requireAdmin, (req, res) => {
   const db = getDb();
+  const today = dubaiDateKey();
   const offers = db
     .prepare(
       `SELECT o.*, d.id AS duty_row_id, d.category, d.duty_code, d.route,
@@ -898,22 +899,34 @@ app.get("/api/admin/review", requireAdmin, (req, res) => {
        JOIN sources src ON src.id = o.source_id
        WHERE o.status IN ('pending', 'needs_review') AND src.archived_at IS NULL
          AND (o.intent = 'offered' OR (o.intent = 'unclear' AND o.duty_id IS NOT NULL))
+         AND (d.start_date IS NULL OR d.start_date >= ?)
        ORDER BY o.created_at DESC LIMIT 100`
     )
-    .all();
+    .all(today);
   const items = offers.map((offer) => reviewOffer(db, offer));
   const sources = db
     .prepare(
-      `SELECT s.* FROM sources s
+       `SELECT s.* FROM sources s
        WHERE s.source_kind = 'market' AND s.archived_at IS NULL AND s.status IN ('needs_review', 'error')
          AND NOT EXISTS (
            SELECT 1 FROM offers o
            WHERE o.source_id = s.id AND o.status IN ('pending', 'needs_review')
              AND (o.intent = 'offered' OR (o.intent = 'unclear' AND o.duty_id IS NOT NULL))
          )
+         AND NOT (
+           EXISTS (
+             SELECT 1 FROM duties d
+             WHERE d.source_id = s.id AND d.removed = 0 AND d.start_date IS NOT NULL
+           )
+           AND NOT EXISTS (
+             SELECT 1 FROM duties d
+             WHERE d.source_id = s.id AND d.removed = 0
+               AND d.start_date IS NOT NULL AND d.start_date >= ?
+           )
+         )
        ORDER BY s.created_at DESC LIMIT 60`
     )
-    .all()
+    .all(today)
     .map((source) => reviewSource(db, source));
   const undo = db
     .prepare("SELECT id, action, created_at FROM undo_actions WHERE undone_at IS NULL ORDER BY id DESC LIMIT 1")

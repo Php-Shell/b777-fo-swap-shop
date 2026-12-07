@@ -261,6 +261,44 @@ async function runWorker(slot) {
   }
 }
 
+function clearPastReviewWork() {
+  const db = getDb();
+  const today = dubaiDateKey();
+  const timestamp = nowIso();
+  const expired = db
+    .prepare(
+      `UPDATE offers SET status = 'expired', updated_at = ?
+       WHERE status IN ('pending', 'needs_review')
+         AND duty_id IS NOT NULL
+         AND EXISTS (
+           SELECT 1 FROM duties d
+           WHERE d.id = offers.duty_id AND d.start_date IS NOT NULL AND d.start_date < ?
+         )`
+    )
+    .run(timestamp, today);
+  const cleared = db
+    .prepare(
+      `UPDATE sources SET status = 'parsed', updated_at = ?
+       WHERE source_kind = 'market' AND status = 'needs_review' AND archived_at IS NULL
+         AND EXISTS (
+           SELECT 1 FROM duties d
+           WHERE d.source_id = sources.id AND d.removed = 0 AND d.start_date IS NOT NULL
+         )
+         AND NOT EXISTS (
+           SELECT 1 FROM duties d
+           WHERE d.source_id = sources.id AND d.removed = 0
+             AND d.start_date IS NOT NULL AND d.start_date >= ?
+         )`
+    )
+    .run(timestamp, today);
+  if (expired.changes || cleared.changes) {
+    log.info("past_review_work_cleared", {
+      offers: expired.changes,
+      sources: cleared.changes
+    });
+  }
+}
+
 function expireOutdatedOffers() {
   const db = getDb();
   const timestamp = nowIso();
@@ -286,6 +324,7 @@ async function retentionLoop() {
   while (!stopping) {
     try {
       expireOutdatedOffers();
+      clearPastReviewWork();
       void notifyExpiringMatches(getDb()).catch((error) => {
         log.warn("expiry_alerts_failed", { code: error.code || error.name });
       });
