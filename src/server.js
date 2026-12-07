@@ -356,7 +356,7 @@ app.get("/api/market", requireAuth, (req, res) => {
        LEFT JOIN staff_ids s ON s.id = o.staff_id_id
        WHERE o.status = 'active' AND o.intent = 'offered' AND src.archived_at IS NULL
          AND d.start_date IS NOT NULL AND d.start_date >= ?
-       ORDER BY o.updated_at DESC, o.id DESC LIMIT 200`
+       ORDER BY o.updated_at DESC, o.id DESC LIMIT 1000`
     )
     .all(minDutyDate);
   const verified = isVerifiedCrew(db, req.user.id);
@@ -888,7 +888,7 @@ app.get("/api/admin/queue-status", requireAdmin, (req, res) => {
 
 app.get("/api/admin/review", requireAdmin, (req, res) => {
   const db = getDb();
-  const today = dubaiDateKey();
+  const minDutyDate = minimumVisibleDutyDate();
   const offers = db
     .prepare(
       `SELECT o.*, d.id AS duty_row_id, d.category, d.duty_code, d.route,
@@ -900,14 +900,10 @@ app.get("/api/admin/review", requireAdmin, (req, res) => {
        JOIN sources src ON src.id = o.source_id
        WHERE o.status IN ('pending', 'needs_review') AND src.archived_at IS NULL
          AND (o.intent = 'offered' OR (o.intent = 'unclear' AND o.duty_id IS NOT NULL))
-         AND (
-           d.start_date IS NULL
-           OR d.start_date >= ?
-           OR o.auto_publish_blocked_reason = 'split_requires_selection'
-         )
+         AND (d.start_date IS NULL OR d.start_date >= ?)
        ORDER BY o.created_at DESC LIMIT 100`
     )
-    .all(today);
+    .all(minDutyDate);
   const items = offers.map((offer) => reviewOffer(db, offer));
   const sources = db
     .prepare(
@@ -931,7 +927,7 @@ app.get("/api/admin/review", requireAdmin, (req, res) => {
          )
        ORDER BY s.created_at DESC LIMIT 60`
     )
-    .all(today);
+    .all(minDutyDate);
   const seenSourceKeys = new Set();
   const dedupedSources = [];
   for (const source of sources.sort(
@@ -1442,6 +1438,9 @@ app.post("/api/admin/offers/:id/approve", requireAdmin, (req, res) => {
   }
   if (!offer.start_date || !offer.end_date) {
     return res.status(409).json({ error: "confirmed_date_range_required" });
+  }
+  if (offer.start_date < minimumVisibleDutyDate()) {
+    return res.status(409).json({ error: "duty_too_soon_for_market" });
   }
   if (offer.year_inferred) {
     return res.status(409).json({ error: "confirm_year_before_publishing" });

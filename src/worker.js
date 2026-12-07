@@ -263,14 +263,13 @@ async function runWorker(slot) {
 
 function clearPastReviewWork() {
   const db = getDb();
-  const today = dubaiDateKey();
+  const today = minimumVisibleDutyDate();
   const timestamp = nowIso();
   const expired = db
     .prepare(
       `UPDATE offers SET status = 'expired', updated_at = ?
        WHERE status IN ('pending', 'needs_review')
          AND duty_id IS NOT NULL
-         AND COALESCE(auto_publish_blocked_reason, '') <> 'split_requires_selection'
          AND EXISTS (
            SELECT 1 FROM duties d
            WHERE d.id = offers.duty_id AND d.start_date IS NOT NULL AND d.start_date < ?
