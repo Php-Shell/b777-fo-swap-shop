@@ -30,6 +30,9 @@ export function extractStaffIds({ caption = "", tokens = [], followupText = "", 
   for (const token of tokens) {
     const text = String(token.text || "");
     if (/updated\s*at/i.test(text)) continue;
+    // A trip number sits on the route line ("899191 - ZAZ - ..."); it is not
+    // a staff ID.
+    if (/\b\d{2,6}\s*-\s*[A-Z]{3}\b/.test(text)) continue;
     const confidence = Number(token.confidence || 0);
     for (const value of standaloneSixDigitValues(text)) {
       candidates.push({

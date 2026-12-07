@@ -496,6 +496,7 @@ function persistMarketSource(source, parsed, parseId, ocrResult) {
     if (mapped) {
       staffResult = {
         status: "accepted",
+        senderMapped: true,
         selected: {
           rawValue: mapped,
           normalizedValue: mapped,
@@ -625,7 +626,7 @@ function persistMarketSource(source, parsed, parseId, ocrResult) {
     intentResult.maxOffers = 12;
   }
   if (
-    config.implicitStaffAlbumOffer &&
+    config.implicitStaffAlbumOffer && !staffResult.senderMapped &&
     !intentResult.multiOffer &&
     intentResult.intent === "unclear" &&
     staffResult.selected &&
@@ -646,7 +647,7 @@ function persistMarketSource(source, parsed, parseId, ocrResult) {
     intentResult.evidence = "group_convention_single_duty";
   }
   if (
-    config.implicitStaffAlbumOffer &&
+    config.implicitStaffAlbumOffer && !staffResult.senderMapped &&
     intentResult.intent === "unclear" &&
     staffResult.selected &&
     staffOnlyCaption &&
@@ -658,7 +659,7 @@ function persistMarketSource(source, parsed, parseId, ocrResult) {
     intentResult.multiOffer = parsed.duties.length > 1;
   }
   if (
-    config.implicitStaffAlbumOffer &&
+    config.implicitStaffAlbumOffer && !staffResult.senderMapped &&
     intentResult.intent === "offered" &&
     staffResult.selected &&
     allFlightDuties

@@ -527,6 +527,29 @@ test("Looking for FRA is wanted, not offered", () => {
   assert.equal(intent.intent, "wanted");
 });
 
+test("a trip number on a route line is not a staff ID", () => {
+  const staff = extractStaffIds({
+    caption: "Anyone interested in Christmas in Zaragoza 483099",
+    tokens: [
+      token("Wed 23 Dec - Thu 31 Dec 899191 - ZAZ - NLU - IAH - ORD - DWC", 50, 100, 700, 30)
+    ]
+  });
+  assert.equal(staff.status, "accepted");
+  assert.equal(staff.selected.normalizedValue, "483099");
+});
+
+test("a region followed by LO is offer language", () => {
+  assert.equal(
+    classifyIntent("23rd 24th OFF, 25th rest, 26th HKG layover. For South east asia LO.", {})
+      .intent,
+    "offered"
+  );
+  assert.equal(
+    classifyIntent("Trying to move this NCL to the left a day for another layover", {}).intent,
+    "unclear"
+  );
+});
+
 test("a route followed by for something is an offer", () => {
   assert.equal(
     classifyIntent("NCL for something that gets back on the 23rd or 24th", {}).intent,
