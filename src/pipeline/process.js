@@ -489,6 +489,36 @@ function persistMarketSource(source, parsed, parseId, ocrResult) {
     replyText: "",
     senderTag: source.sender_label
   });
+  if (!staffResult.selected) {
+    const mapped = db
+      .prepare("SELECT staff_number FROM sender_staff_ids WHERE sender_key = ?")
+      .get(source.sender_key)?.staff_number;
+    if (mapped) {
+      staffResult = {
+        status: "accepted",
+        selected: {
+          rawValue: mapped,
+          normalizedValue: mapped,
+          origin: "sender_map",
+          origins: ["sender_map"],
+          confidence: 1,
+          bbox: null
+        },
+        candidates: [
+          {
+            rawValue: mapped,
+            normalizedValue: mapped,
+            origin: "sender_map",
+            origins: ["sender_map"],
+            confidence: 1,
+            bbox: null,
+            accepted: true,
+            status: "accepted"
+          }
+        ]
+      };
+    }
+  }
   if (!staffResult.selected && staffResult.status !== "conflicting" && staffResult.status !== "possible_typo") {
     const followup = findFollowupStaffIdSource(db, source);
     if (followup?.staff) {
