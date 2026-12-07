@@ -21,6 +21,10 @@ const {
   trialEmailAddress,
   verifyPolarSignature
 } = await import("../src/billing.js");
+const {
+  ROSTER_REMINDER_TEXT,
+  sendRosterReminderToAll
+} = await import("../src/rosterReminders.js");
 
 initializeDatabase();
 config.billingEnabled = true;
@@ -311,4 +315,42 @@ test("a revoked subscription locks the market", () => {
   const user = getDb().prepare("SELECT * FROM users WHERE id = ?").get(userId);
   const access = getBillingAccess(getDb(), user);
   assert.equal(access.marketLocked, true);
+});
+
+
+test("roster reminder broadcasts to active users and linked Telegram chats", async () => {
+  const db = getDb();
+  const first = createUser({ staff: "200009" });
+  const second = createUser({ staff: "200010" });
+  db.prepare(
+    `INSERT OR REPLACE INTO telegram_links
+      (user_id, chat_id, telegram_username, linked_at, last_seen_at, alerts_mode)
+     VALUES (?, 'chat_roster_test', NULL, ?, ?, 'instant')`
+  ).run(first, nowIso(), nowIso());
+  const sent = [];
+  const result = await sendRosterReminderToAll({
+    telegramSender: async (chatId, text, options) => {
+      sent.push({ chatId, text, options });
+      return { sent: true };
+    }
+  });
+  assert.ok(result.appCount >= 2);
+  assert.equal(result.telegramCount, 1);
+  const notifications = db
+    .prepare(
+      "SELECT user_id, title, body, link FROM notifications WHERE kind = 'roster_reminder' AND user_id IN (?, ?) ORDER BY user_id"
+    )
+    .all(first, second);
+  assert.equal(notifications.length, 2);
+  for (const row of notifications) {
+    assert.equal(row.title, "Upload your new roster");
+    assert.equal(row.body, ROSTER_REMINDER_TEXT);
+    assert.equal(row.link, "/#roster");
+  }
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].chatId, "chat_roster_test");
+  assert.equal(sent[0].text, ROSTER_REMINDER_TEXT);
+  const button = sent[0].options.replyMarkup.inline_keyboard[0][0];
+  assert.equal(button.text, "Open My roster");
+  assert.ok(button.url.endsWith("#roster"));
 });

@@ -46,7 +46,10 @@ export function rosterReminderConfirmationText(db = getDb()) {
   ].join("\n");
 }
 
-export async function sendRosterReminderToAll({ actorUserId = null } = {}) {
+export async function sendRosterReminderToAll({
+  actorUserId = null,
+  telegramSender = sendTelegramMessageTo
+} = {}) {
   const db = getDb();
   const users = db
     .prepare("SELECT id, username FROM users WHERE active = 1 ORDER BY id")
@@ -77,7 +80,7 @@ export async function sendRosterReminderToAll({ actorUserId = null } = {}) {
 
   let telegramCount = 0;
   for (const link of linked) {
-    const outcome = await sendTelegramMessageTo(link.chat_id, ROSTER_REMINDER_TEXT, {
+    const outcome = await telegramSender(link.chat_id, ROSTER_REMINDER_TEXT, {
       replyMarkup: {
         inline_keyboard: [[{ text: "Open My roster", url: webAppUrl("roster") }]]
       }
