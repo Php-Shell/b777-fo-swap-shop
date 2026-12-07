@@ -596,16 +596,18 @@ function persistMarketSource(source, parsed, parseId, ocrResult) {
   const nonContextDuties = parsed.duties.filter(
     (duty) => !contextCategories.has(duty.category)
   );
+  // Confident flights drive the multi-offer decision. An unlabeled non-flight
+  // row must not block offering the flights that were clearly identified.
+  const flightDuties = nonContextDuties.filter((duty) => duty.category === "flight");
+  const confidentFlights = flightDuties.filter(
+    (duty) =>
+      duty.startDate &&
+      duty.endDate &&
+      !duty.uncertain &&
+      (duty.confidence || 0) >= 0.7
+  );
   const highConfidenceFlights =
-    nonContextDuties.length > 1 &&
-    nonContextDuties.every(
-      (duty) =>
-        duty.category === "flight" &&
-        duty.startDate &&
-        duty.endDate &&
-        !duty.uncertain &&
-        (duty.confidence || 0) >= 0.7
-    );
+    confidentFlights.length > 1 && confidentFlights.length === flightDuties.length;
   if (
     config.implicitMultiDutyOffer &&
     !intentResult.multiOffer &&
