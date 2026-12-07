@@ -91,6 +91,22 @@
         </div>
       </div>
       <div class="inbox-toast-stack-frame" id="inboxToastFrame"></div>
+      <div class="inbox-detail" id="inboxDetail" hidden>
+        <button class="inbox-detail-back" id="inboxDetailBack" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+          All notifications
+        </button>
+        <div class="inbox-detail-meta">
+          <span class="inbox-detail-kind" id="inboxDetailKind"></span>
+          <span class="inbox-detail-time" id="inboxDetailTime"></span>
+        </div>
+        <h3 class="inbox-detail-title" id="inboxDetailTitle"></h3>
+        <p class="inbox-detail-body" id="inboxDetailBody"></p>
+        <div class="inbox-detail-actions">
+          <button class="button primary small" id="inboxDetailOpen" type="button">Open page</button>
+          <button class="button ghost small" id="inboxDetailDone" type="button">Done</button>
+        </div>
+      </div>
     </div>
 
     <div class="login-shell" id="loginShell" hidden>
@@ -328,7 +344,7 @@
             <label class="filter-sort">
               <span>Sort</span>
               <select id="filterSort">
-                <option value="fresh">Newest first</option>
+                <option value="fresh">Most recent on group</option>
                 <option value="added">Newly added</option>
                 <option value="date-asc">Nearest duty first</option>
                 <option value="date-desc">Furthest duty first</option>
@@ -391,7 +407,7 @@
               <li><strong>Expires in:</strong> the countdown shows when the offer leaves the Market — 24 hours before the duty starts, using Dubai time. Offers within 72 hours show a countdown.</li>
               <li><strong>Dates:</strong> typed as DD/MM/YYYY. Start date alone shows duties starting that day; end date alone shows duties finishing that day; both show duties that start and finish inside the window.</li>
               <li><strong>Continent:</strong> derived from the first non-base airport in the route. Use it to narrow the Market by region.</li>
-              <li><strong>Sort:</strong> newest first, nearest duty first, or furthest duty first.</li>
+              <li><strong>Sort:</strong> most recent on group, newly added, nearest duty first, or furthest duty first.</li>
             </ul>
           </details>
           <div class="market-filter-bar" id="marketFilterBar" hidden>

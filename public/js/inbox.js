@@ -1,5 +1,5 @@
 import { api } from "./api.js";
-import { clear, el, relativeTime, toast } from "./ui.js";
+import { clear, el, formatDateTime, relativeTime, toast } from "./ui.js";
 
 const H = 64;
 const GAP = 10;
@@ -32,6 +32,7 @@ let closeTimer = null;
 let isOpen = false;
 let fanned = false;
 let forceFanned = false;
+let detailItem = null;
 const cards = new Map();
 const dismissing = new Set();
 
@@ -44,7 +45,15 @@ function nodes() {
     frame: document.getElementById("inboxToastFrame"),
     headCount: document.getElementById("inboxToastUnread"),
     markAll: document.getElementById("inboxToastMarkAll"),
-    close: document.getElementById("inboxToastClose")
+    close: document.getElementById("inboxToastClose"),
+    detail: document.getElementById("inboxDetail"),
+    detailBack: document.getElementById("inboxDetailBack"),
+    detailKind: document.getElementById("inboxDetailKind"),
+    detailTime: document.getElementById("inboxDetailTime"),
+    detailTitle: document.getElementById("inboxDetailTitle"),
+    detailBody: document.getElementById("inboxDetailBody"),
+    detailOpen: document.getElementById("inboxDetailOpen"),
+    detailDone: document.getElementById("inboxDetailDone")
   };
 }
 
@@ -65,6 +74,23 @@ function toastKind(item) {
     return "success";
   }
   return "info";
+}
+
+function kindLabel(kind) {
+  switch (kind) {
+    case "match":
+      return "Market match";
+    case "mutual":
+      return "Mutual match";
+    case "roster":
+      return "Roster update";
+    case "post":
+      return "Market update";
+    case "review":
+      return "Review needed";
+    default:
+      return "Notification";
+  }
 }
 
 function setBadge() {
@@ -104,6 +130,10 @@ function place(index, count, open, offset) {
   return { y: offset + y, scale: open ? 1 : 1 - depth * 0.05 };
 }
 
+function currentItem(item) {
+  return items.find((entry) => entry.id === item.id) || item;
+}
+
 function createCard(item) {
   const kind = toastKind(item);
   const card = el("article", { class: "inbox-toast-card", dataset: { kind } });
@@ -117,14 +147,17 @@ function createCard(item) {
     el("span", { class: "inbox-toast-time", text: relativeTime(item.createdAt) })
   );
   const actions = el("span", { class: "inbox-toast-actions" });
-  if (item.link) {
-    const open = el("button", { class: "inbox-toast-open", type: "button", text: "Open" });
-    open.addEventListener("click", (event) => {
-      event.stopPropagation();
-      openItem(item);
-    });
-    actions.appendChild(open);
-  }
+  const read = el("button", {
+    class: "inbox-toast-open",
+    type: "button",
+    text: "Read",
+    attrs: { "aria-label": `Read ${item.title}` }
+  });
+  read.addEventListener("click", (event) => {
+    event.stopPropagation();
+    openDetail(currentItem(item));
+  });
+  actions.appendChild(read);
   const dismiss = el("button", {
     class: "inbox-toast-x",
     type: "button",
@@ -133,13 +166,13 @@ function createCard(item) {
   dismiss.innerHTML = CLOSE_ICON;
   dismiss.addEventListener("click", (event) => {
     event.stopPropagation();
-    dismissItem(item, card);
+    dismissItem(currentItem(item), card);
   });
   actions.appendChild(dismiss);
   card.append(icon, copy, actions);
   card.addEventListener("click", (event) => {
     if (event.target.closest("button")) return;
-    openItem(item);
+    openDetail(currentItem(item));
   });
   return card;
 }
@@ -267,6 +300,7 @@ function openStack() {
     clearTimeout(closeTimer);
     closeTimer = null;
   }
+  hideDetail();
   isOpen = true;
   forceFanned = touchLike();
   fanned = forceFanned;
@@ -284,6 +318,7 @@ function closeStack() {
   const ui = nodes();
   if (!ui.stack) return;
   isOpen = false;
+  hideDetail();
   ui.button?.setAttribute("aria-expanded", "false");
   ui.stack.classList.remove("is-open");
   ui.scrim?.classList.remove("is-open");
@@ -301,13 +336,53 @@ function toggleStack() {
   else closeStack();
 }
 
-async function openItem(item) {
-  if (!item.read) {
-    item.read = true;
-    unread = Math.max(0, unread - 1);
-    setBadge();
-    api.post(`/api/notifications/${item.id}/read`, {}).catch(() => {});
+function markRead(item) {
+  if (item.read) return;
+  item.read = true;
+  unread = Math.max(0, unread - 1);
+  setBadge();
+  updateHead();
+  api.post(`/api/notifications/${item.id}/read`, {}).catch(() => {});
+}
+
+function openDetail(item) {
+  const ui = nodes();
+  if (!ui.detail || !ui.frame) return;
+  markRead(item);
+  detailItem = item;
+  ui.frame.hidden = true;
+  ui.detail.hidden = false;
+  ui.stack?.classList.add("is-detail");
+  ui.detailKind.textContent = kindLabel(item.kind);
+  ui.detailKind.dataset.kind = toastKind(item);
+  ui.detailTime.textContent = item.createdAt
+    ? `${relativeTime(item.createdAt)} · ${formatDateTime(item.createdAt)}`
+    : "";
+  ui.detailTitle.textContent = item.title || "Notification";
+  ui.detailBody.textContent = item.body || "";
+  ui.detailBody.hidden = !item.body;
+  ui.detailOpen.hidden = !item.link;
+  ui.detail.scrollTop = 0;
+  requestAnimationFrame(() => ui.detailBack?.focus());
+}
+
+function hideDetail() {
+  const ui = nodes();
+  detailItem = null;
+  if (!ui.detail || !ui.frame) return;
+  const wasOpen = !ui.detail.hidden;
+  ui.detail.hidden = true;
+  ui.frame.hidden = false;
+  ui.stack?.classList.remove("is-detail");
+  if (wasOpen) render();
+  const { button } = nodes();
+  if (isOpen) {
+    requestAnimationFrame(() => button?.focus());
   }
+}
+
+function navigateToItem(item) {
+  markRead(item);
   const link = String(item.link || "");
   closeStack();
   const hashIndex = link.indexOf("#");
@@ -393,6 +468,11 @@ export function initInbox() {
   ui.close?.addEventListener("click", closeStack);
   ui.scrim?.addEventListener("click", closeStack);
   ui.markAll?.addEventListener("click", markAllRead);
+  ui.detailBack?.addEventListener("click", hideDetail);
+  ui.detailDone?.addEventListener("click", hideDetail);
+  ui.detailOpen?.addEventListener("click", () => {
+    if (detailItem) navigateToItem(detailItem);
+  });
   ui.stack?.addEventListener("pointerenter", () => setFanned(true));
   ui.stack?.addEventListener("pointerleave", () => {
     if (!forceFanned) setFanned(false);
@@ -406,13 +486,16 @@ export function initInbox() {
   document.addEventListener("click", (event) => {
     const { stack, button } = nodes();
     if (!stack || stack.hidden) return;
-    if (stack.contains(event.target) || button?.contains(event.target)) return;
+    const path = event.composedPath?.() || [];
+    if (path.includes(stack) || (button && path.includes(button))) return;
     closeStack();
   });
   document.addEventListener("keydown", (event) => {
     if (event.key !== "Escape") return;
-    const { stack } = nodes();
-    if (stack && !stack.hidden) closeStack();
+    const { stack, detail } = nodes();
+    if (!stack || stack.hidden) return;
+    if (detail && !detail.hidden) hideDetail();
+    else closeStack();
   });
 }
 
