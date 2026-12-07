@@ -250,10 +250,12 @@ app.delete("/api/auth/telegram/link", requireAuth, (req, res) => {
 });
 
 app.get("/api/session", (req, res) => {
-  const account = req.user ? getAccountProfile(getDb(), req.user.id) : null;
+  const db = getDb();
+  const account = req.user ? getAccountProfile(db, req.user.id) : null;
   res.json({
     ...sessionInfoResponse(req),
     account,
+    freeze: req.user ? detectFreezePublication(db).status : null,
     features: {
       demoMode: config.demoMode,
       autoPublish: config.autoPublish,

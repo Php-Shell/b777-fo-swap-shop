@@ -520,15 +520,19 @@ function enterApp(session) {
   document.getElementById("appShell").hidden = false;
   document.getElementById("headerActions").hidden = false;
   document.body.classList.remove("nav-bottom");
-  // Fetch the roster status on its own so the freeze card lands before the
-  // heavier market list finishes loading.
-  void api
-    .get("/api/freeze")
-    .then((data) => {
-      const banner = document.getElementById("freezeBanner");
-      if (banner) renderFreezeCard(banner, data.freeze, { preview: false });
-    })
-    .catch(() => {});
+  // The session already carries the roster status, so the freeze card renders
+  // with the shell. Fall back to a tiny request for login responses.
+  const freezeBanner = document.getElementById("freezeBanner");
+  if (freezeBanner && session.freeze) {
+    renderFreezeCard(freezeBanner, session.freeze, { preview: false });
+  } else {
+    void api
+      .get("/api/freeze")
+      .then((data) => {
+        if (freezeBanner) renderFreezeCard(freezeBanner, data.freeze, { preview: false });
+      })
+      .catch(() => {});
+  }
   const navBar = document.querySelector(".tabs");
   if (navBar && window.gsap) window.gsap.set(navBar, { clearProps: "transform,opacity" });
   window.__measureTabsFlow?.();
