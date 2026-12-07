@@ -20,10 +20,12 @@ const {
   applyFlightIconTypes,
   attachUlorRestDays,
   attachUlorStandbys,
+  groupCalendarTrips,
   numericDayTokens,
   parseLayout
 } = await import("../src/pipeline/layout.js");
 const { dateToIso, parseDateText } = await import("../src/pipeline/dates.js");
+const { detectCompensation } = await import("../src/pipeline/intent.js");
 const { parseDutyCodeInput } = await import("../src/validation.js");
 const { extractStaffIds } = await import("../src/pipeline/staffIds.js");
 const { evaluateIncomingAgainstRoster, evaluateOfferForUser } = await import("../src/pipeline/matching.js");
@@ -1049,6 +1051,83 @@ test("a date range that crosses New Year gets the next year", () => {
   assert.ok(full);
   assert.equal(dateToIso(full.start), "2026-12-30");
   assert.equal(dateToIso(full.end), "2027-01-01");
+});
+
+test("ordinary emojis are not compensation", () => {
+  assert.equal(
+    detectCompensation("Christmas in Hongkong for anything shorter 🥹🙏🏼 610500").offered,
+    false
+  );
+  assert.equal(detectCompensation("Compensation offered").offered, true);
+  assert.equal(detectCompensation("💰💰").offered, true);
+});
+
+test("an off day splits two flight duties into separate trips", () => {
+  const mk = (category, routeCodes, startDate, endDate, x) => ({
+    category,
+    routeCodes,
+    startDate,
+    endDate,
+    bbox: { x, y: 0, width: 10, height: 10 },
+    confidence: 0.8,
+    uncertain: false,
+    uncertainReasons: [],
+    times: [],
+    dateParts: {
+      year: 2026,
+      month: 12,
+      day: Number(startDate.slice(8)),
+      endYear: 2026,
+      endMonth: 12,
+      endDay: Number((endDate || startDate).slice(8))
+    },
+    evidence: { rawText: routeCodes.join(" ") }
+  });
+  const duties = [
+    mk("flight", ["MLE"], "2026-12-25", "2026-12-25", 0),
+    mk("off", [], "2026-12-26", "2026-12-26", 1),
+    mk("flight", ["FRA"], "2026-12-27", "2026-12-27", 2),
+    mk("flight", ["DWC"], "2026-12-30", "2026-12-30", 3)
+  ];
+  const trips = groupCalendarTrips(duties).filter((trip) => trip.category === "flight");
+  const mle = trips.find((trip) => trip.route === "MLE");
+  const fra = trips.find((trip) => trip.route === "FRA");
+  assert.ok(mle);
+  assert.equal(mle.startDate, "2026-12-25");
+  assert.equal(mle.endDate, "2026-12-25");
+  assert.ok(fra);
+  assert.equal(fra.startDate, "2026-12-27");
+});
+
+test("a later return to base attaches to the trip when no off day intervenes", () => {
+  const mk = (routeCodes, startDate, x) => ({
+    category: "flight",
+    routeCodes,
+    startDate,
+    endDate: startDate,
+    bbox: { x, y: 0, width: 10, height: 10 },
+    confidence: 0.8,
+    uncertain: false,
+    uncertainReasons: [],
+    times: [],
+    dateParts: {
+      year: 2026,
+      month: 12,
+      day: Number(startDate.slice(8)),
+      endYear: 2026,
+      endMonth: 12,
+      endDay: Number(startDate.slice(8))
+    },
+    evidence: { rawText: routeCodes.join(" ") }
+  });
+  const trips = groupCalendarTrips([
+    mk(["HKG"], "2026-12-22", 0),
+    mk(["DWC"], "2026-12-25", 2)
+  ]).filter((trip) => trip.category === "flight");
+  assert.equal(trips.length, 1);
+  assert.equal(trips[0].route, "HKG");
+  assert.equal(trips[0].startDate, "2026-12-22");
+  assert.ok(trips[0].endDate >= "2026-12-25");
 });
 
 test("cross-year ranges keep the trip number instead of the end day", () => {

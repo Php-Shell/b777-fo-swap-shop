@@ -693,17 +693,29 @@ export function groupCalendarTrips(duties) {
       ) || 0
     );
   };
+  const contextDates = duties
+    .filter(
+      (duty) =>
+        ["off", "training", "sim", "sby", "office"].includes(duty.category) &&
+        duty.startDate
+    )
+    .map((duty) => duty.startDate);
+  const contextBetween = (fromIso, toIso) =>
+    Boolean(fromIso && toIso) && contextDates.some((date) => date > fromIso && date < toIso);
   for (const duty of eligible) {
-    if (buffer.length) {
-      const last = buffer[buffer.length - 1];
-      if (isoGap(last.endDate || last.startDate, duty.startDate) > 2) {
-        finalize([...buffer], null);
-      }
-    }
     const codes = duty.routeCodes;
     const lastCode = codes[codes.length - 1];
     const hasNonBase = codes.some((code) => !BASE_AIRPORTS.has(code));
     const baseOnly = codes.length === 1 && BASE_AIRPORTS.has(lastCode);
+    if (buffer.length) {
+      const last = buffer[buffer.length - 1];
+      const lastDate = last.endDate || last.startDate;
+      if (contextBetween(lastDate, duty.startDate)) {
+        finalize([...buffer], null);
+      } else if (!baseOnly && isoGap(lastDate, duty.startDate) > 2) {
+        finalize([...buffer], null);
+      }
+    }
     if (baseOnly) {
       if (buffer.length) finalize([...buffer, duty], lastCode);
       else finalize([duty], lastCode);

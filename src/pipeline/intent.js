@@ -137,7 +137,7 @@ export function mentionsSingleDuty(caption, duties) {
 
 export function detectCompensation(text) {
   const value = String(text || "");
-  const matched = value.match(/[💰💵💶💷💸🤑]|compensat(?:e|ed|es|ion|ing|ory)?/gi) || [];
+  const matched = value.match(/[💰💵💶💷💸🤑]|compensat(?:e|ed|es|ion|ing|ory)?/giu) || [];
   return {
     offered: matched.length > 0,
     terms: [...new Set(matched.map((item) => item.toLowerCase()))]
