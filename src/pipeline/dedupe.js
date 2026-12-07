@@ -100,7 +100,9 @@ export function decideDuplicate(db, {
     const existingStaff = offer.staff_id_id
       ? db.prepare("SELECT normalized_value FROM staff_ids WHERE id = ?").get(offer.staff_id_id)?.normalized_value
       : null;
-    if (currentStaff !== existingStaff && (currentStaff || existingStaff)) {
+    // A missing staff on one side is not a conflict; merge and adopt the known
+    // staff. Only two different known staff IDs conflict.
+    if (currentStaff && existingStaff && currentStaff !== existingStaff) {
       return {
         action: "review",
         offer,

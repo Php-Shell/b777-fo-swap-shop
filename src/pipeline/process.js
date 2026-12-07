@@ -1025,6 +1025,27 @@ function createOfferCandidates({
           offerIds: [dedupe.offer.id]
         });
       }
+      if (intentResult.intent === "offered" && dedupe.offer.intent !== "offered") {
+        const canAuto =
+          config.autoPublish && duty.startDate && duty.endDate && duty.category === "flight";
+        db.prepare(
+          "UPDATE offers SET intent = 'offered', status = ?, auto_publish_blocked_reason = ?, updated_at = ? WHERE id = ?"
+        ).run(
+          canAuto ? "active" : "pending",
+          canAuto ? null : "automatic_publishing_disabled",
+          timestamp,
+          dedupe.offer.id
+        );
+        db.prepare(
+          `UPDATE sources SET status = 'parsed', updated_at = ?
+           WHERE id = ? AND status = 'needs_review'
+             AND NOT EXISTS (
+               SELECT 1 FROM offers o WHERE o.source_id = sources.id
+                 AND o.status IN ('pending', 'needs_review')
+                 AND (o.intent = 'offered' OR (o.intent = 'unclear' AND o.duty_id IS NOT NULL))
+             )`
+        ).run(timestamp, dedupe.offer.source_id);
+      }
       created.push({ offerId: dedupe.offer.id, merged: true });
       publishEvent("offer_repost_merged", "offer", dedupe.offer.id, {
         sourceId: source.id,

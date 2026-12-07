@@ -376,6 +376,46 @@ test("changed conditions are a revision, not a duplicate discard", async () => {
   assert.equal(revision.revision_of_offer_id, firstOffer.id);
 });
 
+test("a repost with a staff ID merges into a staff-less unclear offer and upgrades it", async () => {
+  const sender = unique("staff-less-merge");
+  const durOnly = ocrResult([
+    token("B777 FO ROSTER - DECEMBER 2026", 50, 40, 500, 34),
+    token("TUE 15 DEC 2026", 50, 130, 300, 30),
+    token("775", 420, 130, 60, 26),
+    token("DUR", 620, 130, 60, 26),
+    token("FRI 18 DEC 2026", 50, 220, 300, 30),
+    token("OFF", 420, 220, 60, 26)
+  ]);
+  const twoFlights = ocrResult([
+    token("B777 FO ROSTER - DECEMBER 2026", 50, 40, 500, 34),
+    token("FRI 11 DEC 2026", 50, 130, 300, 30),
+    token("065", 420, 130, 60, 26),
+    token("STN", 620, 130, 60, 26),
+    token("TUE 15 DEC 2026", 50, 220, 300, 30),
+    token("775", 420, 220, 60, 26),
+    token("DUR", 620, 220, 60, 26),
+    token("FRI 18 DEC 2026", 50, 310, 300, 30),
+    token("OFF", 420, 310, 60, 26)
+  ]);
+  const first = createImageSource({ senderKey: sender, caption: "DUR 607558R", result: durOnly });
+  await processImage(first, durOnly);
+  const firstOffer = offersForSource(first.sourceId)[0];
+  assert.ok(firstOffer);
+  assert.equal(firstOffer.status, "needs_review");
+  const second = createImageSource({ senderKey: sender, caption: "For TA 607558", result: twoFlights });
+  await processImage(second, twoFlights);
+  const offers = offersForSender(sender);
+  const merged = offers.find((offer) => offer.id === firstOffer.id);
+  assert.ok(merged);
+  assert.notEqual(merged.status, "needs_review");
+  assert.ok(!String(merged.auto_publish_blocked_reason || "").includes("staff_id_conflict"));
+  const staff = getDb()
+    .prepare("SELECT normalized_value FROM staff_ids WHERE id = ?")
+    .get(merged.staff_id_id);
+  assert.equal(staff?.normalized_value, "607558");
+  assert.ok(offers.some((offer) => offer.status !== "needs_review"));
+});
+
 test("identical image bytes from different posters never auto-merge", async () => {
   const sharedSha = "a".repeat(64);
   const first = createImageSource({
