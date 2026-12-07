@@ -603,13 +603,12 @@ function persistMarketSource(source, parsed, parseId, ocrResult) {
         duty.startDate &&
         duty.endDate &&
         !duty.uncertain &&
-        (duty.confidence || 0) >= 0.75
+        (duty.confidence || 0) >= 0.7
     );
   if (
     config.implicitMultiDutyOffer &&
     !intentResult.multiOffer &&
     (intentResult.intent === "unclear" || intentResult.intent === "offered") &&
-    parsed.layoutType === "list" &&
     captionText &&
     !mentionedDuties.length &&
     highConfidenceFlights

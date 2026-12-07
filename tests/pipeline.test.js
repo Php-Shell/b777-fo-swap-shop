@@ -1312,6 +1312,77 @@ test("merged STANDBYFORULR and OCR'd SIM are classified and SBY extends the ULR 
   assert.equal(gig.evidence.restDayBefore, undefined);
 });
 
+test("a multi-day standby before a ULR sets the trip start", () => {
+  const box = (y) => ({ x: 0, y, width: 10, height: 10 });
+  const parsed = {
+    context: { year: 2026, month: 12 },
+    restDays: [],
+    duties: [
+      { category: "off", startDate: "2026-12-13", endDate: "2026-12-13", bbox: box(0), evidence: {} },
+      {
+        category: "sby",
+        startDate: "2026-12-14",
+        endDate: "2026-12-15",
+        bbox: box(20),
+        dateParts: {},
+        evidence: {}
+      },
+      {
+        category: "flight",
+        route: "BNE",
+        routeCodes: ["BNE"],
+        startDate: "2026-12-16",
+        endDate: "2026-12-18",
+        bbox: box(40),
+        dateParts: {},
+        evidence: { sourceLine: [], dateText: "" }
+      }
+    ]
+  };
+  attachUlorStandbys(parsed);
+  attachUlorRestDays(parsed);
+  const bne = parsed.duties.find((duty) => duty.route === "BNE");
+  assert.equal(bne.startDate, "2026-12-14");
+  assert.equal(bne.evidence.standby.startDate, "2026-12-14");
+  assert.equal(bne.evidence.restDayBefore, undefined);
+});
+
+test("a rest day before a standby extends the ULR trip but a day off does not", () => {
+  const box = (y) => ({ x: 0, y, width: 10, height: 10 });
+  const parsed = {
+    context: { year: 2026, month: 12 },
+    restDays: [
+      { startDate: "2026-12-14", endDate: "2026-12-14", evidence: { rawText: "14" } }
+    ],
+    duties: [
+      { category: "off", startDate: "2026-12-13", endDate: "2026-12-13", bbox: box(0), evidence: {} },
+      {
+        category: "sby",
+        startDate: "2026-12-15",
+        endDate: "2026-12-15",
+        bbox: box(20),
+        dateParts: {},
+        evidence: {}
+      },
+      {
+        category: "flight",
+        route: "BNE",
+        routeCodes: ["BNE"],
+        startDate: "2026-12-16",
+        endDate: "2026-12-18",
+        bbox: box(40),
+        dateParts: {},
+        evidence: { sourceLine: [], dateText: "" }
+      }
+    ]
+  };
+  attachUlorStandbys(parsed);
+  attachUlorRestDays(parsed);
+  const bne = parsed.duties.find((duty) => duty.route === "BNE");
+  assert.equal(bne.startDate, "2026-12-14");
+  assert.equal(bne.evidence.restDayBefore.startDate, "2026-12-14");
+});
+
 test("a confident multi-trip calendar strip auto-offers without forced review", () => {
   const parsed = {
     evidence: { calendarStrip: true },

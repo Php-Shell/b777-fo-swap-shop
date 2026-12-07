@@ -1758,6 +1758,7 @@ export function attachUlorStandbys(parsed) {
     if (standby.category !== "sby") continue;
     const standbyStart = isoParts(standby.startDate);
     if (!standbyStart) continue;
+    const standbyEnd = isoParts(standby.endDate || standby.startDate) || standbyStart;
     const nextIndex = duties.findIndex(
       (candidate, candidateIndex) =>
         candidateIndex > index &&
@@ -1770,7 +1771,7 @@ export function attachUlorStandbys(parsed) {
     const flight = duties[nextIndex];
     const flightStart = isoParts(flight.startDate);
     if (!flightStart) continue;
-    const gap = dayDiff(standbyStart, flightStart);
+    const gap = dayDiff(standbyEnd, flightStart);
     if (gap === null || gap < 0 || gap > 1) continue;
 
     if (
@@ -1836,22 +1837,24 @@ export function attachUlorRestDays(parsed) {
     if (!flight.startDate) continue;
     if (!Array.isArray(flight.routeCodes) || !isUlorRoute(flight.routeCodes)) continue;
     if (flight.evidence?.restDayBefore) continue;
-    // An attached standby is the trip's first day; do not pull in a rest day
-    // that sits before the standby.
-    if (flight.evidence?.standby) continue;
-    const previous = previousDayIso(flight.startDate);
+    const standby = flight.evidence?.standby || null;
+    // With an attached standby, only a true rest day immediately before the
+    // standby may extend the trip further; a plain day off must not.
+    const previous = previousDayIso(standby ? standby.startDate : flight.startDate);
     if (!previous) continue;
     let rest = null;
 
-    const preceding = duties.find(
-      (duty) =>
-        duty !== flight &&
-        contextCategories.has(duty.category) &&
-        duty.startDate &&
-        duty.endDate &&
-        duty.endDate === previous &&
-        (!duty.bbox || !flight.bbox || duty.bbox.y <= flight.bbox.y)
-    );
+    const preceding = standby
+      ? null
+      : duties.find(
+          (duty) =>
+            duty !== flight &&
+            contextCategories.has(duty.category) &&
+            duty.startDate &&
+            duty.endDate &&
+            duty.endDate === previous &&
+            (!duty.bbox || !flight.bbox || duty.bbox.y <= flight.bbox.y)
+        );
     if (preceding) {
       rest = {
         startDate: previous,
@@ -1871,7 +1874,7 @@ export function attachUlorRestDays(parsed) {
         };
       }
     }
-    if (!rest) {
+    if (!rest && !standby) {
       const lines = Array.isArray(flight.evidence?.sourceLine) ? flight.evidence.sourceLine : [];
       const dateText = String(flight.evidence?.dateText || "");
       for (const line of lines) {
