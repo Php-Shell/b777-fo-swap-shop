@@ -472,6 +472,18 @@ test("staff IDs require exactly six contiguous standalone digits", () => {
   assert.equal(conflict.selected, null);
 });
 
+test("clock and timestamp digits are not mistaken for staff IDs", () => {
+  assert.deepEqual(standaloneSixDigitValues("Updated at 07 Dec 202603:00:34"), []);
+  assert.deepEqual(standaloneSixDigitValues("03:123456"), []);
+  assert.deepEqual(standaloneSixDigitValues("FLT 123456: FRA"), ["123456"]);
+  const staff = extractStaffIds({
+    caption: "468432 any flight not ulr will be highly appreciated",
+    tokens: [token("Updated at 07 Dec 202603:00:34", 42, 479, 402, 26)]
+  });
+  assert.equal(staff.status, "accepted");
+  assert.equal(staff.selected.normalizedValue, "468432");
+});
+
 test("a missing year is inferred only from document context and the weekday is checked", () => {
   const tokens = [token("DECEMBER 2026", 10, 10), token("THU 17 DEC", 10, 80)];
   const context = extractContext(tokens);

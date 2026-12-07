@@ -1,4 +1,6 @@
 const SIX_DIGITS = /(?<![\p{L}\p{N}_])(\d{6})(?![\p{L}\p{N}_])/gu;
+const CLOCK_AFTER = /^:\d{2}/;
+const CLOCK_BEFORE = /\d{1,2}:$/;
 
 export function extractStaffIds({ caption = "", tokens = [], followupText = "", replyText = "", senderTag = "" } = {}) {
   const candidates = [];
@@ -78,7 +80,14 @@ export function standaloneSixDigitValues(text) {
   const values = [];
   SIX_DIGITS.lastIndex = 0;
   let match;
-  while ((match = SIX_DIGITS.exec(text))) values.push(match[1]);
+  while ((match = SIX_DIGITS.exec(text))) {
+    const start = match.index;
+    const end = start + match[0].length;
+    const after = text.slice(end, end + 3);
+    const before = text.slice(0, start);
+    if (CLOCK_AFTER.test(after) || CLOCK_BEFORE.test(before)) continue;
+    values.push(match[1]);
+  }
   return values;
 }
 
