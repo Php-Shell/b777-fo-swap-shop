@@ -1447,6 +1447,40 @@ test("a confident flight is offered even when an unlabeled row sits beside it", 
   assert.equal(flight.needsAlternativeSelection, false);
 });
 
+test("clear calendar flights at 0.70 confidence are offered, not held as alternatives", () => {
+  const parsed = {
+    evidence: {},
+    duties: [
+      {
+        category: "flight",
+        route: "MLE",
+        routeCodes: ["MLE"],
+        startDate: "2026-11-30",
+        endDate: "2026-12-01",
+        confidence: 0.7,
+        uncertain: false,
+        evidence: {}
+      },
+      {
+        category: "flight",
+        route: "SEA",
+        routeCodes: ["SEA"],
+        startDate: "2026-12-09",
+        endDate: "2026-12-13",
+        confidence: 0.7,
+        uncertain: false,
+        evidence: {}
+      }
+    ]
+  };
+  const selected = chooseOfferDuties("For anything shorter 607964", parsed, {
+    intent: "offered",
+    multiOffer: false
+  });
+  assert.equal(selected.length, 2);
+  assert.ok(selected.every((duty) => !duty.needsAlternativeSelection));
+});
+
 test("an offered list with multiple flights becomes independent offers without review", async () => {
   const sender = unique("multi-offer");
   const result = listResult();

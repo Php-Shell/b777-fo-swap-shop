@@ -842,7 +842,7 @@ function isConfidentFlightDuty(duty) {
     Boolean(duty.startDate) &&
     Boolean(duty.endDate) &&
     !duty.uncertain &&
-    (duty.confidence || 0) >= 0.75 &&
+    (duty.confidence || 0) >= 0.7 &&
     Boolean(duty.dutyCode || duty.route)
   );
 }
