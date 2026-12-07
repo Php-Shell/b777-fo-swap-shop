@@ -900,7 +900,11 @@ app.get("/api/admin/review", requireAdmin, (req, res) => {
        JOIN sources src ON src.id = o.source_id
        WHERE o.status IN ('pending', 'needs_review') AND src.archived_at IS NULL
          AND (o.intent = 'offered' OR (o.intent = 'unclear' AND o.duty_id IS NOT NULL))
-         AND (d.start_date IS NULL OR d.start_date >= ?)
+         AND (
+           d.start_date IS NULL
+           OR d.start_date >= ?
+           OR o.auto_publish_blocked_reason = 'split_requires_selection'
+         )
        ORDER BY o.created_at DESC LIMIT 100`
     )
     .all(today);
