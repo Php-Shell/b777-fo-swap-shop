@@ -51,6 +51,7 @@ import { buildDutyEditFields, parseStaffIdInput } from "./validation.js";
 import { setDutyOverrides } from "./overrides.js";
 import { detectCompensation, extractWantedDetails } from "./pipeline/intent.js";
 import { dedupeMarketRows } from "./pipeline/marketDedupe.js";
+import { decideDuplicate, linkOfferSource } from "./pipeline/dedupe.js";
 import { buildClientMeta, listUserDevices } from "./device.js";
 import {
   createTelegramLinkCode,
@@ -1424,8 +1425,11 @@ app.post("/api/admin/offers/:id/approve", requireAdmin, (req, res) => {
   const offer = db
     .prepare(
       `SELECT o.*, d.start_date, d.end_date, d.year_inferred, d.category,
-              d.duty_code, d.route
-       FROM offers o LEFT JOIN duties d ON d.id = o.duty_id WHERE o.id = ?`
+              d.duty_code, d.route, src.group_key, s.normalized_value AS staff_number
+       FROM offers o LEFT JOIN duties d ON d.id = o.duty_id
+       JOIN sources src ON src.id = o.source_id
+       LEFT JOIN staff_ids s ON s.id = o.staff_id_id
+       WHERE o.id = ?`
     )
     .get(Number(req.params.id));
   if (!offer) return res.status(404).json({ error: "offer_not_found" });
@@ -1448,8 +1452,67 @@ app.post("/api/admin/offers/:id/approve", requireAdmin, (req, res) => {
     .prepare("SELECT 1 FROM staff_ids WHERE source_id = ? AND status = 'conflicting' LIMIT 1")
     .get(offer.source_id);
   if (staffConflict) return res.status(409).json({ error: "resolve_staff_id_conflict_first" });
+  const dedupe = decideDuplicate(db, {
+    source: { id: offer.source_id, sender_key: offer.sender_key, group_key: offer.group_key },
+    duty: {
+      category: offer.category,
+      dutyCode: offer.duty_code,
+      route: offer.route,
+      startDate: offer.start_date,
+      endDate: offer.end_date,
+      conditionsText: offer.conditions_text
+    },
+    staffResult: {
+      status: "accepted",
+      selected: offer.staff_number ? { normalizedValue: offer.staff_number } : null
+    },
+    quotedOffers: []
+  });
+  if (dedupe.action === "review") {
+    return res.status(409).json({ error: dedupe.reason || "duplicate_staff_conflict" });
+  }
   const timestamp = nowIso();
   const previousOffer = db.prepare("SELECT * FROM offers WHERE id = ?").get(offer.id);
+  if (dedupe.action === "merge" && dedupe.offer.status === "active") {
+    db.transaction(() => {
+      recordUndo(db, {
+        action: "approve_merge",
+        entityType: "offer",
+        entityId: offer.id,
+        sourceId: offer.source_id,
+        payload: {
+          offer: {
+            status: previousOffer.status,
+            withdrawn_at: previousOffer.withdrawn_at,
+            reviewed_by: previousOffer.reviewed_by,
+            reviewed_at: previousOffer.reviewed_at,
+            auto_publish_blocked_reason: previousOffer.auto_publish_blocked_reason,
+            merged_into_offer_id: previousOffer.merged_into_offer_id
+          }
+        }
+      });
+      db.prepare(
+        "UPDATE offers SET status = 'merged', merged_into_offer_id = ?, updated_at = ? WHERE id = ?"
+      ).run(dedupe.offer.id, timestamp, offer.id);
+      linkOfferSource(db, dedupe.offer.id, offer.source_id, dedupe.relation || "repost", timestamp);
+      db.prepare(
+        "INSERT INTO review_actions (actor_user_id, action, entity_type, entity_id, note, created_at) VALUES (?, 'merge', 'offer', ?, ?, ?)"
+      ).run(
+        req.user.id,
+        offer.id,
+        JSON.stringify({ targetOfferId: dedupe.offer.id, via: "approve" }),
+        timestamp
+      );
+      db.prepare(
+        "INSERT INTO audit_log (actor_user_id, action, entity_type, entity_id, meta_json, created_at) VALUES (?, 'offer_merged_on_approval', 'offer', ?, ?, ?)"
+      ).run(req.user.id, offer.id, JSON.stringify({ targetOfferId: dedupe.offer.id }), timestamp);
+      refreshSourceReviewStatus(db, offer.source_id);
+    })();
+    publishEvent("offer_merged_on_approval", "offer", dedupe.offer.id, {
+      mergedOfferId: offer.id
+    });
+    return res.json({ ok: true, status: "merged", offerId: dedupe.offer.id });
+  }
   db.transaction(() => {
     recordUndo(db, {
       action: "approve",
