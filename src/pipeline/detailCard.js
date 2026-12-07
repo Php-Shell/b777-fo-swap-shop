@@ -55,11 +55,9 @@ export function parseTripDetailCard(ocrResult, parsed, referenceDate = null) {
     });
   }
   if (!dateCandidates.length) return null;
-  const date = dateCandidates[0];
-  const lastDateIso = dateCandidates
-    .map((candidate) => candidate.iso)
-    .sort()
-    .at(-1);
+  const sortedCandidates = [...dateCandidates].sort((a, b) => a.iso.localeCompare(b.iso));
+  const date = sortedCandidates[0];
+  const lastDateIso = sortedCandidates[sortedCandidates.length - 1].iso;
   const timeMatches = unique(text.match(/\b(?:[01]?\d|2[0-3]):[0-5]\d\b/g) || []);
   const reporting = text.match(/\breporting\s+time\b[^.]{0,80}?\b((?:[01]?\d|2[0-3]):[0-5]\d)\b/i);
   const reportingTime = reporting?.[1] || null;
