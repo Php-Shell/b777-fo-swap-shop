@@ -10,6 +10,7 @@ export function extractStaffIds({ caption = "", tokens = [], followupText = "", 
   collect(senderTag, "overlay", null, 0.9, candidates);
   for (const token of tokens) {
     const text = String(token.text || "");
+    if (/updated\s*at/i.test(text)) continue;
     const confidence = Number(token.confidence || 0);
     for (const value of standaloneSixDigitValues(text)) {
       candidates.push({

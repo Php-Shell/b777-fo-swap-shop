@@ -482,6 +482,10 @@ test("clock and timestamp digits are not mistaken for staff IDs", () => {
   });
   assert.equal(staff.status, "accepted");
   assert.equal(staff.selected.normalizedValue, "468432");
+  const overlayOnly = extractStaffIds({
+    tokens: [token("Updated at16Nov 202613-36:08 C", 13, 851, 156, 13)]
+  });
+  assert.equal(overlayOnly.status, "none");
 });
 
 test("a missing year is inferred only from document context and the weekday is checked", () => {
