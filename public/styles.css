@@ -6945,3 +6945,162 @@ textarea {
 .upload-card .upload-submit {
   width: 100%;
 }
+
+/* =========================================================================
+   Taste pass (mobile-taste-skill): content-first, less decoration,
+   one accent, flatter grouping. CSS-only; no layout or navigation changes.
+   ========================================================================= */
+
+/* Partner promo: a quiet strip, not a second hero card. */
+.layoverloop-banner {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.8rem 0.95rem;
+  margin-bottom: 0.75rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--gold);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-sm);
+}
+
+.layoverloop-banner::after {
+  display: none;
+}
+
+.layoverloop-banner-copy {
+  gap: 0.12rem;
+}
+
+.layoverloop-kicker {
+  font-size: 0.56rem;
+  letter-spacing: 0.13em;
+}
+
+.layoverloop-banner .layoverloop-logo {
+  font-size: 1.18rem;
+}
+
+.layoverloop-headline {
+  font-family: var(--font-sans);
+  font-size: 0.92rem;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  line-height: 1.2;
+}
+
+.layoverloop-copy,
+.layoverloop-meta {
+  display: none;
+}
+
+.layoverloop-cta {
+  padding: 0.42rem 0.7rem;
+  font-size: 0.72rem;
+  border-radius: 10px;
+}
+
+@media (min-width: 720px) {
+  .layoverloop-banner {
+    padding: 1rem 1.15rem;
+  }
+
+  .layoverloop-headline {
+    font-size: 1.05rem;
+  }
+
+  .layoverloop-copy {
+    display: block;
+    font-size: 0.74rem;
+  }
+
+  .layoverloop-meta {
+    display: block;
+    font-size: 0.58rem;
+  }
+
+  .layoverloop-cta {
+    padding: 0.55rem 0.9rem;
+    font-size: 0.78rem;
+  }
+}
+
+/* Roster freeze: compact, deep-teal (no second accent), brass state pills. */
+.freeze-card {
+  padding: 1rem 1.1rem;
+  border-radius: var(--radius-sm);
+  border-color: rgba(168, 122, 34, 0.3);
+  background:
+    radial-gradient(circle at 90% 10%, rgba(168, 122, 34, 0.12), transparent 26%),
+    linear-gradient(135deg, #0a2a36, #0d3a49 60%, #114a5c);
+  box-shadow:
+    0 20px 48px -30px rgba(3, 20, 27, 0.8),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+.freeze-flakes {
+  display: none;
+}
+
+.freeze-title {
+  font-size: clamp(1.25rem, 5vw, 1.6rem);
+}
+
+.freeze-copy {
+  font-size: 0.84rem;
+  line-height: 1.5;
+  margin-top: 0.3rem;
+}
+
+.freeze-meta {
+  margin-top: 0.6rem;
+}
+
+.freeze-badge,
+.freeze-status-pill {
+  border-color: rgba(216, 180, 90, 0.3);
+  background: rgba(216, 180, 90, 0.1);
+  color: #f0dfb4;
+}
+
+.freeze-status-pill {
+  background: rgba(6, 25, 31, 0.35);
+  color: #f0d9a4;
+}
+
+.freeze-meta span {
+  color: #f0e2c2;
+  background: rgba(216, 180, 90, 0.08);
+  border-color: rgba(216, 180, 90, 0.22);
+}
+
+/* Match details: hairline section instead of a card inside a card. */
+.match-box {
+  background: transparent;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  padding: 0.8rem 0 0;
+  margin-top: 0.2rem;
+  box-shadow: none;
+}
+
+/* Card action stays a comfortable touch target. */
+.offer-footer .button.small {
+  min-height: 2.75rem;
+}
+
+/* One accent for the upload affordance, not a three-color gradient. */
+.roster-drop-icon {
+  background: var(--brand);
+  border: 1px solid rgba(168, 122, 34, 0.32);
+  box-shadow:
+    0 12px 26px -12px rgba(15, 51, 69, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+.roster-drop-target:hover .roster-drop-icon,
+.roster-drop.is-over .roster-drop-icon {
+  transform: translateY(-1px);
+}
