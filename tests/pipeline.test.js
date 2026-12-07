@@ -515,7 +515,7 @@ test("captionless single crop stays in review while the implied-offer rule is of
   assert.equal(sourceRow.status, "needs_review");
 });
 
-test("whole-month screenshots do not create one offer per trip", async () => {
+test("a captionless multi-flight roster creates one offer per identified flight", async () => {
   const tokens = [token("DECEMBER 2026", 40, 40, 260, 30)];
   const dates = [
     ["THU 17 DEC 2026", "045", "FRA"],
@@ -533,13 +533,11 @@ test("whole-month screenshots do not create one offer per trip", async () => {
   const result = ocrResult(tokens);
   const source = createImageSource({ senderKey: unique("month"), caption: "", result });
   await processImage(source, result);
-  assert.equal(offersForSource(source.sourceId).length, 0);
-  const parsedDuties = getDb()
-    .prepare("SELECT COUNT(*) AS n FROM duties WHERE source_id = ?")
-    .get(source.sourceId).n;
-  assert.ok(parsedDuties >= 1);
+  const offers = offersForSource(source.sourceId);
+  assert.equal(offers.length, 3);
+  assert.ok(offers.every((offer) => offer.status !== "needs_review"));
   const sourceRow = getDb().prepare("SELECT status FROM sources WHERE id = ?").get(source.sourceId);
-  assert.equal(sourceRow.status, "needs_review");
+  assert.equal(sourceRow.status, "parsed");
 });
 
 test("a staff number in the WhatsApp member tag is used", () => {
@@ -1381,6 +1379,18 @@ test("a rest day before a standby extends the ULR trip but a day off does not", 
   const bne = parsed.duties.find((duty) => duty.route === "BNE");
   assert.equal(bne.startDate, "2026-12-14");
   assert.equal(bne.evidence.restDayBefore.startDate, "2026-12-14");
+});
+
+test("a captionless multi-flight roster becomes offers without review", async () => {
+  const sender = unique("captionless-multi");
+  const result = listResult();
+  const source = createImageSource({ senderKey: sender, caption: "", result });
+  await processImage(source, result);
+  const offers = offersForSource(source.sourceId);
+  assert.equal(offers.length, 2);
+  for (const offer of offers) {
+    assert.notEqual(offer.status, "needs_review");
+  }
 });
 
 test("a confident multi-trip calendar strip auto-offers without forced review", () => {

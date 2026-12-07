@@ -608,12 +608,12 @@ function persistMarketSource(source, parsed, parseId, ocrResult) {
   if (
     config.implicitMultiDutyOffer &&
     !intentResult.multiOffer &&
-    (intentResult.intent === "unclear" || intentResult.intent === "offered") &&
-    captionText &&
     !mentionedDuties.length &&
-    highConfidenceFlights
+    highConfidenceFlights &&
+    intentResult.intent !== "withdrawn" &&
+    intentResult.intent !== "discussion"
   ) {
-    if (intentResult.intent === "unclear") {
+    if (intentResult.intent !== "offered") {
       intentResult.intent = "offered";
       intentResult.confidence = Math.max(intentResult.confidence, 0.72);
     } else {
