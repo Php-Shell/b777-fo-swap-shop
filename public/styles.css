@@ -7158,3 +7158,55 @@ body.nav-bottom .tab-indicator {
     transition: none;
   }
 }
+
+/* Progressive market loading */
+.market-progress {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  margin: 1.6rem 0 2.2rem;
+  padding-top: 1.2rem;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 0.66rem;
+  font-weight: 650;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.market-progress[hidden] {
+  display: none;
+}
+
+.market-progress-loader {
+  width: 0.85rem;
+  height: 0.85rem;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  border: 2px solid var(--line);
+  border-top-color: var(--brand-3);
+  animation: market-progress-spin 0.8s linear infinite;
+}
+
+.market-progress.is-done .market-progress-loader {
+  display: none;
+}
+
+.market-progress.is-done .market-progress-text::before {
+  content: "✓ ";
+  color: var(--ok);
+  font-weight: 700;
+}
+
+@keyframes market-progress-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .market-progress-loader {
+    animation: none;
+  }
+}

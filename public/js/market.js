@@ -33,6 +33,12 @@ let editingOfferId = null;
 let filtersBound = false;
 let filtersBodyTimer = null;
 let filtersAutoToggleAt = 0;
+let renderedCount = 0;
+let orderedOffers = [];
+let lastFilterSignature = "";
+let marketProgress = null;
+let marketObserver = null;
+let appendingPage = false;
 
 const CATEGORY_OPTIONS = [
   { value: "flight", label: "Flight" },
@@ -308,6 +314,83 @@ function sortVisible(list) {
   return ordered;
 }
 
+function marketPageSize() {
+  return window.matchMedia("(max-width: 640px)").matches ? 8 : 16;
+}
+
+function filterSignature() {
+  const controls = [...document.querySelectorAll("#filtersPanel input, #filtersPanel select")];
+  const state = controls
+    .map((input) => `${input.id}:${input.type === "checkbox" ? (input.checked ? "1" : "0") : input.value}`)
+    .join("|");
+  const sort = document.getElementById("filterSort")?.value || "";
+  return `${state}|sort:${sort}`;
+}
+
+function ensureMarketProgress() {
+  if (marketProgress) return marketProgress;
+  const list = document.getElementById("marketList");
+  if (!list) return null;
+  marketProgress = el(
+    "div",
+    {
+      class: "market-progress",
+      id: "marketProgress",
+      attrs: { role: "status", "aria-live": "polite" }
+    },
+    el("span", { class: "market-progress-text", id: "marketProgressText" }),
+    el("span", { class: "market-progress-loader", attrs: { "aria-hidden": "true" } })
+  );
+  list.after(marketProgress);
+  if ("IntersectionObserver" in window) {
+    marketObserver = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) appendMarketPage();
+      },
+      { rootMargin: "900px 0px 0px 0px", threshold: 0 }
+    );
+    marketObserver.observe(marketProgress);
+  }
+  return marketProgress;
+}
+
+function updateMarketProgress() {
+  const progress = ensureMarketProgress();
+  if (!progress) return;
+  const total = orderedOffers.length;
+  const text = progress.querySelector(".market-progress-text");
+  const done = total === 0 || renderedCount >= total;
+  progress.hidden = total === 0;
+  progress.classList.toggle("is-done", done);
+  if (!text) return;
+  if (!total) text.textContent = "";
+  else if (done) text.textContent = `All ${total} offer${total === 1 ? "" : "s"} shown`;
+  else text.textContent = `Showing ${renderedCount} of ${total} · scroll for more`;
+}
+
+function appendMarketPage() {
+  if (appendingPage) return;
+  const list = document.getElementById("marketList");
+  if (!list || renderedCount >= orderedOffers.length) return;
+  appendingPage = true;
+  const next = orderedOffers.slice(renderedCount, renderedCount + marketPageSize());
+  const cards = next.map((offer) => offerCard(offer));
+  const fragment = document.createDocumentFragment();
+  for (const card of cards) fragment.appendChild(card);
+  list.appendChild(fragment);
+  renderedCount += cards.length;
+  updateMarketProgress();
+  updateExpiryIndicators();
+  if (cards.length) animateCards(cards);
+  appendingPage = false;
+  if (renderedCount < orderedOffers.length && marketProgress) {
+    const rect = marketProgress.getBoundingClientRect();
+    if (rect.top < window.innerHeight + 900) {
+      requestAnimationFrame(appendMarketPage);
+    }
+  }
+}
+
 function render() {
   const list = document.getElementById("marketList");
   const summary = document.getElementById("marketSummary");
@@ -324,16 +407,30 @@ function render() {
   const range = dateRangeValues();
   dateError.textContent = range.error || "";
   const visible = filtered(range);
+  const signature = filterSignature();
+  if (signature !== lastFilterSignature) {
+    lastFilterSignature = signature;
+    renderedCount = 0;
+  }
+  orderedOffers = range.error ? [] : sortVisible(visible);
+  renderedCount = Math.min(
+    orderedOffers.length,
+    Math.max(renderedCount, marketPageSize())
+  );
   if (range.error) {
     summary.textContent = "Check the date range.";
   } else if (!offers.length) {
     summary.textContent = "";
+  } else if (visible.length === offers.length) {
+    summary.textContent = `${offers.length} open offer${offers.length === 1 ? "" : "s"}.`;
   } else {
     summary.textContent = `${visible.length} of ${offers.length} open offer${
       offers.length === 1 ? "" : "s"
-    } shown.`;
+    } match.`;
   }
   if (!visible.length) {
+    ensureMarketProgress();
+    updateMarketProgress();
     const empty = el(
       "div",
       { class: "empty-state" },
@@ -361,12 +458,22 @@ function render() {
     return;
   }
   const renderedCards = [];
-  for (const offer of sortVisible(visible)) {
+  for (const offer of orderedOffers.slice(0, renderedCount)) {
     const card = offerCard(offer);
     renderedCards.push(card);
     list.appendChild(card);
   }
   updateExpiryIndicators();
+  ensureMarketProgress();
+  updateMarketProgress();
+  if (marketVisible && renderedCount < orderedOffers.length && marketProgress) {
+    requestAnimationFrame(() => {
+      if (renderedCount >= orderedOffers.length || !marketProgress) return;
+      if (marketProgress.getBoundingClientRect().top < window.innerHeight + 900) {
+        appendMarketPage();
+      }
+    });
+  }
   if (!marketVisible) return;
   if (!oldRects.size) {
     animateCards(renderedCards);

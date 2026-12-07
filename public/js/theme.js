@@ -110,14 +110,12 @@ function switchTheme(button) {
     applyTheme(next);
     if (!reduced && snapshot) morphParts(parts, snapshot, next === "dark");
   };
-  // Apply instantly. A page-wide view-transition snapshot is too slow on large
-  // markets; the theme change and icon morph should start on the tap.
-  apply();
-  return;
+  const heavyDom = document.querySelectorAll(".offer-card").length > 80;
   const canReveal =
     typeof document.startViewTransition === "function" &&
     !reduced &&
-    !document.activeViewTransition;
+    !document.activeViewTransition &&
+    !heavyDom;
   if (!canReveal) {
     apply();
     return;
