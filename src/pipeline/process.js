@@ -569,7 +569,7 @@ function persistMarketSource(source, parsed, parseId, ocrResult) {
   const staffOnlyCaption = !captionText || /^[\s\p{P}\p{S}]*\d{6}[\s\p{P}\p{S}]*$/u.test(captionText);
   const allFlightDuties =
     parsed.duties.length > 0 &&
-    parsed.duties.length <= 4 &&
+    parsed.duties.length <= 12 &&
     parsed.duties.every(
       (duty) => duty.category === "flight" && duty.startDate && duty.endDate && !duty.uncertain
     );

@@ -41,7 +41,7 @@ const DEFINITIONS = {
     configKey: "implicitStaffAlbumOffer",
     type: "boolean",
     label: "Treat staff-ID flight images as offers",
-    help: "When a post or adjacent image carries a staff ID and shows one to four clear flight duties, treat each flight as a separate offer. Non-flight or uncertain items still go to review.",
+    help: "When a post or adjacent image carries a staff ID and shows up to twelve clear flight duties, treat each flight as a separate offer. Non-flight or uncertain items still go to review.",
     default: config.implicitStaffAlbumOffer
   },
   implicit_multi_duty_offer: {
