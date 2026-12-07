@@ -1136,8 +1136,6 @@ function buildList(lines, tokens, context) {
         rawText: rawStandby
       }
     };
-    duties.splice(index, 1);
-    index -= 1;
   }
   if (!duties.length) return null;
   return {
@@ -1742,8 +1740,6 @@ export function attachUlorStandbys(parsed) {
       }
     };
     if (tripGroup) flight.evidence.tripGroup = tripGroup;
-    duties.splice(index, 1);
-    index -= 1;
   }
   return parsed;
 }

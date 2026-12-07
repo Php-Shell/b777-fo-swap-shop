@@ -797,8 +797,8 @@ test("an SBY before a ULR trip becomes the trip's first day", () => {
     ]
   };
   attachUlorStandbys(parsed);
-  assert.equal(parsed.duties.length, 1);
-  const flight = parsed.duties[0];
+  const flight = parsed.duties.find((duty) => duty.category === "flight");
+  assert.ok(flight);
   assert.equal(flight.startDate, "2026-12-05");
   assert.equal(flight.endDate, "2026-12-08");
   assert.ok(flight.evidence.tripGroup.sourceParts.some((part) => part.date === "2026-12-05"));
