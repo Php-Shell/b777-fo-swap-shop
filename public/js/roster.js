@@ -666,7 +666,7 @@ function buildRosterImage(roster) {
     attrs: { "aria-label": "Fit roster to the container width" }
   });
   fitButton.innerHTML =
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6v12M20 6v12"/><path d="M8 12h8"/><path d="m10 9-3 3 3 3"/><path d="m14 9 3 3-3 3"/></svg>';
+    '<svg viewBox="0 0 32 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5v10M29 5v10"/><path d="M7 10h18"/><path d="m9 7-4 3 4 3"/><path d="m23 7 4 3-4 3"/></svg>';
   const resetButton = el("button", {
     class: "roster-zoom-button reset",
     type: "button",

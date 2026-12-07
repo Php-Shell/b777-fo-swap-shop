@@ -1751,6 +1751,11 @@ input[type="radio"] {
   height: 1rem;
 }
 
+.roster-zoom-button.fit svg {
+  width: 1.6rem;
+  height: 1rem;
+}
+
 .roster-zoom-button:hover {
   border-color: var(--brand-3);
   color: var(--brand-2);

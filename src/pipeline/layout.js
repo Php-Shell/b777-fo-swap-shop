@@ -1744,6 +1744,108 @@ export function attachUlorStandbys(parsed) {
   return parsed;
 }
 
+export function attachUlorRestDays(parsed) {
+  const duties = parsed?.duties || [];
+  const context = parsed?.context || {};
+  const isoParts = (value) => {
+    const match = String(value || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    return match ? { year: +match[1], month: +match[2], day: +match[3] } : null;
+  };
+  const contextCategories = new Set(["off", "training", "sim", "office"]);
+  for (const flight of duties) {
+    if (flight.category !== "flight") continue;
+    if (!flight.startDate) continue;
+    if (!Array.isArray(flight.routeCodes) || !isUlorRoute(flight.routeCodes)) continue;
+    if (flight.evidence?.restDayBefore) continue;
+    const previous = previousDayIso(flight.startDate);
+    if (!previous) continue;
+    let rest = null;
+
+    const preceding = duties.find(
+      (duty) =>
+        duty !== flight &&
+        contextCategories.has(duty.category) &&
+        duty.startDate &&
+        duty.endDate &&
+        duty.endDate === previous &&
+        (!duty.bbox || !flight.bbox || duty.bbox.y <= flight.bbox.y)
+    );
+    if (preceding) {
+      rest = {
+        startDate: previous,
+        endDate: previous,
+        rawText: preceding.evidence?.rawText || null
+      };
+    }
+    if (!rest) {
+      const restDay = (parsed.restDays || []).find(
+        (item) => item.startDate && (item.endDate || item.startDate) === previous
+      );
+      if (restDay) {
+        rest = {
+          startDate: restDay.startDate,
+          endDate: restDay.endDate || restDay.startDate,
+          rawText: restDay.evidence?.rawText || null
+        };
+      }
+    }
+    if (!rest) {
+      const lines = Array.isArray(flight.evidence?.sourceLine) ? flight.evidence.sourceLine : [];
+      const dateText = String(flight.evidence?.dateText || "");
+      for (const line of lines) {
+        if (line === dateText) continue;
+        let matched = null;
+        for (const range of parseDateText(line, context)) {
+          const iso = dateToIso(range.start);
+          const endIso = dateToIso(range.end) || iso;
+          if (endIso === previous) {
+            matched = { startDate: iso, endDate: endIso, rawText: line };
+            break;
+          }
+        }
+        if (matched) {
+          rest = matched;
+          break;
+        }
+      }
+    }
+    if (!rest) continue;
+    const restStart = isoParts(rest.startDate);
+    if (!restStart) continue;
+
+    flight.startDate = rest.startDate;
+    flight.dateParts = {
+      ...(flight.dateParts || {}),
+      year: restStart.year,
+      month: restStart.month,
+      day: restStart.day,
+      startYear: restStart.year
+    };
+    flight.weekday = weekdayFor(restStart) || flight.weekday;
+    flight.yearInferred = Boolean(flight.yearInferred || rest.yearInferred);
+    flight.evidence = {
+      ...(flight.evidence || {}),
+      restDayBefore: {
+        startDate: rest.startDate,
+        endDate: rest.endDate,
+        rawText: rest.rawText || null
+      }
+    };
+    const tripGroup = flight.evidence?.tripGroup;
+    if (tripGroup) {
+      const parts = Array.isArray(tripGroup.sourceParts) ? tripGroup.sourceParts : [];
+      if (!parts.some((part) => part.date === rest.startDate)) {
+        parts.push({ date: rest.startDate, routes: [] });
+        parts.sort((a, b) => String(a.date).localeCompare(String(b.date)));
+      }
+      tripGroup.sourceParts = parts;
+      tripGroup.partCount = parts.length;
+      flight.evidence.tripGroup = tripGroup;
+    }
+  }
+  return parsed;
+}
+
 export function applyFlightIconTypes(parsed, icons = []) {
   for (const duty of parsed.duties || []) {
     if (duty.category !== "flight") {

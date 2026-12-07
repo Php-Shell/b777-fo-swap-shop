@@ -417,7 +417,7 @@ function gapLookbackHours(baseHours) {
   return Math.max(baseHours, Math.ceil((Date.now() - startedMs) / 3_600_000) + 1);
 }
 
-async function catchUp(client, { lookbackHours = null, reason = "reconnect" } = {}) {
+async function catchUp(client, { lookbackHours = null, reason = "reconnect", limit = null } = {}) {
   if (catchupRunning) return;
   catchupRunning = true;
   try {
@@ -436,22 +436,38 @@ async function catchUp(client, { lookbackHours = null, reason = "reconnect" } = 
       setState({ status: "connected", possible_gap: 1, error_code: "selected_group_unavailable" });
       return;
     }
-    const limit = lookbackHours ? config.whatsappDailyCatchupLimit : config.whatsappCatchupLimit;
+    const baseLimit = lookbackHours ? config.whatsappDailyCatchupLimit : config.whatsappCatchupLimit;
+    const requested = Number(limit) || 0;
+    const hardCap = Math.max(requested, config.whatsappBackfillLimit, baseLimit);
+    let pageLimit = Math.min(hardCap, Math.max(requested || baseLimit, 200));
     const cutoff = lookbackHours ? Date.now() - lookbackHours * 3_600_000 : null;
     let messages = [];
     try {
-      messages = await chat.fetchMessages({ limit });
+      messages = await chat.fetchMessages({ limit: pageLimit });
     } catch {
       setState({ status: "connected", possible_gap: 1, error_code: "catchup_unavailable" });
       return;
     }
+    // If the fetched window still does not reach the cutoff, page further back
+    // so a burst or an outage cannot leave a hole between the last 24h and now.
+    while (
+      cutoff &&
+      messages.length >= pageLimit &&
+      pageLimit < hardCap &&
+      (!messages[0] || messages[0].timestamp * 1000 > cutoff)
+    ) {
+      pageLimit = Math.min(hardCap, pageLimit * 2);
+      try {
+        messages = await chat.fetchMessages({ limit: pageLimit });
+      } catch {
+        break;
+      }
+    }
     messages.sort((a, b) => a.timestamp - b.timestamp);
-    const candidates = cutoff
-      ? messages.filter((message) => message.timestamp * 1000 >= cutoff)
-      : messages;
-    // If we filled the entire limit and the oldest fetched message is still newer
-    // than the requested cutoff, the requested window was not fully covered.
-    const reachedLimit = messages.length >= limit;
+    // Ingest every fetched message. Message-ID deduplication skips the ones we
+    // already have, so nothing fetched outside the lookback filter is lost.
+    const candidates = messages;
+    const reachedLimit = messages.length >= pageLimit;
     const oldest = messages[0];
     const windowIncomplete =
       Boolean(cutoff) && reachedLimit && oldest && oldest.timestamp * 1000 > cutoff;
@@ -669,6 +685,14 @@ async function executeCommand(command) {
     return catchUp(instance.client, {
       lookbackHours: gapLookbackHours(config.whatsappDailyLookbackHours),
       reason: "manual"
+    });
+  }
+  if (command === "backfill") {
+    if (!instance.client || !instance.ready) return instance.start();
+    await discoverMatchingGroups(instance.client);
+    return catchUp(instance.client, {
+      reason: "backfill",
+      limit: config.whatsappBackfillLimit
     });
   }
   return null;

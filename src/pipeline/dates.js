@@ -102,7 +102,7 @@ export function dateToIso(date) {
 
 function normalizedText(text) {
   const compactDate = new RegExp(
-    `(?<![A-Za-z])${WEEKDAY_PATTERN}(\\d{1,2})\\s*${MONTH_PATTERN}(?=\\d{1,2}:|\\b)`,
+    `(?<![A-Za-z])${WEEKDAY_PATTERN}\\s*(\\d{1,2})\\s*${MONTH_PATTERN}(?=\\d{1,2}:|\\b)`,
     "gi"
   );
   return String(text || "")

@@ -6,6 +6,7 @@ import { publishEvent } from "../sse.js";
 import { runOcrCached } from "../ocr.js";
 import {
   applyFlightIconTypes,
+  attachUlorRestDays,
   attachUlorStandbys,
   extendDutiesWithRestDays,
   parseLayout,
@@ -206,6 +207,7 @@ async function processImageSource(source, ocrRunner) {
   shiftContextDutiesAfterFlights(parsed);
   applyTripDetailCard(parsed, ocrResult, source.occurred_at);
   attachUlorStandbys(parsed);
+  attachUlorRestDays(parsed);
   applyFlightIconTypes(parsed, ocrResult.flight_icons || []);
   if (source.source_kind === "market" && config.trimContextDays) trimContextDuties(parsed);
   if (source.source_kind === "personal" && parsed.layoutType !== "calendar") {
@@ -1140,6 +1142,22 @@ function upsertDuty({ source, parseId, duty, stableKey, kind, ownerUserId, offer
 function processTextOnly(source) {
   const db = getDb();
   const timestamp = nowIso();
+  if (source.media_status === "unavailable") {
+    db.prepare("UPDATE sources SET status = 'needs_review', updated_at = ? WHERE id = ?").run(
+      timestamp,
+      source.id
+    );
+    publishEvent("source_media_unavailable", "source", source.id, {});
+    log.warn("source_media_unavailable", { sourceId: source.id });
+    return {
+      sourceId: source.id,
+      layout: "image_unavailable",
+      duties: 0,
+      offers: 0,
+      needsReview: true,
+      mediaUnavailable: true
+    };
+  }
   const staffResult = extractStaffIds({ caption: source.caption, tokens: [], followupText: "" });
   const intentResult = classifyIntent(source.caption, { dutyCount: 0, hasImage: false });
   if (intentResult.intent === "withdrawn") {

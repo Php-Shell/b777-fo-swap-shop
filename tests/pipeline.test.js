@@ -16,9 +16,10 @@ const { createSource } = await import("../src/ingest.js");
 const { countRosterDuties, evaluateRosterMonth, processSource } = await import(
   "../src/pipeline/process.js"
 );
-const { applyFlightIconTypes, attachUlorStandbys, parseLayout } = await import(
+const { applyFlightIconTypes, attachUlorRestDays, attachUlorStandbys, parseLayout } = await import(
   "../src/pipeline/layout.js"
 );
+const { parseDateText } = await import("../src/pipeline/dates.js");
 const { parseDutyCodeInput } = await import("../src/validation.js");
 const { extractStaffIds } = await import("../src/pipeline/staffIds.js");
 const { evaluateIncomingAgainstRoster, evaluateOfferForUser } = await import("../src/pipeline/matching.js");
@@ -805,6 +806,93 @@ test("an SBY before a ULR trip becomes the trip's first day", () => {
   assert.equal(flight.endDate, "2026-12-08");
   assert.ok(flight.evidence.tripGroup.sourceParts.some((part) => part.date === "2026-12-05"));
   assert.equal(flight.evidence.standby.startDate, "2026-12-05");
+});
+
+test("compact list dates with a space before the day are parsed", () => {
+  const context = { year: 2026, month: 12 };
+  assert.equal(parseDateText("Sun 13Dec", context)[0]?.start.day, 13);
+  assert.equal(parseDateText("Fri 11Dec", context)[0]?.start.day, 11);
+  assert.equal(parseDateText("Sat12 Dec", context)[0]?.start.day, 12);
+});
+
+test("a rest day before a ULR trip becomes the trip's first day", () => {
+  const parsed = {
+    context: { year: 2026, month: 12 },
+    restDays: [],
+    duties: [
+      {
+        category: "flight",
+        routeCodes: ["BNE"],
+        startDate: "2026-12-14",
+        endDate: "2026-12-16",
+        weekday: "Mon",
+        dateParts: { year: 2026, month: 12, day: 14, endYear: 2026, endMonth: 12, endDay: 16 },
+        bbox: { x: 160, y: 985, width: 389, height: 220 },
+        evidence: {
+          rawText: "Sun 13Dec Mon14 Dec-Wed16 Dec 430-BNE",
+          dateText: "Mon14 Dec-Wed16 Dec",
+          sourceLine: ["Sun 13Dec", "Mon14 Dec-Wed16 Dec", "430-BNE"]
+        }
+      }
+    ]
+  };
+  attachUlorRestDays(parsed);
+  const flight = parsed.duties[0];
+  assert.equal(flight.startDate, "2026-12-13");
+  assert.equal(flight.endDate, "2026-12-16");
+  assert.equal(flight.evidence.restDayBefore.startDate, "2026-12-13");
+  assert.equal(flight.weekday, "Sun");
+});
+
+test("the rest day lead-in only extends ULR trips", () => {
+  const parsed = {
+    context: { year: 2026, month: 12 },
+    restDays: [],
+    duties: [
+      {
+        category: "flight",
+        routeCodes: ["FRA"],
+        startDate: "2026-12-14",
+        endDate: "2026-12-16",
+        bbox: { x: 0, y: 0, width: 10, height: 10 },
+        evidence: {
+          dateText: "Mon14 Dec-Wed16 Dec",
+          sourceLine: ["Sun 13Dec", "Mon14 Dec-Wed16 Dec"]
+        }
+      }
+    ]
+  };
+  attachUlorRestDays(parsed);
+  assert.equal(parsed.duties[0].startDate, "2026-12-14");
+  assert.equal(parsed.duties[0].evidence.restDayBefore, undefined);
+});
+
+test("a parsed off day immediately before a ULR extends the trip", () => {
+  const parsed = {
+    context: { year: 2026, month: 12 },
+    restDays: [],
+    duties: [
+      {
+        category: "off",
+        startDate: "2026-12-13",
+        endDate: "2026-12-13",
+        bbox: { x: 0, y: 0, width: 100, height: 40 },
+        evidence: { rawText: "Sun 13Dec Day Off" }
+      },
+      {
+        category: "flight",
+        routeCodes: ["BNE"],
+        startDate: "2026-12-14",
+        endDate: "2026-12-16",
+        bbox: { x: 0, y: 60, width: 300, height: 100 },
+        evidence: { rawText: "430-BNE" }
+      }
+    ]
+  };
+  attachUlorRestDays(parsed);
+  const flight = parsed.duties.find((duty) => duty.category === "flight");
+  assert.equal(flight.startDate, "2026-12-13");
+  assert.equal(flight.evidence.restDayBefore.startDate, "2026-12-13");
 });
 
 test("only flight duties with a destination and a plane icon get TA/LO", () => {

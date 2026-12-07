@@ -97,6 +97,7 @@ export const config = {
   whatsappDailyCatchup: bool(process.env.WHATSAPP_DAILY_CATCHUP, true),
   whatsappDailyLookbackHours: int(process.env.WHATSAPP_DAILY_LOOKBACK_HOURS, 24, 1, 168),
   whatsappDailyCatchupLimit: int(process.env.WHATSAPP_DAILY_CATCHUP_LIMIT, 300, 10, 1000),
+  whatsappBackfillLimit: int(process.env.WHATSAPP_BACKFILL_LIMIT, 1000, 100, 5000),
   whatsappGroupName: process.env.WHATSAPP_GROUP_NAME || "B777 FO swap shop",
   whatsappChromiumExecutable: process.env.WHATSAPP_CHROMIUM_EXECUTABLE || "",
   maxOcrMs: int(process.env.MAX_OCR_MS, 90_000, 5_000, 300_000),

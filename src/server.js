@@ -2225,7 +2225,7 @@ app.post("/api/admin/whatsapp/command", requireAdmin, async (req, res, next) => 
   try {
     if (!config.whatsappEnabled) return res.status(409).json({ error: "whatsapp_connector_disabled" });
     const command = String(req.body?.command || "");
-    if (!["start", "stop", "restart", "catchup"].includes(command)) {
+    if (!["start", "stop", "restart", "catchup", "backfill"].includes(command)) {
       return res.status(400).json({ error: "invalid_command" });
     }
     const result = await runWhatsAppCommand(command);
