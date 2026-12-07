@@ -1032,6 +1032,9 @@ function buildList(lines, tokens, context) {
     );
     const lineTokens = bandTokens.filter((token) => token !== anchor.line);
     const bandText = bandTokens.map((token) => token.text).join(" ");
+    if (/\b(?:updated\s*at|roster|opsflash|favourites|newsfeed)\b/i.test(bandText)) {
+      continue;
+    }
     const details = parseDutyDetails(bandText, {
       date: anchor.range.start,
       endDate: anchor.range.end,

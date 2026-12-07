@@ -30,6 +30,7 @@ const { parseDutyCodeInput } = await import("../src/validation.js");
 const { extractStaffIds } = await import("../src/pipeline/staffIds.js");
 const { evaluateIncomingAgainstRoster, evaluateOfferForUser } = await import("../src/pipeline/matching.js");
 const { applyTripDetailCard } = await import("../src/pipeline/detailCard.js");
+const { trimContextDuties } = await import("../src/pipeline/context.js");
 const { classifyIntent, extractWantedDetails } = await import("../src/pipeline/intent.js");
 const { calendarResult, listResult, ocrResult, singleResult, token } = await import("./helpers.js");
 
@@ -1445,6 +1446,45 @@ test("a confident flight is offered even when an unlabeled row sits beside it", 
   assert.ok(flight);
   assert.ok(unknown);
   assert.equal(flight.needsAlternativeSelection, false);
+});
+
+test("market trimming removes every off, sim, and base-return row", () => {
+  const parsed = {
+    duties: [
+      { category: "unknown", evidence: { baseReturnOnly: true } },
+      { category: "off", evidence: {} },
+      { category: "flight", evidence: {} },
+      { category: "sby", evidence: {} },
+      { category: "sim", evidence: {} },
+      { category: "flight", evidence: {} }
+    ]
+  };
+  trimContextDuties(parsed);
+  assert.deepEqual(
+    parsed.duties.map((duty) => duty.category),
+    ["flight", "flight"]
+  );
+});
+
+test("app chrome and Updated-at rows are not parsed as duties", () => {
+  const tokens = [
+    token("B777 FO ROSTER - DECEMBER 2026", 50, 40, 500, 34),
+    token("Updated at 29 Nov 2026 16:59:27", 50, 120, 500, 28),
+    token("Thu 03 Dec. Day Off", 50, 200, 300, 28),
+    token("Fri 04 Dec - Sun 06 Dec", 50, 280, 300, 28),
+    token("8795-CKY-DSS", 400, 280, 300, 28),
+    token("Mon07Dec09:00-17:00 Roster Search OpsFlash Favourites Newsfeed", 50, 360, 700, 28)
+  ];
+  const parsed = parseLayout(
+    { width: 1000, height: 500, tokens, color_marks: [], warnings: [] },
+    { referenceDate: "2026-11-29T00:00:00.000Z" }
+  );
+  const raw = (parsed.duties || []).map((duty) => String(duty.evidence?.rawText || ""));
+  assert.ok(
+    raw.every((text) => !/updated at|roster|opsflash/i.test(text)),
+    JSON.stringify(raw)
+  );
+  assert.ok((parsed.duties || []).some((duty) => duty.route === "CKY–DSS"));
 });
 
 test("clear calendar flights at 0.70 confidence are offered, not held as alternatives", () => {

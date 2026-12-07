@@ -26,8 +26,8 @@ const DEFINITIONS = {
   trim_context_days: {
     configKey: "trimContextDays",
     type: "boolean",
-    label: "Trim off days around a single duty",
-    help: "Discard off/training rows before or after one detected duty. Off days between two detected duties stay as context. This reduces false review work.",
+    label: "Trim off days from market offers",
+    help: "Discard every off/training/sim/standby row from market posts. Only flight (and unidentified) duties are kept, so day-off rows never need manual removal.",
     default: config.trimContextDays
   },
   implicit_single_duty_post_offer: {

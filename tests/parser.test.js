@@ -420,28 +420,20 @@ test("weekday inference also works when OCR omits spaces", () => {
   assert.equal(parsedMismatch.duties[0].startDate, null);
 });
 
-test("off days before and after a single duty are discarded but off days between duties are kept", () => {
-  const single = {
-    duties: [
-      { category: "off" },
-      { category: "flight" },
-      { category: "off" }
-    ]
-  };
-  trimContextDuties(single);
-  assert.deepEqual(single.duties.map((duty) => duty.category), ["flight"]);
-
+test("all off and context days are discarded from market offer duties", () => {
   const rotation = {
     duties: [
       { category: "off" },
       { category: "flight" },
       { category: "off" },
+      { category: "sim" },
       { category: "flight" },
+      { category: "sby" },
       { category: "off" }
     ]
   };
   trimContextDuties(rotation);
-  assert.deepEqual(rotation.duties.map((duty) => duty.category), ["flight", "off", "flight"]);
+  assert.deepEqual(rotation.duties.map((duty) => duty.category), ["flight", "flight"]);
 });
 
 test("unrelated six-digit content is not roster evidence", () => {
@@ -548,6 +540,17 @@ test("a region followed by LO is offer language", () => {
     classifyIntent("Trying to move this NCL to the left a day for another layover", {}).intent,
     "unclear"
   );
+});
+
+test("for grabs and offers? are offer language", () => {
+  assert.equal(
+    classifyIntent(
+      "All for grabs will highly appreciate it if I can have rest or night departures",
+      {}
+    ).intent,
+    "offered"
+  );
+  assert.equal(classifyIntent("495104. offers?", {}).intent, "offered");
 });
 
 test("a route followed by for something is an offer", () => {
