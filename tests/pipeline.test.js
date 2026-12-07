@@ -1082,6 +1082,49 @@ test("an overnight return detail card extends the trip to the arrival day", () =
   assert.equal(parsed.duties[0].dateParts.endDay, 31);
 });
 
+test("a named city selects its trip from a multi-trip roster", () => {
+  const duties = [
+    {
+      category: "flight",
+      route: "HKG",
+      routeCodes: ["HKG"],
+      startDate: "2026-12-22",
+      endDate: "2026-12-25",
+      confidence: 0.8,
+      uncertain: false,
+      evidence: {}
+    },
+    {
+      category: "flight",
+      route: "FRA",
+      routeCodes: ["FRA"],
+      startDate: "2026-12-28",
+      endDate: "2026-12-30",
+      confidence: 0.8,
+      uncertain: false,
+      evidence: {}
+    }
+  ];
+  const hkg = chooseOfferDuties(
+    "Christmas in Hongkong for anything shorter",
+    { duties, evidence: {} },
+    { intent: "offered", multiOffer: true }
+  );
+  assert.deepEqual(
+    hkg.map((duty) => duty.route),
+    ["HKG"]
+  );
+  const fra = chooseOfferDuties(
+    "3 days Frankfurt For anything shorter, but lands on 31st",
+    { duties, evidence: {} },
+    { intent: "offered", multiOffer: true }
+  );
+  assert.deepEqual(
+    fra.map((duty) => duty.route),
+    ["FRA"]
+  );
+});
+
 test("ordinary emojis are not compensation", () => {
   assert.equal(
     detectCompensation("Christmas in Hongkong for anything shorter 🥹🙏🏼 610500").offered,

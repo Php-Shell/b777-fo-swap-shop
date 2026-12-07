@@ -1,5 +1,6 @@
 import { parseDateText, formatDate } from "./dates.js";
 import { extractWantedRoutes } from "./routes.js";
+import { LAYOVER_CITIES } from "../layoverCities.js";
 
 const WITHDRAW_PATTERNS = [
   /^(taken|filled|covered|gone|withdrawn|swapped)\b/i,
@@ -109,15 +110,40 @@ export function offerSelectionText(caption) {
   return (markers.length ? text.slice(0, markers[0]) : text).trim();
 }
 
+function normalizeCityName(value) {
+  return String(value || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+}
+
+const CITY_PATTERNS = Object.entries(LAYOVER_CITIES)
+  .map(([code, info]) => {
+    const name = normalizeCityName(info?.name);
+    const words = name.split(/\s+/).filter(Boolean);
+    if (!words.length) return null;
+    return {
+      code,
+      pattern: new RegExp(
+        `\\b${words.map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s*[- ]?\\s*")}\\b`,
+        "i"
+      )
+    };
+  })
+  .filter(Boolean);
+
 export function mentionsSingleDuty(caption, duties) {
-  const text = offerSelectionText(caption).toUpperCase();
+  const selection = offerSelectionText(caption);
+  const text = selection.toUpperCase();
   if (!text) return [];
+  const normalizedSelection = normalizeCityName(selection);
   const scored = duties
     .map((duty) => {
       let score = 0;
       if (duty.dutyCode && new RegExp(`(^|\\D)${duty.dutyCode}(\\D|$)`).test(text)) score += 4;
       for (const code of duty.routeCodes || []) {
         if (new RegExp(`\\b${code}\\b`).test(text)) score += 2;
+        const city = CITY_PATTERNS.find((entry) => entry.code === code);
+        if (city && city.pattern.test(normalizedSelection)) score += 2;
       }
       if (duty.startDate) {
         const date = new Date(`${duty.startDate}T00:00:00Z`);
