@@ -499,8 +499,8 @@ function persistMarketSource(source, parsed, parseId, ocrResult) {
         selected: {
           rawValue: mapped,
           normalizedValue: mapped,
-          origin: "sender_map",
-          origins: ["sender_map"],
+          origin: "overlay",
+          origins: ["overlay"],
           confidence: 1,
           bbox: null
         },
@@ -508,8 +508,8 @@ function persistMarketSource(source, parsed, parseId, ocrResult) {
           {
             rawValue: mapped,
             normalizedValue: mapped,
-            origin: "sender_map",
-            origins: ["sender_map"],
+            origin: "overlay",
+            origins: ["overlay"],
             confidence: 1,
             bbox: null,
             accepted: true,
