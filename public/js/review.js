@@ -514,6 +514,14 @@ function reviewOfferCard(offer) {
     })
   );
   grid.appendChild(fields);
+  card.appendChild(
+    el(
+      "div",
+      { class: "review-ref" },
+      el("strong", { text: `Offer #${offer.offerId}` }),
+      el("span", { text: `Source #${offer.sourceId}` })
+    )
+  );
   card.appendChild(grid);
   return card;
 }
@@ -668,6 +676,9 @@ function reviewSourceCard(source) {
     })
   );
   grid.appendChild(fields);
+  card.appendChild(
+    el("div", { class: "review-ref" }, el("strong", { text: `Source #${source.sourceId}` }))
+  );
   card.appendChild(grid);
   return card;
 }

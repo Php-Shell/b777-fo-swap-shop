@@ -1885,6 +1885,22 @@ input[type="radio"] {
   box-shadow: var(--shadow-sm);
 }
 
+.review-ref {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding: 0.5rem 0.8rem;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-2);
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.review-ref strong {
+  color: var(--ink);
+  font-weight: 700;
+}
+
 .review-grid {
   display: grid;
   gap: 0;
