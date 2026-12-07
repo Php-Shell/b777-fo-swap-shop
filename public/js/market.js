@@ -280,7 +280,19 @@ function filtered(range = dateRangeValues()) {
 function sortVisible(list) {
   const sort = document.getElementById("filterSort").value;
   const ordered = [...list];
-  if (sort === "date-asc") {
+  if (sort === "added") {
+    ordered.sort(
+      (a, b) =>
+        String(b.freshness || "").localeCompare(String(a.freshness || "")) ||
+        b.offerId - a.offerId
+    );
+  } else if (sort === "fresh") {
+    ordered.sort(
+      (a, b) =>
+        String(b.postedAt || "").localeCompare(String(a.postedAt || "")) ||
+        b.offerId - a.offerId
+    );
+  } else if (sort === "date-asc") {
     ordered.sort(
       (a, b) =>
         String(a.startDate || "9999-12-31").localeCompare(String(b.startDate || "9999-12-31")) ||

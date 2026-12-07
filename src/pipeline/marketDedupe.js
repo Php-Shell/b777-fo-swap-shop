@@ -2,10 +2,6 @@ function timestamp(row) {
   return row.source_occurred_at || row.updated_at || row.created_at || "";
 }
 
-function sortTimestamp(row) {
-  return row.updated_at || row.created_at || row.source_occurred_at || "";
-}
-
 function compatible(a, b) {
   if (String(a.staff_number || "").trim() !== String(b.staff_number || "").trim()) return false;
   if (!a.start_date || !b.start_date) return false;
@@ -43,8 +39,8 @@ export function dedupeMarketRows(rows) {
     }
   }
   return [...passthrough, ...clusters].sort((a, b) => {
-    const right = sortTimestamp(b);
-    const left = sortTimestamp(a);
+    const right = timestamp(b);
+    const left = timestamp(a);
     if (right !== left) return right.localeCompare(left);
     return Number(b.offer_id || b.id) - Number(a.offer_id || a.id);
   });

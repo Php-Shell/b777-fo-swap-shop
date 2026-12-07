@@ -1382,7 +1382,7 @@ test("a rest day before a standby extends the ULR trip but a day off does not", 
   assert.equal(bne.evidence.restDayBefore.startDate, "2026-12-14");
 });
 
-test("market newest sorting uses the updated time, not the message date", () => {
+test("market default order uses the WhatsApp message time", () => {
   const newlyAddedOldPost = {
     offer_id: 2,
     staff_number: "111111",
@@ -1402,7 +1402,7 @@ test("market newest sorting uses the updated time, not the message date", () => 
     source_occurred_at: "2026-12-05T00:00:00.000Z"
   };
   const sorted = dedupeMarketRows([olderAddedNewPost, newlyAddedOldPost]);
-  assert.equal(sorted[0].offer_id, 2);
+  assert.equal(sorted[0].offer_id, 1);
 });
 
 test("a narrow two-day strip with a month header is parsed", () => {
