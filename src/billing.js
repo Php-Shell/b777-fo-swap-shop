@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { isIP } from "node:net";
 import { config } from "./config.js";
 import { getDb, nowIso } from "./db.js";
 import { log } from "./logger.js";
@@ -265,7 +266,11 @@ export async function createCheckoutSession(db, user, req) {
   }
   ensureBillingAccount(db, user.id, { startTrial: true });
   const forwarded = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim();
-  const customerIp = forwarded || req.ip || null;
+  const edgeClient = String(req.headers["x-crewsouk-client-ip"] || "").trim();
+  const customerIp =
+    (isIP(edgeClient) ? edgeClient : null) ||
+    (isIP(forwarded) ? forwarded : null) ||
+    (isIP(req.ip || "") ? req.ip : null);
   const email = trialEmailAddress(user.staff_number);
   const appUrl = new URL(config.appPublicUrl);
   const body = {

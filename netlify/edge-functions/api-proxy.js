@@ -59,6 +59,10 @@ export default async (request, context) => {
   headers.set("x-forwarded-host", incoming.host);
   headers.set("x-forwarded-proto", "https");
   if (context?.ip) headers.set("x-forwarded-for", context.ip);
+  const clientIp =
+    request.headers.get("x-nf-client-connection-ip") || context?.ip || "";
+  headers.delete("x-crewsouk-client-ip");
+  if (clientIp) headers.set("x-crewsouk-client-ip", clientIp);
 
   const init = {
     method: request.method,
