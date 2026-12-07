@@ -1051,6 +1051,16 @@ test("a date range that crosses New Year gets the next year", () => {
   assert.equal(dateToIso(full.end), "2027-01-01");
 });
 
+test("OCR letter/zero confusions in cross-year dates still parse", () => {
+  const context = { year: 2026, month: 12, calendarSpan: true };
+  const range = parseDateText("Thu 31 Dec - Tue O5 Jan", context).find(
+    (item) => item.end.month === 1
+  );
+  assert.ok(range);
+  assert.equal(dateToIso(range.start), "2026-12-31");
+  assert.equal(dateToIso(range.end), "2027-01-05");
+});
+
 test("merged STANDBYFORULR and OCR'd SIM are classified and SBY extends the ULR trip", () => {
   const tokens = [
     token("B777 FO ROSTER - DECEMBER 2026", 50, 20, 520, 34),

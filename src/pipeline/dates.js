@@ -107,6 +107,11 @@ function normalizedText(text) {
   );
   return String(text || "")
     .replace(/[–—−]/g, "-")
+    .replace(/\bSum\b/gi, "Sun")
+    // Common OCR digit confusions inside date-like tokens.
+    .replace(/\b([Oo])(\d{1,2})\b/g, "0$2")
+    .replace(/\b(\d{1,2})([Oo])\b/g, "$10")
+    .replace(/\b([Nn])(\d{1,2})\b/g, "0$2")
     .replace(compactDate, "$1 $2 $3 ")
     .replace(/\s+/g, " ")
     .trim();
