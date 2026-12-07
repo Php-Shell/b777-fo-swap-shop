@@ -30,9 +30,16 @@ import { createSource, registerPersonalRoster } from "./ingest.js";
 import { postPersonalRosterToMarket } from "./telegramPosts.js";
 import { listWatches, removeWatch, watchLabel } from "./watchlist.js";
 import { evaluateOfferForUser } from "./pipeline/matching.js";
+import {
+  backKeyboard,
+  rosterReminderConfirmationText,
+  rosterReminderKeyboard,
+  sendRosterReminderToAll
+} from "./rosterReminders.js";
 
 const OFFSET_KEY = "update_offset";
 const lastCommandAt = new Map();
+const sentReminderMessages = new Set();
 
 function reply(chatId, text, options = {}) {
   return sendTelegramMessageTo(chatId, text, options);
@@ -74,6 +81,7 @@ export function mainMenuKeyboard(admin = false) {
       { text: "Stats", callback_data: "admin:stats" },
       { text: "QR", callback_data: "admin:qr" }
     ]);
+    rows.push([{ text: "Roster reminder", callback_data: "rosterreminder:confirm" }]);
   }
   return { inline_keyboard: rows };
 }
@@ -94,7 +102,12 @@ export function commandsText(admin = false) {
     "/help show help, /list same as help"
   ];
   if (admin) {
-    lines.push("", "Admin commands:", "/status /stats /review /qr");
+    lines.push(
+      "",
+      "Admin commands:",
+      "/status /stats /review /qr",
+      "/rosterreminder send a roster upload reminder to all users"
+    );
   }
   lines.push("", "You can do everything below with the buttons — no typing needed.");
   return lines.join("\n");
@@ -244,7 +257,8 @@ export function helpText(admin = false) {
       "/status market and connector status",
       "/stats daily activity",
       "/review open Review & connection",
-      "/qr request a fresh WhatsApp QR"
+      "/qr request a fresh WhatsApp QR",
+      "/rosterreminder send a roster upload reminder to all users"
     );
   }
   lines.push("", "Send one roster image to add it to your private roster. Only you can see it.");
@@ -592,6 +606,60 @@ async function handleCallback(query) {
 
   if (!isPrivate) {
     await answerTelegramCallback(callbackId, "This action is only available in a private chat.");
+    return;
+  }
+
+  if (action === "rosterreminder") {
+    if (!isAdminTelegramChat(chatId)) {
+      await answerTelegramCallback(callbackId, "Admin only.");
+      return;
+    }
+    if (value === "confirm") {
+      await answerTelegramCallback(callbackId, "Roster reminder");
+      await updateMenu(
+        query,
+        chatId,
+        rosterReminderConfirmationText(getDb()),
+        rosterReminderKeyboard()
+      );
+      return;
+    }
+    if (value === "cancel") {
+      await answerTelegramCallback(callbackId, "Cancelled");
+      await updateMenu(
+        query,
+        chatId,
+        "Roster reminder cancelled. No message was sent.",
+        backKeyboard()
+      );
+      return;
+    }
+    if (value === "send") {
+      const messageId = query?.message?.message_id || "";
+      const key = `${chatId}:${messageId}`;
+      if (sentReminderMessages.has(key)) {
+        await answerTelegramCallback(callbackId, "Already sent.");
+        return;
+      }
+      sentReminderMessages.add(key);
+      await answerTelegramCallback(callbackId, "Sending…");
+      const result = await sendRosterReminderToAll({
+        actorUserId: userForTelegramChat(chatId)?.id || null
+      });
+      await updateMenu(
+        query,
+        chatId,
+        [
+          "Roster reminder sent.",
+          "",
+          `In-app notifications + push: ${result.appCount} of ${result.totalUsers}`,
+          `Telegram messages: ${result.telegramCount}`
+        ].join("\n"),
+        backKeyboard()
+      );
+      return;
+    }
+    await answerTelegramCallback(callbackId, "Unknown roster reminder action.");
     return;
   }
 
@@ -984,6 +1052,21 @@ async function handleUpdate(update) {
     } else {
       await reply(chatId, matchesMenuText(db, user.id), { replyMarkup: matchesKeyboard() });
     }
+    return;
+  }
+
+  if (command === "/rosterreminder") {
+    if (!isPrivate) {
+      await reply(chatId, "Admin commands are only available in a private admin chat.");
+      return;
+    }
+    if (!isAdminTelegramChat(chatId)) {
+      await reply(chatId, "That command is only available in the admin chat.");
+      return;
+    }
+    await reply(chatId, rosterReminderConfirmationText(getDb()), {
+      replyMarkup: rosterReminderKeyboard()
+    });
     return;
   }
 

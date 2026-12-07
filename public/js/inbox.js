@@ -47,7 +47,8 @@ function toastKind(item) {
     item.kind === "mutual" ||
     item.kind === "roster" ||
     item.kind === "post" ||
-    item.kind === "membership"
+    item.kind === "membership" ||
+    item.kind === "roster_reminder"
   ) {
     return "success";
   }
@@ -79,6 +80,26 @@ function currentItem(item) {
   return items.find((entry) => entry.id === item.id) || item;
 }
 
+function markNotificationRead(item) {
+  const current = currentItem(item);
+  if (current.read) return;
+  current.read = true;
+  unread = Math.max(0, unread - 1);
+  setBadge();
+  updateHead();
+  api.post(`/api/notifications/${current.id}/read`, {}).catch(() => {});
+}
+
+function openRosterFromNotification(item) {
+  markNotificationRead(item);
+  closeStack();
+  if (location.hash === "#roster") {
+    window.dispatchEvent(new CustomEvent("crewsouk:navigate", { detail: { view: "roster" } }));
+  } else {
+    window.location.hash = "#roster";
+  }
+}
+
 function visibleItems() {
   return items.filter((item) => !item.read && !dismissing.has(item.id));
 }
@@ -96,6 +117,23 @@ function createCard(item) {
     el("span", { class: "inbox-toast-time", text: relativeTime(item.createdAt) })
   );
   const actions = el("span", { class: "inbox-toast-actions" });
+  if (item.kind === "roster_reminder") {
+    card.classList.add("is-actionable");
+    const open = el("button", {
+      class: "inbox-toast-open",
+      type: "button",
+      text: "Open My roster"
+    });
+    open.addEventListener("click", (event) => {
+      event.stopPropagation();
+      openRosterFromNotification(item);
+    });
+    actions.appendChild(open);
+    card.addEventListener("click", (event) => {
+      if (event.target.closest("button")) return;
+      openRosterFromNotification(item);
+    });
+  }
   if (item.kind === "billing") {
     const activate = el("button", {
       class: "inbox-toast-open",

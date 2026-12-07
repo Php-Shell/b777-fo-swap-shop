@@ -63,8 +63,6 @@ export function unlinkTelegramChat(chatId) {
 }
 
 export function isAdminTelegramChat(chatId) {
-  const configChatId = String(config.telegramChatId || "");
-  if (!configChatId || String(chatId) !== configChatId) return false;
   const link = getDb()
     .prepare(
       `SELECT u.role FROM telegram_links l JOIN users u ON u.id = l.user_id

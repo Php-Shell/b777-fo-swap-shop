@@ -8567,3 +8567,11 @@ html[data-theme="dark"] #billingActivate:hover {
     animation: none;
   }
 }
+
+.inbox-toast-card.is-actionable {
+  cursor: pointer;
+}
+
+.inbox-toast-card.is-actionable:hover {
+  border-color: var(--brand-2);
+}
