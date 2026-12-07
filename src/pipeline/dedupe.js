@@ -77,7 +77,7 @@ export function decideDuplicate(db, {
        WHERE o.sender_key = ? AND o.source_id <> ?
          AND os.group_key = ?
          AND o.status IN ('pending', 'needs_review', 'active')
-       ORDER BY o.created_at DESC LIMIT 30`
+       ORDER BY o.created_at DESC LIMIT 200`
     )
     .all(source.sender_key, source.id, source.group_key);
   for (const offer of rows) {
