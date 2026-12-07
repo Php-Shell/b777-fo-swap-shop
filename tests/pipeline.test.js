@@ -1053,6 +1053,35 @@ test("a date range that crosses New Year gets the next year", () => {
   assert.equal(dateToIso(full.end), "2027-01-01");
 });
 
+test("an overnight return detail card extends the trip to the arrival day", () => {
+  const ocr = ocrResult([
+    token("Updated at 16 Nov 2026 13:10:20", 50, 20, 400, 30),
+    token("89935-FRA", 50, 60, 200, 30),
+    token("30DeC-19:20 31DeC-05:20", 50, 100, 500, 30),
+    token("Reporting time 30Dec-18:15", 50, 140, 500, 30)
+  ]);
+  const parsed = {
+    context: { year: 2026, month: 12 },
+    duties: [
+      {
+        category: "flight",
+        dutyCode: null,
+        route: "FRA",
+        routeCodes: ["FRA"],
+        startDate: "2026-12-27",
+        endDate: "2026-12-30",
+        times: [],
+        confidence: 0.7,
+        evidence: {},
+        dateParts: { year: 2026, month: 12, day: 27, endYear: 2026, endMonth: 12, endDay: 30 }
+      }
+    ]
+  };
+  applyTripDetailCard(parsed, ocr, "2026-11-16T00:00:00.000Z");
+  assert.equal(parsed.duties[0].endDate, "2026-12-31");
+  assert.equal(parsed.duties[0].dateParts.endDay, 31);
+});
+
 test("ordinary emojis are not compensation", () => {
   assert.equal(
     detectCompensation("Christmas in Hongkong for anything shorter 🥹🙏🏼 610500").offered,

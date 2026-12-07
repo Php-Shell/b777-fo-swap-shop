@@ -12,7 +12,10 @@ export function parseTripDetailCard(ocrResult, parsed, referenceDate = null) {
   const lines = Array.isArray(ocrResult?.lines) ? ocrResult.lines : [];
   const tokens = Array.isArray(ocrResult?.tokens) ? ocrResult.tokens : [];
   const text = normalizeSpace(
-    (lines.length ? lines : tokens).map((item) => item.text).join(" ")
+    (lines.length ? lines : tokens)
+      .filter((item) => !/\bupdated\s+at\b/i.test(String(item.text || "")))
+      .map((item) => item.text)
+      .join(" ")
   );
   if (!text) return null;
 
@@ -29,10 +32,6 @@ export function parseTripDetailCard(ocrResult, parsed, referenceDate = null) {
     routeCodes.find((code) => !["DXB", "DWC"].includes(code)) ||
     null;
 
-  const dateMatches = [...text.matchAll(/\b(\d{1,2})\s*([A-Za-z]{3,9})\b/g)];
-  const dateMatch = dateMatches.find((match) => monthNumber(match[2]) !== null) || null;
-  const month = dateMatch ? monthNumber(dateMatch[2]) : null;
-  const day = dateMatch ? Number(dateMatch[1]) : null;
   const context = parsed?.context || {};
   let year = context.year || null;
   if (!year && context.detectedYear) year = context.detectedYear;
@@ -41,10 +40,26 @@ export function parseTripDetailCard(ocrResult, parsed, referenceDate = null) {
     if (Number.isFinite(reference.getTime())) year = reference.getUTCFullYear();
   }
   if (!year) year = new Date().getUTCFullYear();
-  if (!month || !day || !isValidDate(year, month, day)) {
-    return null;
+  const dateCandidates = [];
+  for (const match of text.matchAll(/\b(\d{1,2})\s*([A-Za-z]{3,9})\b/g)) {
+    const month = monthNumber(match[2]);
+    const day = Number(match[1]);
+    if (!month || !isValidDate(year, month, day)) continue;
+    const candidateYear = context.month && month < context.month ? year + 1 : year;
+    if (!isValidDate(candidateYear, month, day)) continue;
+    dateCandidates.push({
+      year: candidateYear,
+      month,
+      day,
+      iso: `${candidateYear}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`
+    });
   }
-  const date = { year, month, day };
+  if (!dateCandidates.length) return null;
+  const date = dateCandidates[0];
+  const lastDateIso = dateCandidates
+    .map((candidate) => candidate.iso)
+    .sort()
+    .at(-1);
   const timeMatches = unique(text.match(/\b(?:[01]?\d|2[0-3]):[0-5]\d\b/g) || []);
   const reporting = text.match(/\breporting\s+time\b[^.]{0,80}?\b((?:[01]?\d|2[0-3]):[0-5]\d)\b/i);
   const reportingTime = reporting?.[1] || null;
@@ -55,7 +70,8 @@ export function parseTripDetailCard(ocrResult, parsed, referenceDate = null) {
     flightNumber,
     destination: routeDestination,
     date,
-    dateIso: `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`,
+    dateIso: date.iso,
+    lastDateIso,
     times: operatingTimes,
     reportingTime,
     evidence: text.slice(0, 500)
@@ -82,6 +98,21 @@ export function applyTripDetailCard(parsed, ocrResult, referenceDate = null) {
   );
   if (!duty) return parsed;
   if (!duty.dutyCode && detail.flightNumber) duty.dutyCode = detail.flightNumber;
+  const operatingTimes = detail.times || [];
+  const overnight =
+    operatingTimes.length >= 2 &&
+    /^(1[89]|2[0-3]):[0-5]\d$/.test(operatingTimes[0]) &&
+    /^(0[0-7]):[0-5]\d$/.test(operatingTimes[1]);
+  if (
+    overnight &&
+    detail.dateIso === duty.endDate &&
+    detail.lastDateIso &&
+    detail.lastDateIso > duty.endDate
+  ) {
+    duty.endDate = detail.lastDateIso;
+    const [endYear, endMonth, endDay] = detail.lastDateIso.split("-").map(Number);
+    duty.dateParts = { ...(duty.dateParts || {}), endYear, endMonth, endDay };
+  }
   duty.times = unique([...(duty.times || []), ...(detail.times || [])]);
   duty.evidence = {
     ...(duty.evidence || {}),
