@@ -10,6 +10,7 @@ let bound = false;
 let hasRoster = false;
 let rosterKnown = false;
 let previewOnboarding = false;
+let completionSent = false;
 let lastVisible = 0;
 let pendingUpload = null;
 let lessonReset = false;
@@ -84,7 +85,7 @@ export function initOnboarding({ user } = {}) {
 async function refreshRosterPresence() {
   try {
     const data = await api.get("/api/my-roster");
-    setRosterPresent((data.rosters || []).length > 0);
+    setRosterPresent((data.rosters || []).some((roster) => !roster.calendarRejected));
   } catch {
     // Keep the beginner lesson hidden if the lookup is unavailable.
   }
@@ -235,6 +236,10 @@ function bindLessonContainer() {
   const result = document.getElementById("rosterUploadResult");
   result?.addEventListener("click", (event) => {
     if (event.target.closest("#lessonUploadRetry")) {
+      document.getElementById("personalImages")?.click();
+      return;
+    }
+    if (event.target.closest("#lessonUploadCalendarRetry")) {
       document.getElementById("personalImages")?.click();
       return;
     }
@@ -405,6 +410,12 @@ function buildLesson(container) {
 }
 
 export function notifyRosterUploaded(result = {}) {
+  if (result.calendarRejected) {
+    pendingUpload = { calendarRejected: true };
+    rosterKnown = true;
+    renderAll();
+    return;
+  }
   pendingUpload = {
     failed: Boolean(result.failed),
     needsReview: Boolean(result.needsReview),
@@ -416,6 +427,7 @@ export function notifyRosterUploaded(result = {}) {
     lessonForced = false;
     state.lessonDismissed = true;
     saveState();
+    if (!result.timedOut) void finishPreviewOnboarding();
   }
   renderAll();
 }
@@ -424,7 +436,36 @@ function renderUploadResult() {
   const container = document.getElementById("rosterUploadResult");
   if (!container) return;
   clear(container);
-  if (!pendingUpload || !hasRoster) return;
+  if (!pendingUpload) return;
+  if (!hasRoster && !pendingUpload.calendarRejected) return;
+  if (pendingUpload.calendarRejected) {
+    const rejected = el(
+      "div",
+      { class: "roster-upload-result is-warning" },
+      el("strong", { text: "That screenshot is not a calendar" }),
+      el("p", {
+        class: "fine-print",
+        text: "Private rosters must come from the calendar view of your roster app. No duties were read, so nothing can be matched yet."
+      }),
+      el("p", {
+        class: "fine-print",
+        text: "Open the calendar view, include the month header, then upload that screenshot."
+      })
+    );
+    rejected.appendChild(
+      el(
+        "div",
+        { class: "button-row" },
+        el(
+          "button",
+          { class: "button primary small", type: "button", id: "lessonUploadCalendarRetry" },
+          "Try again with a calendar"
+        )
+      )
+    );
+    container.appendChild(rejected);
+    return;
+  }
   if (pendingUpload.timedOut) {
     const pending = el(
       "div",
@@ -532,6 +573,20 @@ export function marketStateChanged({ hasFilters, label, visible, total, snapshot
     renderIntro();
   }
   renderInvite();
+  if (hasFilters && visible > 0) void finishPreviewOnboarding();
+}
+
+async function finishPreviewOnboarding() {
+  if (!previewOnboarding || completionSent) return;
+  completionSent = true;
+  try {
+    await api.post("/api/onboarding/complete");
+    previewOnboarding = false;
+    renderAll();
+  } catch (error) {
+    if (error?.status >= 400 && error?.status < 500) return;
+    completionSent = false;
+  }
 }
 
 export function markOfferOpened(offerId) {

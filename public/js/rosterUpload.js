@@ -37,7 +37,8 @@ async function waitForRoster(sourceIds) {
               roster.sourceStatus === "needs_review" ||
               roster.status === "needs_review" ||
               !(roster.duties || []).length
-          )
+          ),
+          calendarRejected: matched.some((roster) => roster.calendarRejected)
         };
       }
     } catch {
@@ -143,21 +144,31 @@ export async function uploadRosterFiles({
       busy.finish({
         title: result.failed
           ? "Roster could not be read"
-          : result.needsReview
-            ? "Roster needs a quick review"
-            : "Roster ready",
+          : result.calendarRejected
+            ? "That is not a calendar view"
+            : result.needsReview
+              ? "Roster needs a quick review"
+              : "Roster ready",
         message: result.failed
           ? "Open My roster to check the image or upload a clearer screenshot."
-          : result.needsReview
-            ? "Open My roster to check and correct the parsed duties."
-            : "Your duties are ready in My roster.",
-        detail: result.failed ? "" : "You can keep using the app while it is saved."
+          : result.calendarRejected
+            ? "Upload the calendar view of your roster app instead."
+            : result.needsReview
+              ? "Open My roster to check and correct the parsed duties."
+              : "Your duties are ready in My roster.",
+        detail: result.calendarRejected
+          ? "Include the month header so dates can be read."
+          : result.failed
+            ? ""
+            : "You can keep using the app while it is saved."
       });
     } else {
       toast(
         result.failed
           ? "Roster could not be read. Check it in My roster."
-          : "Roster processed. Open My roster to review it.",
+          : result.calendarRejected
+            ? "That is not a calendar view. Upload the calendar view instead."
+            : "Roster processed. Open My roster to review it.",
         result.failed ? "error" : "info"
       );
     }

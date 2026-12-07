@@ -413,13 +413,6 @@ function applyFilterSnapshot(snapshot) {
   set("filterContinent", snapshot.continent);
   set("filterSort", snapshot.sort || "fresh");
   render();
-  const anchor = document.getElementById("marketFilterBar") || document.getElementById("marketList");
-  if (anchor) {
-    window.scrollTo({
-      top: anchor.getBoundingClientRect().top + window.scrollY - 64,
-      behavior: prefersReducedMotion() ? "auto" : "smooth"
-    });
-  }
 }
 
 function countNewForSaved(saved) {
@@ -609,8 +602,7 @@ function render() {
   const filterActive = hasActiveFilters(criteria) && !range.error;
   const filterLabel = filterActive ? activeFilterLabel(criteria) : "";
   const signature = filterSignature();
-  const previousSignature = lastFilterSignature;
-  const filterChanged = signature !== previousSignature;
+  const filterChanged = signature !== lastFilterSignature;
   if (filterChanged) {
     lastFilterSignature = signature;
     renderedCount = 0;
@@ -679,15 +671,6 @@ function render() {
   updateExpiryIndicators();
   ensureMarketProgress();
   updateMarketProgress();
-  if (filterChanged && previousSignature && marketVisible) {
-    const anchor = document.getElementById("marketList");
-    if (anchor) {
-      window.scrollTo({
-        top: anchor.getBoundingClientRect().top + window.scrollY - 64,
-        behavior: "auto"
-      });
-    }
-  }
   applyPendingScrollRestore();
   if (marketVisible && renderedCount < orderedOffers.length && marketProgress) {
     requestAnimationFrame(() => {

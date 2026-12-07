@@ -716,6 +716,7 @@ app.get("/api/my-roster", requireAuth, (req, res) => {
       coverageStart: roster.coverage_start,
       coverageEnd: roster.coverage_end,
       coverageNotes: roster.coverage_notes,
+      calendarRejected: /calendar view/i.test(String(roster.coverage_notes || "")),
       rosterMonth: roster.roster_month || null,
       requestedMonth: roster.requested_month || null,
       imageHidden: Boolean(roster.image_hidden),
@@ -734,6 +735,11 @@ app.get("/api/my-roster", requireAuth, (req, res) => {
     account: getAccountProfile(db, req.user.id),
     note: "Unknown or unpictured days are not treated as free days."
   });
+});
+
+app.post("/api/onboarding/complete", requireAuth, (req, res) => {
+  getDb().prepare("UPDATE users SET preview_onboarding = 0 WHERE id = ?").run(req.user.id);
+  res.json({ ok: true });
 });
 
 app.put("/api/my-roster/duties/:id", requireAuth, (req, res, next) => {

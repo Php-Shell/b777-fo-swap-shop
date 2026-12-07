@@ -337,7 +337,7 @@ async function uploadRoster(event) {
 function renderRosters(data) {
   lastRosterData = data;
   renderCalendar(data);
-  setRosterPresent((data.rosters || []).length > 0);
+  setRosterPresent((data.rosters || []).some((roster) => !roster.calendarRejected));
   const container = document.getElementById("rosterList");
   clear(container);
   const rosters = (data.rosters || []).filter((roster) => !roster.imageHidden);
