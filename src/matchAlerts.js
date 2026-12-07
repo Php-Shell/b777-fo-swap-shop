@@ -304,12 +304,17 @@ export async function notifyMatchesForUser(db, userId, now = new Date()) {
     .all()
     .filter((offer) => isDutyVisible(offer.start_date, now));
   const matches = [];
+  const possible = [];
   let createdCount = 0;
   for (const offer of offers) {
     let evaluation;
     try {
       evaluation = evaluateOfferForUser(db, offer.id, userId);
     } catch {
+      continue;
+    }
+    if (evaluation?.verdict === "possible") {
+      possible.push(offer);
       continue;
     }
     if (evaluation?.verdict !== "fit") continue;
@@ -338,6 +343,43 @@ export async function notifyMatchesForUser(db, userId, now = new Date()) {
       dedupeKey: `match:${userId}:${offer.id}`,
       mirror: false
     });
+  }
+
+  if (!matches.length && possible.length) {
+    createNotification(db, {
+      userId,
+      kind: "match",
+      title: "Possible swaps to check",
+      body: `${possible.length} active duties may fit your selected roster. Open the Market to compare.`,
+      link: "/#market",
+      dedupeKey: `possible:${userId}:${dubaiDateKey(now)}`,
+      mirror: false
+    });
+    let possibleTelegram = "skipped";
+    if (link?.chat_id) {
+      const mode = deliveryMode(link, now);
+      if (mode === "instant") {
+        const outcome = await sendTelegramMessageTo(
+          link.chat_id,
+          [
+            "No perfect fits right now",
+            `${possible.length} active duties may fit your selected roster.`,
+            "",
+            "Use Market recap for the list, or open the Market to compare.",
+            `Open Market: ${config.appPublicUrl}/#market`
+          ].join("\n")
+        );
+        possibleTelegram = outcome.sent ? "sent" : "failed";
+      } else {
+        possibleTelegram = mode;
+      }
+    }
+    return {
+      matched: 0,
+      possible: possible.length,
+      created: 0,
+      telegram: possibleTelegram
+    };
   }
 
   let telegram = "skipped";
@@ -374,5 +416,10 @@ export async function notifyMatchesForUser(db, userId, now = new Date()) {
       telegram = "off";
     }
   }
-  return { matched: matches.length, created: createdCount, telegram };
+  return {
+    matched: matches.length,
+    possible: possible.length,
+    created: createdCount,
+    telegram
+  };
 }
