@@ -1090,6 +1090,61 @@ test("merged STANDBYFORULR and OCR'd SIM are classified and SBY extends the ULR 
   assert.equal(gig.evidence.restDayBefore, undefined);
 });
 
+test("a multi-trip calendar strip goes to review instead of auto-offering", () => {
+  const parsed = {
+    evidence: { calendarStrip: true },
+    duties: [
+      {
+        category: "flight",
+        route: "DPS",
+        routeCodes: ["DPS"],
+        startDate: "2026-12-17",
+        endDate: "2026-12-19",
+        confidence: 0.86,
+        uncertain: false
+      },
+      {
+        category: "flight",
+        route: "CMB",
+        routeCodes: ["CMB"],
+        startDate: "2026-12-26",
+        endDate: "2026-12-28",
+        confidence: 0.86,
+        uncertain: false
+      }
+    ]
+  };
+  const selected = chooseOfferDuties("Any turnaround", parsed, {
+    intent: "offered",
+    multiOffer: false
+  });
+  assert.equal(selected.length, 2);
+  assert.ok(selected.every((duty) => duty.needsAlternativeSelection));
+});
+
+test("a single-trip calendar strip is offered without review", () => {
+  const parsed = {
+    evidence: { calendarStrip: true },
+    duties: [
+      {
+        category: "flight",
+        route: "DAC",
+        routeCodes: ["DAC"],
+        startDate: "2026-12-29",
+        endDate: "2026-12-30",
+        confidence: 0.86,
+        uncertain: false
+      }
+    ]
+  };
+  const selected = chooseOfferDuties("Trying to get the 30th off", parsed, {
+    intent: "offered",
+    multiOffer: false
+  });
+  assert.equal(selected.length, 1);
+  assert.ok(!selected[0].needsAlternativeSelection);
+});
+
 test("a confident flight is offered even when an unlabeled row sits beside it", () => {
   const duties = [
     {

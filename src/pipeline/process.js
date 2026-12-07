@@ -690,7 +690,7 @@ function persistMarketSource(source, parsed, parseId, ocrResult) {
       priorIntent === "wanted"
         ? "roster_strip_offer_with_request"
         : "roster_strip_offer";
-    intentResult.multiOffer = parsed.duties.length > 1;
+    intentResult.multiOffer = false;
   }
   if (intentResult.intent === "wanted") {
     const hasWantedDetails = Boolean(wanted.dates.length || wanted.routes.length || wanted.text);
@@ -847,13 +847,15 @@ export function chooseOfferDuties(caption, parsed, intentResult) {
     (nonContext.length <= (intentResult.multiOffer ? 4 : 3) ||
       nonContext.some(isConfidentFlightDuty))
   ) {
+    const multiTripStrip = Boolean(parsed.evidence?.calendarStrip) && nonContext.length > 1;
     const cap = intentResult.multiOffer ? intentResult.maxOffers || 12 : 12;
     return nonContext.slice(0, cap).map((duty) => ({
       ...duty,
       needsAlternativeSelection:
-        !intentResult.multiOffer &&
-        duty.category === "flight" &&
-        !isConfidentFlightDuty(duty)
+        multiTripStrip ||
+        (!intentResult.multiOffer &&
+          duty.category === "flight" &&
+          !isConfidentFlightDuty(duty))
     }));
   }
   return [];

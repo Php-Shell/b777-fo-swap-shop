@@ -15,6 +15,7 @@ import { extractRouteNearDuty, extractRoutesFromText } from "./routes.js";
 import { isUlorRoute } from "../ulrAirports.js";
 
 const BASE_AIRPORTS = new Set(["DXB", "DWC"]);
+const OFF_ROUTE_CODES = new Set(["XX", "XXR", "XXH", "XXT"]);
 
 const DUTY_LABELS = {
   off: /\b(OFF|DO|DAY OFF|REST|REST DAY|LEAVE|VACATION|VAC|HOLIDAY|ROSTERED OFF|XX(?:R|T|H)?|AD|RSV(?:-?2)?|RESERVE|RES|US\s*VISA)\b/i,
@@ -1372,7 +1373,9 @@ function buildCalendarStrip(tokens, context, referenceDate, width, height) {
     );
     const text = others.map((candidate) => candidate.text).join(" ").trim();
     const route = text ? extractRouteNearDuty(text, { hasFlightLabel: true }) : null;
-    const routeCodes = route?.codes || [];
+    const routeCodes = (route?.codes || []).filter(
+      (code) => !OFF_ROUTE_CODES.has(String(code).toUpperCase())
+    );
     const marks = colorMarks.filter((mark) => {
       const box = mark.box || {};
       const cx = (box.x || 0) + (box.width || 0) / 2;
@@ -1446,7 +1449,7 @@ function buildCalendarStrip(tokens, context, referenceDate, width, height) {
     for (const cell of sortedCells) {
       const kinds = (cell.marks || []).map((mark) => iconKindForMark(mark));
       const off =
-        /\bXX\b/i.test(String(cell.text || "")) ||
+        /\bXX(?:R|T|H)?\b/i.test(String(cell.text || "")) ||
         kinds.some((kind) => kind === "off" || kind === "leave");
       const tripCell =
         !off &&
