@@ -616,6 +616,7 @@ function buildCalendarTrip(parts, droppedCode) {
   }
   const evidence = {
     ...first.evidence,
+    baseReturnOnly: !hasFlightRoute,
     rawText: parts
       .map((part) => part.evidence?.rawText)
       .filter(Boolean)
@@ -1267,7 +1268,12 @@ function inferHeaderlessMonth(cells, context, referenceDate) {
     const nextMonth = new Date(Date.UTC(referenceYear, referenceMonth, 1));
     addCandidate(nextMonth.getUTCFullYear(), nextMonth.getUTCMonth() + 1, false);
   }
-  candidates.sort((a, b) => b.score - a.score || a.misses - b.misses);
+  // Weekday alignment is the strongest signal. The detected month only breaks
+  // ties, so a strip that starts on the previous month's last day is placed in
+  // the right month instead of rolling into the next one.
+  candidates.sort(
+    (a, b) => b.matches - a.matches || b.score - a.score || a.misses - b.misses
+  );
   return candidates[0] || null;
 }
 
@@ -1288,7 +1294,22 @@ function buildCalendarStrip(tokens, context, referenceDate, width, height) {
   ) {
     return null;
   }
-  const columns = clusterCenters(dayTokens.map((token) => token.cx), Math.max(18, (width || 900) / 40));
+  // Prefer the weekday header positions as the column grid. Clustering only
+  // the day tokens loses a column when a day (often "1") was not read, which
+  // then shifts every route onto the wrong day.
+  const firstDayY = Math.min(...dayTokens.map((token) => token.cy));
+  const headerTokens = tokens.filter((token) => {
+    const text = String(token.text || "").trim();
+    return (
+      /^(mon|tue|wed|thu|fri|sat|sun)(day)?$/i.test(text) &&
+      token.cy < firstDayY &&
+      token.cy > firstDayY - 160
+    );
+  });
+  const columns =
+    headerTokens.length >= 5
+      ? clusterCenters(headerTokens.map((token) => token.cx), 24)
+      : clusterCenters(dayTokens.map((token) => token.cx), Math.max(18, (width || 900) / 40));
   if (columns.length < 5 || columns.length > 7) return null;
 
   const rowIndex = (y) => {

@@ -1120,7 +1120,7 @@ test("merged STANDBYFORULR and OCR'd SIM are classified and SBY extends the ULR 
   assert.equal(gig.evidence.restDayBefore, undefined);
 });
 
-test("a multi-trip calendar strip goes to review instead of auto-offering", () => {
+test("a confident multi-trip calendar strip auto-offers without forced review", () => {
   const parsed = {
     evidence: { calendarStrip: true },
     duties: [
@@ -1146,10 +1146,51 @@ test("a multi-trip calendar strip goes to review instead of auto-offering", () =
   };
   const selected = chooseOfferDuties("Any turnaround", parsed, {
     intent: "offered",
-    multiOffer: false
+    multiOffer: true
   });
   assert.equal(selected.length, 2);
-  assert.ok(selected.every((duty) => duty.needsAlternativeSelection));
+  assert.ok(selected.every((duty) => !duty.needsAlternativeSelection));
+});
+
+test("a strip that starts on the previous month's last day uses the right month", () => {
+  const T = (text, cx, cy, w = 40, h = 28) => token(text, cx - w / 2, cy - h / 2, w, h);
+  const tokens = [
+    T("December", 600, 870, 200, 40),
+    T("Mon", 102, 978),
+    T("Tue", 272, 978),
+    T("Wed", 415, 978),
+    T("Thu", 572, 978),
+    T("Fri", 730, 978),
+    T("Sat", 875, 978),
+    T("Sun", 1021, 978),
+    T("30", 105, 1057),
+    T("2", 402, 1057),
+    T("3", 545, 1057),
+    T("4", 691, 1057),
+    T("5", 845, 1057),
+    T("6", 998, 1057),
+    T("DWC", 149, 1164),
+    T("XXR", 302, 1164),
+    T("TRV", 456, 1164),
+    T("DXB", 744, 1164)
+  ];
+  const parsed = parseLayout(
+    { width: 1200, height: 1300, tokens, color_marks: [], warnings: [] },
+    { referenceDate: "2026-11-30T00:00:00.000Z", extendRestDays: true }
+  );
+  const trv = parsed.duties.find((duty) => duty.route === "TRV");
+  assert.ok(trv);
+  assert.equal(trv.startDate, "2026-12-02");
+  const baseOnly = parsed.duties.find((duty) => duty.evidence?.baseReturnOnly);
+  assert.ok(baseOnly);
+  const selected = chooseOfferDuties("TRV early dep", parsed, {
+    intent: "offered",
+    multiOffer: parsed.duties.length > 1
+  });
+  assert.deepEqual(
+    selected.map((duty) => duty.route),
+    ["TRV"]
+  );
 });
 
 test("a single-trip calendar strip is offered without review", () => {

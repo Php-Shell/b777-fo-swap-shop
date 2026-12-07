@@ -690,7 +690,7 @@ function persistMarketSource(source, parsed, parseId, ocrResult) {
       priorIntent === "wanted"
         ? "roster_strip_offer_with_request"
         : "roster_strip_offer";
-    intentResult.multiOffer = false;
+    intentResult.multiOffer = parsed.duties.length > 1;
   }
   if (intentResult.intent === "wanted") {
     const hasWantedDetails = Boolean(wanted.dates.length || wanted.routes.length || wanted.text);
@@ -819,7 +819,9 @@ function isConfidentFlightDuty(duty) {
 export function chooseOfferDuties(caption, parsed, intentResult) {
   const duties = parsed.duties || [];
   if (!duties.length) return [];
-  const withIndex = duties.map((duty, index) => ({ ...duty, sourceIndex: index }));
+  const withIndex = duties
+    .map((duty, index) => ({ ...duty, sourceIndex: index }))
+    .filter((duty) => !duty.evidence?.baseReturnOnly);
   if (intentResult.flightsOnly) {
     const flights = withIndex.filter(
       (duty) => duty.category === "flight" && duty.startDate && duty.endDate
@@ -847,15 +849,13 @@ export function chooseOfferDuties(caption, parsed, intentResult) {
     (nonContext.length <= (intentResult.multiOffer ? 4 : 3) ||
       nonContext.some(isConfidentFlightDuty))
   ) {
-    const multiTripStrip = Boolean(parsed.evidence?.calendarStrip) && nonContext.length > 1;
     const cap = intentResult.multiOffer ? intentResult.maxOffers || 12 : 12;
     return nonContext.slice(0, cap).map((duty) => ({
       ...duty,
       needsAlternativeSelection:
-        multiTripStrip ||
-        (!intentResult.multiOffer &&
-          duty.category === "flight" &&
-          !isConfidentFlightDuty(duty))
+        !intentResult.multiOffer &&
+        duty.category === "flight" &&
+        !isConfidentFlightDuty(duty)
     }));
   }
   return [];
@@ -924,6 +924,23 @@ function createOfferCandidates({
     needsReview = true;
   }
   if (!selected.length) {
+    const contextOnly = new Set(["off", "training", "sim", "sby", "office"]);
+    const hasOfferable = (parsed.duties || []).some((duty) => {
+      if (contextOnly.has(duty.category)) return false;
+      if (duty.evidence?.baseReturnOnly) return false;
+      const start = String(duty.startDate || "");
+      if (/^\d{4}-\d{2}-\d{2}$/.test(start) && start < todayKey) return false;
+      return true;
+    });
+    if (!hasOfferable) {
+      return {
+        created,
+        needsReview: false,
+        offersCreatedForReview: false,
+        reviewReason: null,
+        allPast: true
+      };
+    }
     needsReview = true;
     reviewReason = parsed.layoutType === "calendar" ? "calendar_selection_required" : "no_selected_duty";
     return { created, needsReview: true, offersCreatedForReview, reviewReason };
