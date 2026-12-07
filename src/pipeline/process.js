@@ -577,15 +577,19 @@ function persistMarketSource(source, parsed, parseId, ocrResult) {
   if (
     config.implicitMultiDutyOffer &&
     !intentResult.multiOffer &&
-    intentResult.intent === "unclear" &&
+    (intentResult.intent === "unclear" || intentResult.intent === "offered") &&
     parsed.layoutType === "list" &&
     captionText &&
     !mentionedDuties.length &&
     highConfidenceFlights
   ) {
-    intentResult.intent = "offered";
-    intentResult.confidence = Math.max(intentResult.confidence, 0.72);
-    intentResult.evidence = "multi_flight_roster_offer";
+    if (intentResult.intent === "unclear") {
+      intentResult.intent = "offered";
+      intentResult.confidence = Math.max(intentResult.confidence, 0.72);
+    } else {
+      intentResult.confidence = Math.max(intentResult.confidence, 0.8);
+    }
+    intentResult.evidence = intentResult.evidence || "multi_flight_roster_offer";
     intentResult.multiOffer = true;
     intentResult.flightsOnly = true;
     intentResult.maxOffers = 12;

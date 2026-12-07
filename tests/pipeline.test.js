@@ -1039,6 +1039,23 @@ test("past duties are skipped and never create offers", async () => {
   assert.equal(duty.start_date, "2027-06-18");
 });
 
+test("an offered list with multiple flights becomes independent offers without review", async () => {
+  const sender = unique("multi-offer");
+  const result = listResult();
+  const source = createImageSource({ senderKey: sender, caption: "For anything 123456", result });
+  await processImage(source, result);
+  const offers = offersForSource(source.sourceId);
+  assert.equal(offers.length, 2);
+  for (const offer of offers) {
+    assert.notEqual(offer.status, "needs_review");
+    assert.ok(
+      !String(offer.auto_publish_blocked_reason || "").includes("alternative_duty_needs_selection")
+    );
+  }
+  const row = getDb().prepare("SELECT status FROM sources WHERE id = ?").get(source.sourceId);
+  assert.equal(row.status, "parsed");
+});
+
 test("a source whose only duties are past does not enter review", async () => {
   const sender = unique("past-only");
   const result = ocrResult([
