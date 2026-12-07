@@ -10,7 +10,8 @@ const NEGATED_WITHDRAWAL = /\b(?:not|isn'?t|still|not yet)\b[^.]{0,18}\b(?:taken
 const STRONG_OFFER_PATTERNS = [
   /\b(offering|i offer|offer(?:ing)? my|giving away|giving up|swap(?:ping)? away|available (?:to swap|for swap)|up for grabs|happy to give|can give|can swap|for anything|trade away|looking to swap my|want to swap my|my (?:duty|trip|flight|rotation) .{0,30}(?:available|for swap)|i can swap)\b/i,
   /\bfor\s+[a-z0-9 &,\-]{3,40}\b(?:lo|ta|nta)\b/i,
-  /\b(?:all\s+)?for grabs\b|\bany offers?\b|\boffers\?\s*$/i
+  /\b(?:all\s+)?for grabs\b|\bany offers?\b|\boffers\?\s*$/i,
+  /\bany(?:one|body)\s+(?:here\s+)?interested\b|\bwho(?:'s| is)\s+interested\b|\binterested in (?:these|this|any)\b/i
 ];
 const WANTED_PATTERNS = [
   /\b(looking for|iso|in search of|seeking|wanted|want cover|need cover|want to pick up|any(?:one|body) (?:have|has|got)|does anyone have|anything to (?:have|get)|to have .* off|lf)\b/i

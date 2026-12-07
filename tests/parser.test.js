@@ -551,6 +551,10 @@ test("for grabs and offers? are offer language", () => {
     "offered"
   );
   assert.equal(classifyIntent("495104. offers?", {}).intent, "offered");
+  assert.equal(
+    classifyIntent("December! Is anyone interested in these? Thanks 613235", {}).intent,
+    "offered"
+  );
 });
 
 test("a route followed by for something is an offer", () => {

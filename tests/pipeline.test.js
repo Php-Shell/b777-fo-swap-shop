@@ -31,6 +31,7 @@ const { extractStaffIds } = await import("../src/pipeline/staffIds.js");
 const { evaluateIncomingAgainstRoster, evaluateOfferForUser } = await import("../src/pipeline/matching.js");
 const { applyTripDetailCard } = await import("../src/pipeline/detailCard.js");
 const { trimContextDuties } = await import("../src/pipeline/context.js");
+const { dedupeMarketRows } = await import("../src/pipeline/marketDedupe.js");
 const { classifyIntent, extractWantedDetails } = await import("../src/pipeline/intent.js");
 const { calendarResult, listResult, ocrResult, singleResult, token } = await import("./helpers.js");
 
@@ -1379,6 +1380,29 @@ test("a rest day before a standby extends the ULR trip but a day off does not", 
   const bne = parsed.duties.find((duty) => duty.route === "BNE");
   assert.equal(bne.startDate, "2026-12-14");
   assert.equal(bne.evidence.restDayBefore.startDate, "2026-12-14");
+});
+
+test("market newest sorting uses the updated time, not the message date", () => {
+  const newlyAddedOldPost = {
+    offer_id: 2,
+    staff_number: "111111",
+    start_date: "2026-12-20",
+    end_date: "2026-12-20",
+    route: "FRA",
+    updated_at: "2026-12-07T10:00:00.000Z",
+    source_occurred_at: "2026-11-16T00:00:00.000Z"
+  };
+  const olderAddedNewPost = {
+    offer_id: 1,
+    staff_number: "222222",
+    start_date: "2026-12-21",
+    end_date: "2026-12-21",
+    route: "LIS",
+    updated_at: "2026-12-06T10:00:00.000Z",
+    source_occurred_at: "2026-12-05T00:00:00.000Z"
+  };
+  const sorted = dedupeMarketRows([olderAddedNewPost, newlyAddedOldPost]);
+  assert.equal(sorted[0].offer_id, 2);
 });
 
 test("a narrow two-day strip with a month header is parsed", () => {

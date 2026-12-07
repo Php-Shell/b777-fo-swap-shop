@@ -71,7 +71,7 @@ export function renderFreezeCard(container, status, { preview = false } = {}) {
   let copy =
     "Only duties that are exactly identical in days can be swapped. Different dates or routes are on hold until the new roster is published.";
   let metaA = `Started ${startLabel}`;
-  let metaB = "Clears automatically when the roster publication is detected";
+  let metaB = "";
 
   if (!active && publication) {
     title = "Roster publication detected";
