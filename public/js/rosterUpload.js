@@ -1,6 +1,7 @@
 import { api } from "./api.js";
 import { openBusy, setButtonBusy } from "./busy.js";
 import { errorText, toast } from "./ui.js";
+import { haptic } from "./haptics.js";
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -134,6 +135,13 @@ export async function uploadRosterFiles({
       progress.stop();
     }
     closed = busy.isClosed() || dismissed;
+    haptic(
+      result.timedOut
+        ? "notification"
+        : result.failed || result.calendarRejected
+          ? "failure"
+          : "success"
+    );
     if (result.timedOut) {
       if (!closed) busy.close();
       toast("Roster is still processing. It will appear in My roster when it is ready.");
@@ -174,6 +182,7 @@ export async function uploadRosterFiles({
     }
     await onUploaded?.(result);
   } catch (error) {
+    haptic("failure");
     if (!busy.isClosed()) {
       busy.fail({
         title: "Upload could not finish",

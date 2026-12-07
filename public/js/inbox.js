@@ -1,5 +1,6 @@
 import { api } from "./api.js";
 import { clear, el, relativeTime, toast } from "./ui.js";
+import { haptic } from "./haptics.js";
 
 const LEAVE_MS = 220;
 const OPEN_MS = 200;
@@ -26,6 +27,8 @@ let closeTimer = null;
 let isOpen = false;
 const cards = new Map();
 const dismissing = new Set();
+let knownNotificationIds = new Set();
+let notificationsLoadedOnce = false;
 
 function nodes() {
   return {
@@ -323,9 +326,18 @@ export async function refreshInbox() {
   try {
     const data = await api.get("/api/notifications");
     if (!active) return;
-    items = data.notifications || [];
+    const allItems = data.notifications || [];
+    const nextIds = new Set(allItems.map((item) => item.id));
+    const newUnread = allItems.some(
+      (item) => !item.read && !knownNotificationIds.has(item.id)
+    );
+    const wasLoaded = notificationsLoadedOnce;
+    knownNotificationIds = nextIds;
+    notificationsLoadedOnce = true;
+    items = allItems;
     unread = Number(data.unread || 0);
     render();
+    if (wasLoaded && newUnread) haptic("notification");
   } catch {
     // Keep the last known list; a transient failure should not blank the inbox.
   }
@@ -370,6 +382,8 @@ export function setInboxUser(user) {
     pollTimer = null;
     items = [];
     unread = 0;
+    knownNotificationIds = new Set();
+    notificationsLoadedOnce = false;
     cards.clear();
     dismissing.clear();
     if (frame) clear(frame);

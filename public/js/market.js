@@ -24,6 +24,7 @@ import {
   marketStateChanged,
   saveSavedSearch
 } from "./onboarding.js";
+import { haptic } from "./haptics.js";
 import {
   clearLockedMarket,
   isMarketLocked,
@@ -45,6 +46,9 @@ let editingOfferId = null;
 let filtersBound = false;
 let filtersBodyTimer = null;
 let renderedCount = 0;
+let knownOfferIds = new Set();
+let marketLoadedOnce = false;
+let marketWasLocked = false;
 let orderedOffers = [];
 let lastFilterSignature = "";
 let marketProgress = null;
@@ -227,6 +231,18 @@ export async function refreshMarket(showToast = false) {
     if (editingOfferId) return;
     setMarketBillingState(data);
     offers = data.offers || [];
+    const nextOfferIds = new Set(offers.map((offer) => offer.offerId));
+    const firstLoad = !marketLoadedOnce;
+    const freshOffer = offers.some((offer) => !knownOfferIds.has(offer.offerId));
+    const wasLocked = marketWasLocked;
+    knownOfferIds = nextOfferIds;
+    marketLoadedOnce = true;
+    marketWasLocked = Boolean(data.locked);
+    const marketView = document.getElementById("view-market");
+    const marketVisible = marketView && !marketView.hidden && !document.hidden;
+    if (!firstLoad && !wasLocked && freshOffer && marketVisible && !data.locked) {
+      haptic("double");
+    }
     renderFreezeCard(document.getElementById("freezeBanner"), data.freeze, {
       preview: false
     });
