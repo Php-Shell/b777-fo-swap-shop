@@ -13,7 +13,7 @@ process.env.SESSION_SECRET = "test-secret";
 
 const { initializeDatabase, getDb, nowIso, closeDb } = await import("../src/db.js");
 const { createSource } = await import("../src/ingest.js");
-const { countRosterDuties, evaluateRosterMonth, processSource } = await import(
+const { chooseOfferDuties, countRosterDuties, evaluateRosterMonth, processSource } = await import(
   "../src/pipeline/process.js"
 );
 const {
@@ -1037,6 +1037,46 @@ test("past duties are skipped and never create offers", async () => {
   assert.equal(offers.length, 1);
   const duty = getDb().prepare("SELECT start_date FROM duties WHERE id = ?").get(offers[0].duty_id);
   assert.equal(duty.start_date, "2027-06-18");
+});
+
+test("a confident flight is offered even when an unlabeled row sits beside it", () => {
+  const duties = [
+    {
+      category: "unknown",
+      dutyCode: "00",
+      route: null,
+      startDate: "2026-12-11",
+      endDate: "2026-12-11",
+      confidence: 0.4,
+      uncertain: true
+    },
+    {
+      category: "flight",
+      dutyCode: "5247",
+      route: "GIG–EZE–GIG",
+      startDate: "2026-12-12",
+      endDate: "2026-12-17",
+      confidence: 0.785,
+      uncertain: false
+    },
+    {
+      category: "off",
+      startDate: "2026-12-18",
+      endDate: "2026-12-18",
+      confidence: 0.6
+    }
+  ];
+  const selected = chooseOfferDuties(
+    "Up for grabs. 478064.",
+    { duties },
+    { intent: "offered", multiOffer: false }
+  );
+  assert.equal(selected.length, 2);
+  const flight = selected.find((duty) => duty.category === "flight");
+  const unknown = selected.find((duty) => duty.category === "unknown");
+  assert.ok(flight);
+  assert.ok(unknown);
+  assert.equal(flight.needsAlternativeSelection, false);
 });
 
 test("an offered list with multiple flights becomes independent offers without review", async () => {

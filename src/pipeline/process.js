@@ -805,7 +805,18 @@ function persistMarketSource(source, parsed, parseId, ocrResult) {
   };
 }
 
-function chooseOfferDuties(caption, parsed, intentResult) {
+function isConfidentFlightDuty(duty) {
+  return (
+    duty.category === "flight" &&
+    Boolean(duty.startDate) &&
+    Boolean(duty.endDate) &&
+    !duty.uncertain &&
+    (duty.confidence || 0) >= 0.75 &&
+    Boolean(duty.dutyCode || duty.route)
+  );
+}
+
+export function chooseOfferDuties(caption, parsed, intentResult) {
   const duties = parsed.duties || [];
   if (!duties.length) return [];
   const withIndex = duties.map((duty, index) => ({ ...duty, sourceIndex: index }));
@@ -833,11 +844,16 @@ function chooseOfferDuties(caption, parsed, intentResult) {
   if (
     intentResult.intent === "offered" &&
     nonContext.length > 0 &&
-    nonContext.length <= (intentResult.multiOffer ? 4 : 3)
+    (nonContext.length <= (intentResult.multiOffer ? 4 : 3) ||
+      nonContext.some(isConfidentFlightDuty))
   ) {
-    return nonContext.map((duty) => ({
+    const cap = intentResult.multiOffer ? intentResult.maxOffers || 12 : 12;
+    return nonContext.slice(0, cap).map((duty) => ({
       ...duty,
-      needsAlternativeSelection: !intentResult.multiOffer
+      needsAlternativeSelection:
+        !intentResult.multiOffer &&
+        duty.category === "flight" &&
+        !isConfidentFlightDuty(duty)
     }));
   }
   return [];
