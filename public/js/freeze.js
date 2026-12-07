@@ -133,7 +133,7 @@ export function renderFreezeCard(container, status, { preview = false } = {}) {
         "div",
         { class: "freeze-meta" },
         el("span", { text: metaA }),
-        el("span", { text: metaB })
+        metaB ? el("span", { text: metaB }) : null
       ),
       preview && detectorLine
         ? el("p", { class: "freeze-detector", text: detectorLine })
