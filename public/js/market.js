@@ -19,6 +19,12 @@ import { animateCards, prefersReducedMotion } from "./motion.js";
 import { renderFreezeCard } from "./freeze.js";
 import { createTimeRangeField } from "./timeRange.js";
 import {
+  getSavedSearch,
+  markOfferOpened,
+  marketStateChanged,
+  saveSavedSearch
+} from "./onboarding.js";
+import {
   buildOfferSharePreview,
   copyOfferText,
   downloadOfferImage,
@@ -32,7 +38,6 @@ let initialized = false;
 let editingOfferId = null;
 let filtersBound = false;
 let filtersBodyTimer = null;
-let filtersAutoToggleAt = 0;
 let renderedCount = 0;
 let orderedOffers = [];
 let lastFilterSignature = "";
@@ -79,12 +84,57 @@ export function initMarket() {
     }
   });
   initFilterPanel();
+  bindFilterBar();
+  bindOnboardingEvents();
   loadWatchlist();
+  renderMarketSkeleton();
   refreshMarket();
   if (!expiryTimer) {
     expiryTimer = window.setInterval(updateExpiryIndicators, 30_000);
   }
 }
+
+function bindFilterBar() {
+  document.getElementById("marketFilterClear")?.addEventListener("click", resetMarketFilters);
+  document.getElementById("marketFilterChange")?.addEventListener("click", () => {
+    setFiltersOpen(true);
+    const input = document.getElementById(firstActiveFilterId());
+    input?.scrollIntoView({
+      behavior: prefersReducedMotion() ? "auto" : "smooth",
+      block: "center"
+    });
+    setTimeout(() => input?.focus(), 220);
+  });
+  document.getElementById("marketRememberSearch")?.addEventListener("click", () => {
+    const snapshot = currentFilterSnapshot();
+    saveSavedSearch(snapshot, activeFilterLabel(snapshot) || "offer");
+    updateSavedSearchChip();
+  });
+}
+
+function bindOnboardingEvents() {
+  window.addEventListener("crewsouk:focus-market-filter", (event) => {
+    const target =
+      event.detail?.target === "destination" ? "filterDestination" : "filterDateFrom";
+    const input = document.getElementById(target);
+    if (!input) return;
+    setFiltersOpen(true);
+    input.scrollIntoView({
+      behavior: prefersReducedMotion() ? "auto" : "smooth",
+      block: "center"
+    });
+    setTimeout(() => input.focus(), 220);
+  });
+  window.addEventListener("crewsouk:clear-market-filters", () => resetMarketFilters());
+  window.addEventListener("crewsouk:apply-saved-search", (event) => {
+    applyFilterSnapshot(event.detail?.filters);
+  });
+  window.addEventListener("crewsouk:restore-market-scroll", (event) => {
+    pendingScrollRestore = event.detail || null;
+  });
+}
+
+let pendingScrollRestore = null;
 
 function filtersPanel() {
   return document.getElementById("filtersPanel");
@@ -130,51 +180,8 @@ function initFilterPanel() {
   filtersBound = true;
   setFiltersOpen(true, { animate: false });
   toggle.addEventListener("click", () => {
-    filtersAutoToggleAt = Date.now();
     setFiltersOpen(!panel.classList.contains("is-open"));
   });
-  let lastY = window.scrollY;
-  let ticking = false;
-  window.addEventListener(
-    "scroll",
-    () => {
-      if (ticking) return;
-      ticking = true;
-      requestAnimationFrame(() => {
-        ticking = false;
-        const marketView = document.getElementById("view-market");
-        if (!marketView || marketView.hidden) {
-          lastY = window.scrollY;
-          return;
-        }
-        const y = window.scrollY;
-        const delta = y - lastY;
-        if (Math.abs(delta) < 6) return;
-        const now = Date.now();
-        if (now - filtersAutoToggleAt < 900) {
-          lastY = y;
-          return;
-        }
-        const rect = panel.getBoundingClientRect();
-        const viewport = window.innerHeight || 0;
-        if (delta > 0) {
-          if (panel.classList.contains("is-open") && rect.bottom < 80) {
-            filtersAutoToggleAt = now;
-            setFiltersOpen(false);
-          }
-        } else if (
-          !panel.classList.contains("is-open") &&
-          rect.top > -80 &&
-          rect.top < viewport * 0.55
-        ) {
-          filtersAutoToggleAt = now;
-          setFiltersOpen(true);
-        }
-        lastY = y;
-      });
-    },
-    { passive: true }
-  );
 }
 
 async function loadWatchlist() {
@@ -185,6 +192,25 @@ async function loadWatchlist() {
     watches = [];
   }
   renderWatchlist();
+}
+
+function renderMarketSkeleton() {
+  const list = document.getElementById("marketList");
+  if (!list || list.children.length) return;
+  for (let index = 0; index < 3; index += 1) {
+    list.appendChild(
+      el(
+        "div",
+        { class: "skeleton-card", attrs: { "aria-hidden": "true" } },
+        el("span", { class: "skeleton-line skeleton-title" }),
+        el("span", { class: "skeleton-line skeleton-short" }),
+        el("span", { class: "skeleton-line" }),
+        el("span", { class: "skeleton-line skeleton-medium" })
+      )
+    );
+  }
+  const summary = document.getElementById("marketSummary");
+  if (summary && !summary.textContent) summary.textContent = "Loading open offers…";
 }
 
 export async function refreshMarket(showToast = false) {
@@ -201,7 +227,16 @@ export async function refreshMarket(showToast = false) {
     if (showToast) toast(`Market refreshed: ${offers.length} open offer${offers.length === 1 ? "" : "s"}.`);
   } catch (error) {
     clear(list);
-    list.appendChild(el("div", { class: "empty-state", text: errorText(error) }));
+    const summary = document.getElementById("marketSummary");
+    if (summary) summary.textContent = "";
+    list.appendChild(
+      el(
+        "div",
+        { class: "empty-state" },
+        el("strong", { text: "Market unavailable" }),
+        el("p", { text: errorText(error) })
+      )
+    );
     if (showToast) toast(errorText(error), "error");
   }
 }
@@ -253,34 +288,197 @@ function resetMarketFilters() {
   render();
 }
 
+function currentFilterControls() {
+  return {
+    dateFrom: document.getElementById("filterDateFrom")?.value || "",
+    dateTo: document.getElementById("filterDateTo")?.value || "",
+    destination: (document.getElementById("filterDestination")?.value || "").trim().toUpperCase(),
+    status: document.getElementById("filterStatus")?.value || "active",
+    match: document.getElementById("filterMatch")?.value || "",
+    compensation: Boolean(document.getElementById("filterCompensation")?.checked),
+    safetyPilot: Boolean(document.getElementById("filterSafetyPilot")?.checked),
+    continent: document.getElementById("filterContinent")?.value || "",
+    sort: document.getElementById("filterSort")?.value || "fresh"
+  };
+}
+
+function currentFilterSnapshot() {
+  return { ...currentFilterControls() };
+}
+
+function firstActiveFilterId() {
+  const criteria = currentFilterControls();
+  if (criteria.dateFrom) return "filterDateFrom";
+  if (criteria.dateTo) return "filterDateTo";
+  if (criteria.destination) return "filterDestination";
+  if (criteria.continent) return "filterContinent";
+  if (criteria.match) return "filterMatch";
+  if (criteria.compensation) return "filterCompensation";
+  if (criteria.safetyPilot) return "filterSafetyPilot";
+  if (criteria.status !== "active") return "filterStatus";
+  return "filterDateFrom";
+}
+
+function rangeForCriteria(criteria) {
+  const from = parseMarketDate(criteria.dateFrom || "");
+  const to = parseMarketDate(criteria.dateTo || "");
+  if (from.error || to.error) return { from: null, to: null, error: from.error || to.error };
+  if (from.iso && to.iso && from.iso > to.iso) {
+    return { from: null, to: null, error: "The start date is after the end date." };
+  }
+  return { from: from.iso, to: to.iso, error: "" };
+}
+
+function matchesCriteria(offer, criteria, range) {
+  if (range.error) return false;
+  if (range.from && range.to) {
+    if (!offer.startDate || !offer.endDate) return false;
+    if (offer.startDate < range.from || offer.endDate > range.to) return false;
+  } else if (range.from) {
+    if (offer.startDate !== range.from) return false;
+  } else if (range.to) {
+    if (offer.endDate !== range.to) return false;
+  }
+  const destination = criteria.destination;
+  if (destination && !offer.routeCodes?.includes(destination) && !offer.route?.includes(destination)) {
+    return false;
+  }
+  if (criteria.continent && (offer.continent || "Unknown") !== criteria.continent) return false;
+  if (criteria.status === "recent" && Date.now() - new Date(offer.freshness).getTime() > 86_400_000) {
+    return false;
+  }
+  if (criteria.match && offer.match?.verdict !== criteria.match) return false;
+  if (criteria.compensation && !offer.compensation) return false;
+  if (criteria.safetyPilot && !offer.safetyPilot) return false;
+  return true;
+}
+
 function filtered(range = dateRangeValues()) {
-  if (range.error) return [];
-  const destination = document.getElementById("filterDestination").value.trim().toUpperCase();
-  const continent = document.getElementById("filterContinent").value;
-  const status = document.getElementById("filterStatus").value;
-  const match = document.getElementById("filterMatch").value;
-  const compensationOnly = document.getElementById("filterCompensation").checked;
-  const safetyPilotOnly = document.getElementById("filterSafetyPilot").checked;
-  const now = Date.now();
-  return offers.filter((offer) => {
-    if (range.from && range.to) {
-      if (!offer.startDate || !offer.endDate) return false;
-      if (offer.startDate < range.from || offer.endDate > range.to) return false;
-    } else if (range.from) {
-      if (offer.startDate !== range.from) return false;
-    } else if (range.to) {
-      if (offer.endDate !== range.to) return false;
+  const criteria = currentFilterControls();
+  return offers.filter((offer) => matchesCriteria(offer, criteria, range));
+}
+
+function hasActiveFilters(criteria = currentFilterControls()) {
+  return Boolean(
+    criteria.dateFrom ||
+      criteria.dateTo ||
+      criteria.destination ||
+      criteria.continent ||
+      criteria.match ||
+      criteria.compensation ||
+      criteria.safetyPilot ||
+      criteria.status !== "active"
+  );
+}
+
+function activeFilterLabel(criteria = currentFilterSnapshot()) {
+  const parts = [];
+  if (criteria.destination) parts.push(criteria.destination.toUpperCase());
+  const from = parseMarketDate(criteria.dateFrom || "").iso;
+  const to = parseMarketDate(criteria.dateTo || "").iso;
+  if (from && to) parts.push(formatDateRange(from, to));
+  else if (from) parts.push(`from ${formatDateRange(from, from)}`);
+  else if (to) parts.push(`until ${formatDateRange(to, to)}`);
+  if (criteria.continent) parts.push(criteria.continent);
+  if (criteria.match) {
+    parts.push(
+      criteria.match === "fit"
+        ? "Fits"
+        : criteria.match === "possible"
+          ? "Possible"
+          : "Conflict"
+    );
+  }
+  if (criteria.compensation) parts.push("Compensation");
+  if (criteria.safetyPilot) parts.push("Safety pilot");
+  if (criteria.status === "recent") parts.push("Updated in 24h");
+  return parts.join(" · ");
+}
+
+function applyFilterSnapshot(snapshot) {
+  if (!snapshot) return;
+  const set = (id, value) => {
+    const node = document.getElementById(id);
+    if (!node) return;
+    if (node.type === "checkbox") node.checked = Boolean(value);
+    else node.value = value ?? "";
+  };
+  set("filterDateFrom", snapshot.dateFrom);
+  set("filterDateTo", snapshot.dateTo);
+  set("filterDestination", snapshot.destination);
+  set("filterStatus", snapshot.status || "active");
+  set("filterMatch", snapshot.match);
+  set("filterCompensation", snapshot.compensation);
+  set("filterSafetyPilot", snapshot.safetyPilot);
+  set("filterContinent", snapshot.continent);
+  set("filterSort", snapshot.sort || "fresh");
+  render();
+  const anchor = document.getElementById("marketFilterBar") || document.getElementById("marketList");
+  if (anchor) {
+    window.scrollTo({
+      top: anchor.getBoundingClientRect().top + window.scrollY - 64,
+      behavior: prefersReducedMotion() ? "auto" : "smooth"
+    });
+  }
+}
+
+function countNewForSaved(saved) {
+  if (!saved?.filters || !saved?.lastCheckedAt) return 0;
+  const since = new Date(saved.lastCheckedAt).getTime();
+  if (!Number.isFinite(since)) return 0;
+  const range = rangeForCriteria(saved.filters);
+  if (range.error) return 0;
+  return offers.filter(
+    (offer) =>
+      matchesCriteria(offer, saved.filters, range) &&
+      new Date(offer.postedAt || 0).getTime() > since
+  ).length;
+}
+
+function syncFilterBar(active, label, count) {
+  const bar = document.getElementById("marketFilterBar");
+  const activeNode = document.getElementById("marketFilterActive");
+  const summary = document.getElementById("marketSummary");
+  if (bar) bar.hidden = !active;
+  if (activeNode) {
+    activeNode.textContent = `${label ? `${label} · ` : ""}${count} offer${count === 1 ? "" : "s"}`;
+  }
+  if (summary) summary.hidden = Boolean(active);
+}
+
+function applyPendingScrollRestore() {
+  const restore = pendingScrollRestore;
+  if (!restore) return;
+  pendingScrollRestore = null;
+  requestAnimationFrame(() => {
+    if (restore.offerId) {
+      const card = document.querySelector(`.offer-card[data-offer-id="${restore.offerId}"]`);
+      if (card) {
+        card.scrollIntoView({ block: "center", behavior: "auto" });
+        return;
+      }
     }
-    if (destination && !offer.routeCodes?.includes(destination) && !offer.route?.includes(destination)) {
-      return false;
-    }
-    if (continent && (offer.continent || "Unknown") !== continent) return false;
-    if (status === "recent" && now - new Date(offer.freshness).getTime() > 86_400_000) return false;
-    if (match && offer.match?.verdict !== match) return false;
-    if (compensationOnly && !offer.compensation) return false;
-    if (safetyPilotOnly && !offer.safetyPilot) return false;
-    return true;
+    if (restore.y) window.scrollTo({ top: restore.y, behavior: "auto" });
   });
+}
+
+function updateSavedSearchChip() {
+  const wrap = document.getElementById("savedSearch");
+  if (!wrap) return;
+  const saved = getSavedSearch();
+  if (!saved) {
+    wrap.hidden = true;
+    return;
+  }
+  wrap.hidden = false;
+  const label = document.getElementById("savedSearchLabel");
+  if (label) label.textContent = `My ${saved.label || "saved"} search`;
+  const badge = document.getElementById("savedSearchNew");
+  if (badge) {
+    const count = countNewForSaved(saved);
+    badge.hidden = count <= 0;
+    badge.textContent = count > 0 ? `${count} new since your last check` : "";
+  }
 }
 
 function sortVisible(list) {
@@ -407,6 +605,9 @@ function render() {
   const range = dateRangeValues();
   dateError.textContent = range.error || "";
   const visible = filtered(range);
+  const criteria = currentFilterControls();
+  const filterActive = hasActiveFilters(criteria) && !range.error;
+  const filterLabel = filterActive ? activeFilterLabel(criteria) : "";
   const signature = filterSignature();
   const previousSignature = lastFilterSignature;
   const filterChanged = signature !== previousSignature;
@@ -430,9 +631,19 @@ function render() {
       offers.length === 1 ? "" : "s"
     } match.`;
   }
+  syncFilterBar(filterActive, filterLabel, visible.length);
+  marketStateChanged({
+    hasFilters: filterActive,
+    label: filterLabel,
+    visible: visible.length,
+    total: offers.length,
+    snapshot: criteria
+  });
+  updateSavedSearchChip();
   if (!visible.length) {
     ensureMarketProgress();
     updateMarketProgress();
+    applyPendingScrollRestore();
     const empty = el(
       "div",
       { class: "empty-state" },
@@ -477,6 +688,7 @@ function render() {
       });
     }
   }
+  applyPendingScrollRestore();
   if (marketVisible && renderedCount < orderedOffers.length && marketProgress) {
     requestAnimationFrame(() => {
       if (renderedCount >= orderedOffers.length || !marketProgress) return;
@@ -1102,6 +1314,7 @@ async function removeWatch(id) {
 }
 
 async function openOfferDetail(offerId) {
+  markOfferOpened(offerId);
   const modal = document.getElementById("offerDetailModal");
   const body = document.getElementById("offerDetailBody");
   const title = document.getElementById("offerDetailTitle");

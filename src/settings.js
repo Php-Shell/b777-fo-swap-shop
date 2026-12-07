@@ -33,8 +33,8 @@ const DEFINITIONS = {
   implicit_single_duty_post_offer: {
     configKey: "implicitSingleDutyPostOffer",
     type: "boolean",
-    label: "Treat terse single-duty posts as offers",
-    help: "For a group convention where a single-duty screenshot is an offer even without the word offering. Off until validated; uncertain items still go to review.",
+    label: "Treat terse staff-only rosters as offers",
+    help: "For a group convention where a staff-only roster or single-duty screenshot is an offer even without the word offering. Multi-flight staff rosters count too. Off until validated; uncertain items still go to review.",
     default: config.implicitSingleDutyPostOffer
   },
   implicit_staff_album_offer: {

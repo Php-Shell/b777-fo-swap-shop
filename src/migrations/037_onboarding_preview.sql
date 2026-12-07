@@ -1,0 +1,1 @@
+ALTER TABLE users ADD COLUMN preview_onboarding INTEGER NOT NULL DEFAULT 0;

@@ -28,8 +28,8 @@ import { initReferral, setReferralAccount } from "./referral.js";
 import { initInfoBubbles } from "./info.js";
 import { renderFreezeCard } from "./freeze.js";
 import { initDatePickers } from "./datepicker.js";
-import { uploadRosterFiles } from "./rosterUpload.js";
 import { initRosterDrops } from "./rosterDrop.js";
+import { initOnboarding } from "./onboarding.js";
 import { setButtonBusy } from "./busy.js";
 import { showBiometricSignup } from "./biometricSignup.js";
 import { initTheme } from "./theme.js";
@@ -74,9 +74,9 @@ const VIEW_LOADERS = {
 
 const allowedViews = () => {
   if (currentUser?.role === "admin") {
-    return new Set(["onboarding", "market", "roster", "settings", "review"]);
+    return new Set(["market", "roster", "settings", "review"]);
   }
-  return new Set(["onboarding", "market", "roster", "settings"]);
+  return new Set(["market", "roster", "settings"]);
 };
 
 boot();
@@ -90,6 +90,22 @@ function focusTelegramCard() {
     card.classList.add("is-highlighted");
     setTimeout(() => card.classList.remove("is-highlighted"), 2800);
   }, 160);
+}
+
+function initConnectionStatus() {
+  const banner = document.getElementById("offlineBanner");
+  if (!banner) return;
+  const sync = () => {
+    banner.hidden = navigator.onLine;
+  };
+  window.addEventListener("online", () => {
+    sync();
+    if (!currentUser) return;
+    toast("Back online. Refreshing the current view.");
+    VIEW_LOADERS[currentView]?.();
+  });
+  window.addEventListener("offline", sync);
+  sync();
 }
 
 function initFloatingNav() {
@@ -203,6 +219,7 @@ async function boot() {
   initFloatingNav();
   initInstallBanner();
   initLayoverLoopPromo();
+  initConnectionStatus();
   initInbox();
   initPushNotifications();
   initTelegram();
@@ -210,7 +227,6 @@ async function boot() {
   initInfoBubbles();
   bindLogin();
   initRosterDrops();
-  bindOnboarding();
   bindStaffGate();
   bindStaffNumberInputs();
   document.getElementById("logoutButton").addEventListener("click", logout);
@@ -245,6 +261,10 @@ async function boot() {
   window.addEventListener("hashchange", () => {
     const hash = location.hash.replace(/^#/, "");
     if (allowedViews().has(hash)) setView(hash);
+  });
+  window.addEventListener("crewsouk:navigate", (event) => {
+    const view = event.detail?.view;
+    if (allowedViews().has(view)) setView(view);
   });
   window.addEventListener("open-telegram-settings", focusTelegramCard);
   const invite = readInviteLink();
@@ -519,7 +539,10 @@ function enterApp(session) {
   document.getElementById("loginFocusNotice").hidden = true;
   document.getElementById("appShell").hidden = false;
   document.getElementById("headerActions").hidden = false;
+  const footerNotice = document.getElementById("footerMarketNotice");
+  if (footerNotice) footerNotice.hidden = false;
   document.body.classList.remove("nav-bottom");
+  initOnboarding({ user: session.user });
   // The session already carries the roster status, so the freeze card renders
   // with the shell. Fall back to a tiny request for login responses.
   const freezeBanner = document.getElementById("freezeBanner");
@@ -579,8 +602,6 @@ function enterApp(session) {
       "",
       `${cleanUrl.pathname}${cleanUrl.search}${cleanUrl.hash || "#settings"}`
     );
-  } else {
-    maybeShowOnboarding();
   }
   connectEvents();
   window.__swapFeatures = session.features || {};
@@ -595,6 +616,8 @@ function showLogin() {
   document.getElementById("appShell").hidden = true;
   document.getElementById("headerActions").hidden = true;
   document.getElementById("loginShell").hidden = false;
+  const footerNotice = document.getElementById("footerMarketNotice");
+  if (footerNotice) footerNotice.hidden = true;
   document.body.classList.remove("nav-bottom");
   setAuthMode("login");
   const focusNotice = document.getElementById("loginFocusNotice");
@@ -712,48 +735,6 @@ function startPolling() {
     if (!currentUser || document.hidden) return;
     VIEW_LOADERS[currentView]?.();
   }, 15000);
-}
-
-function bindOnboarding() {
-  document.getElementById("onboardingUploadForm").addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const errorNode = document.getElementById("onboardingError");
-    setFormError(errorNode, null);
-    const files = [...document.getElementById("onboardingImages").files];
-    const caption = document.getElementById("onboardingCaption").value;
-    if (!files.length) {
-      setFormError(errorNode, { code: "image_required" });
-      return;
-    }
-    const button = event.currentTarget.querySelector("button[type='submit']");
-    await uploadRosterFiles({
-      files,
-      caption,
-      rosterMonth: "auto",
-      button,
-      onUploaded: async () => {
-        localStorage.setItem("swap_onboarding_dismissed", "1");
-        setView("roster");
-        await refreshRoster();
-      },
-      onError: (error) => setFormError(errorNode, error)
-    });
-  });
-  document.getElementById("onboardingSkip").addEventListener("click", () => {
-    localStorage.setItem("swap_onboarding_dismissed", "1");
-    setView("market");
-  });
-}
-
-async function maybeShowOnboarding() {
-  try {
-    const data = await api.get("/api/my-roster");
-    if (!(data.rosters || []).length && localStorage.getItem("swap_onboarding_dismissed") !== "1") {
-      setView("onboarding");
-    }
-  } catch {
-    // keep the current view if roster lookup is temporarily unavailable
-  }
 }
 
 function scheduleRefresh(delay = 600) {

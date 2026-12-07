@@ -671,7 +671,9 @@ app.get("/api/my-roster", requireAuth, (req, res) => {
   const rosters = db
     .prepare(
       `SELECT pr.*, s.status AS source_status, s.media_status, s.created_at AS uploaded_at,
-              s.media_width, s.media_height
+              s.media_width, s.media_height,
+              (SELECT q.state FROM queue_jobs q WHERE q.source_id = s.id
+               ORDER BY q.id DESC LIMIT 1) AS queue_state
        FROM personal_rosters pr JOIN sources s ON s.id = pr.source_id
        WHERE pr.user_id = ? AND pr.status <> 'deleted'
        ORDER BY pr.created_at DESC`
@@ -710,6 +712,7 @@ app.get("/api/my-roster", requireAuth, (req, res) => {
       sourceId: roster.source_id,
       status: roster.status,
       sourceStatus: roster.source_status,
+      queueState: roster.queue_state || null,
       coverageStart: roster.coverage_start,
       coverageEnd: roster.coverage_end,
       coverageNotes: roster.coverage_notes,

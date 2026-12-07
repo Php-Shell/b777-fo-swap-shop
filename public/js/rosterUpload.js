@@ -16,6 +16,9 @@ async function waitForRoster(sourceIds) {
       const allDone = sourceIds.every((id) => {
         const row = rosters.find((roster) => roster.sourceId === id);
         if (!row) return false;
+        if (row.queueState === "dead") return true;
+        if (row.queueState === "done") return true;
+        if (row.queueState === "pending" || row.queueState === "running") return false;
         return (
           !["queued", "processing"].includes(row.sourceStatus) &&
           !["queued", "processing"].includes(row.status)
@@ -24,7 +27,10 @@ async function waitForRoster(sourceIds) {
       if (allDone) {
         return {
           failed: matched.some(
-            (roster) => roster.sourceStatus === "error" || roster.status === "error"
+            (roster) =>
+              roster.sourceStatus === "error" ||
+              roster.status === "error" ||
+              roster.queueState === "dead"
           ),
           needsReview: matched.some(
             (roster) =>

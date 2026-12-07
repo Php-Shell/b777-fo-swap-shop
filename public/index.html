@@ -201,6 +201,7 @@
     </div>
 
     <div class="app-shell" id="appShell" hidden>
+      <div class="offline-banner" id="offlineBanner" role="status" hidden>You're offline. Showing the last loaded data; changes sync when you reconnect.</div>
       <div class="tabs-sentinel" id="tabsSentinel" aria-hidden="true"></div>
       <nav class="tabs" aria-label="Sections">
         <button class="tab" type="button" data-view="market" aria-label="Market" aria-current="page">
@@ -219,45 +220,14 @@
       </nav>
 
       <main id="main">
-        <section class="view" id="view-onboarding" aria-labelledby="onboardingTitle" hidden>
-          <div class="onboarding-card">
-            <p class="eyebrow">First step</p>
-            <h2 id="onboardingTitle">Upload your roster</h2>
-            <p class="muted">Upload your monthly roster before using the market. Select which of your own duties you'd like the matcher to compare to the market, to suggest you possible matching duties. Review and correct the roster analysis in &quot;My roster&quot; tab to ensure proper accurate matching.</p>
-            <p class="notice">Company rosters usually arrive between the <strong>15th and 18th</strong> of each month. Upload the new version when it does.</p>
-            <form class="stack" id="onboardingUploadForm">
-<div class="roster-drop" data-roster-drop data-input="onboardingImages">
-                <div class="roster-drop-surface">
-                  <button class="roster-drop-target" type="button" data-drop-target aria-label="Choose one roster screenshot">
-                    <span class="roster-drop-type">PNG · JPG · WEBP</span>
-                    <span class="roster-drop-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M20 16.5a4.5 4.5 0 0 0-2.2-8.4 6 6 0 0 0-11.6 1.7A3.5 3.5 0 0 0 6 16.5"/></svg></span>
-                    <span class="roster-drop-copy">
-                      <strong data-drop-title>Drop your roster here</strong>
-                      <span data-drop-hint>or click to choose a screenshot</span>
-                    </span>
-                  </button>
-                  <input id="onboardingImages" type="file" accept="image/jpeg,image/png,image/webp" hidden required />
-                  <div class="roster-drop-file" data-drop-file hidden>
-                    <span class="roster-drop-thumb" data-drop-thumb aria-hidden="true"></span>
-                    <span class="roster-drop-file-copy">
-                      <strong data-drop-name></strong>
-                      <span data-drop-size></span>
-                    </span>
-                    <button class="roster-drop-remove" type="button" data-drop-remove aria-label="Remove screenshot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
-                  </div>
-                  <p class="roster-drop-note" data-drop-note aria-live="polite">1 screenshot · up to 15 MB</p>
-                </div>
-              </div>
-              <label>Optional caption<textarea id="onboardingCaption" rows="2" maxlength="1200" placeholder="December 2026 roster"></textarea></label>
-              <button class="button primary" type="submit">Upload to start roster scan</button>
-              <p class="form-error" id="onboardingError" role="alert"></p>
-            </form>
-            <div class="button-row">
-              <button class="text-button" id="onboardingSkip" type="button">Browse Market for now</button>
-            </div>
-          </div>
-        </section>
         <section class="view" id="view-market" aria-labelledby="marketTitle">
+          <div class="saved-search" id="savedSearch" hidden>
+            <button class="saved-search-chip" id="savedSearchChip" type="button">
+              <span class="saved-search-label" id="savedSearchLabel">Saved search</span>
+              <span class="saved-search-new" id="savedSearchNew" hidden></span>
+            </button>
+            <button class="saved-search-forget" id="savedSearchForget" type="button" aria-label="Forget saved search" title="Forget saved search">×</button>
+          </div>
           <div id="freezeBanner" class="freeze-slot" hidden></div>
           <div class="layoverloop-promo" id="layoverloopPromo">
             <a class="layoverloop-banner" href="https://layoverloop.app/download" target="_blank" rel="noopener">
@@ -283,14 +253,19 @@
             </div>
           </div>
           <p class="fine-print market-live-help">New group offers are processed automatically; this list updates live.</p>
-          <p class="notice">
-            Matches are hints, not approvals. This tool does not check legality, rest,
-            qualification, or airline approval.
-          </p>
+          <aside class="market-intro" id="marketIntro" hidden>
+            <p class="eyebrow">First visit</p>
+            <h3>What duty are you looking for?</h3>
+            <p class="market-intro-copy">Narrow the swap offers by date or destination. No roster needed.</p>
+            <div class="market-intro-actions">
+              <button class="button secondary small" type="button" data-intro-action="dates">Choose dates</button>
+              <button class="button secondary small" type="button" data-intro-action="destination">Choose destination</button>
+              <button class="text-button" type="button" data-intro-action="dismiss">Dismiss</button>
+            </div>
+          </aside>
           <div class="filters-panel is-open" id="filtersPanel">
             <button class="filters-toggle" id="filtersToggle" type="button" aria-expanded="true" aria-controls="filtersBody">
               <span>Filters</span>
-              <span class="filters-toggle-hint" id="filtersToggleHint">Open by default · collapses as you scroll</span>
               <span class="chevron" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></span>
             </button>
             <div class="filters-body" id="filtersBody">
@@ -419,7 +394,29 @@
               <li><strong>Sort:</strong> newest first, nearest duty first, or furthest duty first.</li>
             </ul>
           </details>
+          <div class="market-filter-bar" id="marketFilterBar" hidden>
+            <span class="market-filter-active" id="marketFilterActive" role="status" aria-live="polite"></span>
+            <div class="market-filter-actions">
+              <button class="text-button" id="marketFilterChange" type="button">Change</button>
+              <button class="text-button" id="marketFilterClear" type="button">Clear</button>
+              <button class="text-button" id="marketRememberSearch" type="button">Remember this search</button>
+            </div>
+          </div>
           <div class="market-summary" id="marketSummary" aria-live="polite"></div>
+          <aside class="roster-invite" id="rosterInvite" hidden>
+            <div>
+              <p class="roster-invite-title">Want to compare offers with your duties?</p>
+              <p class="roster-invite-copy">Your roster adds date-fit labels. It does not create more offers.</p>
+            </div>
+            <div class="roster-invite-actions">
+              <button class="button secondary small" id="rosterInviteOpen" type="button">See how My Roster works</button>
+              <button class="text-button" id="rosterInviteDismiss" type="button">Not now</button>
+            </div>
+          </aside>
+          <div class="market-compare-note" id="marketCompareNote" hidden>
+            <p>Compared with your saved roster. Date-fit labels use your duties; they do not mean the airline has approved a swap.</p>
+            <button class="text-button" id="marketCompareDismiss" type="button">Dismiss</button>
+          </div>
           <div class="card-grid" id="marketList"></div>
         </section>
 
@@ -429,14 +426,19 @@
               <p class="eyebrow">Private to you</p>
               <h2 id="rosterTitle">My roster <span class="info-dot" tabindex="0" aria-label="Private roster uploads and outgoing duty selection." data-tip="Your uploaded roster is private to you. Admins cannot inspect another user's private roster.">i</span></h2>
             </div>
-            <button class="button ghost small" id="refreshRoster" type="button">Refresh</button>
+            <div class="button-row">
+              <button class="button ghost small" id="replayRosterExample" type="button">How roster matching works</button>
+              <button class="button ghost small" id="refreshRoster" type="button">Refresh</button>
+            </div>
           </div>
           <p class="notice">
             Your uploads are private. Unknown or unpictured days are not treated as free days.
             Select one or more duties you are willing to exchange.
           </p>
+          <section class="roster-lesson" id="rosterLesson" hidden></section>
           <form class="upload-card stack" id="personalUploadForm">
             <h3>Upload roster screenshot</h3>
+            <p class="fine-print">Only you can see this roster. Admins cannot inspect it, and nothing from it is shared with the group.</p>
             <div class="roster-drop" data-roster-drop data-input="personalImages">
                 <div class="roster-drop-surface">
                   <button class="roster-drop-target" type="button" data-drop-target aria-label="Choose one roster screenshot">
@@ -477,6 +479,7 @@
               </ul>
             </details>
           </form>
+          <div id="rosterUploadResult"></div>
           <section class="upload-card stack" id="rosterCalendarCard">
             <div class="section-heading compact">
               <div><h3>Monthly calendar</h3><p class="fine-print">Parsed duties grouped by month. Click a duty to edit the trip; changes save automatically.</p></div>
@@ -935,6 +938,7 @@
     <div class="toast-stack" id="toastStack" aria-live="polite" aria-atomic="false"></div>
 
     <footer class="app-footer">
+      <p class="app-footer-notice" id="footerMarketNotice" hidden>Matches are hints, not approvals. This tool does not check legality, rest, qualification, or airline approval.</p>
       <div class="app-footer-inner">
         <a class="app-footer-brand" href="https://layoverloop.app/download" target="_blank" rel="noopener">
           <span class="layoverloop-logo"><span>Layover</span><span class="loop">Loop</span></span>

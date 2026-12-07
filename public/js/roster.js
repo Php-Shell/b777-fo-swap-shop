@@ -19,6 +19,11 @@ import {
   listBiometrics,
   removeBiometric
 } from "./webauthn.js";
+import {
+  notifyRosterUploaded,
+  replayRosterLesson,
+  setRosterPresent
+} from "./onboarding.js";
 
 let initialized = false;
 let loading = false;
@@ -60,6 +65,7 @@ export function initRoster() {
   if (initialized) return;
   initialized = true;
   document.getElementById("refreshRoster").addEventListener("click", () => refreshRoster(true));
+  document.getElementById("replayRosterExample")?.addEventListener("click", replayRosterLesson);
   document.getElementById("personalUploadForm").addEventListener("submit", uploadRoster);
   document.getElementById("changePasswordForm").addEventListener("submit", changePassword);
   document.getElementById("staffNumberForm").addEventListener("submit", saveStaffNumber);
@@ -318,9 +324,10 @@ async function uploadRoster(event) {
     caption,
     rosterMonth: "auto",
     button,
-    onUploaded: async () => {
+    onUploaded: async (result) => {
       document.getElementById("personalUploadForm").reset();
       calendarMonthKey = null;
+      notifyRosterUploaded(result || {});
       await refreshRoster();
     },
     onError: (error) => setFormError(errorNode, error)
@@ -330,6 +337,7 @@ async function uploadRoster(event) {
 function renderRosters(data) {
   lastRosterData = data;
   renderCalendar(data);
+  setRosterPresent((data.rosters || []).length > 0);
   const container = document.getElementById("rosterList");
   clear(container);
   const rosters = (data.rosters || []).filter((roster) => !roster.imageHidden);
