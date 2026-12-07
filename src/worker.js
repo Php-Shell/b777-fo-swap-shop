@@ -75,31 +75,67 @@ function notifyPersonalRosterComplete(db, sourceId, result) {
     .prepare("SELECT owner_user_id, caption FROM sources WHERE id = ?")
     .get(sourceId);
   if (!source?.owner_user_id) return;
-  const needsReview = ["non_roster", "uncertain"].includes(result.layout) || !result.duties;
-  createNotification(db, {
-    userId: source.owner_user_id,
-    kind: "roster",
-    title: needsReview ? "Roster needs a check" : "Roster processed",
-    body: needsReview
+  const dutyCount = Number(result.dutyCount || 0);
+  const calendarRejected = Boolean(result.calendarRejected);
+  const needsReview =
+    calendarRejected ||
+    ["non_roster", "uncertain"].includes(result.layout) ||
+    !dutyCount;
+  const title = calendarRejected
+    ? "Upload the calendar view"
+    : needsReview
+      ? "Roster needs a check"
+      : "Roster processed";
+  const body = calendarRejected
+    ? "This screenshot is not a calendar view. Please upload the calendar view from your roster app."
+    : needsReview
       ? "Your roster was read, but some days need a quick check in My roster."
-      : `${result.duties || 0} duties were read into your private roster.`,
-    link: "/#roster",
-    dedupeKey: `roster:${sourceId}`,
-    mirror: false
-  });
+      : `${dutyCount} duties were read into your private roster.`;
+  const timestamp = nowIso();
+  const dedupeKey = `roster:${sourceId}`;
+  const existing = db
+    .prepare("SELECT id FROM notifications WHERE user_id = ? AND dedupe_key = ?")
+    .get(source.owner_user_id, dedupeKey);
+  if (existing) {
+    db.prepare(
+      "UPDATE notifications SET title = ?, body = ?, link = ?, read_at = NULL, created_at = ? WHERE id = ?"
+    ).run(title, body, "/#roster", timestamp, existing.id);
+    publishEvent("notification", "user", source.owner_user_id, {
+      notificationId: existing.id,
+      kind: "roster",
+      title,
+      body,
+      link: "/#roster"
+    });
+  } else {
+    createNotification(db, {
+      userId: source.owner_user_id,
+      kind: "roster",
+      title,
+      body,
+      link: "/#roster",
+      dedupeKey,
+      mirror: false
+    });
+  }
   const chatId = telegramChatForUser(source.owner_user_id);
   if (!chatId) return;
+  if (existing) {
+    db.prepare("DELETE FROM telegram_roster_notices WHERE source_id = ?").run(sourceId);
+  }
   const inserted = db
     .prepare(
       `INSERT INTO telegram_roster_notices (source_id, chat_id, notified_at)
        VALUES (?, ?, ?) ON CONFLICT(source_id, chat_id) DO NOTHING`
     )
-    .run(sourceId, chatId, nowIso());
+    .run(sourceId, chatId, timestamp);
   if (!inserted.changes) return;
-  const canPost = Boolean(result.duties) && !needsReview && String(source.caption || "").trim();
+  const canPost =
+    dutyCount > 0 && !needsReview && String(source.caption || "").trim();
   const text = buildPersonalRosterCompleteTelegramText({
-    duties: result.duties || 0,
-    needsReview
+    duties: dutyCount,
+    needsReview,
+    calendarRejected
   });
   const options = canPost
     ? {

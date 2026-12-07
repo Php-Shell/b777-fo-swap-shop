@@ -17,6 +17,7 @@ import { allowedRosterMonths, rosterMonthLabel } from "../rosterMonth.js";
 import { extractStaffIds } from "./staffIds.js";
 import { classifyIntent, detectCompensation, extractWantedDetails, mentionsSingleDuty } from "./intent.js";
 import { decideDuplicate, linkOfferSource } from "./dedupe.js";
+import { eachIsoDate } from "./matching.js";
 import {
   attachStaffCandidates,
   correlateLateStaffId,
@@ -207,6 +208,12 @@ async function processImageSource(source, ocrRunner) {
   attachUlorStandbys(parsed);
   applyFlightIconTypes(parsed, ocrResult.flight_icons || []);
   if (source.source_kind === "market" && config.trimContextDays) trimContextDuties(parsed);
+  if (source.source_kind === "personal" && parsed.layoutType !== "calendar") {
+    parsed.warnings = [
+      ...(parsed.warnings || []),
+      "Private rosters must be uploaded from the calendar view of your roster app. This screenshot is not a calendar view."
+    ];
+  }
   const timestamp = nowIso();
   const parseInsert = db
     .prepare(
@@ -234,9 +241,90 @@ async function processImageSource(source, ocrRunner) {
   return persistMarketSource(source, parsed, parseId, ocrResult);
 }
 
+export function countRosterDuties(duties = []) {
+  const attachedStandbyDates = new Set();
+  for (const duty of duties) {
+    const standby = duty.evidence?.standby;
+    if (!standby?.startDate) continue;
+    const dates = eachIsoDate(standby.startDate, standby.endDate || standby.startDate);
+    for (const iso of dates) attachedStandbyDates.add(iso);
+  }
+  const countedDays = { sim: new Set(), office: new Set(), training: new Set() };
+  let count = 0;
+  for (const duty of duties) {
+    if (duty.category === "flight") {
+      count += 1;
+      continue;
+    }
+    if (duty.category === "sby") {
+      if (!duty.startDate || duty.startDate !== duty.endDate) continue;
+      if (attachedStandbyDates.has(duty.startDate)) continue;
+      count += 1;
+      continue;
+    }
+    if (!["sim", "office", "training"].includes(duty.category)) continue;
+    for (const iso of eachIsoDate(duty.startDate, duty.endDate || duty.startDate)) {
+      if (countedDays[duty.category].has(iso)) continue;
+      countedDays[duty.category].add(iso);
+      count += 1;
+    }
+  }
+  return count;
+}
+
 function persistPersonalRoster(source, parsed, parseId, { monthCheck = null, requestedMonth = null } = {}) {
   const db = getDb();
   const timestamp = nowIso();
+  if (parsed.layoutType !== "calendar") {
+    const message =
+      "Private rosters must be uploaded from the calendar view of your roster app. This screenshot is not a calendar view.";
+    db.transaction(() => {
+      db.prepare(
+        "UPDATE duties SET removed = 1, selected = 0, updated_at = ? WHERE source_id = ?"
+      ).run(timestamp, source.id);
+      db.prepare(
+        `INSERT INTO personal_rosters
+          (source_id, user_id, parse_id, status, roster_month, requested_month, image_hidden,
+           coverage_notes, created_at, updated_at)
+         VALUES (?, ?, ?, 'needs_review', ?, ?, 0, ?, ?, ?)
+         ON CONFLICT(source_id) DO UPDATE SET
+           parse_id = excluded.parse_id, status = excluded.status,
+           roster_month = excluded.roster_month, requested_month = excluded.requested_month,
+           image_hidden = 0, coverage_notes = excluded.coverage_notes,
+           updated_at = excluded.updated_at`
+      ).run(
+        source.id,
+        source.owner_user_id,
+        parseId,
+        monthCheck?.monthKey || null,
+        requestedMonth || null,
+        message,
+        timestamp,
+        timestamp
+      );
+      db.prepare("UPDATE sources SET status = 'needs_review', updated_at = ? WHERE id = ?").run(
+        timestamp,
+        source.id
+      );
+    })();
+    publishEvent("personal_roster_calendar_required", "source", source.id, {
+      layout: parsed.layoutType
+    });
+    log.warn("personal_roster_calendar_required", {
+      sourceId: source.id,
+      layout: parsed.layoutType
+    });
+    return {
+      sourceId: source.id,
+      layout: parsed.layoutType,
+      duties: 0,
+      dutyCount: 0,
+      offers: 0,
+      personal: true,
+      needsReview: true,
+      calendarRejected: true
+    };
+  }
   if (monthCheck && !monthCheck.ok) {
     db.transaction(() => {
       db.prepare("UPDATE duties SET removed = 1, selected = 0, updated_at = ? WHERE source_id = ?").run(
@@ -286,6 +374,7 @@ function persistPersonalRoster(source, parsed, parseId, { monthCheck = null, req
     };
   }
   let count = 0;
+  const dutyCount = countRosterDuties(parsed.duties);
   db.transaction(() => {
     for (let index = 0; index < parsed.duties.length; index += 1) {
       upsertDuty({
@@ -349,7 +438,11 @@ function persistPersonalRoster(source, parsed, parseId, { monthCheck = null, req
       source.id,
       source.owner_user_id,
       parseId,
-      parsed.layoutType === "non_roster" ? "needs_review" : parsed.duties.length ? "parsed" : "needs_review",
+      parsed.layoutType === "non_roster"
+        ? "needs_review"
+        : dutyCount
+          ? "parsed"
+          : "needs_review",
       rosterMonth,
       requestedMonth || null,
       coverageStart,
@@ -359,17 +452,29 @@ function persistPersonalRoster(source, parsed, parseId, { monthCheck = null, req
       timestamp
     );
     db.prepare("UPDATE sources SET status = ?, updated_at = ? WHERE id = ?").run(
-      parsed.duties.length ? "parsed" : "needs_review",
+      dutyCount ? "parsed" : "needs_review",
       timestamp,
       source.id
     );
   })();
   publishEvent("personal_roster_parsed", "source", source.id, {
-    duties: count,
+    duties: dutyCount,
     layout: parsed.layoutType
   });
-  log.info("personal_roster_parsed", { sourceId: source.id, duties: count, layout: parsed.layoutType });
-  return { sourceId: source.id, layout: parsed.layoutType, duties: count, offers: 0, personal: true };
+  log.info("personal_roster_parsed", {
+    sourceId: source.id,
+    duties: count,
+    dutyCount,
+    layout: parsed.layoutType
+  });
+  return {
+    sourceId: source.id,
+    layout: parsed.layoutType,
+    duties: count,
+    dutyCount,
+    offers: 0,
+    personal: true
+  };
 }
 
 function persistMarketSource(source, parsed, parseId, ocrResult) {

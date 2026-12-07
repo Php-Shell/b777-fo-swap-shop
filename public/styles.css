@@ -1756,6 +1756,11 @@ input[type="radio"] {
   color: var(--brand-2);
 }
 
+.roster-zoom-button.fit,
+.roster-zoom-button.reset {
+  min-width: 3.25rem;
+}
+
 .roster-zoom-button.reset {
   font-size: 0.68rem;
   font-weight: 650;

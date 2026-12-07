@@ -13,7 +13,9 @@ process.env.SESSION_SECRET = "test-secret";
 
 const { initializeDatabase, getDb, nowIso, closeDb } = await import("../src/db.js");
 const { createSource } = await import("../src/ingest.js");
-const { evaluateRosterMonth, processSource } = await import("../src/pipeline/process.js");
+const { countRosterDuties, evaluateRosterMonth, processSource } = await import(
+  "../src/pipeline/process.js"
+);
 const { applyFlightIconTypes, attachUlorStandbys, parseLayout } = await import(
   "../src/pipeline/layout.js"
 );
@@ -22,7 +24,7 @@ const { extractStaffIds } = await import("../src/pipeline/staffIds.js");
 const { evaluateIncomingAgainstRoster, evaluateOfferForUser } = await import("../src/pipeline/matching.js");
 const { applyTripDetailCard } = await import("../src/pipeline/detailCard.js");
 const { classifyIntent, extractWantedDetails } = await import("../src/pipeline/intent.js");
-const { calendarResult, ocrResult, singleResult, token } = await import("./helpers.js");
+const { calendarResult, listResult, ocrResult, singleResult, token } = await import("./helpers.js");
 
 initializeDatabase();
 
@@ -874,6 +876,55 @@ test("wanted TA/NTA/LO flight types are extracted", () => {
   assert.deepEqual(
     extractWantedDetails("Looking for LO or a shorter trip").types,
     ["LO"]
+  );
+});
+
+test("roster duty counting ignores rest, visa, and attached standby", () => {
+  const duties = [
+    {
+      category: "flight",
+      startDate: "2026-12-06",
+      endDate: "2026-12-08",
+      evidence: { standby: { startDate: "2026-12-05", endDate: "2026-12-05" } }
+    },
+    { category: "sby", startDate: "2026-12-05", endDate: "2026-12-05" },
+    { category: "sim", startDate: "2026-12-11", endDate: "2026-12-11" },
+    { category: "sim", startDate: "2026-12-12", endDate: "2026-12-12" },
+    { category: "office", startDate: "2026-12-13", endDate: "2026-12-13" },
+    { category: "off", startDate: "2026-12-14", endDate: "2026-12-14" },
+    { category: "sby", startDate: "2026-12-20", endDate: "2026-12-20" }
+  ];
+  assert.equal(countRosterDuties(duties), 5);
+});
+
+test("a non-calendar private roster is rejected with a calendar-view reason", async () => {
+  const db = getDb();
+  const crew = db.prepare("SELECT * FROM users WHERE username = 'crew'").get();
+  const id = unique("list-roster");
+  const sha = unique("list-sha").padEnd(64, "0").slice(0, 64);
+  const source = createSource({
+    adapter: "manual",
+    groupKey: `personal:${crew.id}`,
+    externalMessageId: id,
+    senderKey: `personal:${crew.id}`,
+    occurredAt: nowIso(),
+    caption: "",
+    media: fakeMedia(id, sha),
+    sourceKind: "personal",
+    ownerUserId: crew.id
+  });
+  const result = await processSource(source.sourceId, {
+    ocrRunner: runner(listResult())
+  });
+  assert.equal(result.calendarRejected, true);
+  const roster = db
+    .prepare("SELECT status, coverage_notes FROM personal_rosters WHERE source_id = ?")
+    .get(source.sourceId);
+  assert.equal(roster.status, "needs_review");
+  assert.match(roster.coverage_notes, /calendar view/i);
+  assert.equal(
+    db.prepare("SELECT status FROM sources WHERE id = ?").get(source.sourceId).status,
+    "needs_review"
   );
 });
 

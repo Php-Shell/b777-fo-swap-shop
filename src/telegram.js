@@ -168,9 +168,17 @@ export async function downloadTelegramFile(fileId, maxBytes = config.maxUploadBy
   }
 }
 
-export function buildPersonalRosterCompleteTelegramText({ duties, needsReview }) {
+export function buildPersonalRosterCompleteTelegramText({
+  duties,
+  needsReview,
+  calendarRejected = false
+}) {
   const lines = ["Private roster processed"];
-  if (needsReview || !duties) {
+  if (calendarRejected) {
+    lines.push(
+      "This screenshot is not a calendar view. Please upload the calendar view from your roster app."
+    );
+  } else if (needsReview || !duties) {
     lines.push("I could not read the roster confidently. Open My roster to check and correct any duty.");
   } else {
     lines.push(`Found ${duties} ${duties === 1 ? "duty" : "duties"}.`);

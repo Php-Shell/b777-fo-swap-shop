@@ -13,7 +13,7 @@ const { initializeDatabase, getDb, nowIso, closeDb } = await import("../src/db.j
 const { createSource, registerPersonalRoster } = await import("../src/ingest.js");
 const { processSource } = await import("../src/pipeline/process.js");
 const { postPersonalRosterToMarket } = await import("../src/telegramPosts.js");
-const { listResult } = await import("./helpers.js");
+const { calendarResult } = await import("./helpers.js");
 
 initializeDatabase();
 
@@ -58,7 +58,7 @@ async function personalRoster(userId, { caption = "Offering 045 FRA 12-14 Jan", 
   });
   registerPersonalRoster(created.sourceId, userId);
   await processSource(created.sourceId, {
-    ocrRunner: async () => ({ key: `k-${sha.slice(0, 6)}`, result: listResult(), cacheHit: false })
+    ocrRunner: async () => ({ key: `k-${sha.slice(0, 6)}`, result: calendarResult(), cacheHit: false })
   });
   return created.sourceId;
 }
