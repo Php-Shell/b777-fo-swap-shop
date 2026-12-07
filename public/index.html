@@ -742,11 +742,11 @@
                 </label>
                 <label class="checkline">
                   <input type="checkbox" data-setting="trim_context_days" />
-                  <span><strong>Trim off days around a single duty</strong><br /><span class="fine-print">Discard off/training rows before or after one detected duty; keep off days only when they sit between two detected duties.</span></span>
+                  <span><strong>Trim day-off rows from market offers</strong><br /><span class="fine-print">Every off/training/SIM/standby row is removed from market posts, so day-off rows never appear as duties. Only flight duties are kept for offers.</span></span>
                 </label>
                 <label class="checkline">
                   <input type="checkbox" data-setting="implicit_single_duty_post_offer" />
-                  <span><strong>Treat terse single-duty posts as offers</strong><br /><span class="fine-print">For a validated group convention where one duty screenshot is an offer without saying "offering". Off by default.</span></span>
+                  <span><strong>Treat terse single-duty posts as offers</strong><br /><span class="fine-print">Group convention: a screenshot with one flight duty and a short caption (often just a staff number) is treated as an offer even without the word "offering". Discussion or uncertain posts still go to review.</span></span>
                 </label>
                 <label class="checkline">
                   <input type="checkbox" data-setting="infer_year_from_message_date" />
