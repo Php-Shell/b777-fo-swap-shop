@@ -881,11 +881,17 @@ function parseDutyDetails(rawText, { date = null, endDate = null, context = {}, 
   if (date) {
     const dateTexts = [
       `${date.day}`,
+      String(date.day).padStart(2, "0"),
       `${date.month}`,
       weekdayFor(date) || ""
     ].filter(Boolean);
     if (endDate) {
-      dateTexts.push(`${endDate.day}`, `${endDate.month}`, weekdayFor(endDate) || "");
+      dateTexts.push(
+        `${endDate.day}`,
+        String(endDate.day).padStart(2, "0"),
+        `${endDate.month}`,
+        weekdayFor(endDate) || ""
+      );
     }
     for (const fragment of new Set(dateTexts.filter(Boolean))) {
       work = work.replace(new RegExp(`\\b${fragment}\\b`, "gi"), " ");

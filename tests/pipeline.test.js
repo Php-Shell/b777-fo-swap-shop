@@ -1051,6 +1051,26 @@ test("a date range that crosses New Year gets the next year", () => {
   assert.equal(dateToIso(full.end), "2027-01-01");
 });
 
+test("cross-year ranges keep the trip number instead of the end day", () => {
+  const tokens = [
+    token("B777 FO ROSTER - DECEMBER 2026", 50, 20, 520, 34),
+    token("Wed 30 Dec - Sat 02 Jan", 50, 120, 320, 28),
+    token("5229 - SEA", 400, 120, 240, 28),
+    token("Tue 22 Dec - Fri 01 Jan", 50, 220, 320, 28),
+    token("4047 - FRA - NLU - UIO - BQN - AMS - DWC", 400, 220, 520, 28),
+    token("Wed 30 Dec-Tue 05 Jan", 50, 320, 320, 28),
+    token("255-BCN-MEX-BCN", 400, 320, 300, 28)
+  ];
+  const parsed = parseLayout(
+    { width: 1200, height: 500, tokens, color_marks: [], warnings: [] },
+    { referenceDate: "2026-12-01T00:00:00.000Z" }
+  );
+  const codes = parsed.duties
+    .filter((duty) => duty.category === "flight")
+    .map((duty) => duty.dutyCode);
+  assert.deepEqual(codes, ["5229", "4047", "255"]);
+});
+
 test("OCR letter/zero confusions in cross-year dates still parse", () => {
   const context = { year: 2026, month: 12, calendarSpan: true };
   const range = parseDateText("Thu 31 Dec - Tue O5 Jan", context).find(
