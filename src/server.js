@@ -1168,6 +1168,53 @@ app.get("/api/admin/offers/:id", requireAdmin, (req, res) => {
   });
 });
 
+app.get("/api/admin/offers/:id/source", requireAdmin, (req, res) => {
+  const db = getDb();
+  const row = db
+    .prepare(
+      `SELECT o.id AS offer_id, o.source_id, o.status, o.intent, o.attribution_status,
+              o.auto_publish_blocked_reason,
+              d.category, d.duty_code, d.route, d.start_date, d.end_date, d.times_json,
+              d.evidence_json, d.bbox_json, d.year_inferred, d.uncertain, d.confidence AS duty_confidence,
+              src.caption, src.occurred_at, src.media_status, src.media_width, src.media_height,
+              s.normalized_value AS staff_number
+       FROM offers o LEFT JOIN duties d ON d.id = o.duty_id
+       JOIN sources src ON src.id = o.source_id
+       LEFT JOIN staff_ids s ON s.id = o.staff_id_id
+       WHERE o.id = ?`
+    )
+    .get(Number(req.params.id));
+  if (!row) return res.status(404).json({ error: "offer_not_found" });
+  res.json({
+    offerId: row.offer_id,
+    sourceId: row.source_id,
+    status: row.status,
+    intent: row.intent,
+    attributionStatus: row.attribution_status,
+    blockedReason: row.auto_publish_blocked_reason,
+    duty: {
+      category: row.category,
+      dutyCode: row.duty_code,
+      route: row.route,
+      startDate: row.start_date,
+      endDate: row.end_date,
+      times: safeJson(row.times_json, []),
+      bbox: safeJson(row.bbox_json, null),
+      yearInferred: Boolean(row.year_inferred),
+      uncertain: Boolean(row.uncertain),
+      confidence: row.duty_confidence,
+      evidence: safeJson(row.evidence_json, {})
+    },
+    staff: row.staff_number || null,
+    caption: row.caption || null,
+    occurredAt: row.occurred_at,
+    mediaWidth: row.media_width,
+    mediaHeight: row.media_height,
+    imageUrl:
+      row.media_status === "available" ? `/api/sources/${row.source_id}/image` : null
+  });
+});
+
 function updateOfferFromBody(req, res, next) {
   try {
     const db = getDb();

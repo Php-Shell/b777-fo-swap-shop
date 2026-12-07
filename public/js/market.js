@@ -728,6 +728,19 @@ function offerCard(offer) {
       "Details"
     )
   );
+  if (window.__swapUser?.role === "admin") {
+    footerActions.appendChild(
+      el(
+        "button",
+        {
+          class: "button ghost small",
+          type: "button",
+          onclick: () => openSourceInspector(offer.offerId)
+        },
+        "Review image"
+      )
+    );
+  }
   if (offer.canEdit) {
     footerActions.appendChild(
       el(
@@ -961,6 +974,8 @@ async function removeWatch(id) {
 async function openOfferDetail(offerId) {
   const modal = document.getElementById("offerDetailModal");
   const body = document.getElementById("offerDetailBody");
+  const title = document.getElementById("offerDetailTitle");
+  if (title) title.textContent = "Offer details";
   clear(body);
   body.appendChild(el("p", { class: "fine-print", text: "Loading offer…" }));
   modal.hidden = false;
@@ -979,6 +994,109 @@ function closeOfferDetail() {
   document.getElementById("offerDetailModal").hidden = true;
   document.documentElement.classList.remove("modal-open");
   document.body.classList.remove("modal-open");
+}
+
+async function openSourceInspector(offerId) {
+  const modal = document.getElementById("offerDetailModal");
+  const body = document.getElementById("offerDetailBody");
+  const title = document.getElementById("offerDetailTitle");
+  if (title) title.textContent = "Source review";
+  clear(body);
+  body.appendChild(el("p", { class: "fine-print", text: "Loading source image…" }));
+  modal.hidden = false;
+  document.documentElement.classList.add("modal-open");
+  document.body.classList.add("modal-open");
+  try {
+    const data = await api.get(`/api/admin/offers/${offerId}/source`);
+    renderSourceInspector(data);
+  } catch (error) {
+    clear(body);
+    body.appendChild(el("div", { class: "empty-state", text: errorText(error) }));
+  }
+}
+
+function renderSourceInspector(data) {
+  const body = document.getElementById("offerDetailBody");
+  clear(body);
+  const duty = data.duty || {};
+  body.appendChild(
+    el(
+      "div",
+      { class: "action-row" },
+      el("span", { class: "badge neutral", text: `Offer #${data.offerId}` }),
+      el("span", { class: "badge neutral", text: `Source #${data.sourceId}` }),
+      el("span", { class: "badge neutral", text: data.status }),
+      data.blockedReason
+        ? el("span", { class: "badge possible", text: data.blockedReason })
+        : null
+    )
+  );
+  if (data.imageUrl) {
+    const frame = el("div", { class: "source-inspector-frame" });
+    const image = el("img", {
+      src: data.imageUrl,
+      alt: `Original source screenshot for offer ${data.offerId}`,
+      class: "source-inspector-image"
+    });
+    frame.appendChild(image);
+    const bbox = duty.bbox;
+    if (bbox && bbox.width && bbox.height) {
+      const box = el("div", { class: "source-inspector-box" });
+      image.addEventListener("load", () => {
+        const width = image.naturalWidth || data.mediaWidth || 1;
+        const height = image.naturalHeight || data.mediaHeight || 1;
+        box.style.left = `${(bbox.x / width) * 100}%`;
+        box.style.top = `${(bbox.y / height) * 100}%`;
+        box.style.width = `${(bbox.width / width) * 100}%`;
+        box.style.height = `${(bbox.height / height) * 100}%`;
+      });
+      frame.appendChild(box);
+    }
+    body.appendChild(frame);
+    body.appendChild(
+      el("p", {
+        class: "fine-print",
+        text: "The highlighted box is the parsed duty region. Compare it with the fields below."
+      })
+    );
+  } else {
+    body.appendChild(
+      el("p", {
+        class: "empty-state",
+        text: "Source image unavailable (removed by retention or never downloaded)."
+      })
+    );
+  }
+  const grid = el("div", { class: "source-inspector-grid" });
+  const field = (label, value) =>
+    el("div", {}, el("strong", { text: `${label}: ` }), el("span", { text: value || "—" }));
+  grid.appendChild(field("Category", duty.category));
+  grid.appendChild(field("Duty code", duty.dutyCode));
+  grid.appendChild(field("Route", duty.route));
+  grid.appendChild(field("Dates", formatDateRange(duty.startDate, duty.endDate)));
+  grid.appendChild(field("Staff ID", data.staff));
+  grid.appendChild(field("Intent", data.intent));
+  grid.appendChild(field("Attribution", data.attributionStatus));
+  grid.appendChild(
+    field("Confidence", duty.confidence != null ? String(duty.confidence) : null)
+  );
+  if (duty.yearInferred) {
+    grid.appendChild(el("p", { class: "warning-line", text: "Year was inferred from the message date." }));
+  }
+  if (duty.uncertain) {
+    grid.appendChild(el("p", { class: "warning-line", text: "Parser marked this duty uncertain." }));
+  }
+  body.appendChild(grid);
+  if (data.caption) {
+    body.appendChild(el("div", { class: "caption-box", text: data.caption }));
+  }
+  const rawText = duty.evidence?.rawText || duty.evidence?.evidence?.rawText;
+  if (rawText) {
+    body.appendChild(el("p", { class: "fine-print", text: `OCR raw text: ${rawText}` }));
+  }
+  if (data.occurredAt) {
+    body.appendChild(el("p", { class: "fine-print", text: `Posted ${formatDateTime(data.occurredAt)}` }));
+  }
 }
 
 function renderDateFitPreview(preview, { compact = false } = {}) {
