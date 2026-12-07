@@ -209,6 +209,30 @@ export function attachStaffCandidates(db, { source, staffResult, offerIds, actor
     log.warn("staff_id_conflict", { sourceId: source.id });
     return { staffRowIds: ids, conflict: true };
   }
+  if (staffResult.status === "possible_typo") {
+    const ids = [];
+    for (const candidate of staffResult.candidates) {
+      if (!/^\d{7,}$/.test(String(candidate.normalizedValue || ""))) continue;
+      const result = db
+        .prepare(
+          `INSERT INTO staff_ids
+            (source_id, offer_id, raw_value, normalized_value, confidence, bbox_json, origin, status, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, 'candidate', ?)`
+        )
+        .run(
+          source.id,
+          null,
+          candidate.rawValue,
+          candidate.normalizedValue,
+          candidate.confidence,
+          JSON.stringify(candidate.bbox || null),
+          candidate.origin,
+          nowIso()
+        );
+      ids.push(Number(result.lastInsertRowid));
+    }
+    return { staffRowIds: ids, conflict: false };
+  }
   if (!staffResult.selected) return { staffRowIds: [], conflict: false };
   const ids = [];
   for (const offerId of offerIds) {

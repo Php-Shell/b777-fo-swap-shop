@@ -38,7 +38,11 @@ export function classifyIntent(caption, { dutyCount = 0, hasImage = false, impli
   if (withdrawal) {
     return { intent: "withdrawn", confidence: 0.85, evidence: "withdrawal_language" };
   }
-  const strongOffer = STRONG_OFFER_PATTERNS.some((pattern) => pattern.test(lower));
+  const routeForSomething = [
+    ...String(caption || "").matchAll(/\b([A-Za-z]{3})\s+for\s+(?:something|anything)\b/gi)
+  ].some((match) => Boolean(LAYOVER_CITIES[match[1].toUpperCase()]));
+  const strongOffer =
+    routeForSomething || STRONG_OFFER_PATTERNS.some((pattern) => pattern.test(lower));
   const wanted = WANTED_PATTERNS.some((pattern) => pattern.test(lower));
   if (strongOffer) {
     return {

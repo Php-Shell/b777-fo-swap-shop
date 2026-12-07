@@ -397,7 +397,7 @@ test("a repost with a staff ID merges into a staff-less unclear offer and upgrad
     token("FRI 18 DEC 2026", 50, 310, 300, 30),
     token("OFF", 420, 310, 60, 26)
   ]);
-  const first = createImageSource({ senderKey: sender, caption: "DUR 607558R", result: durOnly });
+  const first = createImageSource({ senderKey: sender, caption: "DUR", result: durOnly });
   await processImage(first, durOnly);
   const firstOffer = offersForSource(first.sourceId)[0];
   assert.ok(firstOffer);

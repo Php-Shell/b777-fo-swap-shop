@@ -489,7 +489,7 @@ function persistMarketSource(source, parsed, parseId, ocrResult) {
     replyText: "",
     senderTag: source.sender_label
   });
-  if (!staffResult.selected && staffResult.status !== "conflicting") {
+  if (!staffResult.selected && staffResult.status !== "conflicting" && staffResult.status !== "possible_typo") {
     const followup = findFollowupStaffIdSource(db, source);
     if (followup?.staff) {
       staffResult = {
@@ -510,7 +510,7 @@ function persistMarketSource(source, parsed, parseId, ocrResult) {
       });
     }
   }
-  if (!staffResult.selected && staffResult.status !== "conflicting") {
+  if (!staffResult.selected && staffResult.status !== "conflicting" && staffResult.status !== "possible_typo") {
     const previous = findPreviousStaffIdSource(db, source);
     if (previous?.staff) {
       staffResult = {
@@ -962,6 +962,10 @@ function createOfferCandidates({
     reasons.push("conflicting_staff_ids");
     needsReview = true;
   }
+  if (staffResult.status === "possible_typo") {
+    reasons.push("possible_staff_number_typo");
+    needsReview = true;
+  }
   for (let index = 0; index < selected.length; index += 1) {
     const duty = { ...selected[index], conditionsText: wanted.conditions };
     const dutyStart = String(duty.startDate || "");
@@ -976,6 +980,7 @@ function createOfferCandidates({
     if (duty.category === "off" || duty.category === "training" || duty.category === "sim") dutyReasons.push("context_duty");
     if (intentResult.intent === "unclear") dutyReasons.push("offer_intent_unclear");
     if (intentResult.intent === "discussion") dutyReasons.push("discussion_not_offer");
+    if (staffResult.status === "possible_typo") dutyReasons.push("possible_staff_number_typo");
     if (duty.category === "flight" && !duty.dutyCode && !duty.route) {
       dutyReasons.push("flight_details_missing");
     }
@@ -986,7 +991,7 @@ function createOfferCandidates({
     const attributionStatus =
       staffResult.status === "conflicting"
         ? "conflicting"
-        : source.adapter === "manual"
+        : staffResult.status === "possible_typo" || source.adapter === "manual"
           ? "provisional"
           : "confirmed";
     let status = "needs_review";

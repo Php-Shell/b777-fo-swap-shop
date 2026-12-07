@@ -674,6 +674,105 @@ async function handleEditedMessage(message, newBody) {
   publishEvent("whatsapp_message_edited", "source", source.id, {});
 }
 
+function authorJidFromMessageId(messageId) {
+  const match = String(messageId || "").match(/_([^_]+@(?:lid|c\.us))$/);
+  return match ? match[1] : null;
+}
+
+async function contactLabel(client, authorJid) {
+  const ids = [authorJid];
+  let contact = null;
+  try {
+    contact = await client.getContactById(authorJid);
+  } catch {
+    contact = null;
+  }
+  const alternate = contact?.id?._serialized;
+  if (alternate && alternate !== authorJid) ids.push(alternate);
+  const parts = [];
+  for (const id of ids) {
+    let candidate = id === authorJid ? contact : null;
+    if (!candidate) {
+      try {
+        candidate = await client.getContactById(id);
+      } catch {
+        continue;
+      }
+    }
+    parts.push(
+      candidate?.name,
+      candidate?.pushname,
+      candidate?.shortName,
+      candidate?.verifiedName,
+      candidate?.sectionHeader,
+      candidate?._data?.status,
+      candidate?._data?.about
+    );
+  }
+  return [
+    ...new Set(
+      parts.map((part) => (typeof part === "string" ? part.trim() : "")).filter(Boolean)
+    )
+  ]
+    .join(" · ")
+    .slice(0, 240);
+}
+
+async function refreshSenderLabels(client) {
+  const db = getDb();
+  const rows = db
+    .prepare(
+      `SELECT DISTINCT sender_key, external_message_id FROM sources
+       WHERE adapter = 'whatsapp' AND sender_label = 'Group member'`
+    )
+    .all();
+  const updated = [];
+  for (const row of rows) {
+    const author = authorJidFromMessageId(row.external_message_id);
+    if (!author) continue;
+    let label = "";
+    try {
+      label = await contactLabel(client, author);
+    } catch {
+      label = "";
+    }
+    if (!label || /^group member$/i.test(label)) continue;
+    const timestamp = nowIso();
+    const result = db
+      .prepare(
+        `UPDATE sources SET sender_label = ?, updated_at = ?
+         WHERE adapter = 'whatsapp' AND sender_key = ? AND sender_label = 'Group member'`
+      )
+      .run(label, timestamp, row.sender_key);
+    if (!result.changes) continue;
+    const sourceIds = db
+      .prepare(
+        `SELECT id FROM sources WHERE sender_key = ? AND sender_label = ?
+         AND source_kind = 'market' AND status IN ('parsed', 'needs_review')`
+      )
+      .all(row.sender_key, label)
+      .map((item) => item.id);
+    for (const id of sourceIds) {
+      db.prepare("DELETE FROM queue_jobs WHERE source_id = ?").run(id);
+      db.prepare("UPDATE sources SET status = 'queued', updated_at = ? WHERE id = ?").run(
+        timestamp,
+        id
+      );
+      db.prepare(
+        `INSERT INTO queue_jobs (source_id, job_type, state, attempts, max_attempts, available_at, created_at, updated_at)
+         VALUES (?, 'parse', 'pending', 0, 3, ?, ?, ?)`
+      ).run(id, timestamp, timestamp, timestamp);
+    }
+    updated.push({ senderKey: row.sender_key, label, sources: sourceIds.length });
+    log.info("whatsapp_sender_label_refreshed", {
+      senderKey: row.sender_key,
+      label,
+      sources: sourceIds.length
+    });
+  }
+  return { scanned: rows.length, updated: updated.length, details: updated };
+}
+
 async function executeCommand(command) {
   const instance = createController();
   if (command === "start") return instance.start();
@@ -694,6 +793,11 @@ async function executeCommand(command) {
       reason: "backfill",
       limit: config.whatsappBackfillLimit
     });
+  }
+  if (command === "refresh-labels") {
+    if (!instance.client || !instance.ready) return instance.start();
+    await discoverMatchingGroups(instance.client);
+    return refreshSenderLabels(instance.client);
   }
   return null;
 }

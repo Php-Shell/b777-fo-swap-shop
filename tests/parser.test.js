@@ -9,7 +9,11 @@ import {
   shiftContextDutiesAfterFlights
 } from "../src/pipeline/layout.js";
 import { parseDateText, extractContext, weekdayFor } from "../src/pipeline/dates.js";
-import { extractStaffIds, standaloneSixDigitValues } from "../src/pipeline/staffIds.js";
+import {
+  extractStaffIds,
+  longDigitValues,
+  standaloneSixDigitValues
+} from "../src/pipeline/staffIds.js";
 import { classifyIntent, mentionsSingleDuty } from "../src/pipeline/intent.js";
 import { parseRouteInput } from "../src/validation.js";
 import { dedupeMarketRows } from "../src/pipeline/marketDedupe.js";
@@ -461,15 +465,26 @@ test("staff ID overlay is found anywhere in the original image", () => {
   assert.equal(staff.candidates[0].origin, "overlay");
 });
 
-test("staff IDs require exactly six contiguous standalone digits", () => {
+test("a six-digit run is a staff ID even with adjacent letters or punctuation", () => {
   assert.deepEqual(standaloneSixDigitValues("004521"), ["004521"]);
-  assert.deepEqual(standaloneSixDigitValues("A004521B"), []);
+  assert.deepEqual(standaloneSixDigitValues("A004521B"), ["004521"]);
+  assert.deepEqual(standaloneSixDigitValues("#004521"), ["004521"]);
+  assert.deepEqual(standaloneSixDigitValues("A787657"), ["787657"]);
+  assert.deepEqual(standaloneSixDigitValues("987623R"), ["987623"]);
+  assert.deepEqual(standaloneSixDigitValues(":879382"), ["879382"]);
   assert.deepEqual(standaloneSixDigitValues("1234567"), []);
   assert.deepEqual(standaloneSixDigitValues("12345"), []);
-  assert.deepEqual(standaloneSixDigitValues("#004521"), ["004521"]);
   const conflict = extractStaffIds({ caption: "004521 and 998877", tokens: [] });
   assert.equal(conflict.status, "conflicting");
   assert.equal(conflict.selected, null);
+});
+
+test("a seven-digit staff number is flagged as a possible typo", () => {
+  assert.deepEqual(longDigitValues("1234567"), ["1234567"]);
+  const staff = extractStaffIds({ caption: "For anything 6075581", tokens: [] });
+  assert.equal(staff.status, "possible_typo");
+  assert.equal(staff.selected, null);
+  assert.ok(staff.candidates.some((candidate) => candidate.normalizedValue === "6075581"));
 });
 
 test("clock and timestamp digits are not mistaken for staff IDs", () => {
@@ -510,6 +525,14 @@ test("date ranges are inclusive and distinct from offered routes", () => {
 test("Looking for FRA is wanted, not offered", () => {
   const intent = classifyIntent("Looking for FRA next week", { dutyCount: 0, hasImage: false });
   assert.equal(intent.intent, "wanted");
+});
+
+test("a route followed by for something is an offer", () => {
+  assert.equal(
+    classifyIntent("NCL for something that gets back on the 23rd or 24th", {}).intent,
+    "offered"
+  );
+  assert.equal(classifyIntent("Looking for something to GIG", {}).intent, "wanted");
 });
 
 test("taken is a withdrawal only when it is an unambiguous statement", () => {

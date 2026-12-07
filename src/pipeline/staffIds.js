@@ -1,13 +1,32 @@
-const SIX_DIGITS = /(?<![\p{L}\p{N}_])(\d{6})(?![\p{L}\p{N}_])/gu;
+const SIX_DIGITS = /(?<!\d)(\d{6})(?!\d)/gu;
+const LONG_DIGITS = /(?<!\d)(\d{7,})(?!\d)/gu;
 const CLOCK_AFTER = /^:\d{2}/;
 const CLOCK_BEFORE = /\d{1,2}:$/;
 
 export function extractStaffIds({ caption = "", tokens = [], followupText = "", replyText = "", senderTag = "" } = {}) {
   const candidates = [];
+  const typoCandidates = [];
+  const collectLong = (text, origin, bbox, confidence) => {
+    for (const value of longDigitValues(String(text || ""))) {
+      typoCandidates.push({
+        rawValue: value,
+        normalizedValue: value,
+        origin,
+        bbox,
+        confidence,
+        accepted: false,
+        status: "candidate"
+      });
+    }
+  };
   collect(caption, "caption", null, 0.95, candidates);
   collect(followupText, "followup", null, 0.85, candidates);
   collect(replyText, "reply", null, 0.85, candidates);
   collect(senderTag, "overlay", null, 0.9, candidates);
+  collectLong(caption, "caption", null, 0.95);
+  collectLong(followupText, "followup", null, 0.85);
+  collectLong(replyText, "reply", null, 0.85);
+  collectLong(senderTag, "overlay", null, 0.9);
   for (const token of tokens) {
     const text = String(token.text || "");
     if (/updated\s*at/i.test(text)) continue;
@@ -22,6 +41,15 @@ export function extractStaffIds({ caption = "", tokens = [], followupText = "", 
         accepted: confidence >= 0.6
       });
     }
+    collectLong(text, "overlay", token.box || null, confidence);
+  }
+  if (typoCandidates.length) {
+    return {
+      status: "possible_typo",
+      selected: null,
+      typo: true,
+      candidates: [...candidates, ...typoCandidates]
+    };
   }
   if (!candidates.length) {
     return { status: "none", selected: null, candidates: [] };
@@ -86,6 +114,21 @@ export function standaloneSixDigitValues(text) {
     const end = start + match[0].length;
     const after = text.slice(end, end + 3);
     const before = text.slice(0, start);
+    if (CLOCK_AFTER.test(after) || CLOCK_BEFORE.test(before)) continue;
+    values.push(match[1]);
+  }
+  return values;
+}
+
+export function longDigitValues(text) {
+  if (!text) return [];
+  const values = [];
+  LONG_DIGITS.lastIndex = 0;
+  let match;
+  while ((match = LONG_DIGITS.exec(text))) {
+    const end = match.index + match[0].length;
+    const after = text.slice(end, end + 3);
+    const before = text.slice(0, match.index);
     if (CLOCK_AFTER.test(after) || CLOCK_BEFORE.test(before)) continue;
     values.push(match[1]);
   }
