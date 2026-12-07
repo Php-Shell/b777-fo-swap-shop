@@ -926,14 +926,27 @@ app.get("/api/admin/review", requireAdmin, (req, res) => {
          )
        ORDER BY s.created_at DESC LIMIT 60`
     )
-    .all(today)
-    .map((source) => reviewSource(db, source));
+    .all(today);
+  const seenSourceKeys = new Set();
+  const dedupedSources = [];
+  for (const source of sources.sort(
+    (a, b) =>
+      String(b.occurred_at || "").localeCompare(String(a.occurred_at || "")) || b.id - a.id
+  )) {
+    const key = source.media_phash
+      ? `${source.media_phash}:${source.sender_key}`
+      : `id:${source.id}`;
+    if (seenSourceKeys.has(key)) continue;
+    seenSourceKeys.add(key);
+    dedupedSources.push(source);
+  }
+  const sourceItems = dedupedSources.map((source) => reviewSource(db, source));
   const undo = db
     .prepare("SELECT id, action, created_at FROM undo_actions WHERE undone_at IS NULL ORDER BY id DESC LIMIT 1")
     .get();
   res.json({
     offers: items,
-    sources,
+    sources: sourceItems,
     queue: getQueueStatus(),
     undo: undo || null,
     freeze: detectFreezePublication(db).status
