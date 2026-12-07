@@ -1791,6 +1791,9 @@ export function attachUlorRestDays(parsed) {
     if (!flight.startDate) continue;
     if (!Array.isArray(flight.routeCodes) || !isUlorRoute(flight.routeCodes)) continue;
     if (flight.evidence?.restDayBefore) continue;
+    // An attached standby is the trip's first day; do not pull in a rest day
+    // that sits before the standby.
+    if (flight.evidence?.standby) continue;
     const previous = previousDayIso(flight.startDate);
     if (!previous) continue;
     let rest = null;

@@ -1056,6 +1056,8 @@ test("merged STANDBYFORULR and OCR'd SIM are classified and SBY extends the ULR 
     token("B777 FO ROSTER - DECEMBER 2026", 50, 20, 520, 34),
     token("Fri 18 Dec 12:00 - 17:30", 50, 120, 360, 28),
     token("B777 SlM 5 SESS|ON 5 - BLDG C - C755", 50, 160, 620, 28),
+    token("Thu 10Dec", 50, 240, 200, 28),
+    token("Day Off", 260, 240, 140, 28),
     token("Fri11Dec06:00-12:00", 50, 300, 320, 28),
     token("STANDBYFORULR", 400, 300, 220, 28),
     token("Sat 12Dec-Thu17Dec", 50, 400, 320, 28),
@@ -1081,8 +1083,11 @@ test("merged STANDBYFORULR and OCR'd SIM are classified and SBY extends the ULR 
   assert.equal(trv.startDate, "2026-12-30");
   assert.equal(trv.endDate, "2027-01-01");
   attachUlorStandbys(parsed);
+  attachUlorRestDays(parsed);
   assert.equal(gig.startDate, "2026-12-11");
   assert.equal(gig.evidence.standby.startDate, "2026-12-11");
+  // The day off before the standby is not pulled into the trip.
+  assert.equal(gig.evidence.restDayBefore, undefined);
 });
 
 test("a confident flight is offered even when an unlabeled row sits beside it", () => {
