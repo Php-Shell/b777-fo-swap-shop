@@ -59,9 +59,16 @@ export function parseTripDetailCard(ocrResult, parsed, referenceDate = null) {
   const date = sortedCandidates[0];
   const lastDateIso = sortedCandidates[sortedCandidates.length - 1].iso;
   const timeMatches = unique(text.match(/\b(?:[01]?\d|2[0-3]):[0-5]\d\b/g) || []);
+  const datedTimes = unique(
+    [...text.matchAll(/\b\d{1,2}\s*[A-Za-z]{3,9}\s*-\s*((?:[01]?\d|2[0-3]):[0-5]\d)/g)].map(
+      (match) => match[1]
+    )
+  );
   const reporting = text.match(/\breporting\s+time\b[^.]{0,80}?\b((?:[01]?\d|2[0-3]):[0-5]\d)\b/i);
   const reportingTime = reporting?.[1] || null;
-  const operatingTimes = timeMatches.filter((time) => time !== reportingTime).slice(0, 2);
+  const operatingTimes = (datedTimes.length ? datedTimes : timeMatches)
+    .filter((time) => time !== reportingTime)
+    .slice(0, 2);
 
   if (!flightNumber && !routeDestination) return null;
   return {
