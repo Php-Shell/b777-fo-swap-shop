@@ -147,12 +147,15 @@ function clusterCenters(values, tolerance) {
   return clusters;
 }
 
-function numericDayTokens(tokens, headerBox) {
+export function numericDayTokens(tokens, headerBox) {
   const out = [];
   for (const token of tokens) {
-    const text = token.text.replace(/[^\d]/g, "");
-    if (!/^\d{1,2}$/.test(text)) continue;
-    const day = Number(text);
+    const raw = String(token.text || "").trim();
+    const compact = raw.replace(/\s+/g, "");
+    // Only accept a token that is essentially a bare day number. Stripping all
+    // non-digits would turn UI text such as "Request(1)" into day 1.
+    if (!/^\d{1,2}[.,]?$/.test(compact)) continue;
+    const day = Number(compact.replace(/[.,]$/, ""));
     if (day < 1 || day > 31) continue;
     if (headerBox && token.cy <= headerBox.y + headerBox.height * 0.8) continue;
     out.push({ ...token, day, originalText: token.text });
@@ -366,8 +369,20 @@ function buildCalendar(lines, tokens, context, referenceDate = null, { extendRes
         -(dayOne.row * 7 + dayOne.col)
       );
     } else {
+      // Anchor the grid to the detected month using the first column weekday.
+      // This avoids trusting leading/trailing adjacent-month day numbers when
+      // the explicit day "1" was not read.
+      const columnStart = headerWeekdays[0];
+      if (Number.isInteger(columnStart)) {
+        const firstWeekday = new Date(
+          Date.UTC(context.year, context.month - 1, 1)
+        ).getUTCDay();
+        const offset = ((firstWeekday - columnStart) % 7 + 7) % 7;
+        origin = addDays({ year: context.year, month: context.month, day: 1 }, -offset);
+      }
       const validations = [];
       for (const cell of cells) {
+        if (origin) break;
         for (const token of cell.dayTokens) {
           if (!isValidDate(context.year, context.month, token.day)) continue;
           const expectedColumn = columns.findIndex(

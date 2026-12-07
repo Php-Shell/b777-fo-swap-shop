@@ -16,9 +16,13 @@ const { createSource } = await import("../src/ingest.js");
 const { countRosterDuties, evaluateRosterMonth, processSource } = await import(
   "../src/pipeline/process.js"
 );
-const { applyFlightIconTypes, attachUlorRestDays, attachUlorStandbys, parseLayout } = await import(
-  "../src/pipeline/layout.js"
-);
+const {
+  applyFlightIconTypes,
+  attachUlorRestDays,
+  attachUlorStandbys,
+  numericDayTokens,
+  parseLayout
+} = await import("../src/pipeline/layout.js");
 const { parseDateText } = await import("../src/pipeline/dates.js");
 const { parseDutyCodeInput } = await import("../src/validation.js");
 const { extractStaffIds } = await import("../src/pipeline/staffIds.js");
@@ -806,6 +810,38 @@ test("an SBY before a ULR trip becomes the trip's first day", () => {
   assert.equal(flight.endDate, "2026-12-08");
   assert.ok(flight.evidence.tripGroup.sourceParts.some((part) => part.date === "2026-12-05"));
   assert.equal(flight.evidence.standby.startDate, "2026-12-05");
+});
+
+test("UI labels are not mistaken for calendar day numbers", () => {
+  const mk = (text, x, y) => ({ text, cx: x, cy: y, box: { x, y, width: 20, height: 20 } });
+  const tokens = [
+    mk("Request(1)", 500, 1800),
+    mk("13Dec", 100, 200),
+    mk("15", 200, 200),
+    mk("3:00", 300, 200),
+    mk("1 1", 400, 200),
+    mk("07", 500, 200)
+  ];
+  assert.deepEqual(
+    numericDayTokens(tokens, null).map((token) => token.day),
+    [15, 11, 7]
+  );
+});
+
+test("a calendar without a visible day 1 still anchors to the detected month", () => {
+  const base = calendarResult();
+  const tokens = base.tokens.filter((item) => !/^[12]$/.test(item.text));
+  tokens.push(token("Request(1)", 500, 690, 90, 24));
+  const parsed = parseLayout(
+    { ...base, tokens },
+    { referenceDate: "2026-12-15T00:00:00.000Z", extendRestDays: true }
+  );
+  const flights = parsed.duties.filter((duty) => duty.category === "flight");
+  assert.ok(flights.length > 0);
+  assert.ok(
+    flights.every((duty) => duty.startDate && duty.startDate.startsWith("2026-12-")),
+    JSON.stringify(flights.map((duty) => `${duty.route}@${duty.startDate}`))
+  );
 });
 
 test("compact list dates with a space before the day are parsed", () => {
