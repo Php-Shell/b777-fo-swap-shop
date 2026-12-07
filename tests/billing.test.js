@@ -17,6 +17,7 @@ const {
   createCheckoutSession,
   ensureBillingAccount,
   getBillingAccess,
+  handlePolarEvent,
   trialEmailAddress,
   verifyPolarSignature
 } = await import("../src/billing.js");
@@ -242,4 +243,72 @@ test("checkout sessions carry the account, email, IP, and no Polar trial", async
     config.polarProductId = previous.product;
     config.billingMock = previous.mock;
   }
+});
+
+
+test("membership activation and reactivation create notifications once", () => {
+  const userId = createUser({ staff: "200007" });
+  const db = getDb();
+  const periodStart = nowIso();
+  const future = new Date(Date.now() + 20 * 86_400_000).toISOString();
+  const sub = {
+    id: "sub_notify_test",
+    product_id: "prod_test",
+    status: "active",
+    current_period_start: periodStart,
+    current_period_end: future,
+    cancel_at_period_end: false,
+    metadata: { user_id: String(userId) }
+  };
+  handlePolarEvent(db, { type: "subscription.active", data: sub }, { eventId: "evt_notify_1" });
+  let rows = db
+    .prepare("SELECT title FROM notifications WHERE user_id = ? AND kind = 'membership' ORDER BY id")
+    .all(userId);
+  assert.deepEqual(rows.map((row) => row.title), ["Membership activated"]);
+
+  handlePolarEvent(
+    db,
+    {
+      type: "customer.state_changed",
+      data: {
+        external_id: `crewsouk:user:${userId}`,
+        active_subscriptions: [sub]
+      }
+    },
+    { eventId: "evt_notify_2" }
+  );
+  rows = db
+    .prepare("SELECT title FROM notifications WHERE user_id = ? AND kind = 'membership' ORDER BY id")
+    .all(userId);
+  assert.equal(rows.length, 1);
+
+  handlePolarEvent(
+    db,
+    { type: "subscription.canceled", data: { ...sub, cancel_at_period_end: true } },
+    { eventId: "evt_notify_3" }
+  );
+  handlePolarEvent(
+    db,
+    { type: "subscription.uncanceled", data: { ...sub, cancel_at_period_end: false } },
+    { eventId: "evt_notify_4" }
+  );
+  rows = db
+    .prepare("SELECT title FROM notifications WHERE user_id = ? AND kind = 'membership' ORDER BY id")
+    .all(userId);
+  assert.deepEqual(rows.map((row) => row.title), [
+    "Membership activated",
+    "Membership reactivated"
+  ]);
+});
+
+test("a revoked subscription locks the market", () => {
+  const userId = createUser({ staff: "200008" });
+  ensureBillingAccount(getDb(), userId, { startTrial: true });
+  insertSubscription(userId, {
+    status: "revoked",
+    end: new Date(Date.now() - 86_400_000).toISOString()
+  });
+  const user = getDb().prepare("SELECT * FROM users WHERE id = ?").get(userId);
+  const access = getBillingAccess(getDb(), user);
+  assert.equal(access.marketLocked, true);
 });

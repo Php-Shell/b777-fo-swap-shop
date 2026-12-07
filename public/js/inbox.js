@@ -46,7 +46,8 @@ function toastKind(item) {
     item.kind === "match" ||
     item.kind === "mutual" ||
     item.kind === "roster" ||
-    item.kind === "post"
+    item.kind === "post" ||
+    item.kind === "membership"
   ) {
     return "success";
   }

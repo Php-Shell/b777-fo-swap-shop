@@ -171,6 +171,13 @@
             <input id="registerPasswordConfirm" type="password" autocomplete="new-password" minlength="8" required />
           </label>
           <button class="button primary" type="submit">Create crew account</button>
+          <div class="auth-consent" id="registerConsent">
+            <label class="auth-consent-check" for="registerTermsCheck">
+              <input type="checkbox" id="registerTermsCheck" />
+              <span class="auth-consent-box" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span>
+            </label>
+            <p class="auth-consent-text">I agree to the <a href="/terms.html" target="_blank" rel="noopener">Terms of Use</a> and <a href="/privacy.html" target="_blank" rel="noopener">Privacy Policy</a>.</p>
+          </div>
           <p class="form-error" id="registerError" role="alert"></p>
           <button class="text-button" id="backToLoginFromRegister" type="button">Back to sign in</button>
         </form>

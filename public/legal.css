@@ -45,3 +45,23 @@ p, li { font-size: 0.9rem; color: var(--ink); }
 .legal-card p:first-child, .legal-card h2:first-child { margin-top: 0; }
 .legal-footer { margin-top: 2.5rem; padding-top: 1rem; border-top: 1px solid var(--line); color: var(--muted); font-size: 0.72rem; display: flex; gap: 1rem; flex-wrap: wrap; }
 .legal-footer a { color: var(--muted); }
+
+
+.legal-highlight {
+  margin-top: 1.4rem;
+  padding: 1.2rem 1.3rem;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--gold);
+  border-radius: 16px;
+  background: var(--surface);
+}
+
+.legal-highlight h2 {
+  margin: 0 0 0.35rem;
+  font-size: 1.2rem;
+}
+
+.legal-highlight p {
+  margin: 0;
+  font-size: 0.9rem;
+}

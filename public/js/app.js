@@ -444,6 +444,25 @@ function bindLogin() {
   document.getElementById("backToLoginFromReset").addEventListener("click", () => setAuthMode("login"));
   document.getElementById("registerForm").addEventListener("submit", async (event) => {
     event.preventDefault();
+    const form = event.currentTarget;
+    const termsCheck = document.getElementById("registerTermsCheck");
+    if (termsCheck && !termsCheck.checked) {
+      termsCheck.checked = true;
+      const wrap = termsCheck.closest(".auth-consent");
+      if (wrap) {
+        wrap.classList.remove("is-nudged");
+        void wrap.offsetWidth;
+        wrap.classList.add("is-nudged");
+        setTimeout(() => wrap.classList.remove("is-nudged"), 700);
+      }
+      try {
+        navigator.vibrate?.(10);
+      } catch {
+        // haptics are optional
+      }
+      setTimeout(() => form.requestSubmit(), 560);
+      return;
+    }
     const errorNode = document.getElementById("registerError");
     setFormError(errorNode, null);
     const password = document.getElementById("registerPassword").value;
@@ -464,6 +483,7 @@ function bindLogin() {
         inviteCode: document.getElementById("registerInviteCode").value,
         username: document.getElementById("registerUsername").value,
         password,
+        acceptTerms: true,
         client: clientMetadata()
       });
       setCsrfToken(session.csrfToken);

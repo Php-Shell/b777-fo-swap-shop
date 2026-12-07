@@ -3,6 +3,7 @@ import { isIP } from "node:net";
 import { config } from "./config.js";
 import { getDb, nowIso } from "./db.js";
 import { log } from "./logger.js";
+import { createNotification } from "./notifications.js";
 
 const DAY_MS = 86_400_000;
 const PRODUCT_EXTERNAL_PREFIX = "crewsouk:user:";
@@ -320,8 +321,38 @@ function subscriptionPayload(subscription) {
   };
 }
 
-function upsertSubscription(db, userId, subscription) {
+function billingDateLabel(value) {
+  const match = String(value || "").match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!match) return "your next billing date";
+  return `${match[3]}/${match[2]}/${match[1]}`;
+}
+
+function notifyMembership(db, userId, payload, { reactivated = false } = {}) {
+  if (!config.billingEnabled || !userId) return;
+  const periodStart = payload.currentPeriodStart || payload.startedAt || payload.currentPeriodEnd || "start";
+  const dedupeKey = reactivated
+    ? `membership-reactivated:${payload.polarSubscriptionId}:${periodStart}`
+    : `membership-activated:${payload.polarSubscriptionId}:${periodStart}`;
+  const until = billingDateLabel(payload.currentPeriodEnd);
+  createNotification(db, {
+    userId,
+    kind: "membership",
+    title: reactivated ? "Membership reactivated" : "Membership activated",
+    body: reactivated
+      ? `Welcome back. The Market is unlocked. Access until ${until}.`
+      : `Your CrewSouk membership is active. The Market is unlocked. Access until ${until}.`,
+    link: "/#market",
+    dedupeKey,
+    mirror: false,
+    push: true
+  });
+}
+
+function upsertSubscription(db, userId, subscription, { eventType = null } = {}) {
   if (!subscription?.id) return null;
+  const previous = db
+    .prepare("SELECT * FROM billing_subscriptions WHERE polar_subscription_id = ?")
+    .get(subscription.id);
   const payload = subscriptionPayload(subscription);
   const timestamp = nowIso();
   db.prepare(
@@ -368,6 +399,25 @@ function upsertSubscription(db, userId, subscription) {
   db.prepare(
     "UPDATE billing_accounts SET trial_ends_at = NULL, updated_at = ? WHERE user_id = ? AND trial_ends_at IS NOT NULL"
   ).run(timestamp, userId);
+
+  const end = payload.currentPeriodEnd ? new Date(payload.currentPeriodEnd) : null;
+  const isActive =
+    ["active", "trialing"].includes(String(payload.status || "")) &&
+    (!end || end > new Date());
+  const previousActive =
+    previous && ["active", "trialing"].includes(String(previous.status || ""));
+  const previousCanceled = Boolean(previous && Number(previous.cancel_at_period_end) === 1);
+  const reactivated =
+    isActive &&
+    Boolean(previous) &&
+    (!previousActive ||
+      (previousCanceled && !payload.cancelAtPeriodEnd) ||
+      ["paused", "past_due", "revoked", "canceled"].includes(String(previous.status || "")) ||
+      eventType === "subscription.resumed" ||
+      eventType === "subscription.uncanceled");
+  if (isActive && (!previous || reactivated)) {
+    notifyMembership(db, userId, payload, { reactivated: Boolean(reactivated) });
+  }
   return payload;
 }
 
@@ -437,7 +487,7 @@ export async function refreshFromPolar(db, user) {
   );
   const activeIds = new Set();
   for (const subscription of matching) {
-    const payload = upsertSubscription(db, user.id, subscription);
+    const payload = upsertSubscription(db, user.id, subscription, { eventType: "refresh" });
     if (payload?.polarSubscriptionId) activeIds.add(payload.polarSubscriptionId);
   }
   if (state?.id) {
@@ -540,7 +590,7 @@ export function handlePolarEvent(db, event, { eventId = null } = {}) {
     );
     const activeIds = new Set();
     for (const subscription of matching) {
-      const payload = upsertSubscription(db, userId, subscription);
+      const payload = upsertSubscription(db, userId, subscription, { eventType: "customer.state_changed" });
       if (payload?.polarSubscriptionId) activeIds.add(payload.polarSubscriptionId);
     }
     if (data.id) {
@@ -571,7 +621,7 @@ export function handlePolarEvent(db, event, { eventId = null } = {}) {
     }
     if (type === "subscription.paused") next.status = "paused";
     if (type === "subscription.resumed") next.status = "active";
-    upsertSubscription(db, userId, next);
+    upsertSubscription(db, userId, next, { eventType: type });
     return { ok: true, userId };
   }
 
@@ -644,7 +694,7 @@ export function mockActivate(db, user) {
     started_at: timestamp,
     ended_at: null,
     metadata: { app: "crewsouk", user_id: String(user.id) }
-  });
+  }, { eventType: "mock" });
   return getBillingAccess(db, user, { startTrial: false });
 }
 

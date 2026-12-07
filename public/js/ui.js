@@ -135,6 +135,7 @@ const ERROR_MESSAGES = {
   invite_staff_number_mismatch: "This invitation is for a different staff number.",
   staff_number_or_email_required: "Enter a six-digit staff number or a valid email address.",
   duplicate_account_detected: "An account already exists for this device or network. Contact an admin if this is a mistake.",
+  terms_required: "Please accept the Terms of Use and Privacy Policy to continue.",
   offer_has_no_editable_duty: "This offer has no editable duty.",
   invalid_display_name: "Enter a display name up to 80 characters.",
   password_too_short: "Use a password with at least 8 characters.",

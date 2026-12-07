@@ -212,7 +212,7 @@ export function revokeInvite(id, actorUserId) {
   return getInvite(id);
 }
 
-export function registerWithInvite({ inviteCode, username, displayName, password, client = null }) {
+export function registerWithInvite({ inviteCode, username, displayName, password, client = null, termsAcceptedAt = null }) {
   const db = getDb();
   const normalizedUsername = validateUsername(username);
   const suppliedName = String(displayName ?? "").trim();
@@ -246,8 +246,9 @@ export function registerWithInvite({ inviteCode, username, displayName, password
       .prepare(
         `INSERT INTO users
           (username, display_name, role, password_hash, active, last_login_at,
-           staff_number, referral_id, referred_by_user_id, created_at)
-         VALUES (?, ?, 'crew', ?, 1, ?, ?, ?, ?, ?)`
+           staff_number, referral_id, referred_by_user_id, created_at,
+           terms_accepted_at)
+         VALUES (?, ?, 'crew', ?, 1, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         normalizedUsername,
@@ -257,7 +258,8 @@ export function registerWithInvite({ inviteCode, username, displayName, password
         staffNumber,
         userReferralId,
         invite.created_by || null,
-        timestamp
+        timestamp,
+        termsAcceptedAt || timestamp
       );
     const userId = Number(userResult.lastInsertRowid);
     const update = db

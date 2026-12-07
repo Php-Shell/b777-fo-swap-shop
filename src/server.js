@@ -158,13 +158,17 @@ app.get("/api/health", (req, res) => {
 app.post("/api/auth/login", loginRateLimit, login);
 app.post("/api/auth/register", registerRateLimit, async (req, res, next) => {
   try {
+    if (req.body?.acceptTerms !== true) {
+      return res.status(400).json({ error: "terms_required" });
+    }
     const meta = buildClientMeta(req, req.body?.client);
     const user = registerWithInvite({
       inviteCode: req.body?.inviteCode,
       username: req.body?.username,
       displayName: req.body?.displayName,
       password: req.body?.password,
-      client: meta
+      client: meta,
+      termsAcceptedAt: nowIso()
     });
     publishEvent("account_created", "user", user.id, { role: user.role });
     res.status(201).json(createSessionForUser(res, user, meta));
