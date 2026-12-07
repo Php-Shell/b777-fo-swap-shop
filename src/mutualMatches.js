@@ -2,6 +2,7 @@ import { getDb, nowIso } from "./db.js";
 import { log } from "./logger.js";
 import { isDutyVisible } from "./marketTime.js";
 import { createNotification } from "./notifications.js";
+import { canReceiveMarketAlerts } from "./billing.js";
 import { dutySatisfiesWanted } from "./pipeline/matching.js";
 
 function parseArray(value) {
@@ -95,22 +96,26 @@ export function detectMutualMatches(db = getDb(), now = new Date()) {
       if (inserted.changes !== 1) continue;
       created += 1;
       const key = `mutual:${low.offer_id}:${high.offer_id}`;
-      createNotification(db, {
-        userId: low.owner_user_id,
-        kind: "mutual",
-        title: "Possible mutual swap",
-        body: `Your duty could pair with ${offerLabel(high)}. Both offers match what the other is asking for.`,
-        link: `/#market`,
-        dedupeKey: `${key}:${low.owner_user_id}`
-      });
-      createNotification(db, {
-        userId: high.owner_user_id,
-        kind: "mutual",
-        title: "Possible mutual swap",
-        body: `Your duty could pair with ${offerLabel(low)}. Both offers match what the other is asking for.`,
-        link: `/#market`,
-        dedupeKey: `${key}:${high.owner_user_id}`
-      });
+      if (canReceiveMarketAlerts(db, low.owner_user_id)) {
+        createNotification(db, {
+          userId: low.owner_user_id,
+          kind: "mutual",
+          title: "Possible mutual swap",
+          body: `Your duty could pair with ${offerLabel(high)}. Both offers match what the other is asking for.`,
+          link: `/#market`,
+          dedupeKey: `${key}:${low.owner_user_id}`
+        });
+      }
+      if (canReceiveMarketAlerts(db, high.owner_user_id)) {
+        createNotification(db, {
+          userId: high.owner_user_id,
+          kind: "mutual",
+          title: "Possible mutual swap",
+          body: `Your duty could pair with ${offerLabel(low)}. Both offers match what the other is asking for.`,
+          link: `/#market`,
+          dedupeKey: `${key}:${high.owner_user_id}`
+        });
+      }
     }
   }
   if (created) log.info("mutual_matches_created", { count: created });

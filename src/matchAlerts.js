@@ -11,6 +11,7 @@ import { log } from "./logger.js";
 import { sendTelegramMessageTo } from "./telegram.js";
 import { getDb, nowIso } from "./db.js";
 import { createNotification } from "./notifications.js";
+import { canReceiveMarketAlerts } from "./billing.js";
 
 const DIGEST_STATE_KEY = "telegram_digest_date";
 const MAX_DIGEST_ITEMS = 15;
@@ -125,7 +126,8 @@ export async function notifyNewMatches(db, sourceId, now = new Date()) {
        JOIN duties d ON d.owner_user_id = u.id
        WHERE d.kind = 'roster_duty' AND d.selected = 1 AND d.removed = 0`
     )
-    .all();
+    .all()
+    .filter((user) => canReceiveMarketAlerts(db, user.user_id));
   let sent = 0;
   let queued = 0;
   for (const user of users) {
@@ -201,7 +203,12 @@ export async function notifyExpiringMatches(db, now = new Date()) {
          AND d.start_date IS NOT NULL`
     )
     .all()
-    .filter((row) => isDutyExpiringSoon(row.start_date, now) && isDutyVisible(row.start_date, now));
+    .filter(
+      (row) =>
+        isDutyExpiringSoon(row.start_date, now) &&
+        isDutyVisible(row.start_date, now) &&
+        canReceiveMarketAlerts(db, row.user_id)
+    );
   let sent = 0;
   let queued = 0;
   for (const row of rows) {
@@ -270,6 +277,10 @@ export async function sendPendingDigests(db = getDb(), now = new Date()) {
   let sent = 0;
   for (const [userId, items] of byUser) {
     const link = items[0];
+    if (!canReceiveMarketAlerts(db, userId)) {
+      for (const item of items) dropDigest(db, userId, item.offer_id, item.kind);
+      continue;
+    }
     if (link.alerts_mode === "off") {
       for (const item of items) dropDigest(db, userId, item.offer_id, item.kind);
       continue;
@@ -292,6 +303,7 @@ export async function sendPendingDigests(db = getDb(), now = new Date()) {
 export async function notifyMatchesForUser(db, userId, now = new Date()) {
   const user = db.prepare("SELECT id, active FROM users WHERE id = ?").get(userId);
   if (!user?.active) return { matched: 0, created: 0, telegram: "skipped" };
+  if (!canReceiveMarketAlerts(db, userId)) return { matched: 0, created: 0, telegram: "skipped" };
   const link = db
     .prepare("SELECT * FROM telegram_links WHERE user_id = ?")
     .get(userId);

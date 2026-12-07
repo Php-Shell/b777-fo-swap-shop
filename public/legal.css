@@ -1,0 +1,47 @@
+:root {
+  color-scheme: light dark;
+  --paper: #f4f0e7;
+  --surface: #fffdf8;
+  --ink: #0f3345;
+  --muted: #6b7a80;
+  --line: #e3dccd;
+  --gold: #b08a45;
+  --teal: #0b3a40;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #071a1e;
+    --surface: #0c262b;
+    --ink: #f4efe4;
+    --muted: #a9babd;
+    --line: #24444a;
+    --gold: #d7b56f;
+    --teal: #f4efe4;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  line-height: 1.65;
+}
+a { color: var(--gold); text-underline-offset: 3px; }
+.legal-shell { width: min(760px, calc(100% - 2rem)); margin: 0 auto; padding: 2rem 0 4rem; }
+.legal-brand { display: inline-flex; align-items: center; gap: 0.6rem; color: var(--ink); text-decoration: none; font-weight: 800; letter-spacing: 0.01em; }
+.legal-brand img { width: 38px; height: 38px; border-radius: 10px; background: #f4efe4; padding: 3px; object-fit: contain; }
+.legal-brand span { font-size: 1rem; }
+.legal-nav { display: flex; gap: 1rem; flex-wrap: wrap; margin: 1.2rem 0 2rem; padding-bottom: 1rem; border-bottom: 1px solid var(--line); font-size: 0.78rem; }
+.legal-nav a { color: var(--muted); text-decoration: none; }
+.legal-nav a:hover { color: var(--ink); }
+.legal-eyebrow { margin: 0; color: var(--gold); font-size: 0.62rem; font-weight: 800; letter-spacing: 0.18em; text-transform: uppercase; }
+h1 { margin: 0.3rem 0 0.6rem; font-family: Georgia, "Times New Roman", serif; font-size: clamp(2rem, 6vw, 2.8rem); line-height: 1.08; font-weight: 400; }
+h2 { margin: 2rem 0 0.5rem; font-family: Georgia, "Times New Roman", serif; font-size: 1.35rem; font-weight: 400; }
+p, li { font-size: 0.9rem; color: var(--ink); }
+.legal-lede { color: var(--muted); font-size: 0.95rem; }
+.legal-updated { color: var(--muted); font-size: 0.72rem; }
+.legal-card { margin-top: 1.5rem; padding: 1.4rem 1.5rem; background: var(--surface); border: 1px solid var(--line); border-radius: 18px; }
+.legal-card p:first-child, .legal-card h2:first-child { margin-top: 0; }
+.legal-footer { margin-top: 2.5rem; padding-top: 1rem; border-top: 1px solid var(--line); color: var(--muted); font-size: 0.72rem; display: flex; gap: 1rem; flex-wrap: wrap; }
+.legal-footer a { color: var(--muted); }

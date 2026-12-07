@@ -322,3 +322,189 @@ export async function sendInvitationEmail({ to, code, referralId, inviterName, s
     return { sent: false, reason: error.code || "send_failed" };
   }
 }
+
+export function isResendConfigured() {
+  return Boolean(config.resendApiKey);
+}
+
+function billingPriceLine() {
+  const eur = (config.billingPriceEurCents / 100).toFixed(2).replace(/\.00$/, "");
+  const aed = (config.billingPriceAedCents / 100).toFixed(2).replace(/\.00$/, "");
+  return `€${eur} / month · AED ${aed} / month`;
+}
+
+export function buildTrialEndedEmailText({ staffNumber, lockedCount = 0 }) {
+  const base = String(config.appPublicUrl || "https://crewsouk.app").replace(/\/+$/, "");
+  const link = `${base}/#membership`;
+  const count = Number(lockedCount) > 0
+    ? `${lockedCount} open swap${Number(lockedCount) === 1 ? "" : "s"} are waiting in the Market.`
+    : "The Market is still moving.";
+  return [
+    "Your CrewSouk trial has ended.",
+    "",
+    "You had a full week inside the private B777 FO swap market.",
+    count,
+    "",
+    "Keep your seat at the table:",
+    billingPriceLine(),
+    "Cancel anytime. Secure checkout by Polar. Taxes included.",
+    "",
+    "Activate your membership:",
+    link,
+    "",
+    staffNumber ? `This email was sent for staff number ${staffNumber}.` : "",
+    "CrewSouk is an informational swap market. It never approves a swap and does not assess legality, rest, qualification, or airline approval.",
+    "",
+    "Terms: " + link.replace(/#membership$/, "/terms.html"),
+    "Privacy: " + link.replace(/#membership$/, "/privacy.html"),
+    "Refunds: " + link.replace(/#membership$/, "/refund.html")
+  ].filter(Boolean).join("\n");
+}
+
+export function buildTrialEndedEmailHtml({ staffNumber, lockedCount = 0 }) {
+  const base = String(config.appPublicUrl || "https://crewsouk.app").replace(/\/+$/, "");
+  const link = `${base}/#membership`;
+  const logo = `${base}/brand/crewsouk-logo-transparent.png`;
+  const eur = (config.billingPriceEurCents / 100).toFixed(2).replace(/\.00$/, "");
+  const aed = (config.billingPriceAedCents / 100).toFixed(2).replace(/\.00$/, "");
+  const countLine = Number(lockedCount) > 0
+    ? `${Number(lockedCount)} open swap${Number(lockedCount) === 1 ? "" : "s"} are waiting in the Market.`
+    : "The Market is still moving.";
+  return `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Your CrewSouk trial has ended</title>
+  </head>
+  <body style="margin:0;padding:0;background:#071d22;color:#f7f2e8;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+    <div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;">Your week inside CrewSouk is complete. Keep your access for €1.49/month.</div>
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background:#071d22;padding:32px 16px;">
+      <tr>
+        <td align="center">
+          <table role="presentation" width="600" cellspacing="0" cellpadding="0" border="0" style="width:100%;max-width:600px;background:#0b2a2f;border:1px solid #24444a;border-radius:22px;overflow:hidden;">
+            <tr>
+              <td style="padding:28px 32px 10px;text-align:left;">
+                <img src="${logo}" width="44" height="44" alt="CrewSouk" style="display:block;border-radius:12px;background:#f7f2e8;padding:4px;" />
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:12px 32px 0;">
+                <p style="margin:0 0 10px;font-size:11px;letter-spacing:0.18em;text-transform:uppercase;color:#c8a45c;font-weight:700;">CrewSouk Membership</p>
+                <h1 style="margin:0;font-family:Georgia,'Times New Roman',serif;font-size:34px;line-height:1.08;font-weight:400;color:#f7f2e8;">A week in.<br />The market is yours.</h1>
+                <p style="margin:16px 0 0;font-size:15px;line-height:1.65;color:#c9d7d9;">Your 7-day trial has ended. ${countLine}</p>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:24px 32px 0;">
+                <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-top:1px solid #24444a;border-bottom:1px solid #24444a;">
+                  <tr>
+                    <td style="padding:18px 0;font-size:14px;line-height:1.7;color:#e9e2d2;">
+                      • Live, deduplicated B777 FO swap market<br />
+                      • Private roster matching and date-fit labels<br />
+                      • New-offer, watchlist, and mutual-match alerts<br />
+                      • Saved searches and private roster sync
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:24px 32px 0;">
+                <p style="margin:0;font-size:12px;letter-spacing:0.12em;text-transform:uppercase;color:#9fb5b8;font-weight:700;">Membership</p>
+                <p style="margin:6px 0 0;font-family:Georgia,'Times New Roman',serif;font-size:38px;line-height:1;color:#f7f2e8;">€${eur}<span style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:14px;color:#9fb5b8;"> / month</span></p>
+                <p style="margin:8px 0 0;font-size:13px;color:#9fb5b8;">or AED ${aed} / month · cancel anytime</p>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:26px 32px 8px;">
+                <a href="${link}" style="display:block;text-align:center;text-decoration:none;background:#c8a45c;color:#071d22;font-size:15px;font-weight:800;letter-spacing:0.02em;padding:16px 24px;border-radius:14px;">Keep my CrewSouk access</a>
+                <p style="margin:12px 0 0;text-align:center;font-size:11px;line-height:1.6;color:#8fa7aa;">Secure checkout by Polar · taxes included · cancel in one tap</p>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:10px 32px 30px;">
+                <p style="margin:0;font-size:11px;line-height:1.65;color:#6f8a8e;text-align:center;">
+                  ${staffNumber ? `Sent for staff number ${escapeHtml(staffNumber)}. ` : ""}
+                  CrewSouk is an informational swap market. It never approves a swap and does not assess legality, rest, qualification, or airline approval.
+                </p>
+                <p style="margin:14px 0 0;font-size:11px;line-height:1.65;color:#6f8a8e;text-align:center;">
+                  <a href="${base}/terms.html" style="color:#9fb5b8;text-decoration:underline;">Terms</a> ·
+                  <a href="${base}/privacy.html" style="color:#9fb5b8;text-decoration:underline;">Privacy</a> ·
+                  <a href="${base}/refund.html" style="color:#9fb5b8;text-decoration:underline;">Refunds</a>
+                </p>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>`;
+}
+
+async function sendWithResend({ to, subject, text, html }) {
+  const response = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${config.resendApiKey}`,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({
+      from: config.resendFrom,
+      to: [to],
+      subject,
+      text,
+      html,
+      reply_to: config.mailReplyTo || undefined
+    })
+  });
+  if (!response.ok) {
+    const body = await response.text().catch(() => "");
+    const error = new Error(`resend_${response.status}`);
+    error.detail = body.slice(0, 300);
+    throw error;
+  }
+  return { sent: true, provider: "resend" };
+}
+
+export async function sendTrialEndedEmail({ to, staffNumber, lockedCount = 0 }) {
+  if (!to) return { sent: false, reason: "missing_recipient" };
+  const eur = (config.billingPriceEurCents / 100).toFixed(2).replace(/\.00$/, "");
+  const subject = `Your CrewSouk trial ends today — keep your seat for €${eur}/month`;
+  const text = buildTrialEndedEmailText({ staffNumber, lockedCount });
+  const html = buildTrialEndedEmailHtml({ staffNumber, lockedCount });
+  if (isResendConfigured()) {
+    try {
+      return await sendWithResend({ to, subject, text, html });
+    } catch (error) {
+      logTrialEmailFailure(error);
+    }
+  }
+  if (isMailConfigured()) {
+    try {
+      await getTransporter().sendMail({
+        from: config.mailFrom,
+        to,
+        replyTo: config.mailReplyTo || undefined,
+        subject,
+        text,
+        html,
+        messageId: `<trial-${randomUUID()}@${mailHost()}>`,
+        headers: { "X-Auto-Response-Suppress": "OOF, AutoReply" }
+      });
+      return { sent: true, provider: "smtp" };
+    } catch (error) {
+      return { sent: false, reason: error.code || "send_failed" };
+    }
+  }
+  return { sent: false, reason: "not_configured" };
+}
+
+function logTrialEmailFailure(error) {
+  console.warn("[mail] trial email failed", {
+    code: error.code || error.name,
+    detail: error.detail || null
+  });
+}

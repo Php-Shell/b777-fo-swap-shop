@@ -1,0 +1,695 @@
+import { api } from "./api.js";
+import { el, formatDate, formatDateRange, toast } from "./ui.js";
+
+let billing = null;
+let user = null;
+let previewMode = false;
+let lockedPayload = null;
+let lastOffers = [];
+let initialized = false;
+let polarScriptPromise = null;
+let checkoutPending = false;
+
+const POLAR_SCRIPT = "/vendor/polar/embed.global.js";
+
+function byId(id) {
+  return document.getElementById(id);
+}
+
+function isAdmin() {
+  return user?.role === "admin";
+}
+
+export function initBilling(session) {
+  user = session?.user || null;
+  billing = session?.billing || null;
+  previewMode =
+    isAdmin() && new URLSearchParams(location.search).get("billing_preview") === "1";
+  bindOnce();
+  bindSettingsActions();
+  renderSettingsCard();
+  maybeOpenFromHash();
+}
+
+function bindOnce() {
+  if (initialized) return;
+  initialized = true;
+  byId("marketPaywallActivate")?.addEventListener("click", () => openMembershipModal());
+  byId("marketPaywallLearn")?.addEventListener("click", () => openMembershipModal());
+  byId("marketMembershipActivate")?.addEventListener("click", () => openMembershipModal());
+  byId("billingClose")?.addEventListener("click", closeMembershipModal);
+  byId("billingModal")?.addEventListener("click", (event) => {
+    if (event.target === byId("billingModal")) closeMembershipModal();
+  });
+  byId("billingActivate")?.addEventListener("click", startCheckout);
+  byId("billingManage")?.addEventListener("click", openPortal);
+  byId("billingRefresh")?.addEventListener("click", () => refreshAccess(true));
+  byId("billingSuccessClose")?.addEventListener("click", () => {
+    closeMembershipModal();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  });
+  document.addEventListener("keydown", (event) => {
+    const modal = byId("billingModal");
+    if (!modal || modal.hidden) return;
+    if (event.key === "Escape") {
+      closeMembershipModal();
+      return;
+    }
+    if (event.key !== "Tab") return;
+    const focusables = [
+      ...modal.querySelectorAll(
+        'a[href], button:not([disabled]), summary, [tabindex]:not([tabindex="-1"])'
+      )
+    ].filter((node) => node.offsetParent !== null);
+    if (!focusables.length) return;
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  });
+  window.addEventListener("crewsouk:open-billing", () => openMembershipModal());
+  window.addEventListener("hashchange", maybeOpenFromHash);
+}
+
+function bindSettingsActions() {
+  const actions = byId("membershipActions");
+  if (!actions || actions.dataset.bound) return;
+  actions.dataset.bound = "1";
+  actions.addEventListener("click", (event) => {
+    const action = event.target.closest("[data-billing-action]")?.dataset.billingAction;
+    if (action === "activate") openMembershipModal();
+    if (action === "manage") openPortal();
+    if (action === "refresh") refreshAccess(true);
+  });
+}
+
+function maybeOpenFromHash() {
+  if (location.hash !== "#membership" || !user) return;
+  history.replaceState(
+    null,
+    "",
+    `${location.pathname}${location.search}${location.hash === "#membership" ? "" : location.hash}`
+  );
+  openMembershipModal();
+}
+
+export function isMarketLocked() {
+  return previewMode || Boolean(billing?.marketLocked);
+}
+
+export function setMarketBillingState(data) {
+  if (data?.billing) billing = data.billing;
+  lastOffers = data?.offers || [];
+  if (data?.locked) {
+    lockedPayload = {
+      lockedCount: Number(data.lockedCount || 0),
+      teaser: Array.isArray(data.teaser) ? data.teaser : []
+    };
+  } else if (!previewMode) {
+    lockedPayload = null;
+  }
+  if (!isMarketLocked()) clearLockedMarket();
+  renderSettingsCard();
+}
+
+export function clearLockedMarket() {
+  const wrapper = byId("marketResults");
+  const paywall = byId("marketPaywall");
+  const view = byId("view-market");
+  const banner = byId("marketMembershipBanner");
+  if (wrapper) wrapper.classList.remove("is-locked");
+  if (paywall) {
+    if (wrapper && paywall.parentElement !== wrapper) wrapper.appendChild(paywall);
+    paywall.classList.remove("is-in-flow");
+    paywall.hidden = true;
+  }
+  if (view) view.classList.remove("is-billing-locked");
+  if (banner) banner.hidden = true;
+}
+
+function teaserSource() {
+  if (lockedPayload?.teaser?.length) return lockedPayload.teaser;
+  if (previewMode && lastOffers.length) {
+    return lastOffers.slice(0, 3).map((offer) => ({
+      dutyCode: offer.dutyCode,
+      route: offer.route,
+      category: offer.category,
+      startDate: offer.startDate,
+      endDate: offer.endDate
+    }));
+  }
+  return [
+    { dutyCode: "045", route: "FRA", startDate: null, endDate: null },
+    { dutyCode: "333", route: "MNL", startDate: null, endDate: null },
+    { dutyCode: "112", route: "GIG–EZE", startDate: null, endDate: null }
+  ];
+}
+
+export function renderLockedMarket() {
+  const wrapper = byId("marketResults");
+  const list = byId("marketList");
+  const paywall = byId("marketPaywall");
+  const summary = byId("marketSummary");
+  if (!wrapper || !list || !paywall) return;
+  wrapper.classList.add("is-locked");
+  list.replaceChildren();
+  const teaser = teaserSource().slice(0, 3);
+  const teaserCards = [];
+  for (const item of teaser) {
+    const card = el("article", { class: "offer-card is-teaser", attrs: { "aria-hidden": "true" } });
+    card.appendChild(
+      el(
+        "div",
+        { class: "offer-topline" },
+        el(
+          "div",
+          { class: "offer-duty" },
+          el("span", { class: "duty-code", text: item.dutyCode || "•••" }),
+          item.route ? el("span", { class: "route", text: item.route }) : null
+        )
+      )
+    );
+    card.appendChild(
+      el(
+        "div",
+        { class: "offer-status-row" },
+        el(
+          "div",
+          { class: "offer-date" },
+          el("span", {
+            text:
+              item.startDate && item.endDate
+                ? formatDateRange(item.startDate, item.endDate)
+                : "Dates waiting"
+          })
+        )
+      )
+    );
+    card.appendChild(
+      el(
+        "div",
+        { class: "offer-meta" },
+        el("div", {}, el("strong", { text: "Duty: " }), el("span", { text: item.dutyCode || "•••" })),
+        el("div", {}, el("strong", { text: "Route: " }), el("span", { text: item.route || "•••" }))
+      )
+    );
+    teaserCards.push(card);
+  }
+  if (teaserCards.length) list.appendChild(teaserCards[0]);
+  paywall.classList.add("is-in-flow");
+  paywall.hidden = false;
+  list.appendChild(paywall);
+  for (let index = 1; index < teaserCards.length; index += 1) {
+    list.appendChild(teaserCards[index]);
+  }
+  const count = previewMode
+    ? lastOffers.length
+    : lockedPayload?.lockedCount || 0;
+  const title = byId("marketPaywallTitle");
+  const countNode = byId("marketPaywallCount");
+  const state = billing?.state;
+  if (title) {
+    title.textContent =
+      state === "past_due"
+        ? "Your payment needs attention."
+        : previewMode
+          ? "Your trial ended. The market is still moving."
+          : "Your trial ended. The market is still moving.";
+  }
+  if (countNode) {
+    countNode.textContent =
+      count > 0
+        ? `${count} open swap${count === 1 ? "" : "s"} are waiting behind the glass.`
+        : "The market is still moving.";
+  }
+  if (summary) {
+    summary.textContent = previewMode ? "Paywall preview (admin)." : "Membership required.";
+  }
+  const view = byId("view-market");
+  if (view) view.classList.add("is-billing-locked");
+  const banner = byId("marketMembershipBanner");
+  const bannerText = byId("marketMembershipText");
+  if (banner) banner.hidden = false;
+  if (bannerText) {
+    const eur = Number(billing?.prices?.eur || 1.49).toFixed(2);
+    bannerText.textContent =
+      count > 0
+        ? `${count} open swap${count === 1 ? "" : "s"} are waiting. Keep your seat for €${eur}/month.`
+        : `Keep your seat for €${eur}/month. The market is still moving.`;
+  }
+  const progress = byId("marketProgress");
+  if (progress) progress.hidden = true;
+  const filterBar = byId("marketFilterBar");
+  if (filterBar) filterBar.hidden = true;
+  const invite = byId("rosterInvite");
+  if (invite) invite.hidden = true;
+  const compare = byId("marketCompareNote");
+  if (compare) compare.hidden = true;
+}
+
+function priceNodes() {
+  return {
+    price: byId("billingPrice"),
+    alt: byId("billingAlt"),
+    settingsPrice: byId("membershipPrice"),
+    settingsAlt: byId("membershipAlt"),
+    paywallPrice: byId("marketPaywallPrice"),
+    paywallAlt: byId("marketPaywallAlt")
+  };
+}
+
+function setPrices() {
+  const eur = Number(billing?.prices?.eur || 1.49).toFixed(2);
+  const aed = Number(billing?.prices?.aed || 5.99).toFixed(2);
+  const { price, alt, settingsPrice, settingsAlt, paywallPrice, paywallAlt } = priceNodes();
+  for (const node of [price, settingsPrice]) {
+    if (!node) continue;
+    node.replaceChildren(
+      document.createTextNode(`€${eur}`),
+      el("span", { text: "/ month" })
+    );
+  }
+  if (paywallPrice) {
+    paywallPrice.replaceChildren(
+      el("strong", { text: `€${eur}` }),
+      el("span", { text: "/ month" })
+    );
+  }
+  for (const node of [alt, settingsAlt, paywallAlt]) {
+    if (node) node.textContent = `or AED ${aed} / month · cancel anytime`;
+  }
+}
+
+function stateLabel() {
+  switch (billing?.state) {
+    case "trialing":
+      return "Trial active";
+    case "active":
+    case "trialing_subscription":
+      return "Active";
+    case "comped":
+      return "Complimentary";
+    case "admin":
+      return "Admin";
+    case "past_due":
+      return "Payment due";
+    case "disabled":
+      return "Membership off";
+    case "expired":
+    default:
+      return "Trial ended";
+  }
+}
+
+function daysLeftText() {
+  if (billing?.state !== "trialing") return "";
+  const days = Number(billing.trialDaysLeft || 0);
+  if (days <= 0) {
+    const hours = Number(billing.trialHoursLeft || 0);
+    return hours > 0 ? `Trial ends in ${hours} hour${hours === 1 ? "" : "s"}.` : "Trial ends today.";
+  }
+  return `Trial ends in ${days} day${days === 1 ? "" : "s"}.`;
+}
+
+function nextPaymentText() {
+  const end = billing?.subscription?.currentPeriodEnd;
+  if (!end) return "Membership active.";
+  const date = new Date(end);
+  if (!Number.isFinite(date.getTime())) return "Membership active.";
+  const dateKey = String(end).slice(0, 10);
+  return billing?.subscription?.cancelAtPeriodEnd
+    ? `Access ends ${formatDate(dateKey)}.`
+    : `Next payment ${formatDate(dateKey)}.`;
+}
+
+export function renderSettingsCard() {
+  const status = byId("membershipStatus");
+  const badge = byId("membershipBadge");
+  const actions = byId("membershipActions");
+  const foot = byId("membershipFoot");
+  const preview = byId("membershipPreviewLink");
+  if (!status || !badge || !actions) return;
+  setPrices();
+  if (preview) preview.hidden = !isAdmin();
+  actions.replaceChildren();
+  if (!billing) {
+    status.textContent = "Checking your access…";
+    badge.textContent = "…";
+    return;
+  }
+  badge.textContent = stateLabel();
+  if (billing.state === "disabled") {
+    status.textContent = "Membership billing is not enabled on this build.";
+    foot.textContent = "The Market stays open for everyone.";
+    return;
+  }
+  if (billing.state === "admin" || billing.state === "comped") {
+    status.textContent =
+      billing.state === "admin"
+        ? "Admin account. Full access, no payment required."
+        : "Complimentary access. No payment required.";
+    foot.textContent = "Your account keeps complimentary access.";
+    return;
+  }
+  if (billing.state === "active" || billing.state === "trialing_subscription") {
+    status.textContent = nextPaymentText();
+    foot.textContent = "Manage your card, invoices, and cancellation in the Polar portal.";
+    actions.appendChild(
+      el(
+        "button",
+        { class: "button secondary small", type: "button", dataset: { billingAction: "manage" } },
+        "Manage billing"
+      )
+    );
+    return;
+  }
+  if (billing.state === "trialing") {
+    status.textContent = daysLeftText();
+    foot.textContent = "Activate now to keep your seat after the trial.";
+    actions.appendChild(
+      el(
+        "button",
+        { class: "button primary small", type: "button", dataset: { billingAction: "activate" } },
+        "Activate membership"
+      )
+    );
+    return;
+  }
+  if (billing.state === "past_due") {
+    status.textContent = billing.graceUntil
+      ? `Payment failed. Access is open until ${formatDate(String(billing.graceUntil).slice(0, 10))}.`
+      : "Payment failed. Update your card to keep access.";
+    foot.textContent = "Polar retries failed payments automatically.";
+    actions.appendChild(
+      el(
+        "button",
+        { class: "button secondary small", type: "button", dataset: { billingAction: "manage" } },
+        "Update payment"
+      )
+    );
+    actions.appendChild(
+      el(
+        "button",
+        { class: "button ghost small", type: "button", dataset: { billingAction: "activate" } },
+        "Try checkout"
+      )
+    );
+    return;
+  }
+  status.textContent = "Your trial ended. Activate to reopen the Market.";
+  foot.textContent = "Cancel anytime. Secure checkout by Polar.";
+  actions.appendChild(
+    el(
+      "button",
+      { class: "button primary small", type: "button", dataset: { billingAction: "activate" } },
+      "Activate membership"
+    )
+  );
+  actions.appendChild(
+    el(
+      "button",
+      { class: "button ghost small", type: "button", dataset: { billingAction: "refresh" } },
+      "Refresh access"
+    )
+  );
+}
+
+export function openMembershipModal() {
+  const modal = byId("billingModal");
+  if (!modal) return;
+  document.body.classList.add("modal-open");
+  modal.hidden = false;
+  renderModalState();
+  const card = modal.querySelector(".billing-card");
+  if (card) card.scrollTop = 0;
+  requestAnimationFrame(() => byId("billingClose")?.focus());
+}
+
+export function closeMembershipModal() {
+  const modal = byId("billingModal");
+  if (!modal) return;
+  modal.hidden = true;
+  document.body.classList.remove("modal-open");
+  const error = byId("billingError");
+  if (error) error.textContent = "";
+}
+
+function renderModalState() {
+  const success = byId("billingSuccess");
+  const activate = byId("billingActivate");
+  const manage = byId("billingManage");
+  const refresh = byId("billingRefresh");
+  const pill = byId("billingStatePill");
+  const eyebrow = byId("billingEyebrow");
+  const title = byId("billingTitle");
+  const lede = byId("billingLede");
+  if (!pill || !activate || !manage || !refresh) return;
+  if (success) success.hidden = true;
+  setPrices();
+  pill.textContent = stateLabel();
+  eyebrow.textContent = previewMode ? "Admin preview" : "CrewSouk Membership";
+  activate.hidden = false;
+  activate.disabled = false;
+  manage.hidden = true;
+  refresh.hidden = true;
+  if (billing?.state === "trialing") {
+    title.textContent = "Your seat is still warm.";
+    lede.textContent = `${daysLeftText()} Keep the market, roster matching, and alerts for €1.49/month.`;
+    activate.textContent = "Activate membership";
+    refresh.hidden = false;
+  } else if (billing?.state === "active" || billing?.state === "trialing_subscription") {
+    title.textContent = "You're already inside.";
+    lede.textContent = nextPaymentText();
+    activate.hidden = true;
+    manage.hidden = false;
+    refresh.hidden = false;
+  } else if (billing?.state === "comped" || billing?.state === "admin") {
+    title.textContent = "Complimentary access.";
+    lede.textContent =
+      billing.state === "admin"
+        ? "Your admin account never needs a membership."
+        : "Your account keeps complimentary access to the full market.";
+    activate.hidden = true;
+    refresh.hidden = true;
+  } else if (billing?.state === "past_due") {
+    title.textContent = "A payment needs attention.";
+    lede.textContent = "Update your card in the Polar portal to keep your market access.";
+    activate.textContent = "Try checkout";
+    manage.hidden = false;
+    refresh.hidden = false;
+  } else {
+    title.textContent = "A week in.\nThe market is yours.";
+    lede.textContent =
+      "Your trial has ended. Keep the private swap market, roster matching, and alerts that move your career forward.";
+    activate.textContent = previewMode ? "Preview only" : "Activate membership";
+    refresh.hidden = false;
+  }
+  if (previewMode) {
+    activate.textContent = "Activate membership";
+  }
+}
+
+async function startCheckout() {
+  if (previewMode) {
+    toast("Preview mode: checkout is disabled. Open the live app to pay.");
+    return;
+  }
+  if (checkoutPending) return;
+  if (billing?.state === "comped" || billing?.state === "admin") {
+    closeMembershipModal();
+    return;
+  }
+  const button = byId("billingActivate");
+  const error = byId("billingError");
+  checkoutPending = true;
+  if (button) {
+    button.disabled = true;
+    button.dataset.label = button.textContent;
+    button.textContent = "Opening secure checkout…";
+  }
+  if (error) error.textContent = "";
+  try {
+    const result = await api.post("/api/billing/checkout", {});
+    if (result?.mock) {
+      const data = await api.post("/api/billing/mock-activate", {});
+      billing = data.billing;
+      await finishCheckout();
+      return;
+    }
+    if (!result?.url) throw new Error("checkout_creation_failed");
+    await openPolarCheckout(result.url);
+  } catch (err) {
+    showCheckoutError(err);
+  } finally {
+    checkoutPending = false;
+    if (button) {
+      button.disabled = false;
+      button.textContent = button.dataset.label || "Activate membership";
+    }
+  }
+}
+
+async function loadPolarScript() {
+  if (window.Polar?.EmbedCheckout) return window.Polar.EmbedCheckout;
+  if (polarScriptPromise) return polarScriptPromise;
+  polarScriptPromise = new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = POLAR_SCRIPT;
+    script.async = true;
+    script.onload = () => {
+      if (window.Polar?.EmbedCheckout) resolve(window.Polar.EmbedCheckout);
+      else reject(new Error("polar_checkout_unavailable"));
+    };
+    script.onerror = () => reject(new Error("polar_checkout_unavailable"));
+    document.head.appendChild(script);
+  });
+  return polarScriptPromise;
+}
+
+async function openPolarCheckout(url) {
+  let EmbedCheckout;
+  try {
+    EmbedCheckout = await loadPolarScript();
+  } catch {
+    window.open(url, "_blank", "noopener");
+    const error = byId("billingError");
+    if (error) {
+      error.textContent =
+        "Secure checkout opened in a new tab. Complete it, then tap Refresh access here.";
+    }
+    const refresh = byId("billingRefresh");
+    if (refresh) refresh.hidden = false;
+    return;
+  }
+  const theme = document.documentElement.dataset.theme === "dark" ? "dark" : "light";
+  const checkout = await EmbedCheckout.create(url, { theme });
+  checkout.addEventListener("success", async (event) => {
+    event.preventDefault();
+    try {
+      checkout.close();
+    } catch {
+      // ignore close errors
+    }
+    await finishCheckout();
+  });
+  checkout.addEventListener("close", () => {
+    const button = byId("billingActivate");
+    if (button) button.disabled = false;
+    const refresh = byId("billingRefresh");
+    if (refresh) refresh.hidden = false;
+  });
+}
+
+function showCheckoutError(error) {
+  const node = byId("billingError");
+  if (!node) return;
+  const code = error?.code || "";
+  if (code === "billing_not_configured") {
+    node.textContent = "Checkout is not configured yet. Please try again shortly.";
+  } else if (code === "billing_disabled") {
+    node.textContent = "Membership checkout is not enabled yet.";
+  } else if (code === "network_error") {
+    node.textContent = "Network unavailable. Check your connection and try again.";
+  } else {
+    node.textContent = "Could not open checkout. Please try again.";
+  }
+}
+
+async function finishCheckout() {
+  try {
+    if (billing?.configured) {
+      const data = await api.post("/api/billing/refresh", {});
+      billing = data.billing;
+    } else {
+      const data = await api.get("/api/billing");
+      billing = data.billing;
+    }
+  } catch {
+    try {
+      const data = await api.get("/api/billing");
+      billing = data.billing;
+    } catch {
+      // keep the last known state
+    }
+  }
+  renderSettingsCard();
+  if (billing?.marketLocked) {
+    const error = byId("billingError");
+    if (error) {
+      error.textContent =
+        "Payment received. Access may take a few seconds. Tap Refresh access.";
+    }
+    const refresh = byId("billingRefresh");
+    if (refresh) refresh.hidden = false;
+    return;
+  }
+  const success = byId("billingSuccess");
+  if (success) {
+    const card = success.closest(".billing-card");
+    if (card) card.scrollTop = 0;
+    success.hidden = false;
+  }
+  window.dispatchEvent(new CustomEvent("crewsouk:billing-updated"));
+  toast("Membership active. Welcome back inside.");
+}
+
+async function refreshAccess(showToast = false) {
+  const button = byId("billingRefresh");
+  const error = byId("billingError");
+  if (button) button.disabled = true;
+  if (error) error.textContent = "";
+  try {
+    let data;
+    if (billing?.configured) {
+      try {
+        data = await api.post("/api/billing/refresh", {});
+      } catch {
+        data = await api.get("/api/billing");
+      }
+    } else {
+      data = await api.get("/api/billing");
+    }
+    billing = data.billing;
+    renderSettingsCard();
+    if (!billing?.marketLocked) {
+      await finishCheckout();
+      return;
+    }
+    if (error) error.textContent = "No active membership found yet. If you just paid, wait a few seconds and try again.";
+    if (showToast) toast("No active membership found yet.", "error");
+  } catch (err) {
+    if (error) error.textContent = "Could not refresh access. Try again.";
+    if (showToast) toast("Could not refresh access.", "error");
+  } finally {
+    if (button) button.disabled = false;
+  }
+}
+
+async function openPortal() {
+  const error = byId("billingError");
+  if (error) error.textContent = "";
+  const tab = window.open("about:blank", "_blank");
+  try {
+    const result = await api.post("/api/billing/portal", {});
+    if (result?.url && tab) tab.location.href = result.url;
+    else if (result?.url) window.open(result.url, "_blank", "noopener");
+    else tab?.close();
+  } catch (err) {
+    tab?.close();
+    if (error) {
+      error.textContent =
+        err?.code === "billing_not_configured"
+          ? "Billing portal is not configured yet."
+          : "Could not open the billing portal. Try again.";
+    }
+  }
+}
+
+export function billingAccess() {
+  return billing;
+}

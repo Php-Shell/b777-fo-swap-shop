@@ -5,6 +5,7 @@ import { deliveryMode } from "./matchAlerts.js";
 import { isDutyVisible } from "./marketTime.js";
 import { sendTelegramMessageTo } from "./telegram.js";
 import { createNotification } from "./notifications.js";
+import { canReceiveMarketAlerts } from "./billing.js";
 
 const DATE_KEY = /^\d{4}-\d{2}-\d{2}$/;
 const ROUTE = /^[A-Z0-9][A-Z0-9 -]{1,15}$/;
@@ -158,7 +159,8 @@ export async function notifyWatchMatches(db, sourceId, now = new Date()) {
       `SELECT w.*, l.chat_id, l.alerts_mode, l.quiet_start, l.quiet_end
        FROM watchlist w LEFT JOIN telegram_links l ON l.user_id = w.user_id`
     )
-    .all();
+    .all()
+    .filter((watch) => canReceiveMarketAlerts(db, watch.user_id));
   if (!watches.length) return { sent: 0, queued: 0 };
 
   const groups = new Map();
@@ -181,6 +183,7 @@ export async function notifyWatchMatches(db, sourceId, now = new Date()) {
   let sent = 0;
   let queued = 0;
   for (const group of groups.values()) {
+    if (!canReceiveMarketAlerts(db, group.watch.user_id)) continue;
     let claimed = false;
     for (const watch of group.matches) {
       const inserted = db

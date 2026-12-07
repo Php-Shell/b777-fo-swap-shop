@@ -85,6 +85,31 @@ const DEFINITIONS = {
     help: "Active offers stop appearing in the market after this many days.",
     default: config.offerExpiryDays
   },
+  billing_enabled: {
+    configKey: "billingEnabled",
+    type: "boolean",
+    label: "Membership paywall enabled",
+    help: "When on, new accounts get a free trial and the Market locks after it ends. Existing accounts keep complimentary access.",
+    default: config.billingEnabled
+  },
+  billing_trial_days: {
+    configKey: "billingTrialDays",
+    type: "integer",
+    min: 1,
+    max: 90,
+    label: "Free trial (days)",
+    help: "Trial length for new accounts, measured from the first successful login.",
+    default: config.billingTrialDays
+  },
+  billing_grace_hours: {
+    configKey: "billingGraceHours",
+    type: "integer",
+    min: 0,
+    max: 168,
+    label: "Failed-payment grace (hours)",
+    help: "How long a past-due member keeps Market access before it locks.",
+    default: config.billingGraceHours
+  },
   whatsapp_enabled: {
     configKey: "whatsappEnabled",
     type: "boolean",

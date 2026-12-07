@@ -30,6 +30,7 @@ import { renderFreezeCard } from "./freeze.js";
 import { initDatePickers } from "./datepicker.js";
 import { initRosterDrops } from "./rosterDrop.js";
 import { initOnboarding } from "./onboarding.js";
+import { initBilling } from "./billing.js";
 import { setButtonBusy } from "./busy.js";
 import { showBiometricSignup } from "./biometricSignup.js";
 import { initTheme } from "./theme.js";
@@ -265,6 +266,11 @@ async function boot() {
   window.addEventListener("crewsouk:navigate", (event) => {
     const view = event.detail?.view;
     if (allowedViews().has(view)) setView(view);
+  });
+  window.addEventListener("crewsouk:billing-updated", () => {
+    refreshMarket();
+    refreshRoster();
+    connectEvents();
   });
   window.addEventListener("open-telegram-settings", focusTelegramCard);
   const invite = readInviteLink();
@@ -543,6 +549,7 @@ function enterApp(session) {
   if (footerNotice) footerNotice.hidden = false;
   document.body.classList.remove("nav-bottom");
   initOnboarding({ user: session.user });
+  initBilling(session);
   // The session already carries the roster status, so the freeze card renders
   // with the shell. Fall back to a tiny request for login responses.
   const freezeBanner = document.getElementById("freezeBanner");

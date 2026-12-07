@@ -41,7 +41,7 @@ function nodes() {
 }
 
 function toastKind(item) {
-  if (item.kind === "review") return "warning";
+  if (item.kind === "review" || item.kind === "billing") return "warning";
   if (
     item.kind === "match" ||
     item.kind === "mutual" ||
@@ -95,6 +95,19 @@ function createCard(item) {
     el("span", { class: "inbox-toast-time", text: relativeTime(item.createdAt) })
   );
   const actions = el("span", { class: "inbox-toast-actions" });
+  if (item.kind === "billing") {
+    const activate = el("button", {
+      class: "inbox-toast-open",
+      type: "button",
+      text: "Activate membership"
+    });
+    activate.addEventListener("click", (event) => {
+      event.stopPropagation();
+      closeStack();
+      window.dispatchEvent(new CustomEvent("crewsouk:open-billing"));
+    });
+    actions.appendChild(activate);
+  }
   const dismiss = el("button", {
     class: "inbox-toast-x",
     type: "button",

@@ -25,6 +25,12 @@ import {
   saveSavedSearch
 } from "./onboarding.js";
 import {
+  clearLockedMarket,
+  isMarketLocked,
+  renderLockedMarket,
+  setMarketBillingState
+} from "./billing.js";
+import {
   buildOfferSharePreview,
   copyOfferText,
   downloadOfferImage,
@@ -219,13 +225,17 @@ export async function refreshMarket(showToast = false) {
   try {
     const data = await api.get("/api/market");
     if (editingOfferId) return;
+    setMarketBillingState(data);
     offers = data.offers || [];
     renderFreezeCard(document.getElementById("freezeBanner"), data.freeze, {
       preview: false
     });
     render();
-    if (showToast) toast(`Market refreshed: ${offers.length} open offer${offers.length === 1 ? "" : "s"}.`);
+    if (showToast && !data.locked) {
+      toast(`Market refreshed: ${offers.length} open offer${offers.length === 1 ? "" : "s"}.`);
+    }
   } catch (error) {
+    clearLockedMarket();
     clear(list);
     const summary = document.getElementById("marketSummary");
     if (summary) summary.textContent = "";
@@ -594,6 +604,11 @@ function render() {
     }
   }
   renderWatchlist();
+  if (isMarketLocked()) {
+    renderLockedMarket();
+    return;
+  }
+  clearLockedMarket();
   clear(list);
   const range = dateRangeValues();
   dateError.textContent = range.error || "";

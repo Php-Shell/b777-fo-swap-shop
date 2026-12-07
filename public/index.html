@@ -253,6 +253,13 @@
             </div>
           </div>
           <p class="fine-print market-live-help">New group offers are processed automatically; this list updates live.</p>
+          <aside class="market-membership-banner" id="marketMembershipBanner" hidden>
+            <div>
+              <p class="eyebrow">Membership required</p>
+              <p class="market-membership-text" id="marketMembershipText">Your trial ended. Open swaps are waiting.</p>
+            </div>
+            <button class="button primary small" id="marketMembershipActivate" type="button">Activate membership</button>
+          </aside>
           <aside class="market-intro" id="marketIntro" hidden>
             <p class="eyebrow">First visit</p>
             <h3>What duty are you looking for?</h3>
@@ -417,7 +424,25 @@
             <p>Compared with your saved roster. Date-fit labels use your duties; they do not mean the airline has approved a swap.</p>
             <button class="text-button" id="marketCompareDismiss" type="button">Dismiss</button>
           </div>
-          <div class="card-grid" id="marketList"></div>
+          <div class="market-results" id="marketResults">
+            <div class="card-grid" id="marketList"></div>
+            <aside class="market-paywall" id="marketPaywall" hidden aria-labelledby="marketPaywallTitle">
+              <div class="market-paywall-card">
+                <div class="market-paywall-brand">
+                  <img src="/brand/crewsouk-logo-transparent.png" alt="" />
+                  <span>CrewSouk</span>
+                </div>
+                <p class="eyebrow">Membership</p>
+                <h3 id="marketPaywallTitle">Your trial ended. The market is still moving.</h3>
+                <p class="market-paywall-count" id="marketPaywallCount">Open swaps are waiting.</p>
+                <p class="market-paywall-price" id="marketPaywallPrice"><strong>€1.49</strong><span>/ month</span></p>
+                <p class="market-paywall-alt" id="marketPaywallAlt">or AED 5.99 / month · cancel anytime</p>
+                <button class="button primary" id="marketPaywallActivate" type="button">Activate membership</button>
+                <button class="text-button" id="marketPaywallLearn" type="button">See what’s included</button>
+                <p class="market-paywall-fine">Secure checkout by Polar · taxes included</p>
+              </div>
+            </aside>
+          </div>
         </section>
 
         <section class="view" id="view-roster" aria-labelledby="rosterTitle" hidden>
@@ -502,6 +527,24 @@
             Manage your crew verification, password, and biometric sign-in here. Roster uploads and
             duty corrections stay in My roster.
           </p>
+
+          <section class="upload-card stack membership-card" id="membershipCard">
+            <div class="section-heading compact">
+              <div>
+                <p class="eyebrow">Membership</p>
+                <h3 id="membershipTitle">CrewSouk membership</h3>
+                <p class="fine-print" id="membershipStatus">Checking your access…</p>
+              </div>
+              <span class="count-chip" id="membershipBadge">…</span>
+            </div>
+            <div class="membership-price-row">
+              <p class="billing-price" id="membershipPrice">€1.49<span>/ month</span></p>
+              <p class="fine-print" id="membershipAlt">or AED 5.99 / month · cancel anytime</p>
+            </div>
+            <div class="button-row" id="membershipActions"></div>
+            <p class="fine-print" id="membershipFoot">Private membership. Cancel anytime.</p>
+            <a class="text-button membership-preview-link" id="membershipPreviewLink" href="/?billing_preview=1" target="_blank" rel="noopener" hidden>Preview membership paywall</a>
+          </section>
 
           <section class="upload-card stack" id="referralCard">
             <h3>Crew verification</h3>
@@ -762,6 +805,17 @@
                   <label>Offer expiry (days)<input type="number" min="1" max="365" data-setting="offer_expiry_days" /></label>
                 </div>
               </section>
+              <section class="panel" aria-labelledby="billingSettingsTitle">
+                <h4 id="billingSettingsTitle">Membership &amp; trial</h4>
+                <label class="checkline">
+                  <input type="checkbox" data-setting="billing_enabled" />
+                  <span><strong>Membership paywall enabled</strong><br /><span class="fine-print">New accounts get a free trial; the Market locks when it ends. Existing accounts stay complimentary.</span></span>
+                </label>
+                <div class="field-grid">
+                  <label>Trial length (days)<input type="number" min="1" max="90" data-setting="billing_trial_days" /></label>
+                  <label>Failed-payment grace (hours)<input type="number" min="0" max="168" data-setting="billing_grace_hours" /></label>
+                </div>
+              </section>
               <section class="panel" aria-labelledby="whatsappSettingsTitle">
                 <h4 id="whatsappSettingsTitle">WhatsApp &amp; backfill</h4>
                 <label class="checkline">
@@ -944,7 +998,14 @@
           <span class="layoverloop-logo"><span>Layover</span><span class="loop">Loop</span></span>
           <span class="app-footer-tagline">Your next favorite layover app. Free forever, anonymous, no AI.</span>
         </a>
-        <span class="app-footer-meta">CrewSouk · Private crew tool</span>
+        <span class="app-footer-meta">
+          CrewSouk · Private crew tool
+          <span class="app-footer-links">
+            <a href="/terms.html" target="_blank" rel="noopener">Terms</a>
+            <a href="/privacy.html" target="_blank" rel="noopener">Privacy</a>
+            <a href="/refund.html" target="_blank" rel="noopener">Refunds</a>
+          </span>
+        </span>
       </div>
     </footer>
 
@@ -1061,6 +1122,61 @@
           <p class="fine-print" id="inviteFriendDelivery"></p>
         </div>
         <p class="fine-print">The invitation link and code are shown once. If email delivery is not configured or fails, copy the link and share it privately.</p>
+      </section>
+    </div>
+    <div class="billing-backdrop" id="billingModal" hidden>
+      <section class="billing-card" role="dialog" aria-modal="true" aria-labelledby="billingTitle">
+        <button class="billing-close" id="billingClose" type="button" aria-label="Close membership">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+        </button>
+        <div class="billing-hero">
+          <div class="billing-brand">
+            <img src="/brand/crewsouk-logo-transparent.png" alt="" />
+            <span>CrewSouk</span>
+          </div>
+          <p class="billing-eyebrow" id="billingEyebrow">Membership</p>
+          <h2 id="billingTitle">A week in.<br />The market is yours.</h2>
+          <p class="billing-lede" id="billingLede">Your trial has ended. Keep the private swap market, roster matching, and alerts that move your career forward.</p>
+          <ul class="billing-benefits">
+            <li><span>01</span><div><strong>Live, deduplicated market</strong><p>Every current B777 FO swap in one calm view.</p></div></li>
+            <li><span>02</span><div><strong>Private roster matching</strong><p>Date-fit and requested-duty labels from your own roster.</p></div></li>
+            <li><span>03</span><div><strong>New-offer and watch alerts</strong><p>Know when a swap fits before the group fills up.</p></div></li>
+            <li><span>04</span><div><strong>Saved searches and sync</strong><p>Your searches, your roster, your crew network.</p></div></li>
+          </ul>
+          <p class="billing-quote">Private by design. Built for our crew.</p>
+        </div>
+        <div class="billing-panel">
+          <span class="billing-state-pill" id="billingStatePill">Trial ended</span>
+          <p class="billing-price" id="billingPrice">€1.49<span>/ month</span></p>
+          <p class="billing-alt" id="billingAlt">or AED 5.99 / month · cancel anytime</p>
+          <button class="button primary billing-cta" id="billingActivate" type="button">Activate membership</button>
+          <button class="button ghost billing-secondary" id="billingManage" type="button" hidden>Manage billing</button>
+          <button class="text-button billing-refresh" id="billingRefresh" type="button" hidden>Already paid? Refresh access</button>
+          <p class="billing-payment-row">Cards · Apple Pay · Google Pay</p>
+          <p class="billing-fine">Secure checkout by Polar. Polar handles tax, receipts, and cancellation.<br /><a href="/terms.html" target="_blank" rel="noopener">Terms</a> · <a href="/privacy.html" target="_blank" rel="noopener">Privacy</a> · <a href="/refund.html" target="_blank" rel="noopener">Refunds</a></p>
+          <p class="form-error" id="billingError" role="alert"></p>
+          <details class="billing-faq">
+            <summary>Can I cancel anytime?</summary>
+            <p>Yes. Cancel from the Polar customer portal in one tap. Access stays active until the end of the paid month.</p>
+          </details>
+          <details class="billing-faq">
+            <summary>What happens to my roster?</summary>
+            <p>Your private roster stays yours. It is never visible to admins or the group, and it is not deleted if you pause.</p>
+          </details>
+          <details class="billing-faq">
+            <summary>Is this per person?</summary>
+            <p>Yes. One membership covers one crew account. The price is in EUR, with an AED price for the UAE.</p>
+          </details>
+        </div>
+        <div class="billing-success" id="billingSuccess" hidden>
+          <div class="billing-success-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.2 4.2L19 6.8"/></svg>
+          </div>
+          <p class="billing-eyebrow">Membership active</p>
+          <h3>Welcome back inside.</h3>
+          <p>Your market access is unlocked. The swaps are waiting.</p>
+          <button class="button primary" id="billingSuccessClose" type="button">Back to the market</button>
+        </div>
       </section>
     </div>
     <script src="/vendor/gsap.min.js" defer></script>

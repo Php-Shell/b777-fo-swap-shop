@@ -19,7 +19,17 @@ import { notifyWatchMatches } from "./watchlist.js";
 import { detectFreezePublication } from "./freeze.js";
 import { notifyFreezeTransition } from "./freezeAlerts.js";
 import { telegramChatForUser } from "./telegramLinks.js";
+import { dedupeMarketRows } from "./pipeline/marketDedupe.js";
 import { createNotification } from "./notifications.js";
+import {
+  canReceiveMarketAlerts,
+  getBillingAccess,
+  markTrialEmailAttempted,
+  markTrialEmailSent,
+  markTrialNotified,
+  trialEmailAddress
+} from "./billing.js";
+import { sendTrialEndedEmail } from "./mailer.js";
 import { detectMutualMatches } from "./mutualMatches.js";
 import {
   buildMarketPostResultTelegramText,
@@ -320,6 +330,115 @@ function expireOutdatedOffers() {
   }
 }
 
+function activeOfferCount(db, now = new Date()) {
+  const minDutyDate = minimumVisibleDutyDate(now);
+  const rows = db
+    .prepare(
+      `SELECT o.id AS offer_id, o.sender_key, o.updated_at, o.created_at,
+              src.occurred_at AS source_occurred_at,
+              s.normalized_value AS staff_number,
+              d.duty_code, d.route, d.start_date, d.end_date
+       FROM offers o
+       JOIN duties d ON d.id = o.duty_id
+       JOIN sources src ON src.id = o.source_id
+       LEFT JOIN staff_ids s ON s.id = o.staff_id_id
+       WHERE o.status = 'active' AND o.intent = 'offered' AND src.archived_at IS NULL
+         AND d.start_date IS NOT NULL AND d.start_date >= ?`
+    )
+    .all(minDutyDate);
+  return dedupeMarketRows(rows).length;
+}
+
+async function billingLoop() {
+  while (!stopping) {
+    try {
+      const db = getDb();
+      if (config.billingEnabled) {
+        const now = new Date();
+        const nowIsoValue = now.toISOString();
+        const retryCutoff = new Date(now.getTime() - 60 * 60 * 1000).toISOString();
+        const rows = db
+          .prepare(
+            `SELECT u.id, u.username, u.staff_number, b.trial_ends_at,
+                    b.trial_notified_at, b.trial_email_sent_at, b.trial_email_attempted_at
+             FROM billing_accounts b
+             JOIN users u ON u.id = b.user_id
+             WHERE u.active = 1 AND u.role <> 'admin'
+               AND b.trial_ends_at IS NOT NULL AND b.trial_ends_at <= ?
+               AND (b.comped_until IS NULL OR b.comped_until <= ?)
+               AND NOT EXISTS (
+                 SELECT 1 FROM billing_subscriptions s
+                 WHERE s.user_id = u.id
+               )
+               AND (
+                 b.trial_notified_at IS NULL
+                 OR (
+                   b.trial_email_sent_at IS NULL
+                   AND (b.trial_email_attempted_at IS NULL OR b.trial_email_attempted_at < ?)
+                 )
+               )
+             ORDER BY b.trial_ends_at ASC
+             LIMIT 40`
+          )
+          .all(nowIsoValue, nowIsoValue, retryCutoff);
+        if (rows.length) {
+          const offerCount = activeOfferCount(db, now);
+          for (const row of rows) {
+            const user = db.prepare("SELECT id, role, staff_number FROM users WHERE id = ?").get(row.id);
+            const access = user ? getBillingAccess(db, user, { startTrial: false, now }) : null;
+            if (!access?.marketLocked) continue;
+            if (!row.trial_notified_at) {
+              const countLine = offerCount > 0
+                ? `${offerCount} open swap${offerCount === 1 ? "" : "s"} are waiting in the Market.`
+                : "The Market is still moving.";
+              createNotification(db, {
+                userId: row.id,
+                kind: "billing",
+                title: "Your CrewSouk trial has ended",
+                body: `${countLine} Keep your seat for €1.49/month (AED 5.99). Tap Activate membership to continue.`,
+                link: "/#membership",
+                dedupeKey: `billing-trial-ended:${row.id}`,
+                mirror: false,
+                push: true
+              });
+              markTrialNotified(db, row.id);
+              log.info("billing_trial_notified", { userId: row.id });
+            }
+            if (!row.trial_email_sent_at) {
+              const email = trialEmailAddress(row.staff_number);
+              if (!email) {
+                log.warn("billing_trial_email_missing_staff", { userId: row.id });
+                continue;
+              }
+              markTrialEmailAttempted(db, row.id);
+              const result = await sendTrialEndedEmail({
+                to: email,
+                staffNumber: row.staff_number,
+                lockedCount: offerCount
+              });
+              if (result.sent) {
+                markTrialEmailSent(db, row.id);
+                log.info("billing_trial_email_sent", {
+                  userId: row.id,
+                  provider: result.provider || null
+                });
+              } else {
+                log.warn("billing_trial_email_failed", {
+                  userId: row.id,
+                  reason: result.reason || null
+                });
+              }
+            }
+          }
+        }
+      }
+    } catch (error) {
+      log.warn("billing_loop_error", { code: error.code || error.name });
+    }
+    await new Promise((resolve) => setTimeout(resolve, 10 * 60 * 1000));
+  }
+}
+
 async function retentionLoop() {
   while (!stopping) {
     try {
@@ -386,6 +505,7 @@ async function main() {
   }
   loops.push(retentionLoop());
   loops.push(freezeLoop());
+  loops.push(billingLoop());
   const whatsapp = await startWhatsAppIfEnabled();
   void whatsapp;
   void startTelegramBot();

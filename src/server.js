@@ -42,6 +42,14 @@ import {
 import { log } from "./logger.js";
 import { publishEvent, sseHandler } from "./sse.js";
 import { createSource, registerPersonalRoster, requeueSource } from "./ingest.js";
+import {
+  createCheckoutSession,
+  createPortalSession,
+  getBillingAccess,
+  handlePolarWebhook,
+  mockActivate,
+  refreshFromPolar
+} from "./billing.js";
 import { allowedRosterMonths, currentRosterMonth } from "./rosterMonth.js";
 import { deleteMediaFile, safeMediaPath, validateAndStoreImage } from "./media.js";
 import { maskStaffId } from "./pipeline/staffIds.js";
@@ -116,7 +124,7 @@ app.set("trust proxy", false);
 app.use((req, res, next) => {
   res.setHeader(
     "Content-Security-Policy",
-    "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+    "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-src https://polar.sh https://sandbox.polar.sh; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
   );
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("X-Frame-Options", "DENY");
@@ -128,7 +136,14 @@ app.use((req, res, next) => {
   if (req.path.startsWith("/api/")) res.setHeader("Cache-Control", "no-store");
   next();
 });
-app.use(express.json({ limit: "256kb" }));
+app.use(
+  express.json({
+    limit: "256kb",
+    verify: (req, res, buffer) => {
+      if (req.path === "/api/polar/webhook") req.rawBody = buffer;
+    }
+  })
+);
 app.use(loadUser);
 
 app.get("/api/health", (req, res) => {
@@ -203,6 +218,11 @@ app.post("/api/visits", (req, res) => {
   ).run(day, visitorHash, timestamp);
   res.status(204).end();
 });
+app.post("/api/polar/webhook", async (req, res) => {
+  const result = await handlePolarWebhook(req);
+  res.status(result.status).json(result.body);
+});
+
 app.use("/api", requireCsrf);
 app.post("/api/auth/webauthn/register/options", requireAuth, webauthnRegisterOptions);
 app.post("/api/auth/webauthn/register/verify", requireAuth, webauthnRegisterVerify);
@@ -252,9 +272,13 @@ app.delete("/api/auth/telegram/link", requireAuth, (req, res) => {
 app.get("/api/session", (req, res) => {
   const db = getDb();
   const account = req.user ? getAccountProfile(db, req.user.id) : null;
+  const billing = req.user
+    ? getBillingAccess(db, req.user, { startTrial: true })
+    : null;
   res.json({
     ...sessionInfoResponse(req),
     account,
+    billing,
     freeze: req.user ? detectFreezePublication(db).status : null,
     features: {
       demoMode: config.demoMode,
@@ -271,6 +295,55 @@ app.get("/api/session", (req, res) => {
 function sessionInfoResponse(req) {
   if (!req.user) return { user: null, csrfToken: null };
   return { user: publicUser(req.user), csrfToken: req.session.csrfToken };
+}
+
+app.get("/api/billing", requireAuth, (req, res) => {
+  res.json({
+    billing: getBillingAccess(getDb(), req.user, { startTrial: true })
+  });
+});
+
+app.post("/api/billing/checkout", requireAuth, async (req, res, next) => {
+  try {
+    const checkout = await createCheckoutSession(getDb(), req.user, req);
+    res.json(checkout);
+  } catch (error) {
+    if (error.code === "billing_disabled" || error.code === "billing_not_configured") {
+      return res.status(409).json({ error: error.code });
+    }
+    next(error);
+  }
+});
+
+app.post("/api/billing/refresh", requireAuth, async (req, res, next) => {
+  try {
+    const billing = await refreshFromPolar(getDb(), req.user);
+    res.json({ billing });
+  } catch (error) {
+    if (error.code === "billing_not_configured") {
+      return res.status(409).json({ error: error.code });
+    }
+    next(error);
+  }
+});
+
+app.post("/api/billing/portal", requireAuth, async (req, res, next) => {
+  try {
+    const portal = await createPortalSession(getDb(), req.user);
+    res.json(portal);
+  } catch (error) {
+    if (error.code === "billing_not_configured") {
+      return res.status(409).json({ error: error.code });
+    }
+    next(error);
+  }
+});
+
+if (config.billingMock) {
+  app.post("/api/billing/mock-activate", requireAuth, (req, res) => {
+    const billing = mockActivate(getDb(), req.user);
+    res.json({ billing });
+  });
 }
 
 app.post("/api/auth/logout", requireSession, logout);
@@ -363,6 +436,24 @@ app.get("/api/market", requireAuth, (req, res) => {
     .all(minDutyDate);
   const verified = isVerifiedCrew(db, req.user.id);
   const uniqueRows = dedupeMarketRows(rows);
+  const billing = getBillingAccess(db, req.user, { startTrial: true, now });
+  if (billing.marketLocked) {
+    return res.json({
+      locked: true,
+      lockedCount: uniqueRows.length,
+      teaser: uniqueRows.slice(0, 4).map((row) => ({
+        dutyCode: row.duty_code || null,
+        route: row.route || null,
+        category: row.category || null,
+        startDate: row.start_date,
+        endDate: row.end_date
+      })),
+      billing,
+      freeze: detectFreezePublication(db, now).status,
+      disclaimer:
+        "Activate membership to see current swaps. Matches are informational and never an airline approval."
+    });
+  }
   let offers = uniqueRows.map((row) =>
     serializeMarketOffer(db, row, req.user.id, { verified, now, role: req.user.role })
   );
@@ -490,6 +581,10 @@ function serializeMarketOffer(db, row, userId, { verified = false, now = new Dat
 
 app.get("/api/offers/:id", requireAuth, (req, res) => {
   const db = getDb();
+  const access = getBillingAccess(db, req.user, { startTrial: false });
+  if (access.marketLocked) {
+    return res.status(402).json({ error: "subscription_required", billing: access });
+  }
   const row = db
     .prepare(
       `SELECT o.id AS offer_id, o.owner_user_id, o.sender_key, o.intent, o.status, o.attribution_status,

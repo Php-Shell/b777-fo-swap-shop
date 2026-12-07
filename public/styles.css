@@ -7700,3 +7700,751 @@ body.nav-bottom .tab-indicator {
     animation: none;
   }
 }
+
+/* ── Membership, trial paywall, and Polar checkout ───────────────────── */
+:root {
+  --billing-gold: #c8a45c;
+  --billing-gold-soft: rgba(200, 164, 92, 0.16);
+  --billing-deep: #08252a;
+  --billing-deep-2: #0d363c;
+  --billing-ivory: #f7f2e8;
+}
+
+html[data-theme="dark"] {
+  --billing-gold: #d7b56f;
+  --billing-gold-soft: rgba(215, 181, 111, 0.18);
+  --billing-deep: #051a1e;
+  --billing-deep-2: #0a2d33;
+  --billing-ivory: #f7f2e8;
+}
+
+.market-results {
+  position: relative;
+}
+
+.market-results.is-locked {
+  min-height: 28rem;
+}
+
+.market-results.is-locked .offer-card {
+  filter: blur(7px) saturate(0.68);
+  opacity: 0.74;
+  pointer-events: none;
+  user-select: none;
+}
+
+.market-results.is-locked .offer-card .match-box,
+.market-results.is-locked .offer-card .offer-footer {
+  visibility: hidden;
+}
+
+.market-paywall {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+}
+
+.market-paywall-card {
+  position: relative;
+  width: min(32rem, 100%);
+  padding: 1.6rem 1.5rem 1.35rem;
+  border: 1px solid color-mix(in srgb, var(--line-strong) 85%, transparent);
+  border-radius: 24px;
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  backdrop-filter: blur(20px) saturate(1.08);
+  box-shadow:
+    0 24px 80px -34px rgba(10, 30, 42, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  text-align: center;
+  overflow: hidden;
+}
+
+.market-paywall-card::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 12%;
+  right: 12%;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--billing-gold), transparent);
+}
+
+.market-paywall-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.7rem;
+  color: var(--ink);
+  font-weight: 750;
+  letter-spacing: 0.01em;
+}
+
+.market-paywall-brand img {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: var(--billing-ivory);
+  padding: 2px;
+  object-fit: contain;
+}
+
+.market-paywall-card .eyebrow {
+  margin: 0;
+  color: var(--billing-gold);
+}
+
+.market-paywall-card h3 {
+  margin: 0.35rem auto 0.45rem;
+  max-width: 24ch;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: clamp(1.4rem, 4.4vw, 1.85rem);
+  line-height: 1.16;
+  font-weight: 400;
+  color: var(--ink);
+}
+
+.market-paywall-count {
+  margin: 0 0 1rem;
+  color: var(--ink-2);
+  font-size: 0.82rem;
+  line-height: 1.5;
+}
+
+.market-paywall-price,
+.membership-card .billing-price {
+  margin: 0;
+  font-family: Georgia, "Times New Roman", serif;
+  color: var(--ink);
+  line-height: 1;
+}
+
+.market-paywall-price {
+  font-size: 2.7rem;
+}
+
+.market-paywall-price span,
+.membership-card .billing-price span {
+  margin-left: 0.35rem;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.market-paywall-alt {
+  margin: 0.4rem 0 1rem;
+  color: var(--muted);
+  font-size: 0.72rem;
+}
+
+#marketPaywallActivate {
+  width: 100%;
+  min-height: 3rem;
+  margin-bottom: 0.35rem;
+  background: var(--billing-deep);
+  border-color: var(--billing-deep);
+  color: var(--billing-ivory);
+  box-shadow: 0 14px 26px -16px rgba(8, 37, 42, 0.7);
+}
+
+#marketPaywallActivate:hover {
+  background: var(--billing-deep-2);
+  border-color: var(--billing-deep-2);
+}
+
+html[data-theme="dark"] #marketPaywallActivate {
+  background: var(--billing-gold);
+  border-color: var(--billing-gold);
+  color: #071d22;
+}
+
+html[data-theme="dark"] #marketPaywallActivate:hover {
+  background: #e2c47f;
+  border-color: #e2c47f;
+}
+
+.market-paywall-card .text-button {
+  font-size: 0.75rem;
+  color: var(--ink-2);
+}
+
+.market-paywall-fine {
+  margin: 0.65rem 0 0;
+  color: var(--muted);
+  font-size: 0.65rem;
+  letter-spacing: 0.02em;
+}
+
+.billing-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 130;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: rgba(3, 18, 22, 0.66);
+  backdrop-filter: blur(10px);
+  animation: backdrop-in 180ms ease-out;
+}
+
+.billing-card {
+  position: relative;
+  width: min(980px, 100%);
+  max-height: min(92vh, 800px);
+  display: grid;
+  grid-template-columns: 1.05fr 0.95fr;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--line-strong) 80%, transparent);
+  border-radius: 28px;
+  background: var(--surface);
+  box-shadow:
+    0 40px 120px -40px rgba(2, 14, 18, 0.7),
+    inset 0 1px 0 rgba(255, 255, 255, 0.3);
+  animation: modal-in 200ms ease-out;
+}
+
+.billing-close {
+  position: absolute;
+  top: 0.9rem;
+  right: 0.9rem;
+  z-index: 12;
+  display: grid;
+  place-items: center;
+  width: 2.35rem;
+  height: 2.35rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface) 82%, transparent);
+  color: var(--ink-2);
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+}
+
+.billing-close:hover {
+  border-color: var(--billing-gold);
+  color: var(--ink);
+}
+
+.billing-close svg {
+  width: 1rem;
+  height: 1rem;
+}
+
+.billing-hero {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+  padding: 1.8rem 1.9rem 1.6rem;
+  color: var(--billing-ivory);
+  background:
+    radial-gradient(circle at 14% 8%, rgba(200, 164, 92, 0.18), transparent 34%),
+    radial-gradient(circle at 92% 88%, rgba(36, 120, 120, 0.24), transparent 42%),
+    linear-gradient(150deg, var(--billing-deep), var(--billing-deep-2));
+  overflow: hidden;
+}
+
+.billing-hero::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.22;
+  background-image: radial-gradient(rgba(247, 242, 232, 0.3) 0.6px, transparent 0.6px);
+  background-size: 6px 6px;
+  mix-blend-mode: overlay;
+}
+
+.billing-brand {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  font-weight: 750;
+  letter-spacing: 0.01em;
+}
+
+.billing-brand img {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  padding: 3px;
+  background: var(--billing-ivory);
+  object-fit: contain;
+}
+
+.billing-brand em {
+  margin-left: auto;
+  font-style: normal;
+  font-size: 0.58rem;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--billing-gold);
+  border: 1px solid rgba(200, 164, 92, 0.45);
+  border-radius: 999px;
+  padding: 0.22rem 0.5rem;
+}
+
+.billing-eyebrow {
+  position: relative;
+  z-index: 1;
+  margin: 0.35rem 0 0;
+  font-size: 0.6rem;
+  font-weight: 750;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--billing-gold);
+}
+
+.billing-hero h2 {
+  position: relative;
+  z-index: 1;
+  margin: 0;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: clamp(2rem, 4.2vw, 2.85rem);
+  line-height: 1.04;
+  font-weight: 400;
+  letter-spacing: -0.01em;
+  white-space: pre-line;
+}
+
+.billing-lede {
+  position: relative;
+  z-index: 1;
+  margin: 0;
+  color: rgba(247, 242, 232, 0.72);
+  font-size: 0.86rem;
+  line-height: 1.6;
+}
+
+.billing-benefits {
+  position: relative;
+  z-index: 1;
+  list-style: none;
+  margin: 0.5rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0.72rem;
+}
+
+.billing-benefits li {
+  display: grid;
+  grid-template-columns: 1.55rem 1fr;
+  gap: 0.6rem;
+  align-items: start;
+}
+
+.billing-benefits li > span {
+  font-family: Georgia, "Times New Roman", serif;
+  color: var(--billing-gold);
+  font-size: 0.75rem;
+  padding-top: 0.1rem;
+}
+
+.billing-benefits strong {
+  display: block;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--billing-ivory);
+}
+
+.billing-benefits p {
+  margin: 0.1rem 0 0;
+  font-size: 0.71rem;
+  line-height: 1.45;
+  color: rgba(247, 242, 232, 0.58);
+}
+
+.billing-quote {
+  position: relative;
+  z-index: 1;
+  margin: auto 0 0;
+  padding-top: 0.8rem;
+  border-top: 1px solid rgba(200, 164, 92, 0.22);
+  color: rgba(247, 242, 232, 0.5);
+  font-size: 0.68rem;
+  font-style: italic;
+  letter-spacing: 0.02em;
+}
+
+.billing-panel {
+  display: flex;
+  flex-direction: column;
+  padding: 1.8rem 1.7rem 1.5rem;
+  background: var(--surface);
+  color: var(--ink);
+  overflow-y: auto;
+}
+
+.billing-state-pill {
+  align-self: flex-start;
+  margin-bottom: 0.55rem;
+  padding: 0.25rem 0.55rem;
+  border: 1px solid color-mix(in srgb, var(--billing-gold) 55%, transparent);
+  border-radius: 999px;
+  background: var(--billing-gold-soft);
+  color: color-mix(in srgb, var(--billing-gold) 70%, var(--ink));
+  font-size: 0.58rem;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.billing-price {
+  margin: 0;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 3.1rem;
+  line-height: 1;
+  color: var(--ink);
+}
+
+.billing-price span {
+  margin-left: 0.35rem;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.billing-alt {
+  margin: 0.4rem 0 1.1rem;
+  color: var(--muted);
+  font-size: 0.72rem;
+}
+
+#billingActivate {
+  width: 100%;
+  min-height: 3rem;
+  background: var(--billing-deep);
+  border-color: var(--billing-deep);
+  color: var(--billing-ivory);
+  box-shadow: 0 16px 30px -18px rgba(8, 37, 42, 0.7);
+}
+
+#billingActivate:hover {
+  background: var(--billing-deep-2);
+  border-color: var(--billing-deep-2);
+}
+
+html[data-theme="dark"] #billingActivate {
+  background: var(--billing-gold);
+  border-color: var(--billing-gold);
+  color: #071d22;
+}
+
+html[data-theme="dark"] #billingActivate:hover {
+  background: #e2c47f;
+  border-color: #e2c47f;
+}
+
+.billing-secondary {
+  width: 100%;
+  min-height: 2.75rem;
+  margin-top: 0.45rem;
+}
+
+.billing-refresh {
+  margin-top: 0.45rem;
+  font-size: 0.74rem;
+  color: var(--ink-2);
+}
+
+.billing-payment-row {
+  margin: 1rem 0 0;
+  color: var(--muted);
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.billing-fine {
+  margin: 0.35rem 0 0.75rem;
+  color: var(--muted);
+  font-size: 0.64rem;
+  line-height: 1.55;
+}
+
+.billing-fine a {
+  color: var(--ink-2);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.billing-faq {
+  border-top: 1px solid var(--line);
+  padding-top: 0.5rem;
+  margin-top: 0.2rem;
+}
+
+.billing-faq summary {
+  cursor: pointer;
+  padding: 0.35rem 0;
+  color: var(--ink-2);
+  font-size: 0.72rem;
+  font-weight: 650;
+  list-style: none;
+}
+
+.billing-faq summary::-webkit-details-marker {
+  display: none;
+}
+
+.billing-faq summary::after {
+  content: "+";
+  float: right;
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.billing-faq[open] summary::after {
+  content: "−";
+}
+
+.billing-faq p {
+  margin: 0.1rem 0 0.45rem;
+  color: var(--muted);
+  font-size: 0.68rem;
+  line-height: 1.5;
+}
+
+.billing-success {
+  position: absolute;
+  inset: 0;
+  z-index: 11;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 0.55rem;
+  padding: 2rem;
+  background: var(--surface);
+  text-align: center;
+}
+
+.billing-success h3 {
+  margin: 0;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 2rem;
+  font-weight: 400;
+  color: var(--ink);
+}
+
+.billing-success p {
+  margin: 0;
+  max-width: 30ch;
+  color: var(--ink-2);
+  font-size: 0.82rem;
+  line-height: 1.55;
+}
+
+.billing-success-mark {
+  display: grid;
+  place-items: center;
+  width: 3.4rem;
+  height: 3.4rem;
+  margin-bottom: 0.35rem;
+  border-radius: 999px;
+  background: var(--billing-gold-soft);
+  border: 1px solid color-mix(in srgb, var(--billing-gold) 55%, transparent);
+  color: var(--billing-gold);
+}
+
+.billing-success-mark svg {
+  width: 1.55rem;
+  height: 1.55rem;
+}
+
+.billing-success .button {
+  margin-top: 0.7rem;
+  min-height: 2.8rem;
+}
+
+.membership-card {
+  position: relative;
+  border-left: 3px solid var(--billing-gold);
+}
+
+.membership-card .billing-price {
+  font-size: 2rem;
+}
+
+.membership-price-row {
+  display: flex;
+  align-items: baseline;
+  gap: 0.8rem;
+  flex-wrap: wrap;
+}
+
+.membership-price-row .fine-print {
+  margin: 0;
+}
+
+.membership-preview-link {
+  align-self: flex-start;
+  font-size: 0.72rem;
+}
+
+.app-footer-links {
+  display: inline-flex;
+  gap: 0.7rem;
+  margin-left: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.app-footer-links a {
+  color: var(--muted);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.app-footer-links a:hover {
+  color: var(--ink-2);
+}
+
+@media (max-width: 760px) {
+  .billing-card {
+    grid-template-columns: 1fr;
+    max-height: 92vh;
+    overflow-y: auto;
+    border-radius: 24px;
+  }
+
+  .billing-hero {
+    padding: 1.35rem 1.25rem 1.1rem;
+    gap: 0.65rem;
+  }
+
+  .billing-hero h2 {
+    font-size: clamp(1.85rem, 9vw, 2.4rem);
+  }
+
+  .billing-lede {
+    font-size: 0.8rem;
+  }
+
+  .billing-benefits {
+    grid-template-columns: 1fr 1fr;
+    gap: 0.55rem 0.8rem;
+  }
+
+  .billing-benefits li {
+    grid-template-columns: 1.25rem 1fr;
+  }
+
+  .billing-benefits p {
+    display: none;
+  }
+
+  .billing-quote {
+    display: none;
+  }
+
+  .billing-panel {
+    padding: 1.25rem 1.25rem 1.5rem;
+  }
+
+  .billing-price {
+    font-size: 2.6rem;
+  }
+
+  .market-paywall-card {
+    padding: 1.35rem 1.1rem 1.1rem;
+  }
+
+  .market-paywall-price {
+    font-size: 2.3rem;
+  }
+
+  .membership-price-row {
+    gap: 0.35rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .billing-backdrop,
+  .billing-card {
+    animation: none;
+  }
+}
+
+/* Locked market: focused membership banner */
+#view-market.is-billing-locked #marketIntro,
+#view-market.is-billing-locked #filtersPanel,
+#view-market.is-billing-locked #savedSearch,
+#view-market.is-billing-locked #marketFilterBar {
+  display: none !important;
+}
+
+.market-membership-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.8rem 1.2rem;
+  flex-wrap: wrap;
+  margin: 0 0 1rem;
+  padding: 0.95rem 1rem;
+  border: 1px solid rgba(200, 164, 92, 0.35);
+  border-left: 3px solid var(--billing-gold);
+  border-radius: 16px;
+  background:
+    radial-gradient(circle at 0% 0%, rgba(200, 164, 92, 0.16), transparent 45%),
+    linear-gradient(150deg, var(--billing-deep), var(--billing-deep-2));
+  color: var(--billing-ivory);
+}
+
+.market-membership-banner .eyebrow {
+  margin: 0 0 0.18rem;
+  color: var(--billing-gold);
+}
+
+.market-membership-text {
+  margin: 0;
+  color: rgba(247, 242, 232, 0.78);
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+
+#marketMembershipActivate {
+  background: var(--billing-gold);
+  border-color: var(--billing-gold);
+  color: #071d22;
+  font-weight: 800;
+  min-height: 2.6rem;
+}
+
+#marketMembershipActivate:hover {
+  background: #e2c47f;
+  border-color: #e2c47f;
+}
+
+@media (max-width: 520px) {
+  .market-membership-banner {
+    align-items: flex-start;
+  }
+
+  #marketMembershipActivate {
+    width: 100%;
+  }
+}
+
+.market-paywall.is-in-flow {
+  position: static;
+  inset: auto;
+  display: block;
+  padding: 0;
+  grid-column: 1 / -1;
+}
+
+.market-paywall.is-in-flow .market-paywall-card {
+  width: min(34rem, 100%);
+  margin: 0 auto;
+}
+
+#view-market.is-billing-locked .layoverloop-promo {
+  display: none !important;
+}

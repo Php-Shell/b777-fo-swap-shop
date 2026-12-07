@@ -31,6 +31,8 @@ function staffNumber(value, fallback) {
   return /^\d{6}$/.test(normalized) ? normalized : fallback;
 }
 
+const polarSandbox = bool(process.env.POLAR_SANDBOX, false);
+
 export const config = {
   rootDir,
   dataDir,
@@ -103,6 +105,21 @@ export const config = {
   maxOcrMs: int(process.env.MAX_OCR_MS, 90_000, 5_000, 300_000),
   pythonBin: process.env.PYTHON_BIN || (process.env.NODE_ENV === "production" ? "/opt/venv/bin/python" : "python3"),
   ocrScript: path.join(rootDir, "worker", "ocr_worker.py"),
+  billingEnabled: bool(process.env.BILLING_ENABLED, false),
+  billingTrialDays: int(process.env.BILLING_TRIAL_DAYS, 7, 1, 90),
+  billingGraceHours: int(process.env.BILLING_GRACE_HOURS, 24, 0, 168),
+  billingPriceEurCents: int(process.env.BILLING_PRICE_EUR_CENTS, 149, 50, 100000),
+  billingPriceAedCents: int(process.env.BILLING_PRICE_AED_CENTS, 599, 200, 100000),
+  polarAccessToken: process.env.POLAR_ACCESS_TOKEN || "",
+  polarWebhookSecret: process.env.POLAR_WEBHOOK_SECRET || "",
+  polarProductId: process.env.POLAR_PRODUCT_ID || "",
+  polarSandbox,
+  polarApiBase: polarSandbox
+    ? "https://sandbox-api.polar.sh/v1"
+    : "https://api.polar.sh/v1",
+  resendApiKey: process.env.RESEND_API_KEY || "",
+  resendFrom: process.env.RESEND_FROM || "CrewSouk <hello@crewsouk.app>",
+  billingMock: bool(process.env.BILLING_MOCK, false),
   cookieName: "swap_session"
 };
 

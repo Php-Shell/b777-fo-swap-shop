@@ -1,4 +1,5 @@
 import { getDb, nowIso } from "./db.js";
+import { getBillingAccess } from "./billing.js";
 
 const clients = new Set();
 let lastEventId = 0;
@@ -34,7 +35,9 @@ function visibleTo(client, data) {
       Number(client.userId) === Number(data.entityId)
     );
   }
-  return client.role === "admin" || isPublicEvent(data);
+  if (client.role === "admin") return true;
+  if (client.marketLocked) return false;
+  return isPublicEvent(data);
 }
 
 function send(client, event, data, id) {
@@ -110,7 +113,10 @@ export function sseHandler(req, res) {
   const client = {
     res,
     role: req.user?.role === "admin" ? "admin" : "crew",
-    userId: req.user?.id ?? null
+    userId: req.user?.id ?? null,
+    marketLocked: req.user
+      ? getBillingAccess(getDb(), req.user, { startTrial: false }).marketLocked
+      : true
   };
   clients.add(client);
   res.write(": connected\n\n");
