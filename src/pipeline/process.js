@@ -200,7 +200,8 @@ async function processImageSource(source, ocrRunner) {
   const parsed = parseLayout(ocrResult, {
     referenceDate: config.inferYearFromMessageDate ? source.occurred_at : null,
     extendRestDays: true,
-    forcedMonth
+    forcedMonth,
+    caption: source.caption
   });
   applyYearInference(parsed, source.occurred_at, { enabled: config.inferYearFromMessageDate });
   extendDutiesWithRestDays(parsed);

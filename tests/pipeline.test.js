@@ -1381,6 +1381,47 @@ test("a rest day before a standby extends the ULR trip but a day off does not", 
   assert.equal(bne.evidence.restDayBefore.startDate, "2026-12-14");
 });
 
+test("a narrow two-day strip with a month header is parsed", () => {
+  const tokens = [
+    token("December", 406, 72, 450, 82),
+    token("Tue", 105, 287, 118, 71),
+    token("Wed", 383, 290, 133, 62),
+    token("Thu", 673, 291, 115, 64),
+    token("Fri", 975, 290, 78, 63),
+    token("Sat", 1246, 290, 105, 66),
+    token("5", 1179, 452, 39, 56),
+    token("2", 627, 467, 13, 8),
+    token("ISB", 1244, 668, 95, 59),
+    token("XX", 120, 672, 78, 49),
+    token("XX", 405, 674, 73, 44)
+  ];
+  const parsed = parseLayout(ocrResult(tokens, { width: 1430, height: 772 }), {
+    referenceDate: "2026-11-16T00:00:00.000Z",
+    caption: "For something else, can use days off"
+  });
+  const isb = parsed.duties.find((duty) => duty.route === "ISB");
+  assert.ok(isb);
+  assert.equal(isb.startDate, "2026-12-05");
+});
+
+test("month validity picks December when the crop shows the 31st", () => {
+  const tokens = [
+    token("28", 100, 100, 32, 26),
+    token("29", 300, 100, 32, 26),
+    token("30", 500, 100, 32, 26),
+    token("31", 700, 100, 32, 26),
+    token("MXP", 720, 200, 60, 26)
+  ];
+  const parsed = parseLayout(ocrResult(tokens, { width: 1000, height: 400 }), {
+    referenceDate: "2026-11-16T00:00:00.000Z",
+    caption: "Any takers for an evening departure on the 28th"
+  });
+  assert.equal(parsed.context.month, 12);
+  const mxp = parsed.duties.find((duty) => duty.route === "MXP");
+  assert.ok(mxp);
+  assert.match(mxp.startDate, /^2026-12-/);
+});
+
 test("a captionless multi-flight roster becomes offers without review", async () => {
   const sender = unique("captionless-multi");
   const result = listResult();

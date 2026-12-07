@@ -1212,13 +1212,84 @@ function buildList(lines, tokens, context) {
   };
 }
 
-function inferHeaderlessMonth(cells, context, referenceDate) {
+function shiftMonth(year, month, delta) {
+  const date = new Date(Date.UTC(year, month - 1 + delta, 1));
+  return { year: date.getUTCFullYear(), month: date.getUTCMonth() + 1 };
+}
+
+function inferCaptionDate(caption) {
+  const lower = String(caption || "").toLowerCase();
+  let month = null;
+  const monthMatch = lower.match(
+    /\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b/i
+  );
+  if (monthMatch) month = monthNumber(monthMatch[1]);
+  if (!month && /\b(?:christmas|xmas)\b/i.test(lower)) month = 12;
+  if (!month && /\bnew year\b/i.test(lower)) month = 1;
+  let day = null;
+  const ordinal = lower.match(/\b(\d{1,2})(?:st|nd|rd|th)\b/i);
+  if (ordinal) day = Number(ordinal[1]);
+  if (!day) {
+    const onDay = lower.match(/\bon\s+(?:the\s+)?(\d{1,2})\b/i);
+    if (onDay) day = Number(onDay[1]);
+  }
+  return { month, day };
+}
+
+function inferHeaderlessMonth(
+  cells,
+  context,
+  referenceDate,
+  captionInfo = null,
+  hasWeekdayGrid = true
+) {
   const reference = new Date(referenceDate);
   const referenceValid = Number.isFinite(reference.getTime());
-  const candidates = [];
   if (!cells.length) return null;
-  const addCandidate = (year, month, explicit = false) => {
-    if (!isValidDate(year, month, cells[0].day)) return;
+  const referenceYear = referenceValid ? reference.getUTCFullYear() : null;
+  const referenceMonth = referenceValid ? reference.getUTCMonth() + 1 : null;
+  const referenceDay = referenceValid ? reference.getUTCDate() : 15;
+  const captionMonth = captionInfo?.month || null;
+  const captionDay = captionInfo?.day || null;
+  const captionYear =
+    captionMonth && referenceValid
+      ? referenceYear + (captionMonth < referenceMonth ? 1 : 0)
+      : null;
+  const wrap = cells.some((cell, index) => index > 0 && cell.day <= cells[index - 1].day);
+
+  const specs = new Map();
+  const addSpec = (year, month, explicit = false) => {
+    if (!year || !month) return;
+    const key = `${year}-${month}`;
+    const existing = specs.get(key);
+    if (existing) existing.explicit = existing.explicit || explicit;
+    else specs.set(key, { year, month, explicit });
+  };
+  if (context.year && context.month) {
+    addSpec(context.year, context.month, true);
+    const prev = shiftMonth(context.year, context.month, -1);
+    addSpec(prev.year, prev.month, false);
+  }
+  if (captionYear && captionMonth) {
+    addSpec(captionYear, captionMonth, false);
+    const prev = shiftMonth(captionYear, captionMonth, -1);
+    addSpec(prev.year, prev.month, false);
+  }
+  if (referenceValid) {
+    addSpec(referenceYear, referenceMonth, false);
+    if (referenceDay >= 15) {
+      const next = shiftMonth(referenceYear, referenceMonth, 1);
+      addSpec(next.year, next.month, false);
+    }
+    if (wrap && cells[0].day >= 25) {
+      const prev = shiftMonth(referenceYear, referenceMonth, -1);
+      addSpec(prev.year, prev.month, false);
+    }
+  }
+
+  const buildCandidate = (spec) => {
+    const { year, month } = spec;
+    if (!isValidDate(year, month, cells[0].day)) return null;
     let current = { year, month, day: cells[0].day };
     const dates = [];
     let previousDay = cells[0].day;
@@ -1226,77 +1297,109 @@ function inferHeaderlessMonth(cells, context, referenceDate) {
       const cell = cells[index];
       if (index > 0) {
         if (cell.day <= previousDay) {
-          const nextMonth = new Date(Date.UTC(current.year, current.month, 1));
-          current = {
-            year: nextMonth.getUTCFullYear(),
-            month: nextMonth.getUTCMonth() + 1,
-            day: cell.day
-          };
+          const next = shiftMonth(current.year, current.month, 1);
+          current = { year: next.year, month: next.month, day: cell.day };
         } else {
           current = { ...current, day: cell.day };
         }
       }
-      if (!isValidDate(current.year, current.month, current.day)) return;
+      if (!isValidDate(current.year, current.month, current.day)) return null;
       dates.push({ ...current });
       previousDay = cell.day;
     }
-    let bestOffset = 0;
-    let bestMatches = -1;
-    let bestMisses = 0;
-    for (let offset = 0; offset < 7; offset += 1) {
-      let matches = 0;
-      let misses = 0;
-      for (let index = 0; index < cells.length; index += 1) {
-        const date = dates[index];
-        const weekday = new Date(
-          Date.UTC(date.year, date.month - 1, date.day)
-        ).getUTCDay();
-        const expectedCol = (weekday - offset + 7) % 7;
-        if (expectedCol === cells[index].col) matches += 1;
-        else misses += 1;
+    let matches = 0;
+    let misses = 0;
+    if (hasWeekdayGrid) {
+      let bestMatches = -1;
+      let bestMisses = 0;
+      for (let offset = 0; offset < 7; offset += 1) {
+        let rowMatches = 0;
+        let rowMisses = 0;
+        for (let index = 0; index < cells.length; index += 1) {
+          const date = dates[index];
+          const weekday = new Date(
+            Date.UTC(date.year, date.month - 1, date.day)
+          ).getUTCDay();
+          const expectedCol = (weekday - offset + 7) % 7;
+          if (expectedCol === cells[index].col) rowMatches += 1;
+          else rowMisses += 1;
+        }
+        if (rowMatches > bestMatches) {
+          bestMatches = rowMatches;
+          bestMisses = rowMisses;
+        }
       }
-      if (matches > bestMatches) {
-        bestMatches = matches;
-        bestMisses = misses;
-        bestOffset = offset;
+      matches = Math.max(0, bestMatches);
+      misses = bestMisses;
+    }
+    let captionHit = false;
+    if (captionMonth && captionDay) {
+      const target = captionYear * 10000 + captionMonth * 100 + captionDay;
+      const first = dates[0].year * 10000 + dates[0].month * 100 + dates[0].day;
+      const lastDate = dates[dates.length - 1];
+      const last = lastDate.year * 10000 + lastDate.month * 100 + lastDate.day;
+      captionHit = target >= first && target <= last;
+    }
+    let publicationBias = 0;
+    if (referenceValid) {
+      const allEarly = cells.every((cell) => cell.day <= 15);
+      if (referenceDay < 15) {
+        if (year === referenceYear && month === referenceMonth) publicationBias += 1;
+      } else if (allEarly) {
+        const next = shiftMonth(referenceYear, referenceMonth, 1);
+        if (year === next.year && month === next.month) publicationBias += 2;
       }
     }
-    candidates.push({
-      year,
-      month,
+    return {
+      ...spec,
       dates,
-      inferred: !explicit,
-      offset: bestOffset,
-      matches: bestMatches,
-      misses: bestMisses,
+      inferred: !spec.explicit,
+      matches,
+      misses,
       patternConfirmed:
-        bestMatches >= Math.max(5, Math.ceil(cells.length * 0.7)) &&
-        bestMatches > bestMisses,
-      score: bestMatches + (explicit ? 2 : 0)
-    });
+        hasWeekdayGrid &&
+        matches >= Math.max(2, Math.ceil(cells.length * 0.7)) &&
+        matches > misses,
+      captionHit,
+      score: matches + (spec.explicit ? 2 : 0) + (captionHit ? 8 : 0) + publicationBias
+    };
   };
-  if (context.year && context.month) addCandidate(context.year, context.month, true);
-  if (referenceValid) {
-    const referenceYear = reference.getUTCFullYear();
-    const referenceMonth = reference.getUTCMonth() + 1;
-    addCandidate(referenceYear, referenceMonth, false);
-    const nextMonth = new Date(Date.UTC(referenceYear, referenceMonth, 1));
-    addCandidate(nextMonth.getUTCFullYear(), nextMonth.getUTCMonth() + 1, false);
+
+  const candidates = [...specs.values()].map(buildCandidate).filter(Boolean);
+  if (!candidates.length) return null;
+  const captionCandidates = candidates.filter((candidate) => candidate.captionHit);
+  if (captionCandidates.length) {
+    captionCandidates.sort((a, b) => b.score - a.score || a.misses - b.misses);
+    if (
+      captionCandidates.length > 1 &&
+      captionCandidates[0].score === captionCandidates[1].score
+    ) {
+      return null;
+    }
+    return captionCandidates[0];
   }
-  // Weekday alignment is the strongest signal. The detected month only breaks
-  // ties, so a strip that starts on the previous month's last day is placed in
-  // the right month instead of rolling into the next one.
+  const contextCandidate = candidates.find((candidate) => candidate.explicit);
+  // A month printed in the image is trusted for narrow crops, unless the strip
+  // clearly starts on the previous month's last day and wraps.
+  if (contextCandidate && (!wrap || cells[0].day < 25)) return contextCandidate;
   candidates.sort(
     (a, b) => b.matches - a.matches || b.score - a.score || a.misses - b.misses
   );
-  return candidates[0] || null;
+  const best = candidates[0];
+  const second = candidates[1];
+  if (best.patternConfirmed) return best;
+  if (!second || best.score - second.score >= 2) return best;
+  return null;
 }
 
-function buildCalendarStrip(tokens, context, referenceDate, width, height) {
-  const dayTokens = numericDayTokens(tokens, null).filter((token) =>
-    /^\d{1,2}$/.test(token.originalText.trim())
+function buildCalendarStrip(tokens, context, referenceDate, width, height, captionInfo = null) {
+  const dayTokens = numericDayTokens(tokens, null).filter(
+    (token) =>
+      /^\d{1,2}$/.test(token.originalText.trim()) &&
+      (!token.box ||
+        (Number(token.box.width) || 0) * (Number(token.box.height) || 0) >= 60)
   );
-  if (dayTokens.length < 5 || dayTokens.length > 31) return null;
+  if (dayTokens.length < 1 || dayTokens.length > 31) return null;
   const rowClusters = clusterCenters(dayTokens.map((token) => token.cy), 16);
   if (rowClusters.length < 1 || rowClusters.length > 6) return null;
   const rowGroups = rowClusters.map((row) =>
@@ -1322,10 +1425,11 @@ function buildCalendarStrip(tokens, context, referenceDate, width, height) {
     );
   });
   const columns =
-    headerTokens.length >= 5
+    headerTokens.length >= 2
       ? clusterCenters(headerTokens.map((token) => token.cx), 24)
       : clusterCenters(dayTokens.map((token) => token.cx), Math.max(18, (width || 900) / 40));
-  if (columns.length < 5 || columns.length > 7) return null;
+  const hasWeekdayGrid = headerTokens.length >= 2 || columns.length === 7;
+  if (columns.length < 1 || columns.length > 7) return null;
 
   const rowIndex = (y) => {
     let best = 0;
@@ -1366,25 +1470,33 @@ function buildCalendarStrip(tokens, context, referenceDate, width, height) {
   const inferred = inferHeaderlessMonth(
     ordered.map((cell) => ({ ...cell, day: cell.token.day })),
     context,
-    referenceDate
+    referenceDate,
+    captionInfo,
+    hasWeekdayGrid
   );
   if (!inferred) return null;
 
-  const columnLefts = columns.map((column, index) =>
-    index === 0
-      ? column.center - ((columns[1]?.center || column.center + 40) - column.center) / 2
-      : (columns[index - 1].center + column.center) / 2
-  );
-  const columnRights = columns.map((column, index) =>
-    index === columns.length - 1
-      ? column.center + ((column.center - columns[index - 1].center) / 2 || 40)
-      : (column.center + columns[index + 1].center) / 2
-  );
+  const columnLefts =
+    columns.length === 1
+      ? [0]
+      : columns.map((column, index) =>
+          index === 0
+            ? column.center - ((columns[1]?.center || column.center + 40) - column.center) / 2
+            : (columns[index - 1].center + column.center) / 2
+        );
+  const columnRights =
+    columns.length === 1
+      ? [width || columns[0].center * 2]
+      : columns.map((column, index) =>
+          index === columns.length - 1
+            ? column.center + ((column.center - columns[index - 1].center) / 2 || 40)
+            : (column.center + columns[index + 1].center) / 2
+        );
   const rowTops = rowClusters.map((row) => row.center - 16);
   const rowBottoms = rowClusters.map((row, index) =>
     index + 1 < rowClusters.length
       ? rowClusters[index + 1].center - 16
-      : row.center + 220
+      : row.center + 280
   );
   const colorMarks = tokens.__colorMarks || [];
   const scribbleBoxes = (tokens.__scribbles || [])
@@ -1995,7 +2107,7 @@ function resolveMonthYear(month, referenceDate) {
 
 export function parseLayout(
   ocrResult,
-  { referenceDate = null, extendRestDays = false, forcedMonth = null } = {}
+  { referenceDate = null, extendRestDays = false, forcedMonth = null, caption = "" } = {}
 ) {
   const width = Number(ocrResult.width || 0);
   const height = Number(ocrResult.height || 0);
@@ -2004,6 +2116,7 @@ export function parseLayout(
   rawTokens.__scribbles = ocrResult.scribbles || [];
   const lines = groupLines(rawTokens);
   const context = extractContext(rawTokens);
+  const captionInfo = inferCaptionDate(caption);
   context.detectedMonth = context.month;
   context.detectedYear = context.year;
   context.detectedEvidence = context.evidence;
@@ -2043,7 +2156,7 @@ export function parseLayout(
     }
     return maybeUncertainFromCalendar(layout, calendar);
   }
-  const strip = buildCalendarStrip(rawTokens, context, referenceDate, width, height);
+  const strip = buildCalendarStrip(rawTokens, context, referenceDate, width, height, captionInfo);
   if (strip) {
     return {
       ...strip,
