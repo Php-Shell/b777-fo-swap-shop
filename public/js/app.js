@@ -107,12 +107,12 @@ function initFloatingNav() {
       document.body.classList.add("nav-bottom");
       tabs.style.visibility = "";
     }
-    updateTabIndicator();
+    updateTabIndicator(true);
   };
   window.__measureTabsFlow = measure;
   measure();
   window.addEventListener("resize", measure);
-  window.addEventListener("resize", updateTabIndicator);
+  window.addEventListener("resize", () => updateTabIndicator(true));
 
   let targetBottom = document.body.classList.contains("nav-bottom");
   let animating = false;
@@ -167,7 +167,7 @@ function initFloatingNav() {
   }
 }
 
-function updateTabIndicator() {
+function updateTabIndicator(snap = false) {
   const tabs = document.querySelector(".tabs");
   if (!tabs) return;
   let indicator = tabs.querySelector(".tab-indicator");
@@ -183,12 +183,12 @@ function updateTabIndicator() {
     indicator.style.opacity = "0";
     return;
   }
+  if (created || snap) indicator.style.transition = "none";
   indicator.style.opacity = "1";
   indicator.style.width = `${active.offsetWidth}px`;
   indicator.style.height = `${active.offsetHeight}px`;
   indicator.style.transform = `translate(${active.offsetLeft}px, ${active.offsetTop}px)`;
-  if (created) {
-    indicator.style.transition = "none";
+  if (created || snap) {
     void indicator.offsetWidth;
     requestAnimationFrame(() => {
       indicator.style.transition = "";
@@ -543,8 +543,8 @@ function enterApp(session) {
   document.querySelectorAll(".tab").forEach((tab) => {
     tab.onclick = () => setView(tab.dataset.view);
   });
-  updateTabIndicator();
-  setTimeout(updateTabIndicator, 320);
+  updateTabIndicator(true);
+  setTimeout(() => updateTabIndicator(true), 320);
   const staffNumber = session.account?.staffNumber || session.user?.staffNumber;
   if (!hasValidStaffNumber(staffNumber)) {
     showStaffNumberGate();
