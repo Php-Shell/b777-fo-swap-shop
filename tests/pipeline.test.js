@@ -23,7 +23,7 @@ const {
   numericDayTokens,
   parseLayout
 } = await import("../src/pipeline/layout.js");
-const { parseDateText } = await import("../src/pipeline/dates.js");
+const { dateToIso, parseDateText } = await import("../src/pipeline/dates.js");
 const { parseDutyCodeInput } = await import("../src/validation.js");
 const { extractStaffIds } = await import("../src/pipeline/staffIds.js");
 const { evaluateIncomingAgainstRoster, evaluateOfferForUser } = await import("../src/pipeline/matching.js");
@@ -1037,6 +1037,52 @@ test("past duties are skipped and never create offers", async () => {
   assert.equal(offers.length, 1);
   const duty = getDb().prepare("SELECT start_date FROM duties WHERE id = ?").get(offers[0].duty_id);
   assert.equal(duty.start_date, "2027-06-18");
+});
+
+test("a date range that crosses New Year gets the next year", () => {
+  const ranges = parseDateText("Wed 30Dec-Fri 01Jan", {
+    year: 2026,
+    month: 12,
+    calendarSpan: true
+  });
+  const full = ranges.find((range) => range.start.day === 30 && range.end.day === 1);
+  assert.ok(full);
+  assert.equal(dateToIso(full.start), "2026-12-30");
+  assert.equal(dateToIso(full.end), "2027-01-01");
+});
+
+test("merged STANDBYFORULR and OCR'd SIM are classified and SBY extends the ULR trip", () => {
+  const tokens = [
+    token("B777 FO ROSTER - DECEMBER 2026", 50, 20, 520, 34),
+    token("Fri 18 Dec 12:00 - 17:30", 50, 120, 360, 28),
+    token("B777 SlM 5 SESS|ON 5 - BLDG C - C755", 50, 160, 620, 28),
+    token("Fri11Dec06:00-12:00", 50, 300, 320, 28),
+    token("STANDBYFORULR", 400, 300, 220, 28),
+    token("Sat 12Dec-Thu17Dec", 50, 400, 320, 28),
+    token("5247-GIG-EZE-GIG", 400, 400, 300, 28),
+    token("Wed 30Dec-Fri 01Jan", 50, 520, 320, 28),
+    token("522-TRV", 400, 520, 160, 28)
+  ];
+  const parsed = parseLayout(
+    { width: 1000, height: 900, tokens, color_marks: [], warnings: [] },
+    { referenceDate: "2026-12-01T00:00:00.000Z", extendRestDays: true }
+  );
+  const sim = parsed.duties.find((duty) => duty.category === "sim");
+  const sby = parsed.duties.find((duty) => duty.category === "sby");
+  const gig = parsed.duties.find((duty) => duty.route === "GIG–EZE–GIG");
+  const trv = parsed.duties.find((duty) => duty.route === "TRV");
+  assert.ok(sim);
+  assert.equal(sim.startDate, "2026-12-18");
+  assert.ok(sby);
+  assert.equal(sby.startDate, "2026-12-11");
+  assert.ok(gig);
+  assert.equal(gig.startDate, "2026-12-12");
+  assert.ok(trv);
+  assert.equal(trv.startDate, "2026-12-30");
+  assert.equal(trv.endDate, "2027-01-01");
+  attachUlorStandbys(parsed);
+  assert.equal(gig.startDate, "2026-12-11");
+  assert.equal(gig.evidence.standby.startDate, "2026-12-11");
 });
 
 test("a confident flight is offered even when an unlabeled row sits beside it", () => {

@@ -185,7 +185,7 @@ export function parseDateText(rawText, context = {}) {
 
   const rangePatterns = [
     {
-      re: new RegExp(`(?<![\\d/.-])(\\d{1,2})\\s*${MONTH_PATTERN}\\s*[-]\\s*(?:${WEEKDAY_PATTERN}\\s*)?(\\d{1,2})\\s*${MONTH_PATTERN}(?:\\s*,?\\s*(\\d{4}))?(?![\\d])`, "i"),
+      re: new RegExp(`(?<![\\d/.-])(\\d{1,2})\\s*${MONTH_PATTERN}\\s*[-]\\s*(?:${WEEKDAY_PATTERN}\\s*)?(\\d{1,2})\\s*${MONTH_PATTERN}(?:\\s*,?\\s*(20\\d{2}))?(?![\\d])`, "i"),
       build: (m) => ({
         d1: +m[1],
         month: monthNumber(m[2]),
@@ -195,11 +195,11 @@ export function parseDateText(rawText, context = {}) {
       })
     },
     {
-      re: new RegExp(`(?<![\\d/.-])(\\d{1,2})\\s*[-]\\s*(\\d{1,2})\\s+${MONTH_PATTERN}(?:\\s*,?\\s*(\\d{4}))?(?![\\d])`, "i"),
+      re: new RegExp(`(?<![\\d/.-])(\\d{1,2})\\s*[-]\\s*(\\d{1,2})\\s+${MONTH_PATTERN}(?:\\s*,?\\s*(20\\d{2}))?(?![\\d])`, "i"),
       build: (m) => ({ d1: +m[1], d2: +m[2], month: monthNumber(m[3]), year: m[4] ? +m[4] : null })
     },
     {
-      re: new RegExp(`(?<![\\d/.-])(\\d{1,2})\\s+${MONTH_PATTERN}\\s*[-]\\s*(\\d{1,2})\\s+${MONTH_PATTERN}(?:\\s*,?\\s*(\\d{4}))?(?![\\d])`, "i"),
+      re: new RegExp(`(?<![\\d/.-])(\\d{1,2})\\s+${MONTH_PATTERN}\\s*[-]\\s*(\\d{1,2})\\s+${MONTH_PATTERN}(?:\\s*,?\\s*(20\\d{2}))?(?![\\d])`, "i"),
       build: (m) => ({
         d1: +m[1],
         month: monthNumber(m[2]),
@@ -209,11 +209,11 @@ export function parseDateText(rawText, context = {}) {
       })
     },
     {
-      re: new RegExp(`${MONTH_PATTERN}\\s+(\\d{1,2})\\s*[-]\\s*(\\d{1,2})(?:\\s*,?\\s*(\\d{4}))?(?![\\d])`, "i"),
+      re: new RegExp(`${MONTH_PATTERN}\\s+(\\d{1,2})\\s*[-]\\s*(\\d{1,2})(?:\\s*,?\\s*(20\\d{2}))?(?![\\d])`, "i"),
       build: (m) => ({ d1: +m[2], d2: +m[3], month: monthNumber(m[1]), year: m[4] ? +m[4] : null })
     },
     {
-      re: new RegExp(`(?<![\\d/.-])(\\d{1,2})\\s+${MONTH_PATTERN}\\s*[-]\\s*(\\d{1,2})\\s+${MONTH_PATTERN}\\s+(\\d{4})(?![\\d])`, "i"),
+      re: new RegExp(`(?<![\\d/.-])(\\d{1,2})\\s+${MONTH_PATTERN}\\s*[-]\\s*(\\d{1,2})\\s+${MONTH_PATTERN}\\s+(20\\d{2})(?![\\d])`, "i"),
       build: (m) => ({
         d1: +m[1],
         month: monthNumber(m[2]),
@@ -245,8 +245,8 @@ export function parseDateText(rawText, context = {}) {
       if (!start || !end) continue;
       const resolvedStart = applyContext(start, context);
       const resolvedEnd = applyContext(end, context);
-      if (!resolvedEnd.year && resolvedStart.year && month2 >= built.month) {
-        resolvedEnd.year = resolvedStart.year;
+      if (!resolvedEnd.year && resolvedStart.year) {
+        resolvedEnd.year = resolvedStart.year + (month2 < built.month ? 1 : 0);
         resolvedEnd.yearInferred = true;
       }
       const diff = dayDiff(resolvedStart, resolvedEnd);
@@ -271,15 +271,15 @@ export function parseDateText(rawText, context = {}) {
       })
     },
     {
-      re: new RegExp(`(?<![\\d/.-])(\\d{1,2})\\s+${MONTH_PATTERN}(?:\\s*,?\\s*(\\d{4}))?(?![\\d:])`, "i"),
+      re: new RegExp(`(?<![\\d/.-])(\\d{1,2})\\s+${MONTH_PATTERN}(?:\\s*,?\\s*(20\\d{2}))?(?![\\d:])`, "i"),
       build: (m) => ({ day: +m[1], month: monthNumber(m[2]), year: m[3] ? +m[3] : null })
     },
     {
-      re: new RegExp(`${MONTH_PATTERN}\\s+(\\d{1,2})(?:\\s*,?\\s*(\\d{4}))?(?![\\d:])`, "i"),
+      re: new RegExp(`${MONTH_PATTERN}\\s+(\\d{1,2})(?:\\s*,?\\s*(20\\d{2}))?(?![\\d:])`, "i"),
       build: (m) => ({ day: +m[2], month: monthNumber(m[1]), year: m[3] ? +m[3] : null })
     },
     {
-      re: /(?<![\d/.-])(\d{4})-(\d{1,2})-(\d{1,2})(?![\d])/,
+      re: /(?<![\d/.-])(20\d{2})-(\d{1,2})-(\d{1,2})(?![\d])/,
       build: (m) => ({ year: +m[1], month: +m[2], day: +m[3] })
     },
     {

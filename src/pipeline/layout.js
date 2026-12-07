@@ -18,9 +18,9 @@ const BASE_AIRPORTS = new Set(["DXB", "DWC"]);
 
 const DUTY_LABELS = {
   off: /\b(OFF|DO|DAY OFF|REST|REST DAY|LEAVE|VACATION|VAC|HOLIDAY|ROSTERED OFF|XX(?:R|T|H)?|AD|RSV(?:-?2)?|RESERVE|RES|US\s*VISA)\b/i,
-  sim: /(?:SIM(?![A-Z])|SIMULATOR|SIM\s*SESSION)/i,
+  sim: /(?:\bS[Il1]M\b|SIMULATOR|SIM\s*SESSION|SESS[|Il1]ON)/i,
   training: /\b(TRG|TRAINING|COURSE|CBT|SEP|LPC|OPC|CHECK RIDE)\b/i,
-  sby: /\b(SBY|STBY|STANDBY)\b/i,
+  sby: /\b(SBY|STBY|STANDBY)\b|STANDBY\s*FOR\s*(?:ULR|LRV|LR)\d*/i,
   office: /\bOFFICE\b/i,
   flight: /\b(FLT|FLIGHT|DUTY|FERRY|POSITION|DH|DEADHEAD|CHECK)\b/i,
   other: /\b(GND|GROUND|RESERVE|RES|ADMIN|MEETING|MEDICAL|APT)\b/i
@@ -827,17 +827,36 @@ function dateAnchorFromLine(line, context) {
     );
     if (!same) deduped.push(range);
   }
-  const ordinal = (date) => date.month * 100 + date.day;
-  return deduped.filter((range, index) => {
-    const start = ordinal(range.start);
-    const end = ordinal(range.end);
-    return !deduped.some((other, otherIndex) => {
-      if (otherIndex === index) return false;
-      const otherStart = ordinal(other.start);
-      const otherEnd = ordinal(other.end);
-      return otherStart <= start && otherEnd >= end && (otherStart < start || otherEnd > end);
-    });
-  });
+  const sameDay = (a, b) => a.day === b.day && a.month === b.month;
+  const isSingle = (item) => item.start.day === item.end.day && item.start.month === item.end.month;
+  const coveredBy = (candidate, other) => {
+    if (candidate === other) return false;
+    if (isSingle(candidate)) {
+      // Drop single days that are just the endpoints of a range, including
+      // ranges that wrap across a month/year boundary (e.g. 30 Dec - 1 Jan).
+      if (sameDay(candidate.start, other.start) || sameDay(candidate.start, other.end)) return true;
+      if (
+        other.start.month === other.end.month &&
+        candidate.start.month === other.start.month
+      ) {
+        return candidate.start.day >= other.start.day && candidate.start.day <= other.end.day;
+      }
+      return false;
+    }
+    if (
+      other.start.month === other.end.month &&
+      candidate.start.month === candidate.end.month &&
+      candidate.start.month === other.start.month
+    ) {
+      return (
+        other.start.day <= candidate.start.day &&
+        other.end.day >= candidate.end.day &&
+        (other.start.day < candidate.start.day || other.end.day > candidate.end.day)
+      );
+    }
+    return false;
+  };
+  return deduped.filter((range) => !deduped.some((other) => coveredBy(range, other)));
 }
 
 function parseDutyDetails(rawText, { date = null, endDate = null, context = {}, calendarCell = false } = {}) {
