@@ -926,7 +926,11 @@ function createOfferCandidates({
     reviewReason = parsed.layoutType === "calendar" ? "calendar_selection_required" : "no_selected_duty";
     return { created, needsReview: true, offersCreatedForReview, reviewReason };
   }
-  const alternatives = selected.some((duty) => duty.needsAlternativeSelection);
+  const alternatives = selected.some((duty) => {
+    if (!duty.needsAlternativeSelection) return false;
+    const start = String(duty.startDate || "");
+    return !(/^\d{4}-\d{2}-\d{2}$/.test(start) && start < todayKey);
+  });
   const groupId = crypto.randomUUID();
   if (alternatives) {
     needsReview = true;
