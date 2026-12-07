@@ -1004,11 +1004,6 @@ function createOfferCandidates({
     ) {
       status = config.autoPublish ? "active" : "pending";
     }
-    if (status === "needs_review") {
-      needsReview = true;
-      offersCreatedForReview = true;
-      reviewReason = dutyReasons[0] || reviewReason;
-    }
     const dedupe = decideDuplicate(db, {
       source,
       duty,
@@ -1046,12 +1041,22 @@ function createOfferCandidates({
              )`
         ).run(timestamp, dedupe.offer.source_id);
       }
+      const promoted = intentResult.intent === "offered" && dedupe.offer.intent !== "offered";
+      if (!promoted && dedupe.offer.status === "needs_review") {
+        needsReview = true;
+        reviewReason = reviewReason || "duplicate_offer_needs_review";
+      }
       created.push({ offerId: dedupe.offer.id, merged: true });
       publishEvent("offer_repost_merged", "offer", dedupe.offer.id, {
         sourceId: source.id,
         relation: dedupe.relation
       });
       continue;
+    }
+    if (status === "needs_review") {
+      needsReview = true;
+      offersCreatedForReview = true;
+      reviewReason = dutyReasons[0] || reviewReason;
     }
     if (dedupe.action === "review") {
       status = "needs_review";
