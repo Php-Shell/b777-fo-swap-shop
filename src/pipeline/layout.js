@@ -18,7 +18,7 @@ const BASE_AIRPORTS = new Set(["DXB", "DWC"]);
 const OFF_ROUTE_CODES = new Set(["XX", "XXR", "XXH", "XXT"]);
 
 const DUTY_LABELS = {
-  off: /\b(OFF|DO|DAY OFF|REST|REST DAY|LEAVE|VACATION|VAC|HOLIDAY|ROSTERED OFF|XX(?:R|T|H)?|AD|RSV(?:-?2)?|RESERVE|RES|US\s*VISA)\b/i,
+  off: /\b(OFF|DO|DAY OFF|REST|REST DAY|LEAVE|VACATION|VAC|HOLIDAY|ROSTERED OFF|XX(?:R|T|H)?|AD|RSV(?:-?2)?|RESERVE|RES|US\s*VISA|AVAILABLE(?:\s+DUTY(?:\s+DAY)?)?)\b/i,
   sim: /(?:\bS[Il1]M\b|SIMULATOR|SIM\s*SESSION|SESS[|Il1]ON)/i,
   training: /\b(TRG|TRAINING|COURSE|CBT|SEP|LPC|OPC|CHECK RIDE)\b/i,
   sby: /\b(SBY|STBY|STANDBY)\b|STANDBY\s*FOR\s*(?:ULR|LRV|LR)\d*/i,
@@ -1032,7 +1032,7 @@ function buildList(lines, tokens, context) {
     );
     const lineTokens = bandTokens.filter((token) => token !== anchor.line);
     const bandText = bandTokens.map((token) => token.text).join(" ");
-    if (/\b(?:updated\s*at|roster|opsflash|favourites|newsfeed)\b/i.test(bandText)) {
+    if (/(?:\bupdated\s*at|\broster\b|\bopsflash\b|\bfavourites\b|\bnewsfeed\b)/i.test(bandText)) {
       continue;
     }
     const details = parseDutyDetails(bandText, {

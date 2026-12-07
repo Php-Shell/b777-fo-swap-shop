@@ -1544,10 +1544,13 @@ test("app chrome and Updated-at rows are not parsed as duties", () => {
     token("Thu 03 Dec. Day Off", 50, 200, 300, 28),
     token("Fri 04 Dec - Sun 06 Dec", 50, 280, 300, 28),
     token("8795-CKY-DSS", 400, 280, 300, 28),
-    token("Mon07Dec09:00-17:00 Roster Search OpsFlash Favourites Newsfeed", 50, 360, 700, 28)
+    token("Mon07Dec09:00-17:00 Roster Search OpsFlash Favourites Newsfeed", 50, 360, 700, 28),
+    token("Updated at21 Nov2026 12:04:39", 50, 440, 500, 28),
+    token("Wed 23 Dec", 50, 520, 300, 28),
+    token("AVAILABLE DUTY DAY", 400, 520, 300, 28)
   ];
   const parsed = parseLayout(
-    { width: 1000, height: 500, tokens, color_marks: [], warnings: [] },
+    { width: 1000, height: 600, tokens, color_marks: [], warnings: [] },
     { referenceDate: "2026-11-29T00:00:00.000Z" }
   );
   const raw = (parsed.duties || []).map((duty) => String(duty.evidence?.rawText || ""));
@@ -1556,6 +1559,20 @@ test("app chrome and Updated-at rows are not parsed as duties", () => {
     JSON.stringify(raw)
   );
   assert.ok((parsed.duties || []).some((duty) => duty.route === "CKY–DSS"));
+  // Available duty days are context, never a flight with no route.
+  assert.ok(
+    !(parsed.duties || []).some(
+      (duty) =>
+        duty.category === "flight" &&
+        !duty.route &&
+        duty.startDate === "2026-12-23"
+    ),
+    JSON.stringify((parsed.duties || []).map((duty) => [duty.category, duty.route, duty.startDate]))
+  );
+  const available = (parsed.duties || []).find((duty) =>
+    /available/i.test(String(duty.evidence?.rawText || ""))
+  );
+  assert.ok(!available || available.category === "off");
 });
 
 test("clear calendar flights at 0.70 confidence are offered, not held as alternatives", () => {
