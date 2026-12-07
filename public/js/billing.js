@@ -20,11 +20,15 @@ function isAdmin() {
   return user?.role === "admin";
 }
 
+function canPreview() {
+  return isAdmin() || billing?.state === "comped";
+}
+
 export function initBilling(session) {
   user = session?.user || null;
   billing = session?.billing || null;
   previewMode =
-    isAdmin() && new URLSearchParams(location.search).get("billing_preview") === "1";
+    canPreview() && new URLSearchParams(location.search).get("billing_preview") === "1";
   bindOnce();
   bindSettingsActions();
   renderSettingsCard();
@@ -228,7 +232,7 @@ export function renderLockedMarket() {
         : "The market is still moving.";
   }
   if (summary) {
-    summary.textContent = previewMode ? "Paywall preview (admin)." : "Membership required.";
+    summary.textContent = previewMode ? "Paywall preview." : "Membership required.";
   }
   const view = byId("view-market");
   if (view) view.classList.add("is-billing-locked");
@@ -335,7 +339,7 @@ export function renderSettingsCard() {
   const preview = byId("membershipPreviewLink");
   if (!status || !badge || !actions) return;
   setPrices();
-  if (preview) preview.hidden = !isAdmin();
+  if (preview) preview.hidden = !canPreview();
   actions.replaceChildren();
   if (!billing) {
     status.textContent = "Checking your access…";
