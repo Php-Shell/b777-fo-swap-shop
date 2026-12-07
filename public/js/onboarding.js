@@ -61,6 +61,12 @@ export function initOnboarding({ user } = {}) {
     pendingUpload = null;
   }
   if (!state) state = loadState();
+  if (previewOnboarding && state.lessonDismissed && !state.lessonPreviewed) {
+    // A preview account may have loaded before the flag was set and had the
+    // lesson auto-hidden because a roster already existed. Let them see it.
+    state.lessonDismissed = false;
+    saveState();
+  }
   if (!bound) {
     bound = true;
     bindIntro();
