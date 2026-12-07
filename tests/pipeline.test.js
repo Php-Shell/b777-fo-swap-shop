@@ -618,7 +618,7 @@ test("private roster month validation accepts current and next, rejects past", (
   assert.equal(croppedStrip.code, "roster_month_unconfirmed");
 });
 
-test("five-digit flight codes and a leading rest day extend the trip", async () => {
+test("five-digit flight codes keep the trip on its first flight day", async () => {
   const result = ocrResult([
     token("Tue 22 Dec", 50, 60, 220, 30),
     token("Wed 23 Dec - Thu 24 Dec", 50, 180, 430, 30),
@@ -643,7 +643,7 @@ test("five-digit flight codes and a leading rest day extend the trip", async () 
   assert.equal(duty.duty_code, "81451");
   assert.equal(duty.route, "AMS");
   assert.equal(duty.category, "flight");
-  assert.equal(duty.start_date, "2026-12-22");
+  assert.equal(duty.start_date, "2026-12-23");
   assert.equal(duty.end_date, "2026-12-24");
 });
 
@@ -787,7 +787,7 @@ test("a strip across two calendar rows still reads as one trip", () => {
   assert.equal(layout.layoutType, "calendar");
   assert.equal(layout.duties.length, 1);
   const trip = layout.duties[0];
-  assert.equal(trip.startDate, "2026-12-24");
+  assert.equal(trip.startDate, "2026-12-25");
   assert.equal(trip.endDate, "2026-12-29");
   assert.equal(trip.route, "GIG–EZE");
 });
@@ -886,6 +886,20 @@ test("a calendar without a visible day 1 still anchors to the detected month", (
   );
 });
 
+test("a calendar grid never pulls the blank day before a trip into the trip", () => {
+  const parsed = parseLayout(calendarResult(), {
+    referenceDate: "2026-12-01T00:00:00.000Z",
+    extendRestDays: true
+  });
+  const byRoute = Object.fromEntries(
+    parsed.duties
+      .filter((duty) => duty.category === "flight")
+      .map((duty) => [duty.route, duty.startDate])
+  );
+  assert.equal(byRoute.FRA, "2026-12-17");
+  assert.equal(byRoute["GIG–EZE–GIG"], "2026-12-19");
+});
+
 test("compact list dates with a space before the day are parsed", () => {
   const context = { year: 2026, month: 12 };
   assert.equal(parseDateText("Sun 13Dec", context)[0]?.start.day, 13);
@@ -893,7 +907,7 @@ test("compact list dates with a space before the day are parsed", () => {
   assert.equal(parseDateText("Sat12 Dec", context)[0]?.start.day, 12);
 });
 
-test("a rest day before a ULR trip becomes the trip's first day", () => {
+test("a ULR trip starts on its first flight day, not the day before", () => {
   const parsed = {
     context: { year: 2026, month: 12 },
     restDays: [],
@@ -916,10 +930,10 @@ test("a rest day before a ULR trip becomes the trip's first day", () => {
   };
   attachUlorRestDays(parsed);
   const flight = parsed.duties[0];
-  assert.equal(flight.startDate, "2026-12-13");
+  assert.equal(flight.startDate, "2026-12-14");
   assert.equal(flight.endDate, "2026-12-16");
-  assert.equal(flight.evidence.restDayBefore.startDate, "2026-12-13");
-  assert.equal(flight.weekday, "Sun");
+  assert.equal(flight.evidence.restDayBefore, undefined);
+  assert.equal(flight.weekday, "Mon");
 });
 
 test("the rest day lead-in only extends ULR trips", () => {
@@ -945,7 +959,7 @@ test("the rest day lead-in only extends ULR trips", () => {
   assert.equal(parsed.duties[0].evidence.restDayBefore, undefined);
 });
 
-test("a parsed off day immediately before a ULR extends the trip", () => {
+test("a plain day off before a ULR is not pulled into the trip", () => {
   const parsed = {
     context: { year: 2026, month: 12 },
     restDays: [],
@@ -969,8 +983,8 @@ test("a parsed off day immediately before a ULR extends the trip", () => {
   };
   attachUlorRestDays(parsed);
   const flight = parsed.duties.find((duty) => duty.category === "flight");
-  assert.equal(flight.startDate, "2026-12-13");
-  assert.equal(flight.evidence.restDayBefore.startDate, "2026-12-13");
+  assert.equal(flight.startDate, "2026-12-14");
+  assert.equal(flight.evidence.restDayBefore, undefined);
 });
 
 test("only flight duties with a destination and a plane icon get TA/LO", () => {
@@ -1351,7 +1365,12 @@ test("a rest day before a standby extends the ULR trip but a day off does not", 
   const parsed = {
     context: { year: 2026, month: 12 },
     restDays: [
-      { startDate: "2026-12-14", endDate: "2026-12-14", evidence: { rawText: "14" } }
+      {
+        startDate: "2026-12-14",
+        endDate: "2026-12-14",
+        explicitRest: true,
+        evidence: { rawText: "14" }
+      }
     ],
     duties: [
       { category: "off", startDate: "2026-12-13", endDate: "2026-12-13", bbox: box(0), evidence: {} },
@@ -1747,7 +1766,44 @@ test("a non-calendar private roster is rejected with a calendar-view reason", as
   );
 });
 
-test("a leading empty strip cell extends the trip start", () => {
+test("a private calendar roster selects every flying duty for exchange by default", async () => {
+  const db = getDb();
+  const crew = db.prepare("SELECT * FROM users WHERE username = 'crew'").get();
+  const id = unique("calendar-roster");
+  const sha = unique("calendar-sha").padEnd(64, "0").slice(0, 64);
+  const source = createSource({
+    adapter: "manual",
+    groupKey: `personal:${crew.id}`,
+    externalMessageId: id,
+    senderKey: `personal:${crew.id}`,
+    occurredAt: nowIso(),
+    caption: "",
+    media: fakeMedia(id, sha),
+    sourceKind: "personal",
+    ownerUserId: crew.id
+  });
+  try {
+    const result = await processSource(source.sourceId, {
+      ocrRunner: runner(calendarResult())
+    });
+    assert.equal(result.calendarRejected, undefined);
+    const duties = db
+      .prepare(
+        "SELECT category, selected FROM duties WHERE source_id = ? AND kind = 'roster_duty' AND removed = 0"
+      )
+      .all(source.sourceId);
+    const flights = duties.filter((duty) => duty.category === "flight");
+    assert.ok(flights.length >= 2);
+    assert.ok(flights.every((duty) => duty.selected === 1));
+    assert.ok(
+      duties.filter((duty) => duty.category !== "flight").every((duty) => duty.selected === 0)
+    );
+  } finally {
+    db.prepare("DELETE FROM sources WHERE id = ?").run(source.sourceId);
+  }
+});
+
+test("a leading empty strip cell does not extend the trip start", () => {
   const tokens = [];
   for (let day = 21; day <= 27; day += 1) {
     tokens.push(token(String(day), 40 + (day - 21) * 160, 60, 32, 26));
@@ -1757,7 +1813,7 @@ test("a leading empty strip cell extends the trip start", () => {
   const layout = parseLayout(ocrResult(tokens, { width: 1200, height: 400 }), {
     referenceDate: "2026-12-05T00:00:00.000Z"
   });
-  assert.equal(layout.duties[0].startDate, "2026-12-22");
+  assert.equal(layout.duties[0].startDate, "2026-12-23");
   assert.equal(layout.duties[0].endDate, "2026-12-24");
 });
 

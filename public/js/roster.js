@@ -347,18 +347,11 @@ function renderRosters(data) {
         "div",
         { class: "empty-state" },
         el("strong", { text: "No private roster uploaded yet." }),
-        el("p", { text: "Upload a roster screenshot, then review the parsed timeline and select outgoing duties." })
+        el("p", { text: "Upload a roster screenshot, then review the parsed timeline and mark the duties you are willing to exchange." })
       )
     );
     return;
   }
-  const summary = el(
-    "p",
-    { class: "notice" },
-    el("strong", { text: `${data.selectedOutgoingCount || 0} outgoing duty selected. ` }),
-    data.note
-  );
-  container.appendChild(summary);
   const currentRosters = rosters.filter((roster) => !roster.archived);
   const earlierRostersList = rosters.filter((roster) => roster.archived);
   for (const roster of currentRosters) container.appendChild(rosterCard(roster));
@@ -809,13 +802,13 @@ function dutyRow(roster, duty) {
   const select = el("input", {
     type: "checkbox",
     checked: duty.selected,
-    attrs: { "aria-label": "Select this duty as outgoing" },
+    attrs: { "aria-label": "Willing to exchange this duty" },
     onchange: async (event) => {
       try {
         await api.post(`/api/my-roster/duties/${duty.id}/select`, { selected: event.target.checked });
         rosterDirty = false;
         row.classList.toggle("selected", event.target.checked);
-        toast(event.target.checked ? "Marked as willing to exchange." : "Outgoing selection removed.");
+        toast(event.target.checked ? "Marked as willing to exchange." : "Removed from willing to exchange.");
         window.dispatchEvent(new CustomEvent("roster-selection-changed"));
       } catch (error) {
         event.target.checked = !event.target.checked;
@@ -845,11 +838,7 @@ function dutyRow(roster, duty) {
       { class: "select-line" },
       select,
       el("span", {
-        text: archived
-          ? "Past month — view only"
-          : duty.selected
-            ? "Selected outgoing duty"
-            : "Willing to exchange"
+        text: archived ? "Past month — view only" : "Willing to exchange"
       })
     )
   );

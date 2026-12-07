@@ -1207,6 +1207,10 @@ function offeredDates(duty) {
 
 function upsertDuty({ source, parseId, duty, stableKey, kind, ownerUserId, offerId, timestamp }) {
   const db = getDb();
+  // Every flying duty starts as willing to exchange. SIM, SBY, leave, and
+  // other context rows start unselected. Re-uploads re-select flights so the
+  // default always applies; non-flight choices are kept.
+  const defaultSelected = kind === "roster_duty" && duty.category === "flight" ? 1 : 0;
   const insert = db
     .prepare(
       `INSERT INTO duties
@@ -1214,7 +1218,7 @@ function upsertDuty({ source, parseId, duty, stableKey, kind, ownerUserId, offer
          category, duty_code, route, route_codes_json, start_date, end_date,
          date_precision, year_inferred, weekday, times_json, confidence, uncertain,
          bbox_json, evidence_json, selected, removed, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
        ON CONFLICT(source_id, stable_key) DO UPDATE SET
          parse_id = excluded.parse_id, offer_id = excluded.offer_id,
          category = excluded.category, duty_code = excluded.duty_code,
@@ -1224,6 +1228,10 @@ function upsertDuty({ source, parseId, duty, stableKey, kind, ownerUserId, offer
          weekday = excluded.weekday, times_json = excluded.times_json,
          confidence = excluded.confidence, uncertain = excluded.uncertain,
          bbox_json = excluded.bbox_json, evidence_json = excluded.evidence_json,
+         selected = CASE
+           WHEN excluded.kind = 'roster_duty' AND excluded.category = 'flight' THEN 1
+           ELSE duties.selected
+         END,
          removed = 0, updated_at = excluded.updated_at`
     )
     .run(
@@ -1253,6 +1261,7 @@ function upsertDuty({ source, parseId, duty, stableKey, kind, ownerUserId, offer
         uncertainReasons: duty.uncertainReasons || [],
         evidence: duty.evidence || null
       }),
+      defaultSelected,
       timestamp,
       timestamp
     );

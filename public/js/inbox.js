@@ -1,14 +1,8 @@
 import { api } from "./api.js";
-import { clear, el, formatDateTime, relativeTime, toast } from "./ui.js";
+import { clear, el, relativeTime, toast } from "./ui.js";
 
-const H = 64;
-const GAP = 10;
-const PEEK = 14;
-const SHOWN = 3;
 const LEAVE_MS = 220;
 const OPEN_MS = 200;
-const MIN_FRAME = 120;
-const FRAME_PAD = 16;
 
 const ICONS = {
   success:
@@ -30,9 +24,6 @@ let unread = 0;
 let pollTimer = null;
 let closeTimer = null;
 let isOpen = false;
-let fanned = false;
-let forceFanned = false;
-let detailItem = null;
 const cards = new Map();
 const dismissing = new Set();
 
@@ -45,22 +36,8 @@ function nodes() {
     frame: document.getElementById("inboxToastFrame"),
     headCount: document.getElementById("inboxToastUnread"),
     markAll: document.getElementById("inboxToastMarkAll"),
-    close: document.getElementById("inboxToastClose"),
-    detail: document.getElementById("inboxDetail"),
-    detailBack: document.getElementById("inboxDetailBack"),
-    detailKind: document.getElementById("inboxDetailKind"),
-    detailTime: document.getElementById("inboxDetailTime"),
-    detailTitle: document.getElementById("inboxDetailTitle"),
-    detailBody: document.getElementById("inboxDetailBody"),
-    detailOpen: document.getElementById("inboxDetailOpen"),
-    detailDone: document.getElementById("inboxDetailDone")
+    close: document.getElementById("inboxToastClose")
   };
-}
-
-function touchLike() {
-  return Boolean(
-    typeof window !== "undefined" && window.matchMedia?.("(hover: none)").matches
-  );
 }
 
 function toastKind(item) {
@@ -74,23 +51,6 @@ function toastKind(item) {
     return "success";
   }
   return "info";
-}
-
-function kindLabel(kind) {
-  switch (kind) {
-    case "match":
-      return "Market match";
-    case "mutual":
-      return "Mutual match";
-    case "roster":
-      return "Roster update";
-    case "post":
-      return "Market update";
-    case "review":
-      return "Review needed";
-    default:
-      return "Notification";
-  }
 }
 
 function setBadge() {
@@ -114,24 +74,12 @@ function updateHead() {
   if (markAll) markAll.hidden = unread <= 0;
 }
 
-function frameLayout(count, open) {
-  const content = count
-    ? open
-      ? count * H + (count - 1) * GAP
-      : H + (count - 1) * PEEK
-    : H;
-  const height = Math.max(MIN_FRAME, content + FRAME_PAD * 2);
-  return { height, offset: (height - content) / 2 };
-}
-
-function place(index, count, open, offset) {
-  const depth = Math.min(index, Math.max(0, count - 1));
-  const y = open ? index * (H + GAP) : depth * PEEK;
-  return { y: offset + y, scale: open ? 1 : 1 - depth * 0.05 };
-}
-
 function currentItem(item) {
   return items.find((entry) => entry.id === item.id) || item;
+}
+
+function visibleItems() {
+  return items.filter((item) => !item.read && !dismissing.has(item.id));
 }
 
 function createCard(item) {
@@ -147,17 +95,6 @@ function createCard(item) {
     el("span", { class: "inbox-toast-time", text: relativeTime(item.createdAt) })
   );
   const actions = el("span", { class: "inbox-toast-actions" });
-  const read = el("button", {
-    class: "inbox-toast-open",
-    type: "button",
-    text: "Read",
-    attrs: { "aria-label": `Read ${item.title}` }
-  });
-  read.addEventListener("click", (event) => {
-    event.stopPropagation();
-    openDetail(currentItem(item));
-  });
-  actions.appendChild(read);
   const dismiss = el("button", {
     class: "inbox-toast-x",
     type: "button",
@@ -170,17 +107,13 @@ function createCard(item) {
   });
   actions.appendChild(dismiss);
   card.append(icon, copy, actions);
-  card.addEventListener("click", (event) => {
-    if (event.target.closest("button")) return;
-    openDetail(currentItem(item));
-  });
   return card;
 }
 
 function emptyCard() {
   const card = el("article", {
     class: "inbox-toast-card inbox-toast-empty",
-    dataset: { kind: "success", front: "true" }
+    dataset: { kind: "success" }
   });
   const icon = el("span", { class: "inbox-toast-icon", attrs: { "aria-hidden": "true" } });
   icon.innerHTML = ICONS.success;
@@ -209,28 +142,6 @@ function emptyCard() {
   return card;
 }
 
-function visibleItems() {
-  return items
-    .filter((item) => !item.read && !dismissing.has(item.id))
-    .slice(0, SHOWN);
-}
-
-function applyPositions() {
-  const { stack, frame } = nodes();
-  const visible = visibleItems();
-  const open = fanned || forceFanned;
-  const layout = frameLayout(visible.length, open);
-  stack?.classList.toggle("is-fanned", open);
-  if (frame) frame.style.height = `${layout.height}px`;
-  visible.forEach((item, index) => {
-    const card = cards.get(item.id);
-    if (!card) return;
-    const spot = place(index, visible.length, open, layout.offset);
-    card.style.transform = `translateY(${spot.y}px) scale(${spot.scale})`;
-    card.style.opacity = "1";
-  });
-}
-
 function render() {
   const ui = nodes();
   if (!ui.frame) return;
@@ -245,52 +156,33 @@ function render() {
   }
 
   ui.frame.querySelectorAll(".inbox-toast-empty").forEach((node) => node.remove());
-  const count = visible.length;
-  const open = fanned || forceFanned;
-  const layout = frameLayout(count, open);
-  ui.frame.style.height = `${layout.height}px`;
-  ui.frame.classList.toggle("is-empty", count === 0);
+  ui.frame.classList.toggle("is-empty", visible.length === 0);
 
-  if (!count) {
+  if (!visible.length) {
     for (const [, card] of cards) card.remove();
     cards.clear();
-    const empty = emptyCard();
-    empty.style.transform = `translateY(${layout.offset}px)`;
-    ui.frame.appendChild(empty);
+    ui.frame.appendChild(emptyCard());
     updateHead();
     setBadge();
     return;
   }
 
-  const fresh = [];
   visible.forEach((item, index) => {
     let card = cards.get(item.id);
-    const isNew = !card;
     if (!card) {
       card = createCard(item);
       cards.set(item.id, card);
-      fresh.push(card);
     }
     card.dataset.index = String(index);
     if (index === 0) card.dataset.front = "true";
     else delete card.dataset.front;
-    card.style.zIndex = String(count - index);
-    if (isNew) {
-      const spot = place(index, count, open, layout.offset);
-      card.style.opacity = "0";
-      card.style.transform = `translateY(${spot.y + 24}px) scale(1)`;
-    }
+    // Appending an existing child moves it, so this re-orders while keeping
+    // the entrance animation on newly created cards only.
+    ui.frame.appendChild(card);
   });
 
-  for (const card of fresh) ui.frame.appendChild(card);
-  requestAnimationFrame(() => applyPositions());
   updateHead();
   setBadge();
-}
-
-function setFanned(value) {
-  fanned = value;
-  applyPositions();
 }
 
 function openStack() {
@@ -300,10 +192,7 @@ function openStack() {
     clearTimeout(closeTimer);
     closeTimer = null;
   }
-  hideDetail();
   isOpen = true;
-  forceFanned = touchLike();
-  fanned = forceFanned;
   ui.stack.hidden = false;
   if (ui.scrim) ui.scrim.hidden = false;
   ui.button?.setAttribute("aria-expanded", "true");
@@ -318,7 +207,6 @@ function closeStack() {
   const ui = nodes();
   if (!ui.stack) return;
   isOpen = false;
-  hideDetail();
   ui.button?.setAttribute("aria-expanded", "false");
   ui.stack.classList.remove("is-open");
   ui.scrim?.classList.remove("is-open");
@@ -336,69 +224,10 @@ function toggleStack() {
   else closeStack();
 }
 
-function markRead(item) {
-  if (item.read) return;
-  item.read = true;
-  unread = Math.max(0, unread - 1);
-  setBadge();
-  updateHead();
-  api.post(`/api/notifications/${item.id}/read`, {}).catch(() => {});
-}
-
-function openDetail(item) {
-  const ui = nodes();
-  if (!ui.detail || !ui.frame) return;
-  markRead(item);
-  detailItem = item;
-  ui.frame.hidden = true;
-  ui.detail.hidden = false;
-  ui.stack?.classList.add("is-detail");
-  ui.detailKind.textContent = kindLabel(item.kind);
-  ui.detailKind.dataset.kind = toastKind(item);
-  ui.detailTime.textContent = item.createdAt
-    ? `${relativeTime(item.createdAt)} · ${formatDateTime(item.createdAt)}`
-    : "";
-  ui.detailTitle.textContent = item.title || "Notification";
-  ui.detailBody.textContent = item.body || "";
-  ui.detailBody.hidden = !item.body;
-  ui.detailOpen.hidden = !item.link;
-  ui.detail.scrollTop = 0;
-  requestAnimationFrame(() => ui.detailBack?.focus());
-}
-
-function hideDetail() {
-  const ui = nodes();
-  detailItem = null;
-  if (!ui.detail || !ui.frame) return;
-  const wasOpen = !ui.detail.hidden;
-  ui.detail.hidden = true;
-  ui.frame.hidden = false;
-  ui.stack?.classList.remove("is-detail");
-  if (wasOpen) render();
-  const { button } = nodes();
-  if (isOpen) {
-    requestAnimationFrame(() => button?.focus());
-  }
-}
-
-function navigateToItem(item) {
-  markRead(item);
-  const link = String(item.link || "");
-  closeStack();
-  const hashIndex = link.indexOf("#");
-  if (hashIndex >= 0) {
-    const hash = link.slice(hashIndex);
-    if (location.hash !== hash) location.hash = hash;
-  } else if (link) {
-    window.location.href = link;
-  }
-}
-
 function dismissItem(item, card) {
   if (dismissing.has(item.id)) return;
   dismissing.add(item.id);
   card.classList.add("is-leaving");
-  card.style.transform = "translateX(64px) scale(0.92)";
   card.style.opacity = "0";
   if (!item.read) {
     item.read = true;
@@ -424,7 +253,6 @@ async function markAllRead() {
     updateHead();
     for (const [, card] of cards) {
       card.classList.add("is-leaving");
-      card.style.transform = "translateX(64px) scale(0.92)";
       card.style.opacity = "0";
       card.style.pointerEvents = "none";
     }
@@ -468,21 +296,6 @@ export function initInbox() {
   ui.close?.addEventListener("click", closeStack);
   ui.scrim?.addEventListener("click", closeStack);
   ui.markAll?.addEventListener("click", markAllRead);
-  ui.detailBack?.addEventListener("click", hideDetail);
-  ui.detailDone?.addEventListener("click", hideDetail);
-  ui.detailOpen?.addEventListener("click", () => {
-    if (detailItem) navigateToItem(detailItem);
-  });
-  ui.stack?.addEventListener("pointerenter", () => setFanned(true));
-  ui.stack?.addEventListener("pointerleave", () => {
-    if (!forceFanned) setFanned(false);
-  });
-  ui.stack?.addEventListener("focusin", () => setFanned(true));
-  ui.stack?.addEventListener("focusout", (event) => {
-    if (!ui.stack?.contains(event.relatedTarget)) {
-      if (!forceFanned) setFanned(false);
-    }
-  });
   document.addEventListener("click", (event) => {
     const { stack, button } = nodes();
     if (!stack || stack.hidden) return;
@@ -492,10 +305,8 @@ export function initInbox() {
   });
   document.addEventListener("keydown", (event) => {
     if (event.key !== "Escape") return;
-    const { stack, detail } = nodes();
-    if (!stack || stack.hidden) return;
-    if (detail && !detail.hidden) hideDetail();
-    else closeStack();
+    const { stack } = nodes();
+    if (stack && !stack.hidden) closeStack();
   });
 }
 

@@ -91,22 +91,6 @@
         </div>
       </div>
       <div class="inbox-toast-stack-frame" id="inboxToastFrame"></div>
-      <div class="inbox-detail" id="inboxDetail" hidden>
-        <button class="inbox-detail-back" id="inboxDetailBack" type="button">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
-          All notifications
-        </button>
-        <div class="inbox-detail-meta">
-          <span class="inbox-detail-kind" id="inboxDetailKind"></span>
-          <span class="inbox-detail-time" id="inboxDetailTime"></span>
-        </div>
-        <h3 class="inbox-detail-title" id="inboxDetailTitle"></h3>
-        <p class="inbox-detail-body" id="inboxDetailBody"></p>
-        <div class="inbox-detail-actions">
-          <button class="button primary small" id="inboxDetailOpen" type="button">Open page</button>
-          <button class="button ghost small" id="inboxDetailDone" type="button">Done</button>
-        </div>
-      </div>
     </div>
 
     <div class="login-shell" id="loginShell" hidden>
@@ -426,7 +410,7 @@
             </div>
             <div class="roster-invite-actions">
               <button class="button secondary small" id="rosterInviteOpen" type="button">See how My Roster works</button>
-              <button class="text-button" id="rosterInviteDismiss" type="button">Not now</button>
+              <button class="text-button" id="rosterInviteDismiss" type="button">Dismiss</button>
             </div>
           </aside>
           <div class="market-compare-note" id="marketCompareNote" hidden>
@@ -440,7 +424,7 @@
           <div class="section-heading">
             <div>
               <p class="eyebrow">Private to you</p>
-              <h2 id="rosterTitle">My roster <span class="info-dot" tabindex="0" aria-label="Private roster uploads and outgoing duty selection." data-tip="Your uploaded roster is private to you. Admins cannot inspect another user's private roster.">i</span></h2>
+              <h2 id="rosterTitle">My roster <span class="info-dot" tabindex="0" aria-label="Private roster uploads and willing-to-exchange selection." data-tip="Your uploaded roster is private to you. Admins cannot inspect another user's private roster.">i</span></h2>
             </div>
             <div class="button-row">
               <button class="button ghost small" id="replayRosterExample" type="button">How roster matching works</button>
@@ -485,11 +469,11 @@
             <button class="button primary upload-submit" type="submit">Upload for private review</button>
             <p class="form-error" id="personalUploadError" role="alert"></p>
             <details class="help-panel">
-              <summary>How private rosters and outgoing selection work</summary>
+              <summary>How private rosters and willing-to-exchange selection work</summary>
               <ul>
                 <li>Upload a roster screenshot. The local scanner reads it; only you can review the result.</li>
                 <li>Correct dates, duty codes, routes, and categories before trusting a match. Corrections stay after OCR runs again.</li>
-                <li>Your outgoing duty is removed for the check. That keeps a same-date exchange from clashing with the duty you are trading away.</li>
+                <li>The duty you are willing to exchange is removed for the check. That keeps a same-date exchange from clashing with the duty you are trading away.</li>
                 <li>Unknown or unpictured days are not free days. They show as "Possible — upload or check your roster", not a confirmed fit.</li>
                 <li>Use the +/− controls or pinch to zoom into a roster image, then drag with one finger to pan.</li>
               </ul>

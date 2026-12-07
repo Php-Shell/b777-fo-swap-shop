@@ -527,9 +527,10 @@ function buildCalendar(lines, tokens, context, referenceDate = null, { extendRes
     layoutType: "calendar",
     confidence: context.year && context.month ? 0.82 : 0.5,
     context,
-    duties: extendRestDays
-      ? extendCalendarTripsWithRestDays(groupCalendarTrips(duties), partial)
-      : groupCalendarTrips(duties),
+    // Blank calendar cells are days off, not rest days. Never use them to pull
+    // a trip's first day backwards. Only an explicit SBY lead-in may move the
+    // start, and only via attachUlorStandbys.
+    duties: groupCalendarTrips(duties),
     cells: cells
       .filter((cell) => cell.date)
       .map((cell) => ({
@@ -558,30 +559,6 @@ function buildCalendar(lines, tokens, context, referenceDate = null, { extendRes
       ...(!origin && context.year && context.month ? ["Could not anchor calendar grid to day 1."] : [])
     ]
   };
-}
-
-function extendCalendarTripsWithRestDays(trips, partial) {
-  const restDates = new Set((partial || []).map((item) => item.date).filter(Boolean));
-  if (!restDates.size) return trips;
-  for (const trip of trips) {
-    const start = previousDayIso(trip.startDate);
-    if (!start || !restDates.has(start)) continue;
-    const [year, month, day] = start.split("-").map(Number);
-    trip.startDate = start;
-    trip.dateParts = {
-      ...(trip.dateParts || {}),
-      year,
-      month,
-      day,
-      startYear: year
-    };
-    trip.weekday = weekdayFor({ year, month, day });
-    trip.evidence = {
-      ...(trip.evidence || {}),
-      restDaysBefore: true
-    };
-  }
-  return trips;
 }
 
 function unionDutyBox(parts) {
@@ -1069,6 +1046,7 @@ function buildList(lines, tokens, context) {
         yearInferred: Boolean(anchor.range.start.yearInferred || anchor.range.end.yearInferred),
         weekday: anchor.range.start.weekdayCheck ? anchor.range.start.weekday : weekdayFor(anchor.range.start),
         confidence: anchor.range.confidence,
+        explicitRest: bandKind === "rest",
         bbox: { ...anchor.line.box },
         evidence: {
           rawText: bandText,
@@ -1670,10 +1648,6 @@ function buildCalendarStrip(tokens, context, referenceDate, width, height, capti
     }
     trips = kept;
   }
-  const partial = cells
-    .filter((cell) => cell.empty && cell.dateIso)
-    .map((cell) => ({ date: cell.dateIso, bbox: cell.bbox }));
-  extendCalendarTripsWithRestDays(trips, partial);
   for (const trip of trips) {
     trip.confidence = Math.min(0.9, (trip.confidence || 0.5) + 0.02);
     trip.evidence = {
@@ -1757,6 +1731,8 @@ export function extendDutiesWithRestDays(parsed) {
     if (!duty.startDate || ["off", "training", "sim"].includes(duty.category)) continue;
     const rest = restDays.find((item) => {
       if (!item.startDate) return false;
+      // Only a marked rest day may extend a trip. A blank row is a day off.
+      if (item.explicitRest !== true) return false;
       const restEnd = item.endDate || item.startDate;
       if (previousDayIso(duty.startDate) !== restEnd) return false;
       if (item.bbox && duty.bbox && item.bbox.y > duty.bbox.y) return false;
@@ -1938,75 +1914,35 @@ export function attachUlorStandbys(parsed) {
 
 export function attachUlorRestDays(parsed) {
   const duties = parsed?.duties || [];
-  const context = parsed?.context || {};
   const isoParts = (value) => {
     const match = String(value || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
     return match ? { year: +match[1], month: +match[2], day: +match[3] } : null;
   };
-  const contextCategories = new Set(["off", "training", "sim", "office"]);
   for (const flight of duties) {
     if (flight.category !== "flight") continue;
     if (!flight.startDate) continue;
     if (!Array.isArray(flight.routeCodes) || !isUlorRoute(flight.routeCodes)) continue;
     if (flight.evidence?.restDayBefore) continue;
     const standby = flight.evidence?.standby || null;
-    // With an attached standby, only a true rest day immediately before the
+    // Without an attached standby the trip starts on its first flight day.
+    // Never pull a plain day off into the trip.
+    if (!standby?.startDate) continue;
+    // With an attached standby, only a marked rest day immediately before the
     // standby may extend the trip further; a plain day off must not.
-    const previous = previousDayIso(standby ? standby.startDate : flight.startDate);
+    const previous = previousDayIso(standby.startDate);
     if (!previous) continue;
-    let rest = null;
-
-    const preceding = standby
-      ? null
-      : duties.find(
-          (duty) =>
-            duty !== flight &&
-            contextCategories.has(duty.category) &&
-            duty.startDate &&
-            duty.endDate &&
-            duty.endDate === previous &&
-            (!duty.bbox || !flight.bbox || duty.bbox.y <= flight.bbox.y)
-        );
-    if (preceding) {
-      rest = {
-        startDate: previous,
-        endDate: previous,
-        rawText: preceding.evidence?.rawText || null
-      };
-    }
-    if (!rest) {
-      const restDay = (parsed.restDays || []).find(
-        (item) => item.startDate && (item.endDate || item.startDate) === previous
-      );
-      if (restDay) {
-        rest = {
-          startDate: restDay.startDate,
-          endDate: restDay.endDate || restDay.startDate,
-          rawText: restDay.evidence?.rawText || null
-        };
-      }
-    }
-    if (!rest && !standby) {
-      const lines = Array.isArray(flight.evidence?.sourceLine) ? flight.evidence.sourceLine : [];
-      const dateText = String(flight.evidence?.dateText || "");
-      for (const line of lines) {
-        if (line === dateText) continue;
-        let matched = null;
-        for (const range of parseDateText(line, context)) {
-          const iso = dateToIso(range.start);
-          const endIso = dateToIso(range.end) || iso;
-          if (endIso === previous) {
-            matched = { startDate: iso, endDate: endIso, rawText: line };
-            break;
-          }
-        }
-        if (matched) {
-          rest = matched;
-          break;
-        }
-      }
-    }
-    if (!rest) continue;
+    const restDay = (parsed.restDays || []).find(
+      (item) =>
+        item.explicitRest === true &&
+        item.startDate &&
+        (item.endDate || item.startDate) === previous
+    );
+    if (!restDay) continue;
+    const rest = {
+      startDate: restDay.startDate,
+      endDate: restDay.endDate || restDay.startDate,
+      rawText: restDay.evidence?.rawText || null
+    };
     const restStart = isoParts(rest.startDate);
     if (!restStart) continue;
 

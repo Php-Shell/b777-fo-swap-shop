@@ -7597,136 +7597,6 @@ body.nav-bottom .tab-indicator {
   }
 }
 
-/* Notification detail view */
-.inbox-detail {
-  padding: 0.2rem 0.25rem 0.35rem;
-  max-height: min(70vh, calc(100dvh - 8rem));
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-
-.inbox-detail-back {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.3rem;
-  border: 0;
-  background: transparent;
-  color: var(--brand-2);
-  font: inherit;
-  font-size: 0.7rem;
-  font-weight: 720;
-  padding: 0.25rem 0.35rem;
-  border-radius: 999px;
-  cursor: pointer;
-}
-
-.inbox-detail-back:hover {
-  background: var(--surface-2);
-}
-
-.inbox-detail-back svg {
-  width: 0.9rem;
-  height: 0.9rem;
-}
-
-.inbox-detail-meta {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  flex-wrap: wrap;
-  margin: 0.5rem 0.3rem 0.4rem;
-}
-
-.inbox-detail-kind {
-  font-size: 0.58rem;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  padding: 0.2rem 0.45rem;
-  border-radius: 999px;
-  background: var(--toast-tint, rgba(47, 111, 179, 0.12));
-  color: var(--toast-color, #2f6fb3);
-}
-
-.inbox-detail-kind[data-kind="success"] {
-  --toast-color: #1f9b63;
-  --toast-tint: rgba(31, 155, 99, 0.13);
-}
-
-.inbox-detail-kind[data-kind="info"] {
-  --toast-color: #2f6fb3;
-  --toast-tint: rgba(47, 111, 179, 0.13);
-}
-
-.inbox-detail-kind[data-kind="warning"] {
-  --toast-color: #b7791f;
-  --toast-tint: rgba(183, 121, 31, 0.15);
-}
-
-.inbox-detail-kind[data-kind="error"] {
-  --toast-color: #b5453e;
-  --toast-tint: rgba(181, 69, 62, 0.13);
-}
-
-html[data-theme="dark"] .inbox-detail-kind[data-kind="success"] {
-  --toast-color: #4fd18b;
-  --toast-tint: rgba(79, 209, 139, 0.16);
-}
-
-html[data-theme="dark"] .inbox-detail-kind[data-kind="info"] {
-  --toast-color: #7db6ef;
-  --toast-tint: rgba(125, 182, 239, 0.16);
-}
-
-html[data-theme="dark"] .inbox-detail-kind[data-kind="warning"] {
-  --toast-color: #e5b567;
-  --toast-tint: rgba(229, 181, 103, 0.16);
-}
-
-html[data-theme="dark"] .inbox-detail-kind[data-kind="error"] {
-  --toast-color: #ef8b83;
-  --toast-tint: rgba(239, 139, 131, 0.16);
-}
-
-.inbox-detail-time {
-  font-size: 0.64rem;
-  color: var(--muted);
-}
-
-.inbox-detail-title {
-  margin: 0 0.3rem 0.4rem;
-  font-size: 0.98rem;
-  line-height: 1.3;
-  color: var(--ink);
-}
-
-.inbox-detail-body {
-  margin: 0 0.3rem 1rem;
-  font-size: 0.82rem;
-  line-height: 1.55;
-  color: var(--ink-2);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.inbox-detail-actions {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  flex-wrap: wrap;
-  margin: 0 0.3rem 0.3rem;
-}
-
-.inbox-detail-actions .button {
-  min-height: 2.4rem;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .inbox-detail {
-    scroll-behavior: auto;
-  }
-}
-
 /* Keep the offer-detail header and Close button pinned while the body scrolls */
 #offerDetailModal .modal-card {
   display: flex;
@@ -7748,4 +7618,83 @@ html[data-theme="dark"] .inbox-detail-kind[data-kind="error"] {
   overflow-y: auto;
   overscroll-behavior: contain;
   padding-right: 0.2rem;
+}
+
+/* Notifications: readable, full-text list */
+.inbox-toast-stack-frame {
+  position: static;
+  display: grid;
+  gap: 8px;
+  height: auto;
+  max-height: min(68vh, 34rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 2px;
+  transition: none;
+}
+
+.inbox-toast-card {
+  position: relative;
+  inset: auto;
+  height: auto;
+  min-height: 0;
+  align-items: flex-start;
+  cursor: default;
+  padding: 0.72rem 0.65rem 0.72rem 0.75rem;
+  animation: inbox-card-in 0.24s ease both;
+  will-change: auto;
+}
+
+@keyframes inbox-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.inbox-toast-icon {
+  margin-top: 0.12rem;
+}
+
+.inbox-toast-copy {
+  gap: 0.18rem;
+}
+
+.inbox-toast-title {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+}
+
+.inbox-toast-body {
+  white-space: pre-wrap;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+  font-size: 0.73rem;
+  line-height: 1.4;
+}
+
+.inbox-toast-time {
+  margin-top: 0.05rem;
+}
+
+.inbox-toast-actions {
+  align-self: flex-start;
+}
+
+.inbox-toast-card.is-leaving {
+  transform: translateX(44px) scale(0.97);
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .inbox-toast-card {
+    animation: none;
+  }
 }
