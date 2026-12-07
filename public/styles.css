@@ -7343,6 +7343,44 @@ summary:focus-visible,
   }
 }
 
+html[data-theme="dark"] body.nav-bottom .tabs {
+  background: rgba(12, 24, 33, 0.9);
+  border-color: var(--hairline);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 20px 44px -20px rgba(0, 0, 0, 0.8);
+}
+
+.freeze-card {
+  color: #f6f1e7;
+  border: 1px solid rgba(216, 180, 90, 0.32);
+  background:
+    radial-gradient(circle at 88% 16%, rgba(216, 180, 90, 0.16), transparent 26%),
+    radial-gradient(circle at 8% 92%, rgba(46, 131, 148, 0.24), transparent 36%),
+    linear-gradient(135deg, #07222d 0%, #0b3442 52%, #0e4657 100%);
+  box-shadow:
+    0 30px 70px -36px rgba(3, 20, 27, 0.85),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+.freeze-badge,
+.freeze-status-pill {
+  border-color: rgba(216, 180, 90, 0.35);
+  background: rgba(216, 180, 90, 0.12);
+  color: #f3e2b7;
+}
+
+.freeze-status-pill {
+  background: rgba(6, 25, 31, 0.35);
+  color: #f0d9a4;
+}
+
+.freeze-meta span {
+  color: #f0e2c2;
+  background: rgba(216, 180, 90, 0.1);
+  border: 1px solid rgba(216, 180, 90, 0.25);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
