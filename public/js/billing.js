@@ -455,8 +455,21 @@ function renderModalState() {
   if (!pill || !activate || !manage || !refresh) return;
   if (success) success.hidden = true;
   setPrices();
+  if (previewMode) {
+    pill.textContent = "Trial ended";
+    eyebrow.textContent = "Preview mode";
+    title.textContent = "A week in.\nThe market is yours.";
+    lede.textContent =
+      "Your trial has ended. Keep the private swap market, roster matching, and alerts that move your career forward.";
+    activate.hidden = false;
+    activate.disabled = false;
+    activate.textContent = "Activate membership";
+    manage.hidden = true;
+    refresh.hidden = true;
+    return;
+  }
   pill.textContent = stateLabel();
-  eyebrow.textContent = previewMode ? "Admin preview" : "CrewSouk Membership";
+  eyebrow.textContent = "CrewSouk Membership";
   activate.hidden = false;
   activate.disabled = false;
   manage.hidden = true;
