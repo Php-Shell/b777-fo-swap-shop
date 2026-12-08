@@ -1083,11 +1083,16 @@
                 <h3 id="airlabsSeedTitle">Load Emirates routes</h3>
               </div>
             </div>
-            <p class="notice">Seeding caches every EK route from an airport in one call. Do it once; lookups then run from the local cache with zero calls.</p>
+            <p class="notice">Routes arrive in pages (this key returns up to 50 rows per call). Continue page by page, or use “Fetch all remaining”, until complete. Each page is 1 call unless cached; lookups then run from the local cache with zero calls.</p>
             <div class="action-row">
-              <button class="button secondary small" id="seedDxb" type="button">Load EK routes from DXB (1 call)</button>
-              <button class="button secondary small" id="seedDwc" type="button">Load EK routes from DWC (1 call)</button>
+              <button class="button secondary small" id="seedDxb" type="button">Load / continue EK routes from DXB</button>
+              <button class="button secondary small" id="seedDwc" type="button">Load / continue EK routes from DWC</button>
             </div>
+            <div class="action-row">
+              <button class="button ghost small" id="seedDxbAll" type="button" hidden>Fetch all remaining DXB (≤8 calls)</button>
+              <button class="button ghost small" id="seedDwcAll" type="button" hidden>Fetch all remaining DWC (≤8 calls)</button>
+            </div>
+            <div id="airlabsSeedState" class="stack" aria-live="polite"></div>
             <p class="fine-print" id="seedStatus"></p>
           </section>
 
@@ -1139,6 +1144,7 @@
               <button class="button secondary small" id="airlabsLookup" type="button">Fetch this leg (1 call)</button>
             </div>
             <p class="fine-print" id="airlabsLookupStatus"></p>
+            <div id="airlabsLookupResults" class="stack" aria-live="polite"></div>
             <p class="form-error" id="airlabsLookupError" role="alert"></p>
           </section>
         </section>

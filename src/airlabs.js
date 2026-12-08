@@ -72,12 +72,23 @@ export function getAirlabsStatus(db) {
     )
     .all();
   const lastFetchedAt = db.prepare("SELECT MAX(fetched_at) AS t FROM airlabs_cache").get().t;
+  const seeds = db
+    .prepare("SELECT * FROM airlabs_seed_state ORDER BY airport")
+    .all()
+    .map((row) => ({
+      airport: row.airport,
+      nextOffset: row.next_offset,
+      hasMore: Boolean(row.has_more),
+      totalRows: row.total_rows,
+      lastSeededAt: row.last_seeded_at
+    }));
   return {
     configured: Boolean(config.airlabsApiKey),
     airline: config.airlabsAirlineIata,
     ...budgetView,
     routeCount,
     departures,
+    seeds,
     lastFetchedAt,
     note: budget.beforeFifteenth
       ? "Before the 15th, calls are capped at the pre-publish limit so at least 500 remain in reserve."
@@ -103,20 +114,25 @@ export async function fetchRoutes(
     arr_iata: arrIata || "",
     flight_number: flightNumber || "",
     limit,
-    offset: offset ?? "",
+    offset: offset ? String(offset) : "",
     _fields: ROUTE_FIELDS
   };
   const cacheKey = `routes:${JSON.stringify(params)}`;
   const cached = db.prepare("SELECT * FROM airlabs_cache WHERE cache_key = ?").get(cacheKey);
   const now = Date.now();
   if (cached && (!cached.expires_at || new Date(cached.expires_at).getTime() > now)) {
-    return {
-      routes: JSON.parse(cached.response_json),
-      cached: true,
-      calls: 0,
-      cacheKey,
-      hasMore: false
-    };
+    let cachedRoutes = [];
+    try {
+      const parsed = JSON.parse(cached.response_json);
+      cachedRoutes = Array.isArray(parsed) ? parsed : [];
+    } catch {
+      cachedRoutes = [];
+    }
+    const cachedHasMore =
+      cached.has_more === null || cached.has_more === undefined
+        ? cachedRoutes.length > 0
+        : Boolean(cached.has_more);
+    return { routes: cachedRoutes, cached: true, calls: 0, cacheKey, hasMore: cachedHasMore };
   }
   if (!config.airlabsApiKey) {
     return { routes: [], cached: false, calls: 0, blocked: "no_api_key", cacheKey };
@@ -181,12 +197,19 @@ export async function fetchRoutes(
   const fetchedAt = nowIso();
   const expiresAt = new Date(now + ttl).toISOString();
   db.prepare(
-    `INSERT INTO airlabs_cache (cache_key, endpoint, params_json, response_json, fetched_at, expires_at, calls)
-     VALUES (?, 'routes', ?, ?, ?, ?, 1)
+    `INSERT INTO airlabs_cache (cache_key, endpoint, params_json, response_json, fetched_at, expires_at, calls, has_more)
+     VALUES (?, 'routes', ?, ?, ?, ?, 1, ?)
      ON CONFLICT(cache_key) DO UPDATE SET
        response_json = excluded.response_json, fetched_at = excluded.fetched_at,
-       expires_at = excluded.expires_at, calls = calls + 1`
-  ).run(cacheKey, JSON.stringify(params), JSON.stringify(routes), fetchedAt, expiresAt);
+       expires_at = excluded.expires_at, has_more = excluded.has_more, calls = calls + 1`
+  ).run(
+    cacheKey,
+    JSON.stringify(params),
+    JSON.stringify(routes),
+    fetchedAt,
+    expiresAt,
+    hasMore ? 1 : 0
+  );
   return { routes, cached: false, calls: 1, cacheKey, hasMore };
 }
 
@@ -233,14 +256,117 @@ export function upsertRoutes(db, routes, fetchedAt = nowIso()) {
   return written;
 }
 
-export async function seedAirport(db, airport) {
-  const result = await fetchRoutes(db, {
-    depIata: String(airport || "").trim().toUpperCase(),
+function seedState(db, airport) {
+  return db.prepare("SELECT * FROM airlabs_seed_state WHERE airport = ?").get(airport);
+}
+
+function saveSeedState(db, airport, { nextOffset, hasMore, totalRows }) {
+  db.prepare(
+    `INSERT INTO airlabs_seed_state (airport, next_offset, has_more, total_rows, last_seeded_at)
+     VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(airport) DO UPDATE SET
+       next_offset = excluded.next_offset, has_more = excluded.has_more,
+       total_rows = excluded.total_rows, last_seeded_at = excluded.last_seeded_at`
+  ).run(airport, nextOffset, hasMore ? 1 : 0, totalRows, nowIso());
+}
+
+function cachedFirstPageRows(db, airport) {
+  const params = {
+    airline_iata: config.airlabsAirlineIata,
+    dep_iata: airport,
+    arr_iata: "",
+    flight_number: "",
     limit: 500,
-    ttlDays: config.airlabsCacheTtlDays
-  });
-  const stored = result.routes?.length ? upsertRoutes(db, result.routes) : 0;
-  return { ...result, routes: undefined, stored };
+    offset: "",
+    _fields: ROUTE_FIELDS
+  };
+  const cached = db
+    .prepare("SELECT response_json FROM airlabs_cache WHERE cache_key = ?")
+    .get(`routes:${JSON.stringify(params)}`);
+  if (!cached) return 0;
+  try {
+    const parsed = JSON.parse(cached.response_json);
+    return Array.isArray(parsed) ? parsed.length : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export async function seedAirport(db, airport, { offset = null, pages = 1 } = {}) {
+  const code = String(airport || "").trim().toUpperCase();
+  if (!/^[A-Z]{3}$/.test(code)) return { error: "invalid_airport", calls: 0 };
+  const state = seedState(db, code);
+  if (!Number.isInteger(offset) && state && !state.has_more) {
+    return {
+      airport: code,
+      complete: true,
+      calls: 0,
+      rows: 0,
+      stored: 0,
+      hasMore: false,
+      totalRows: state.total_rows
+    };
+  }
+  let current = Number.isInteger(offset)
+    ? offset
+    : (state?.next_offset ?? cachedFirstPageRows(db, code));
+  const maxPages = Math.min(Math.max(Number(pages) || 1, 1), 10);
+  const startOffset = current;
+  let rows = 0;
+  let stored = 0;
+  let calls = 0;
+  let cachedPages = 0;
+  let hasMore = false;
+  for (let page = 0; page < maxPages; page += 1) {
+    const result = await fetchRoutes(db, {
+      depIata: code,
+      limit: 500,
+      offset: current,
+      ttlDays: config.airlabsCacheTtlDays
+    });
+    if (result.blocked || result.error) {
+      const totalRows = db
+        .prepare("SELECT COUNT(*) AS c FROM airlabs_routes WHERE dep_iata = ?")
+        .get(code).c;
+      saveSeedState(db, code, { nextOffset: current, hasMore: true, totalRows });
+      return {
+        airport: code,
+        blocked: result.blocked,
+        error: result.error,
+        budget: result.budget,
+        calls,
+        rows,
+        stored,
+        startOffset,
+        nextOffset: current,
+        hasMore: true,
+        totalRows
+      };
+    }
+    const pageRows = result.routes?.length || 0;
+    if (pageRows) stored += upsertRoutes(db, result.routes);
+    rows += pageRows;
+    calls += result.calls || 0;
+    if (result.cached) cachedPages += 1;
+    hasMore = Boolean(result.hasMore);
+    current += pageRows;
+    if (!hasMore || pageRows === 0) break;
+  }
+  const totalRows = db
+    .prepare("SELECT COUNT(*) AS c FROM airlabs_routes WHERE dep_iata = ?")
+    .get(code).c;
+  saveSeedState(db, code, { nextOffset: current, hasMore, totalRows });
+  return {
+    airport: code,
+    startOffset,
+    nextOffset: hasMore ? current : null,
+    rows,
+    stored,
+    calls,
+    cachedPages,
+    hasMore,
+    totalRows
+  };
 }
 
 export function loadRouteIndex(db) {

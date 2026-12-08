@@ -1145,8 +1145,10 @@ app.post("/api/admin/airlabs/seed", requireAdmin, async (req, res) => {
   const airport = String(req.body?.airport || "").trim().toUpperCase();
   if (!/^[A-Z]{3}$/.test(airport)) return res.status(400).json({ error: "invalid_airport" });
   const db = getDb();
+  const offset = Number.isInteger(req.body?.offset) ? req.body.offset : null;
+  const pages = Number.isFinite(Number(req.body?.pages)) ? Number(req.body.pages) : 1;
   try {
-    const result = await seedAirport(db, airport);
+    const result = await seedAirport(db, airport, { offset, pages });
     if (result.blocked) {
       return res.status(429).json({ error: result.blocked, budget: result.budget });
     }
@@ -1154,9 +1156,13 @@ app.post("/api/admin/airlabs/seed", requireAdmin, async (req, res) => {
     res.json({
       ok: true,
       airport,
+      complete: Boolean(result.complete),
       calls: result.calls,
-      cached: result.cached,
-      stored: result.stored,
+      cachedPages: result.cachedPages || 0,
+      rows: result.rows || 0,
+      stored: result.stored || 0,
+      nextOffset: result.nextOffset,
+      totalRows: result.totalRows || 0,
       hasMore: Boolean(result.hasMore),
       status: getAirlabsStatus(db)
     });

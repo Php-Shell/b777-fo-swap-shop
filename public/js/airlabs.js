@@ -11,6 +11,8 @@ export function initAirlabs() {
   document.getElementById("refreshAirlabs")?.addEventListener("click", refreshAirlabs);
   document.getElementById("seedDxb")?.addEventListener("click", () => seed("DXB"));
   document.getElementById("seedDwc")?.addEventListener("click", () => seed("DWC"));
+  document.getElementById("seedDxbAll")?.addEventListener("click", () => seed("DXB", { pages: 8 }));
+  document.getElementById("seedDwcAll")?.addEventListener("click", () => seed("DWC", { pages: 8 }));
   document.getElementById("airlabsResolve")?.addEventListener("click", runResolve);
   document.getElementById("airlabsLookup")?.addEventListener("click", runLookup);
   for (const id of ["airlabsTripNumber", "airlabsRoute", "airlabsDepartures"]) {
@@ -84,6 +86,42 @@ function renderStatus() {
       s.lastFetchedAt || "never"
     }`
   );
+  renderSeeds(s);
+}
+
+function renderSeeds(statusData) {
+  const box = document.getElementById("airlabsSeedState");
+  if (!box) return;
+  box.innerHTML = "";
+  const byAirport = new Map((statusData.seeds || []).map((seed) => [seed.airport, seed]));
+  const cachedByDep = new Map((statusData.departures || []).map((row) => [row.dep_iata, row.c]));
+  for (const airport of ["DXB", "DWC"]) {
+    const seed = byAirport.get(airport);
+    const cached = cachedByDep.get(airport) || 0;
+    let label;
+    if (seed && !seed.hasMore) label = `${airport}: complete · ${cached} routes cached`;
+    else if (seed) label = `${airport}: ${cached} cached · next page at offset ${seed.nextOffset} · more pages`;
+    else if (cached) label = `${airport}: ${cached} cached · first page loaded, continue to fetch more`;
+    else label = `${airport}: not loaded`;
+    box.appendChild(el("p", { class: "fine-print", text: label }));
+    const button = document.getElementById(airport === "DXB" ? "seedDxb" : "seedDwc");
+    if (!button) continue;
+    if (seed && !seed.hasMore) {
+      button.textContent = `${airport}: complete`;
+      button.disabled = true;
+    } else if (seed || cached) {
+      button.textContent = `Continue ${airport} (next page, 1 call)`;
+      button.disabled = false;
+    } else {
+      button.textContent = `Load EK routes from ${airport} (1 call)`;
+      button.disabled = false;
+    }
+    const allButton = document.getElementById(airport === "DXB" ? "seedDxbAll" : "seedDwcAll");
+    if (allButton) {
+      const available = (seed && seed.hasMore) || (!seed && cached > 0);
+      allButton.hidden = !available;
+    }
+  }
 }
 
 function renderDuties(duties) {
@@ -129,31 +167,45 @@ function renderDuties(duties) {
   }
 }
 
-async function seed(airport) {
-  const message = `Fetch every ${airport} EK route now? This uses 1 API call unless it is already cached.`;
+async function seed(airport, { pages = 1 } = {}) {
+  const message =
+    pages > 1
+      ? `Fetch up to ${pages} more ${airport} pages? Each page is 1 API call unless cached — at most ${pages} calls.`
+      : `Fetch the next ${airport} page now? This uses 1 API call unless that page is already cached.`;
   if (!window.confirm(message)) return;
-  const button = document.getElementById(airport === "DXB" ? "seedDxb" : "seedDwc");
+  const button = document.getElementById(
+    pages > 1 ? (airport === "DXB" ? "seedDxbAll" : "seedDwcAll") : airport === "DXB" ? "seedDxb" : "seedDwc"
+  );
   if (button) button.disabled = true;
   try {
-    const data = await api.post("/api/admin/airlabs/seed", { airport });
-    toast(
-      data.cached
-        ? `${airport} routes already cached (0 calls).`
-        : `${airport} seeded: ${data.stored} routes stored (${data.calls} call).`
-    );
+    const data = await api.post("/api/admin/airlabs/seed", { airport, pages });
+    if (data.complete) {
+      toast(`${airport} routes are already fully cached.`);
+    } else if (data.calls === 0) {
+      toast(`${airport}: page served from cache (0 calls).`);
+    } else {
+      toast(
+        `${airport}: ${data.rows} rows fetched (${data.calls} call${data.calls === 1 ? "" : "s"}); ${data.totalRows} routes cached.`
+      );
+    }
     status = data.status;
     renderStatus();
     setText(
       "seedStatus",
-      `${airport}: ${data.stored} routes stored${data.cached ? " from cache" : ""}.${
-        data.hasMore ? " Result hit the 500-row page limit; more routes exist." : ""
-      }`
+      data.complete
+        ? `${airport}: complete · ${data.totalRows} routes cached.`
+        : `${airport}: ${data.totalRows} routes cached.${
+            data.hasMore
+              ? " More pages remain — the API returns up to 50 rows per call. Continue when ready (1 call)."
+              : " Complete."
+          }`
     );
     await loadDuties();
   } catch (error) {
-    handleAirlabsError(error, "airlabsBudgetNote");
+    handleAirlabsError(error, "seedStatus");
   } finally {
     if (button) button.disabled = false;
+    renderStatus();
   }
 }
 
@@ -282,13 +334,52 @@ async function runLookup() {
     renderStatus();
     setText(
       "airlabsLookupStatus",
-      `${data.routes?.length || 0} rows · ${data.cached ? "served from cache" : "1 call used"}.`
+      `${data.routes?.length || 0} rows · ${data.cached ? "served from cache (0 calls)" : `${data.calls} call used`}.`
     );
+    renderLookupResults(data.routes || []);
     await loadDuties();
   } catch (error) {
     handleAirlabsError(error, "airlabsLookupError");
   } finally {
     if (button) button.disabled = false;
+  }
+}
+
+function renderLookupResults(routes) {
+  const box = document.getElementById("airlabsLookupResults");
+  if (!box) return;
+  box.innerHTML = "";
+  if (!routes.length) {
+    box.appendChild(
+      el("p", { class: "fine-print", text: "No routes returned for those filters." })
+    );
+    return;
+  }
+  for (const route of routes) {
+    const days = Array.isArray(route.days) ? route.days.join(", ") : "";
+    box.appendChild(
+      el(
+        "div",
+        { class: "duty-row" },
+        el(
+          "div",
+          { class: "offer-duty" },
+          el("span", {
+            class: "duty-code",
+            text: route.flight_iata || route.flight_number || "—"
+          }),
+          el("span", {
+            class: "route",
+            text: `${route.dep_iata || "?"} → ${route.arr_iata || "?"}`
+          })
+        ),
+        el("div", {
+          text: `${route.dep_time || "?"}–${route.arr_time || "?"} · ${
+            route.duration ?? "?"
+          } min${days ? ` · ${days}` : ""}${route.aircraft_icao ? ` · ${route.aircraft_icao}` : ""}`
+        })
+      )
+    );
   }
 }
 
