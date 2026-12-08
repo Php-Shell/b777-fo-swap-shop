@@ -28,6 +28,7 @@ import { initAccounts, refreshAccounts } from "./accounts.js";
 import { initSettings, refreshSettings } from "./settings.js";
 import { initStats, refreshStats } from "./stats.js";
 import { initReferralTree, refreshReferralTree } from "./referralTree.js";
+import { initAirlabs, refreshAirlabs } from "./airlabs.js";
 import { enhancePasswordFields, passwordProblem } from "./passwords.js";
 import { initReferral, setReferralAccount } from "./referral.js";
 import { initInfoBubbles } from "./info.js";
@@ -75,12 +76,13 @@ const VIEW_LOADERS = {
     refreshAccounts();
     refreshSettings(true);
     refreshConnection();
-  }
+  },
+  airlabs: () => refreshAirlabs()
 };
 
 const allowedViews = () => {
   if (currentUser?.role === "admin") {
-    return new Set(["market", "roster", "settings", "review"]);
+    return new Set(["market", "roster", "settings", "review", "airlabs"]);
   }
   return new Set(["market", "roster", "settings"]);
 };
@@ -630,8 +632,9 @@ function enterApp(session) {
   window.__measureTabsFlow?.();
   setTimeout(() => window.__measureTabsFlow?.(), 250);
   document.getElementById("userChip").textContent = `${session.user.displayName} · ${session.user.role}`;
-  const adminTab = document.querySelector(".tab.admin-only");
-  adminTab.hidden = session.user.role !== "admin";
+  for (const adminTab of document.querySelectorAll(".tab.admin-only")) {
+    adminTab.hidden = session.user.role !== "admin";
+  }
   document.querySelectorAll(".tab").forEach((tab) => {
     tab.onclick = () => setView(tab.dataset.view);
   });
@@ -655,6 +658,7 @@ function enterApp(session) {
       initAccounts();
       initSettings();
       initConnection();
+      initAirlabs();
     }
     modulesInitialized = true;
   }

@@ -86,6 +86,13 @@ const COMPACT_SORT_ITEMS = [
   { value: "date-desc", label: "Furthest duties" }
 ];
 
+const COMPACT_TRIP_TYPE_ITEMS = [
+  { value: "", label: "All trip types" },
+  { value: "augmenting", label: "Augmenting" },
+  { value: "deadheading", label: "Deadheading" },
+  { value: "standard", label: "Standard" }
+];
+
 const CATEGORY_OPTIONS = [
   { value: "flight", label: "Flight" },
   { value: "off", label: "Off" },
@@ -102,7 +109,7 @@ export function initMarket() {
   initialized = true;
   applyDestinationMask(document.getElementById("filterDestination"));
   applyRouteMask(document.getElementById("watchRoute"));
-  for (const id of ["filterDateFrom", "filterDateTo", "filterDestination", "filterStatus", "filterMatch", "filterCompensation", "filterSafetyPilot", "filterContinent", "filterSort"]) {
+  for (const id of ["filterDateFrom", "filterDateTo", "filterDestination", "filterStatus", "filterMatch", "filterCompensation", "filterSafetyPilot", "filterContinent", "filterTripType", "filterSort"]) {
     document.getElementById(id).addEventListener("input", render);
     document.getElementById(id).addEventListener("change", render);
   }
@@ -174,6 +181,7 @@ function syncCompactFilters() {
   compactDropdowns?.match?.setValue(criteria.match);
   compactDropdowns?.continent?.setValue(criteria.continent);
   compactDropdowns?.sort?.setValue(criteria.sort);
+  compactDropdowns?.tripType?.setValue(criteria.tripType);
   const label = document.getElementById("compactDatesLabel");
   if (label) label.textContent = compactDateLabel(criteria);
   const compactFrom = document.getElementById("compactDateFrom");
@@ -238,6 +246,16 @@ function bindCompactFilters() {
         document.getElementById("filterSort").value = value;
         render();
       }
+    }),
+    tripType: createDropdown({
+      root: document.querySelector('.compact-dd[data-dropdown="tripType"]'),
+      items: COMPACT_TRIP_TYPE_ITEMS,
+      align: "center",
+      value: currentFilterControls().tripType,
+      onChange: (value) => {
+        document.getElementById("filterTripType").value = value;
+        render();
+      }
     })
   };
   const datesButton = document.getElementById("compactDatesButton");
@@ -295,6 +313,7 @@ function initCompactFilterReveal() {
     compactDropdowns?.match?.close();
     compactDropdowns?.continent?.close();
     compactDropdowns?.sort?.close();
+    compactDropdowns?.tripType?.close();
     animateCompactOut(bar, () => {
       if (!revealed) bar.classList.remove("is-compact-visible");
     });
@@ -506,6 +525,7 @@ function resetMarketFilters() {
   document.getElementById("filterCompensation").checked = false;
   document.getElementById("filterSafetyPilot").checked = false;
   document.getElementById("filterContinent").value = "";
+  document.getElementById("filterTripType").value = "";
   document.getElementById("filterSort").value = "fresh";
   render();
 }
@@ -520,6 +540,7 @@ function currentFilterControls() {
     compensation: Boolean(document.getElementById("filterCompensation")?.checked),
     safetyPilot: Boolean(document.getElementById("filterSafetyPilot")?.checked),
     continent: document.getElementById("filterContinent")?.value || "",
+    tripType: document.getElementById("filterTripType")?.value || "",
     sort: document.getElementById("filterSort")?.value || "fresh"
   };
 }
@@ -566,6 +587,7 @@ function matchesCriteria(offer, criteria, range) {
     return false;
   }
   if (criteria.continent && (offer.continent || "Unknown") !== criteria.continent) return false;
+  if (criteria.tripType && (offer.tripKind || "unknown") !== criteria.tripType) return false;
   if (criteria.status === "recent" && Date.now() - new Date(offer.freshness).getTime() > 86_400_000) {
     return false;
   }
@@ -586,6 +608,7 @@ function hasActiveFilters(criteria = currentFilterControls()) {
       criteria.dateTo ||
       criteria.destination ||
       criteria.continent ||
+      criteria.tripType ||
       criteria.match ||
       criteria.compensation ||
       criteria.safetyPilot ||
@@ -602,6 +625,15 @@ function activeFilterLabel(criteria = currentFilterSnapshot()) {
   else if (from) parts.push(`from ${formatDateRange(from, from)}`);
   else if (to) parts.push(`until ${formatDateRange(to, to)}`);
   if (criteria.continent) parts.push(criteria.continent);
+  if (criteria.tripType) {
+    parts.push(
+      criteria.tripType === "augmenting"
+        ? "Augmenting"
+        : criteria.tripType === "deadheading"
+          ? "Deadheading"
+          : "Standard trip"
+    );
+  }
   if (criteria.match) {
     parts.push(
       criteria.match === "fit"
@@ -633,6 +665,7 @@ function applyFilterSnapshot(snapshot) {
   set("filterCompensation", snapshot.compensation);
   set("filterSafetyPilot", snapshot.safetyPilot);
   set("filterContinent", snapshot.continent);
+  set("filterTripType", snapshot.tripType);
   set("filterSort", snapshot.sort || "fresh");
   render();
 }

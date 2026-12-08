@@ -1,0 +1,398 @@
+import { config } from "./config.js";
+import { log } from "./logger.js";
+
+const ENDPOINT = "https://airlabs.co/api/v9/routes";
+const ROUTE_FIELDS =
+  "airline_iata,airline_icao,flight_number,flight_iata,dep_iata,arr_iata,dep_time,dep_time_utc,arr_time,arr_time_utc,duration,days,aircraft_icao";
+const TRIP_PREFIX = { "5": "augmenting", "8": "deadheading" };
+
+function nowIso() {
+  return new Date().toISOString();
+}
+
+function monthKey(date = new Date()) {
+  const month = String(date.getUTCMonth() + 1).padStart(2, "0");
+  return `${date.getUTCFullYear()}-${month}`;
+}
+
+function usageRow(db) {
+  const month = monthKey();
+  let row = db.prepare("SELECT month, calls FROM airlabs_usage WHERE month = ?").get(month);
+  if (!row) {
+    db.prepare("INSERT OR IGNORE INTO airlabs_usage (month, calls, updated_at) VALUES (?, 0, ?)").run(
+      month,
+      nowIso()
+    );
+    row = { month, calls: 0 };
+  }
+  return row;
+}
+
+export function recordAirlabsCall(db, count = 1) {
+  const month = monthKey();
+  const timestamp = nowIso();
+  db.prepare(
+    `INSERT INTO airlabs_usage (month, calls, updated_at) VALUES (?, ?, ?)
+     ON CONFLICT(month) DO UPDATE SET calls = calls + excluded.calls, updated_at = excluded.updated_at`
+  ).run(month, count, timestamp);
+}
+
+export function getAirlabsBudget(db) {
+  const used = usageRow(db).calls;
+  const monthly = config.airlabsMonthlyLimit;
+  const preLimit = config.airlabsPrePublishLimit;
+  const day = new Date().getDate();
+  const beforeFifteenth = day < 15;
+  const effectiveCap = beforeFifteenth ? Math.min(monthly, preLimit) : monthly;
+  const remaining = Math.max(0, effectiveCap - used);
+  const remainingMonth = Math.max(0, monthly - used);
+  const reserved = beforeFifteenth ? Math.max(0, monthly - effectiveCap) : 0;
+  return {
+    month: usageRow(db).month,
+    used,
+    monthlyLimit: monthly,
+    prePublishLimit: preLimit,
+    effectiveCap,
+    remaining,
+    remainingMonth,
+    reserved,
+    beforeFifteenth,
+    day,
+    canSpend: (count = 1) => used + count <= effectiveCap
+  };
+}
+
+export function getAirlabsStatus(db) {
+  const budget = getAirlabsBudget(db);
+  const { canSpend, ...budgetView } = budget;
+  const routeCount = db.prepare("SELECT COUNT(*) AS c FROM airlabs_routes").get().c;
+  const departures = db
+    .prepare(
+      "SELECT dep_iata, COUNT(*) AS c FROM airlabs_routes WHERE dep_iata IS NOT NULL GROUP BY dep_iata ORDER BY dep_iata"
+    )
+    .all();
+  const lastFetchedAt = db.prepare("SELECT MAX(fetched_at) AS t FROM airlabs_cache").get().t;
+  return {
+    configured: Boolean(config.airlabsApiKey),
+    airline: config.airlabsAirlineIata,
+    ...budgetView,
+    routeCount,
+    departures,
+    lastFetchedAt,
+    note: budget.beforeFifteenth
+      ? "Before the 15th, calls are capped at the pre-publish limit so at least 500 remain in reserve."
+      : "The post-15th reserve is released; the full monthly limit is available."
+  };
+}
+
+function parseRoutesPayload(json) {
+  if (Array.isArray(json)) return { routes: json, hasMore: false };
+  if (json && Array.isArray(json.response)) {
+    return { routes: json.response, hasMore: Boolean(json.request?.has_more ?? json.has_more) };
+  }
+  return { routes: [], hasMore: false };
+}
+
+export async function fetchRoutes(
+  db,
+  { depIata, arrIata, flightNumber, limit = 500, ttlDays = null, offset = null } = {}
+) {
+  const params = {
+    airline_iata: config.airlabsAirlineIata,
+    dep_iata: depIata || "",
+    arr_iata: arrIata || "",
+    flight_number: flightNumber || "",
+    limit,
+    offset: offset ?? "",
+    _fields: ROUTE_FIELDS
+  };
+  const cacheKey = `routes:${JSON.stringify(params)}`;
+  const cached = db.prepare("SELECT * FROM airlabs_cache WHERE cache_key = ?").get(cacheKey);
+  const now = Date.now();
+  if (cached && (!cached.expires_at || new Date(cached.expires_at).getTime() > now)) {
+    return {
+      routes: JSON.parse(cached.response_json),
+      cached: true,
+      calls: 0,
+      cacheKey,
+      hasMore: false
+    };
+  }
+  if (!config.airlabsApiKey) {
+    return { routes: [], cached: false, calls: 0, blocked: "no_api_key", cacheKey };
+  }
+  const budget = getAirlabsBudget(db);
+  if (!budget.canSpend(1)) {
+    return {
+      routes: [],
+      cached: false,
+      calls: 0,
+      blocked: "budget",
+      budget: { used: budget.used, effectiveCap: budget.effectiveCap, remaining: budget.remaining },
+      cacheKey
+    };
+  }
+
+  const url = new URL(ENDPOINT);
+  url.searchParams.set("api_key", config.airlabsApiKey);
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== "" && value !== null && value !== undefined) {
+      url.searchParams.set(key, String(value));
+    }
+  }
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), config.airlabsRequestTimeoutMs);
+  let response;
+  try {
+    response = await fetch(url, { signal: controller.signal });
+  } catch (error) {
+    return {
+      routes: [],
+      cached: false,
+      calls: 0,
+      error: error.name === "AbortError" ? "timeout" : "network",
+      cacheKey
+    };
+  } finally {
+    clearTimeout(timeout);
+  }
+
+  // The request reached Airlabs, so count it even if the payload is an error.
+  recordAirlabsCall(db, 1);
+  let json;
+  try {
+    json = await response.json();
+  } catch {
+    return { routes: [], cached: false, calls: 1, error: "invalid_json", cacheKey };
+  }
+  if (json?.error) {
+    log.warn("airlabs_api_error", { code: json.error.code || null });
+    return {
+      routes: [],
+      cached: false,
+      calls: 1,
+      error: json.error.message || json.error.code || "airlabs_error",
+      cacheKey
+    };
+  }
+  const { routes, hasMore } = parseRoutesPayload(json);
+  const ttl = (ttlDays ?? config.airlabsCacheTtlDays) * 86_400_000;
+  const fetchedAt = nowIso();
+  const expiresAt = new Date(now + ttl).toISOString();
+  db.prepare(
+    `INSERT INTO airlabs_cache (cache_key, endpoint, params_json, response_json, fetched_at, expires_at, calls)
+     VALUES (?, 'routes', ?, ?, ?, ?, 1)
+     ON CONFLICT(cache_key) DO UPDATE SET
+       response_json = excluded.response_json, fetched_at = excluded.fetched_at,
+       expires_at = excluded.expires_at, calls = calls + 1`
+  ).run(cacheKey, JSON.stringify(params), JSON.stringify(routes), fetchedAt, expiresAt);
+  return { routes, cached: false, calls: 1, cacheKey, hasMore };
+}
+
+export function upsertRoutes(db, routes, fetchedAt = nowIso()) {
+  if (!Array.isArray(routes) || !routes.length) return 0;
+  const statement = db.prepare(
+    `INSERT INTO airlabs_routes
+       (airline_iata, flight_number, flight_iata, dep_iata, arr_iata, dep_time, dep_time_utc,
+        arr_time, arr_time_utc, duration, days_json, aircraft_icao, fetched_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(airline_iata, flight_iata, dep_iata, arr_iata) DO UPDATE SET
+       flight_number = excluded.flight_number, dep_time = excluded.dep_time,
+       dep_time_utc = excluded.dep_time_utc, arr_time = excluded.arr_time,
+       arr_time_utc = excluded.arr_time_utc, duration = excluded.duration,
+       days_json = excluded.days_json, aircraft_icao = excluded.aircraft_icao,
+       fetched_at = excluded.fetched_at`
+  );
+  let written = 0;
+  db.transaction(() => {
+    for (const route of routes) {
+      if (!route || !route.dep_iata || !route.arr_iata) continue;
+      const flightNumber =
+        route.flight_number ||
+        (route.flight_iata ? String(route.flight_iata).replace(/^[A-Z0-9]{2}/, "") : "");
+      const flightIata = route.flight_iata || `${route.airline_iata || config.airlabsAirlineIata}${flightNumber}`;
+      statement.run(
+        route.airline_iata || config.airlabsAirlineIata,
+        flightNumber || null,
+        flightIata,
+        route.dep_iata,
+        route.arr_iata,
+        route.dep_time || null,
+        route.dep_time_utc || null,
+        route.arr_time || null,
+        route.arr_time_utc || null,
+        Number.isFinite(route.duration) ? route.duration : null,
+        JSON.stringify(Array.isArray(route.days) ? route.days : []),
+        route.aircraft_icao || null,
+        fetchedAt
+      );
+      written += 1;
+    }
+  })();
+  return written;
+}
+
+export async function seedAirport(db, airport) {
+  const result = await fetchRoutes(db, {
+    depIata: String(airport || "").trim().toUpperCase(),
+    limit: 500,
+    ttlDays: config.airlabsCacheTtlDays
+  });
+  const stored = result.routes?.length ? upsertRoutes(db, result.routes) : 0;
+  return { ...result, routes: undefined, stored };
+}
+
+export function loadRouteIndex(db) {
+  const rows = db.prepare("SELECT * FROM airlabs_routes").all();
+  const index = new Map();
+  for (const row of rows) {
+    const flight = String(row.flight_number || "").trim();
+    if (!flight || !row.dep_iata || !row.arr_iata) continue;
+    index.set(`${flight}|${row.dep_iata}|${row.arr_iata}`, row);
+  }
+  return index;
+}
+
+export function firstRouteCode(routeCodes, route) {
+  const codes = Array.isArray(routeCodes) ? routeCodes.filter(Boolean) : [];
+  if (codes.length) return String(codes[0]).toUpperCase();
+  const text = String(route || "");
+  const match = text.match(/\b[A-Z]{3}\b/);
+  return match ? match[0] : null;
+}
+
+function departureCandidates(routeCodes) {
+  const codes = Array.isArray(routeCodes) ? routeCodes.map((code) => String(code).toUpperCase()) : [];
+  return codes.includes("DWC") ? ["DWC", "DXB"] : ["DXB", "DWC"];
+}
+
+export function classifyTripKind(routeIndex, tripNumber, routeCodes) {
+  const trip = String(tripNumber || "").trim();
+  const destination = firstRouteCode(routeCodes);
+  const candidates = [];
+  if (/^[58]\d{3}$/.test(trip)) {
+    candidates.push({ flight: trip.slice(1), kind: TRIP_PREFIX[trip[0]], basis: "prefix" });
+    candidates.push({ flight: trip, kind: "standard", basis: "full" });
+  } else if (/^\d{1,4}$/.test(trip)) {
+    candidates.push({ flight: trip, kind: "standard", basis: "full" });
+  }
+  const matched = [];
+  if (destination && routeIndex) {
+    for (const candidate of candidates) {
+      for (const dep of departureCandidates(routeCodes)) {
+        const route = routeIndex.get(`${candidate.flight}|${dep}|${destination}`);
+        if (route) {
+          matched.push({ ...candidate, dep, route });
+          break;
+        }
+      }
+    }
+  }
+  const prefixMatch = matched.find((match) => match.basis === "prefix");
+  const fullMatch = matched.find((match) => match.basis === "full");
+  if (prefixMatch && fullMatch) {
+    return {
+      kind: "ambiguous",
+      flightNumber: prefixMatch.flight,
+      verified: true,
+      ambiguous: true,
+      matched,
+      departure: prefixMatch.dep,
+      route: prefixMatch.route
+    };
+  }
+  if (prefixMatch) {
+    return {
+      kind: prefixMatch.kind,
+      flightNumber: prefixMatch.flight,
+      verified: true,
+      matched: [prefixMatch],
+      departure: prefixMatch.dep,
+      route: prefixMatch.route
+    };
+  }
+  if (fullMatch) {
+    return {
+      kind: "standard",
+      flightNumber: fullMatch.flight,
+      verified: true,
+      matched: [fullMatch],
+      departure: fullMatch.dep,
+      route: fullMatch.route
+    };
+  }
+  if (/^[58]\d{3}$/.test(trip)) {
+    return {
+      kind: TRIP_PREFIX[trip[0]],
+      flightNumber: trip.slice(1),
+      verified: false,
+      heuristic: true,
+      matched: []
+    };
+  }
+  return {
+    kind: /^\d{1,4}$/.test(trip) ? "standard" : "unknown",
+    flightNumber: /^\d{1,4}$/.test(trip) ? trip : null,
+    verified: false,
+    heuristic: false,
+    matched: []
+  };
+}
+
+export function resolveTrip(db, { tripNumber, routeCodes, route, departureCandidates: deps } = {}) {
+  const index = loadRouteIndex(db);
+  const codes = Array.isArray(routeCodes) && routeCodes.length ? routeCodes : [];
+  const result = classifyTripKind(
+    index,
+    tripNumber,
+    codes.length ? codes : route ? [firstRouteCode([], route)].filter(Boolean) : []
+  );
+  const departure = deps?.length ? deps : departureCandidates(codes);
+  const routeRow = result.route || null;
+  return {
+    tripNumber: String(tripNumber || "").trim(),
+    routeCodes: codes,
+    destination: firstRouteCode(codes, route),
+    departureCandidates: departure,
+    kind: result.kind,
+    flightNumber: result.flightNumber,
+    verified: Boolean(result.verified),
+    heuristic: Boolean(result.heuristic),
+    ambiguous: Boolean(result.ambiguous),
+    matchedCount: result.matched?.length || 0,
+    timing: routeRow
+      ? {
+          depIata: routeRow.dep_iata,
+          arrIata: routeRow.arr_iata,
+          depTime: routeRow.dep_time,
+          depTimeUtc: routeRow.dep_time_utc,
+          arrTime: routeRow.arr_time,
+          arrTimeUtc: routeRow.arr_time_utc,
+          durationMinutes: routeRow.duration,
+          days: safeJsonArray(routeRow.days_json),
+          aircraft: routeRow.aircraft_icao
+        }
+      : null,
+    matches: (result.matched || []).map((match) => ({
+      basis: match.basis,
+      kind: match.kind,
+      flightNumber: match.flight,
+      departure: match.dep,
+      arrival: match.route?.arr_iata || null,
+      depTime: match.route?.dep_time || null,
+      arrTime: match.route?.arr_time || null,
+      durationMinutes: match.route?.duration ?? null,
+      days: safeJsonArray(match.route?.days_json)
+    }))
+  };
+}
+
+function safeJsonArray(value) {
+  try {
+    const parsed = JSON.parse(value || "[]");
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}

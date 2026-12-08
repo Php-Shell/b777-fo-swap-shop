@@ -60,6 +60,15 @@ import { setDutyOverrides } from "./overrides.js";
 import { detectCompensation, extractWantedDetails } from "./pipeline/intent.js";
 import { dedupeMarketRows } from "./pipeline/marketDedupe.js";
 import { decideDuplicate, linkOfferSource } from "./pipeline/dedupe.js";
+import {
+  classifyTripKind,
+  fetchRoutes,
+  getAirlabsStatus,
+  loadRouteIndex,
+  resolveTrip,
+  seedAirport,
+  upsertRoutes
+} from "./airlabs.js";
 import { buildClientMeta, listUserDevices } from "./device.js";
 import {
   createTelegramLinkCode,
@@ -443,6 +452,7 @@ app.get("/api/market", requireAuth, (req, res) => {
     )
     .all(minDutyDate);
   const verified = isVerifiedCrew(db, req.user.id);
+  const routeIndex = loadRouteIndex(db);
   const uniqueRows = dedupeMarketRows(rows);
   const billing = getBillingAccess(db, req.user, { startTrial: true, now });
   if (billing.marketLocked) {
@@ -463,7 +473,7 @@ app.get("/api/market", requireAuth, (req, res) => {
     });
   }
   let offers = uniqueRows.map((row) =>
-    serializeMarketOffer(db, row, req.user.id, { verified, now, role: req.user.role })
+    serializeMarketOffer(db, row, req.user.id, { verified, now, role: req.user.role, routeIndex })
   );
   const destination = String(req.query.destination || "").trim().toUpperCase();
   const date = String(req.query.date || "").trim();
@@ -528,7 +538,12 @@ function isSafetyPilotDutyCode(value) {
   return /-A$/i.test(String(value || "").trim());
 }
 
-function serializeMarketOffer(db, row, userId, { verified = false, now = new Date(), role = "crew" } = {}) {
+function serializeMarketOffer(
+  db,
+  row,
+  userId,
+  { verified = false, now = new Date(), role = "crew", routeIndex = null } = {}
+) {
   const match = evaluateOfferForUser(db, row.offer_id, userId);
   const canEdit = role === "admin" || (row.owner_user_id && Number(row.owner_user_id) === Number(userId));
   let wantedRoutes = [];
@@ -543,11 +558,28 @@ function serializeMarketOffer(db, row, userId, { verified = false, now = new Dat
   } catch {
     routeCodes = [];
   }
+  const tripKind = classifyTripKind(routeIndex || loadRouteIndex(db), row.duty_code, routeCodes);
   return {
     offerId: row.offer_id,
     dutyId: row.duty_id,
     dutyCode: row.duty_code,
     safetyPilot: isSafetyPilotDutyCode(row.duty_code),
+    tripKind: tripKind.kind,
+    tripKindVerified: Boolean(tripKind.verified),
+    flightNumber: tripKind.flightNumber || null,
+    tripTiming: tripKind.route
+      ? {
+          depIata: tripKind.route.dep_iata,
+          arrIata: tripKind.route.arr_iata,
+          depTime: tripKind.route.dep_time,
+          depTimeUtc: tripKind.route.dep_time_utc,
+          arrTime: tripKind.route.arr_time,
+          arrTimeUtc: tripKind.route.arr_time_utc,
+          durationMinutes: tripKind.route.duration,
+          days: safeJson(tripKind.route.days_json, []),
+          aircraft: tripKind.route.aircraft_icao
+        }
+      : null,
     route: row.route,
     routeCodes,
     layoverCities: layoverCitiesForCodes(routeCodes, row.route),
@@ -1075,6 +1107,116 @@ app.get("/api/admin/review", requireAdmin, (req, res) => {
     undo: undo || null,
     freeze: detectFreezePublication(db).status
   });
+});
+
+app.get("/api/admin/airlabs/status", requireAdmin, (req, res) => {
+  res.json({ status: getAirlabsStatus(getDb()) });
+});
+
+app.get("/api/admin/airlabs/duties", requireAdmin, (req, res) => {
+  const db = getDb();
+  const rows = db
+    .prepare(
+      `SELECT o.id AS offer_id, d.id AS duty_id, d.duty_code, d.route, d.route_codes_json,
+              d.start_date, d.end_date, d.times_json, o.updated_at
+       FROM offers o
+       JOIN duties d ON d.id = o.duty_id
+       JOIN sources s ON s.id = o.source_id
+       WHERE o.status = 'active' AND o.intent = 'offered' AND s.archived_at IS NULL
+       ORDER BY o.updated_at DESC, o.id DESC LIMIT 50`
+    )
+    .all();
+  res.json({
+    duties: rows.map((row) => ({
+      offerId: row.offer_id,
+      dutyId: row.duty_id,
+      dutyCode: row.duty_code,
+      route: row.route,
+      routeCodes: safeJson(row.route_codes_json, []),
+      startDate: row.start_date,
+      endDate: row.end_date,
+      times: safeJson(row.times_json, []),
+      updatedAt: row.updated_at
+    }))
+  });
+});
+
+app.post("/api/admin/airlabs/seed", requireAdmin, async (req, res) => {
+  const airport = String(req.body?.airport || "").trim().toUpperCase();
+  if (!/^[A-Z]{3}$/.test(airport)) return res.status(400).json({ error: "invalid_airport" });
+  const db = getDb();
+  try {
+    const result = await seedAirport(db, airport);
+    if (result.blocked) {
+      return res.status(429).json({ error: result.blocked, budget: result.budget });
+    }
+    if (result.error) return res.status(502).json({ error: result.error, calls: result.calls });
+    res.json({
+      ok: true,
+      airport,
+      calls: result.calls,
+      cached: result.cached,
+      stored: result.stored,
+      hasMore: Boolean(result.hasMore),
+      status: getAirlabsStatus(db)
+    });
+  } catch (error) {
+    log.warn("airlabs_seed_failed", { code: error.code || error.name });
+    res.status(500).json({ error: "airlabs_seed_failed" });
+  }
+});
+
+app.post("/api/admin/airlabs/resolve", requireAdmin, (req, res) => {
+  const tripNumber = String(req.body?.tripNumber || "").trim();
+  const routeCodes = Array.isArray(req.body?.routeCodes) ? req.body.routeCodes : [];
+  const route = String(req.body?.route || "");
+  if (!tripNumber && !routeCodes.length && !route) {
+    return res.status(400).json({ error: "trip_number_or_route_required" });
+  }
+  const result = resolveTrip(getDb(), {
+    tripNumber,
+    routeCodes,
+    route,
+    departureCandidates: Array.isArray(req.body?.departureCandidates)
+      ? req.body.departureCandidates
+      : undefined
+  });
+  res.json({ result });
+});
+
+app.post("/api/admin/airlabs/lookup", requireAdmin, async (req, res) => {
+  const depIata = String(req.body?.depIata || "").trim().toUpperCase();
+  const arrIata = String(req.body?.arrIata || "").trim().toUpperCase();
+  const flightNumber = String(req.body?.flightNumber || "").trim();
+  if (!depIata && !arrIata) return res.status(400).json({ error: "dep_or_arr_required" });
+  if (req.body?.confirmCalls !== true) {
+    return res.status(400).json({ error: "confirm_calls_required" });
+  }
+  const db = getDb();
+  try {
+    const result = await fetchRoutes(db, {
+      depIata,
+      arrIata,
+      flightNumber,
+      limit: 500,
+      ttlDays: config.airlabsCacheTtlDays
+    });
+    if (result.blocked) return res.status(429).json({ error: result.blocked, budget: result.budget });
+    if (result.error) return res.status(502).json({ error: result.error, calls: result.calls });
+    const stored = result.routes?.length ? upsertRoutes(db, result.routes) : 0;
+    res.json({
+      ok: true,
+      calls: result.calls,
+      cached: result.cached,
+      stored,
+      hasMore: Boolean(result.hasMore),
+      routes: (result.routes || []).slice(0, 50),
+      status: getAirlabsStatus(db)
+    });
+  } catch (error) {
+    log.warn("airlabs_lookup_failed", { code: error.code || error.name });
+    res.status(500).json({ error: "airlabs_lookup_failed" });
+  }
 });
 
 function offersByDutyForSource(db, sourceId) {

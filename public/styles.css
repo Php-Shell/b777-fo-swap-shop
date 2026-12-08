@@ -8729,6 +8729,10 @@ html[data-theme="dark"] .market-compact-body {
   min-width: 0;
 }
 
+.compact-dd-wide {
+  grid-column: 1 / -1;
+}
+
 .market-compact-select.compact-dd-trigger {
   position: relative;
   display: flex;

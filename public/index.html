@@ -224,6 +224,10 @@
           <span class="tab-label tab-long">Review &amp; connection</span>
           <span class="tab-label tab-short">Review</span>
         </button>
+        <button class="tab admin-only" type="button" data-view="airlabs" aria-label="Airlabs experiment">
+          <span class="tab-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h20"/><path d="M12 2a15 15 0 0 1 0 20a15 15 0 0 1 0-20Z"/><path d="M2 12a10 10 0 0 0 20 0a10 10 0 0 0-20 0Z"/></svg></span>
+          <span class="tab-label">Airlabs</span>
+        </button>
       </nav>
 
       <main id="main">
@@ -339,6 +343,15 @@
                 <option value="Oceania">Oceania</option>
               </select>
             </label>
+            <label class="filter-trip-type">
+              <span>Trip type <span class="info-dot" tabindex="0" aria-label="Filter by augmenting or deadheading trip." data-tip="Augmenting trips start with 5 and deadheading with 8, followed by the flight number. Verification uses the cached Airlabs EK routes seeded from the Airlabs tab.">i</span></span>
+              <select id="filterTripType">
+                <option value="">All trip types</option>
+                <option value="augmenting">Augmenting</option>
+                <option value="deadheading">Deadheading</option>
+                <option value="standard">Standard</option>
+              </select>
+            </label>
             <label class="filter-sort">
               <span>Sort</span>
               <select id="filterSort">
@@ -376,6 +389,12 @@
               <div class="compact-dd" data-dropdown="sort" data-align="right">
                 <button class="market-compact-select compact-dd-trigger" id="compactSort" type="button" aria-label="Sort offers">
                   <span class="compact-dd-text">Newly posted</span>
+                  <svg class="compact-dd-chevron" aria-hidden="true" viewBox="0 0 12 12"><path d="M3 4.75 6 7.75 9 4.75" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                </button>
+              </div>
+              <div class="compact-dd compact-dd-wide" data-dropdown="tripType" data-align="center">
+                <button class="market-compact-select compact-dd-trigger" id="compactTripType" type="button" aria-label="Filter by trip type">
+                  <span class="compact-dd-text">All trip types</span>
                   <svg class="compact-dd-chevron" aria-hidden="true" viewBox="0 0 12 12"><path d="M3 4.75 6 7.75 9 4.75" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
                 </button>
               </div>
@@ -1032,6 +1051,95 @@
                 <div id="userList" class="account-list"></div>
               </section>
             </div>
+          </section>
+        </section>
+
+        <section class="view" id="view-airlabs" aria-labelledby="airlabsTitle" hidden>
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">Admin only · experiment</p>
+              <h2 id="airlabsTitle">Airlabs experiment</h2>
+            </div>
+            <button class="button ghost small" id="refreshAirlabs" type="button">Refresh</button>
+          </div>
+
+          <section class="admin-block" aria-labelledby="airlabsBudgetTitle">
+            <div class="section-heading compact">
+              <div>
+                <p class="eyebrow">Call budget</p>
+                <h3 id="airlabsBudgetTitle">Monthly API budget</h3>
+              </div>
+              <span class="count-chip" id="airlabsRemaining">—</span>
+            </div>
+            <p class="notice" id="airlabsBudgetNote">Loading…</p>
+            <div class="field-grid" id="airlabsUsageGrid"></div>
+            <p class="fine-print" id="airlabsCacheInfo"></p>
+          </section>
+
+          <section class="admin-block" aria-labelledby="airlabsSeedTitle">
+            <div class="section-heading compact">
+              <div>
+                <p class="eyebrow">Seed cache</p>
+                <h3 id="airlabsSeedTitle">Load Emirates routes</h3>
+              </div>
+            </div>
+            <p class="notice">Seeding caches every EK route from an airport in one call. Do it once; lookups then run from the local cache with zero calls.</p>
+            <div class="action-row">
+              <button class="button secondary small" id="seedDxb" type="button">Load EK routes from DXB (1 call)</button>
+              <button class="button secondary small" id="seedDwc" type="button">Load EK routes from DWC (1 call)</button>
+            </div>
+            <p class="fine-print" id="seedStatus"></p>
+          </section>
+
+          <section class="admin-block" aria-labelledby="airlabsResolveTitle">
+            <div class="section-heading compact">
+              <div>
+                <p class="eyebrow">Resolve · 0 calls</p>
+                <h3 id="airlabsResolveTitle">Trip number → flight, kind, timing</h3>
+              </div>
+            </div>
+            <p class="fine-print">Reads the seeded cache only. No API call is made here.</p>
+            <div class="field-grid">
+              <label>Trip number<input id="airlabsTripNumber" type="text" inputmode="numeric" maxlength="8" placeholder="e.g. 5795" /></label>
+              <label>Route<input id="airlabsRoute" type="text" placeholder="e.g. CKY-DSS or BNE" /></label>
+              <label>Departures<input id="airlabsDepartures" type="text" value="DXB,DWC" /></label>
+            </div>
+            <div class="action-row">
+              <button class="button primary small" id="airlabsResolve" type="button">Resolve from cache</button>
+            </div>
+            <div id="airlabsResolveResult" class="stack" aria-live="polite"></div>
+            <p class="form-error" id="airlabsResolveError" role="alert"></p>
+          </section>
+
+          <section class="admin-block" aria-labelledby="airlabsDutiesTitle">
+            <div class="section-heading compact">
+              <div>
+                <p class="eyebrow">Recent market</p>
+                <h3 id="airlabsDutiesTitle">Try a live card</h3>
+              </div>
+            </div>
+            <p class="fine-print">Pick a card to prefill the resolver with its trip number and route.</p>
+            <div id="airlabsDuties" class="account-list"></div>
+          </section>
+
+          <section class="admin-block" aria-labelledby="airlabsLookupTitle">
+            <div class="section-heading compact">
+              <div>
+                <p class="eyebrow">Targeted lookup · 1 call</p>
+                <h3 id="airlabsLookupTitle">Fetch one leg</h3>
+              </div>
+            </div>
+            <p class="notice">Only use this when the cache has no route for a leg. It consumes one call and caches the result.</p>
+            <div class="field-grid">
+              <label>Departure<input id="airlabsLookupDep" type="text" maxlength="3" placeholder="DXB" /></label>
+              <label>Arrival<input id="airlabsLookupArr" type="text" maxlength="3" placeholder="CKY" /></label>
+              <label>Flight number<input id="airlabsLookupFlight" type="text" inputmode="numeric" placeholder="795" /></label>
+            </div>
+            <div class="action-row">
+              <button class="button secondary small" id="airlabsLookup" type="button">Fetch this leg (1 call)</button>
+            </div>
+            <p class="fine-print" id="airlabsLookupStatus"></p>
+            <p class="form-error" id="airlabsLookupError" role="alert"></p>
           </section>
         </section>
       </main>

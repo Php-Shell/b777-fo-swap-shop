@@ -124,6 +124,13 @@ export const config = {
   resendApiKey: process.env.RESEND_API_KEY || "",
   resendFrom: process.env.RESEND_FROM || "CrewSouk <hello@crewsouk.app>",
   billingMock: bool(process.env.BILLING_MOCK, false),
+  airlabsApiKey: process.env.AIRLABS_API_KEY || "",
+  airlabsAirlineIata: process.env.AIRLABS_AIRLINE_IATA || "EK",
+  airlabsMonthlyLimit: int(process.env.AIRLABS_MONTHLY_LIMIT, 1000, 1, 100000),
+  // Keep this many calls untouched before the 15th so later-month work is safe.
+  airlabsPrePublishLimit: int(process.env.AIRLABS_PRE_PUBLISH_LIMIT, 500, 0, 100000),
+  airlabsCacheTtlDays: int(process.env.AIRLABS_CACHE_TTL_DAYS, 30, 1, 365),
+  airlabsRequestTimeoutMs: int(process.env.AIRLABS_REQUEST_TIMEOUT_MS, 15000, 1000, 60000),
   cookieName: "swap_session"
 };
 
