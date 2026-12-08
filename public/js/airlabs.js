@@ -100,7 +100,7 @@ function renderSeeds(statusData) {
     const cached = cachedByDep.get(airport) || 0;
     let label;
     if (seed && !seed.hasMore) label = `${airport}: complete · ${cached} routes cached`;
-    else if (seed) label = `${airport}: ${cached} cached · next page at offset ${seed.nextOffset} · more pages`;
+    else if (seed) label = `${airport}: ${cached} cached · more pages remain`;
     else if (cached) label = `${airport}: ${cached} cached · first page loaded, continue to fetch more`;
     else label = `${airport}: not loaded`;
     box.appendChild(el("p", { class: "fine-print", text: label }));

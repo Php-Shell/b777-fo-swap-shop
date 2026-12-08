@@ -1963,7 +1963,7 @@ test("a named flight in a staff-ID roster publishes only that flight", async () 
     token("Day Off", 50, 120, 160, 30),
     token("Mon 07 Dec", 50, 260, 260, 30),
     token("Day Off", 50, 320, 160, 30),
-    token("Tue 08 Dec - Thu 10 Dec", 50, 500, 430, 30),
+    token("Wed 09 Dec - Thu 10 Dec", 50, 500, 430, 30),
     token("175-LED", 50, 560, 280, 30),
     token("Fri11Dec18:00-00:00", 50, 700, 430, 30),
     token("B777 SIM 5 SESSION 7 - BLDG C - C757", 50, 760, 600, 30),
@@ -1985,7 +1985,7 @@ test("a named flight in a staff-ID roster publishes only that flight", async () 
   assert.equal(duty.category, "flight");
   assert.equal(duty.duty_code, "175");
   assert.equal(duty.route, "LED");
-  assert.equal(duty.start_date, "2026-12-08");
+  assert.equal(duty.start_date, "2026-12-09");
   assert.equal(duty.end_date, "2026-12-10");
 });
 

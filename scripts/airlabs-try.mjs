@@ -66,7 +66,7 @@ async function main() {
       );
       return;
     }
-    const result = await fetchRoutes(db, { depIata, arrIata, flightNumber, limit: 500 });
+    const result = await fetchRoutes(db, { depIata, arrIata, flightNumber, limit: 50 });
     if (result.routes?.length) upsertRoutes(db, result.routes);
     console.log(
       JSON.stringify(

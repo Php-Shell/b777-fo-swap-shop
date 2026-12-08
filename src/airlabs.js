@@ -270,28 +270,6 @@ function saveSeedState(db, airport, { nextOffset, hasMore, totalRows }) {
   ).run(airport, nextOffset, hasMore ? 1 : 0, totalRows, nowIso());
 }
 
-function cachedFirstPageRows(db, airport) {
-  const params = {
-    airline_iata: config.airlabsAirlineIata,
-    dep_iata: airport,
-    arr_iata: "",
-    flight_number: "",
-    limit: 500,
-    offset: "",
-    _fields: ROUTE_FIELDS
-  };
-  const cached = db
-    .prepare("SELECT response_json FROM airlabs_cache WHERE cache_key = ?")
-    .get(`routes:${JSON.stringify(params)}`);
-  if (!cached) return 0;
-  try {
-    const parsed = JSON.parse(cached.response_json);
-    return Array.isArray(parsed) ? parsed.length : 0;
-  } catch {
-    return 0;
-  }
-}
-
 export async function seedAirport(db, airport, { offset = null, pages = 1 } = {}) {
   const code = String(airport || "").trim().toUpperCase();
   if (!/^[A-Z]{3}$/.test(code)) return { error: "invalid_airport", calls: 0 };
@@ -307,28 +285,28 @@ export async function seedAirport(db, airport, { offset = null, pages = 1 } = {}
       totalRows: state.total_rows
     };
   }
-  let current = Number.isInteger(offset)
-    ? offset
-    : (state?.next_offset ?? cachedFirstPageRows(db, code));
+  // Airlabs treats `offset` as a PAGE index (0, 1, 2...) even though the docs
+  // call it an offset. Requesting offset=50 skips 50 pages and returns nothing.
+  let page = Number.isInteger(offset) ? offset : state?.has_more ? state.next_offset : 0;
   const maxPages = Math.min(Math.max(Number(pages) || 1, 1), 10);
-  const startOffset = current;
+  const startPage = page;
   let rows = 0;
   let stored = 0;
   let calls = 0;
   let cachedPages = 0;
   let hasMore = false;
-  for (let page = 0; page < maxPages; page += 1) {
+  for (let i = 0; i < maxPages; i += 1) {
     const result = await fetchRoutes(db, {
       depIata: code,
-      limit: 500,
-      offset: current,
+      limit: config.airlabsPageSize,
+      offset: page,
       ttlDays: config.airlabsCacheTtlDays
     });
     if (result.blocked || result.error) {
       const totalRows = db
         .prepare("SELECT COUNT(*) AS c FROM airlabs_routes WHERE dep_iata = ?")
         .get(code).c;
-      saveSeedState(db, code, { nextOffset: current, hasMore: true, totalRows });
+      saveSeedState(db, code, { nextOffset: page, hasMore: true, totalRows });
       return {
         airport: code,
         blocked: result.blocked,
@@ -337,8 +315,8 @@ export async function seedAirport(db, airport, { offset = null, pages = 1 } = {}
         calls,
         rows,
         stored,
-        startOffset,
-        nextOffset: current,
+        startPage,
+        nextPage: page,
         hasMore: true,
         totalRows
       };
@@ -349,17 +327,17 @@ export async function seedAirport(db, airport, { offset = null, pages = 1 } = {}
     calls += result.calls || 0;
     if (result.cached) cachedPages += 1;
     hasMore = Boolean(result.hasMore);
-    current += pageRows;
+    page += 1;
     if (!hasMore || pageRows === 0) break;
   }
   const totalRows = db
     .prepare("SELECT COUNT(*) AS c FROM airlabs_routes WHERE dep_iata = ?")
     .get(code).c;
-  saveSeedState(db, code, { nextOffset: current, hasMore, totalRows });
+  saveSeedState(db, code, { nextOffset: page, hasMore, totalRows });
   return {
     airport: code,
-    startOffset,
-    nextOffset: hasMore ? current : null,
+    startPage,
+    nextPage: hasMore ? page : null,
     rows,
     stored,
     calls,

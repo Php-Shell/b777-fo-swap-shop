@@ -129,6 +129,7 @@ export const config = {
   airlabsMonthlyLimit: int(process.env.AIRLABS_MONTHLY_LIMIT, 1000, 1, 100000),
   // Keep this many calls untouched before the 15th so later-month work is safe.
   airlabsPrePublishLimit: int(process.env.AIRLABS_PRE_PUBLISH_LIMIT, 500, 0, 100000),
+  airlabsPageSize: int(process.env.AIRLABS_PAGE_SIZE, 50, 1, 500),
   airlabsCacheTtlDays: int(process.env.AIRLABS_CACHE_TTL_DAYS, 30, 1, 365),
   airlabsRequestTimeoutMs: int(process.env.AIRLABS_REQUEST_TIMEOUT_MS, 15000, 1000, 60000),
   cookieName: "swap_session"

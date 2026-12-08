@@ -1161,7 +1161,9 @@ app.post("/api/admin/airlabs/seed", requireAdmin, async (req, res) => {
       cachedPages: result.cachedPages || 0,
       rows: result.rows || 0,
       stored: result.stored || 0,
-      nextOffset: result.nextOffset,
+      startPage: result.startPage,
+      nextPage: result.nextPage,
+      nextOffset: result.nextPage,
       totalRows: result.totalRows || 0,
       hasMore: Boolean(result.hasMore),
       status: getAirlabsStatus(db)
@@ -1204,7 +1206,7 @@ app.post("/api/admin/airlabs/lookup", requireAdmin, async (req, res) => {
       depIata,
       arrIata,
       flightNumber,
-      limit: 500,
+      limit: config.airlabsPageSize,
       ttlDays: config.airlabsCacheTtlDays
     });
     if (result.blocked) return res.status(429).json({ error: result.blocked, budget: result.budget });
