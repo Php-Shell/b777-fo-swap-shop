@@ -164,7 +164,7 @@ function credentialRows(db, userId) {
   return db
     .prepare(
       `SELECT id, credential_id, public_key, counter, transports_json, device_type, backed_up,
-              aaguid, rp_id, created_at, last_used_at
+              aaguid, rp_id, discoverable, created_at, last_used_at
        FROM webauthn_credentials WHERE user_id = ? ORDER BY created_at DESC`
     )
     .all(userId);
@@ -181,6 +181,7 @@ export function listBiometricCredentials(req, res) {
       id: row.id,
       deviceType: row.device_type || "unknown",
       backedUp: Boolean(row.backed_up),
+      discoverable: Boolean(row.discoverable),
       rpId: row.rp_id || null,
       createdAt: row.created_at,
       lastUsedAt: row.last_used_at
@@ -252,7 +253,7 @@ export async function webauthnRegisterVerify(req, res, next) {
         expectedChallenge: challenge.challenge,
         expectedOrigin: challenge.origin,
         expectedRPID: challenge.rp_id,
-        requireUserVerification: false
+        requireUserVerification: true
       });
     } catch {
       fail("webauthn_verification_failed", 400);
@@ -269,13 +270,16 @@ export async function webauthnRegisterVerify(req, res, next) {
       fail("webauthn_credential_exists", 409);
     }
     const transports = credential.transports || response.response?.transports || [];
+    const discoverable =
+      req.body?.discoverable === true ||
+      response?.clientExtensionResults?.credProps?.rk === true;
     const timestamp = nowIso();
     const result = db
       .prepare(
         `INSERT INTO webauthn_credentials
           (user_id, credential_id, public_key, counter, transports_json, device_type,
-           backed_up, aaguid, rp_id, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+           backed_up, aaguid, rp_id, discoverable, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         req.user.id,
@@ -287,6 +291,7 @@ export async function webauthnRegisterVerify(req, res, next) {
         info.credentialBackedUp ? 1 : 0,
         info.aaguid || null,
         challenge.rp_id,
+        discoverable ? 1 : 0,
         timestamp
       );
     clearChallengeCookie(res, challenge.origin.startsWith("https:"));
@@ -390,7 +395,7 @@ export async function webauthnLoginVerify(req, res, next) {
           counter: stored.counter,
           transports: transportsFor(stored)
         },
-        requireUserVerification: false
+        requireUserVerification: true
       });
     } catch {
       fail("webauthn_verification_failed", 401);
@@ -412,6 +417,99 @@ export async function webauthnLoginVerify(req, res, next) {
     );
     clearChallengeCookie(res, challenge.origin.startsWith("https:"));
     res.json(createSessionForUser(res, user, buildClientMeta(req, req.body?.client)));
+  } catch (error) {
+    next(error);
+  }
+}
+
+
+export async function webauthnTestOptions(req, res, next) {
+  try {
+    const db = getDb();
+    const { origin, rpID, secure } = webauthnContext(req);
+    const rows = rowsForRp(credentialRows(db, req.user.id), rpID);
+    if (!rows.length) fail("biometric_not_registered", 404);
+    const options = await generateAuthenticationOptions({
+      rpID,
+      allowCredentials: rows.map((row) => ({
+        id: row.credential_id,
+        transports: localTransports(row)
+      })),
+      userVerification: "required",
+      timeout: 60_000
+    });
+    options.hints = ["client-device"];
+    const challengeId = storeChallenge({
+      userId: req.user.id,
+      type: "test",
+      challenge: options.challenge,
+      rpID,
+      origin
+    });
+    setChallengeCookie(res, challengeId, secure);
+    res.json(options);
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function webauthnTestVerify(req, res, next) {
+  try {
+    const db = getDb();
+    const response = req.body?.response;
+    if (!response) fail("webauthn_verification_failed", 400);
+    const credentialId = response.id || response.rawId;
+    if (!credentialId) fail("webauthn_verification_failed", 400);
+    const stored = db
+      .prepare("SELECT * FROM webauthn_credentials WHERE credential_id = ?")
+      .get(credentialId);
+    if (!stored || stored.user_id !== req.user.id) fail("biometric_not_registered", 404);
+    const challenge = consumeChallenge(req);
+    if (challenge.type !== "test" || challenge.user_id !== req.user.id) {
+      fail("webauthn_challenge_expired", 400);
+    }
+    if (stored.rp_id && stored.rp_id !== challenge.rp_id) {
+      fail("biometric_wrong_origin", 409);
+    }
+    let verification;
+    try {
+      verification = await verifyAuthenticationResponse({
+        response,
+        expectedChallenge: challenge.challenge,
+        expectedOrigin: challenge.origin,
+        expectedRPID: challenge.rp_id,
+        credential: {
+          id: stored.credential_id,
+          publicKey: Buffer.from(stored.public_key, "base64url"),
+          counter: stored.counter,
+          transports: transportsFor(stored)
+        },
+        requireUserVerification: true
+      });
+    } catch {
+      fail("webauthn_verification_failed", 401);
+    }
+    if (!verification?.verified) fail("webauthn_verification_failed", 401);
+    const info = verification.authenticationInfo;
+    db.prepare(
+      `UPDATE webauthn_credentials
+       SET counter = ?, last_used_at = ?, device_type = ?, backed_up = ?,
+           rp_id = COALESCE(rp_id, ?)
+       WHERE id = ?`
+    ).run(
+      info.newCounter ?? stored.counter,
+      nowIso(),
+      info.credentialDeviceType || stored.device_type,
+      info.credentialBackedUp ? 1 : 0,
+      challenge.rp_id,
+      stored.id
+    );
+    clearChallengeCookie(res, challenge.origin.startsWith("https:"));
+    res.json({
+      ok: true,
+      deviceType: info.credentialDeviceType || stored.device_type || "unknown",
+      backedUp: Boolean(info.credentialBackedUp)
+    });
   } catch (error) {
     next(error);
   }

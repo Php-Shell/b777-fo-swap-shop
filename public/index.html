@@ -128,7 +128,7 @@
         <form id="loginForm" class="stack">
           <label>
             Username
-            <input id="loginUsername" name="username" autocomplete="username" required />
+            <input id="loginUsername" name="username" autocomplete="username webauthn" required />
           </label>
           <label>
             Password
@@ -139,8 +139,8 @@
             Use Face ID / fingerprint / passkey
           </button>
           <p class="fine-print" id="biometricLoginHint" hidden>
-            Username is optional. Use the passkey saved on this device. If none is offered, sign
-            in with your password and add biometrics again in Settings on this device.
+            Enter your staff number, then use your device biometric. Password sign-in stays
+            available.
           </p>
           <p class="form-error" id="loginError" role="alert"></p>
         </form>
@@ -589,13 +589,14 @@
             <div class="section-heading compact">
               <div>
                 <h3>Biometric sign-in</h3>
-                <p class="fine-print">Use Face ID, fingerprint, Windows Hello, or a device passkey instead of your password.</p>
-                <p class="fine-print">Passkeys stay with the device and account where you add them. Add one on each device you use. If a device says no passkey is available, sign in there with your password and add biometrics again.</p>
+                <p class="fine-print">Use Face ID, fingerprint, face unlock, Windows Hello, or a device passkey instead of your password.</p>
+                <p class="fine-print">Enter your staff number at sign-in, then use the passkey saved here. Add one on each device you use. The passkey stays on this device or in your password manager.</p>
               </div>
             </div>
             <div id="biometricList" class="account-list"></div>
             <div class="button-row">
               <button class="button secondary" id="addBiometricButton" type="button">Add biometric sign-in</button>
+              <button class="button ghost" id="testBiometricButton" type="button" disabled>Test biometric sign-in</button>
             </div>
             <p class="fine-print" id="biometricHint">Password sign-in stays available. Sessions expire after 48 hours.</p>
             <p class="form-error" id="biometricError" role="alert"></p>

@@ -1,6 +1,11 @@
 import { api, setCsrfToken } from "./api.js";
 import {
+  biometricAutofillAvailable,
+  biometricLabel,
+  biometricPlatformAvailable,
   biometricsSupported,
+  cancelBiometricPrompt,
+  conditionalBiometricLogin,
   loginWithBiometric
 } from "./webauthn.js";
 import { initInstallBanner } from "./install.js";
@@ -382,6 +387,7 @@ function applyInvite({ code, staff }) {
 }
 
 function setAuthMode(mode) {
+  if (mode !== "login") cancelBiometricPrompt();
   const title = document.getElementById("loginTitle");
   const intro = document.getElementById("loginIntro");
   const authLinks = document.getElementById("authLinks");
@@ -416,22 +422,57 @@ function bindLogin() {
   if (usernameInput && remembered && !usernameInput.value) usernameInput.value = remembered;
   const biometricButton = document.getElementById("biometricLoginButton");
   const biometricHint = document.getElementById("biometricLoginHint");
+
+  const finishLogin = async (session, usedUsername = "") => {
+    setCsrfToken(session.csrfToken);
+    currentUser = session.user;
+    const saved =
+      usedUsername || session.user?.staffNumber || session.user?.username || "";
+    if (saved) localStorage.setItem("lastUsername", saved);
+    const fullSession = await api.get("/api/session");
+    enterApp({ ...fullSession, user: session.user });
+  };
+
+  const startConditionalBiometric = async () => {
+    if (!(await biometricAutofillAvailable())) return;
+    if (currentUser || document.getElementById("loginForm").hidden) return;
+    try {
+      const session = await conditionalBiometricLogin();
+      if (currentUser || document.getElementById("loginForm").hidden) return;
+      await finishLogin(session);
+    } catch {
+      // Passkey autofill is an enhancement; the explicit button remains.
+    }
+  };
+
   if (biometricsSupported()) {
-    biometricButton.hidden = false;
-    biometricHint.hidden = false;
+    const label = biometricLabel();
+    biometricHint.textContent = `Enter your staff number, then use ${label}. Password sign-in stays available.`;
+    void biometricPlatformAvailable()
+      .then((available) => {
+        if (!available) return;
+        biometricButton.hidden = false;
+        biometricHint.hidden = false;
+        biometricButton.textContent = `Use ${label}`;
+        void startConditionalBiometric();
+      })
+      .catch(() => {});
   }
+
   biometricButton.addEventListener("click", async () => {
     const errorNode = document.getElementById("loginError");
     setFormError(errorNode, null);
     const username = document.getElementById("loginUsername").value.trim();
-    setButtonBusy(biometricButton, true, "Checking…");
+    if (!username) {
+      errorNode.textContent = "Enter your staff number first.";
+      document.getElementById("loginUsername").focus();
+      return;
+    }
+    cancelBiometricPrompt();
+    setButtonBusy(biometricButton, true, "Waiting for biometrics…");
     try {
-      const session = await loginWithBiometric("");
-      setCsrfToken(session.csrfToken);
-      currentUser = session.user;
-      if (username) localStorage.setItem("lastUsername", username);
-      const fullSession = await api.get("/api/session");
-      enterApp({ ...fullSession, user: session.user });
+      const session = await loginWithBiometric(username);
+      await finishLogin(session, username);
     } catch (error) {
       setFormError(errorNode, error);
     } finally {
@@ -536,6 +577,7 @@ function bindLogin() {
     event.preventDefault();
     const errorNode = document.getElementById("loginError");
     setFormError(errorNode, null);
+    cancelBiometricPrompt();
     const button = event.currentTarget.querySelector("button[type='submit']");
     setButtonBusy(button, true, "Signing in…");
     try {

@@ -15,9 +15,12 @@ import {
 } from "./ui.js";
 import {
   addBiometric,
+  biometricLabel,
+  biometricPlatformAvailable,
   biometricsSupported,
   listBiometrics,
-  removeBiometric
+  removeBiometric,
+  testBiometric
 } from "./webauthn.js";
 import {
   notifyRosterUploaded,
@@ -89,6 +92,7 @@ export function initRoster() {
     }
   });
   document.getElementById("addBiometricButton").addEventListener("click", addBiometricCredential);
+  document.getElementById("testBiometricButton").addEventListener("click", testBiometricCredential);
   loadBiometrics();
   const rosterList = document.getElementById("rosterList");
   const markDirty = () => {
@@ -113,19 +117,34 @@ export function initRoster() {
 async function loadBiometrics() {
   const list = document.getElementById("biometricList");
   const addButton = document.getElementById("addBiometricButton");
+  const testButton = document.getElementById("testBiometricButton");
   const hint = document.getElementById("biometricHint");
   const errorNode = document.getElementById("biometricError");
   if (!list || !addButton) return;
   if (!biometricsSupported()) {
     addButton.disabled = true;
+    if (testButton) testButton.disabled = true;
     hint.textContent = "This browser does not support biometric sign-in. Password sign-in stays available.";
     list.appendChild(el("p", { class: "fine-print", text: "Biometric sign-in is not available in this browser." }));
     return;
   }
+  const label = biometricLabel();
+  addButton.textContent = `Add ${label}`;
+  hint.textContent = `Enter your staff number at sign-in, then use ${label}. Password sign-in stays available.`;
+  void biometricPlatformAvailable()
+    .then((available) => {
+      if (available) return;
+      addButton.disabled = true;
+      if (testButton) testButton.disabled = true;
+      hint.textContent =
+        "Set up a screen lock, fingerprint, or face unlock on this device before adding biometric sign-in.";
+    })
+    .catch(() => {});
   try {
     const credentials = await listBiometrics();
     clear(list);
     clear(errorNode);
+    if (testButton) testButton.disabled = credentials.length === 0;
     if (!credentials.length) {
       list.appendChild(el("p", { class: "fine-print", text: "No biometric sign-in saved yet." }));
       return;
@@ -159,7 +178,9 @@ async function loadBiometrics() {
               class: "fine-print",
               text: `Added ${formatDateTime(credential.createdAt)}${
                 credential.lastUsedAt ? ` · Last used ${formatDateTime(credential.lastUsedAt)}` : " · Not used yet"
-              }${credential.rpId ? ` · Saved for ${credential.rpId}` : ""}`
+              }${credential.discoverable ? " · Works without your staff number" : " · Use your staff number"}${
+                credential.rpId ? ` · Saved for ${credential.rpId}` : ""
+              }`
             })
           ),
           remove
@@ -168,7 +189,28 @@ async function loadBiometrics() {
     }
   } catch (error) {
     clear(list);
+    if (testButton) testButton.disabled = true;
     list.appendChild(el("p", { class: "fine-print", text: errorText(error) }));
+  }
+}
+
+async function testBiometricCredential() {
+  const button = document.getElementById("testBiometricButton");
+  const errorNode = document.getElementById("biometricError");
+  if (!button) return;
+  setFormError(errorNode, null);
+  const label = button.textContent;
+  button.disabled = true;
+  button.textContent = "Waiting for biometrics…";
+  try {
+    await testBiometric();
+    toast("Biometric sign-in works on this device.");
+    await loadBiometrics();
+  } catch (error) {
+    setFormError(errorNode, error);
+  } finally {
+    button.disabled = false;
+    button.textContent = label;
   }
 }
 
@@ -179,7 +221,7 @@ async function addBiometricCredential() {
   button.disabled = true;
   try {
     await addBiometric();
-    toast("Biometric sign-in added. You can use it at the sign-in screen.");
+    toast("Biometric sign-in added. Enter your staff number at sign-in, then use it.");
     await loadBiometrics();
     pulseSuccess("biometricCard");
   } catch (error) {

@@ -1,126 +1,142 @@
 import { ApiError, api } from "./api.js";
 import { clientMetadata } from "./client.js";
-
-function base64urlToBytes(value) {
-  const text = String(value || "").replace(/-/g, "+").replace(/_/g, "/");
-  const padded = text + "=".repeat((4 - (text.length % 4)) % 4);
-  const binary = atob(padded);
-  return Uint8Array.from(binary, (char) => char.charCodeAt(0));
-}
-
-function bytesToBase64url(value) {
-  const bytes = value instanceof Uint8Array ? value : new Uint8Array(value);
-  let binary = "";
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-}
-
-function mapCredentialError(error, { mode = "create" } = {}) {
-  if (error instanceof ApiError) return error;
-  if (error?.name === "NotAllowedError") {
-    return new ApiError(mode === "get" ? "biometric_no_passkey" : "biometric_cancelled", 0);
-  }
-  if (error?.name === "InvalidStateError") return new ApiError("webauthn_credential_exists", 409);
-  if (error?.name === "SecurityError") return new ApiError("webauthn_origin_not_allowed", 0);
-  if (error?.name === "NotSupportedError") return new ApiError("biometric_failed", 0);
-  return new ApiError("biometric_failed", 0);
-}
+import {
+  browserSupportsWebAuthn,
+  browserSupportsWebAuthnAutofill,
+  platformAuthenticatorIsAvailable,
+  startAuthentication,
+  startRegistration,
+  WebAuthnAbortService
+} from "/vendor/webauthn/client.js";
 
 export function biometricsSupported() {
-  return Boolean(
-    typeof window !== "undefined" &&
-      window.PublicKeyCredential &&
-      navigator.credentials &&
-      typeof navigator.credentials.create === "function" &&
-      typeof navigator.credentials.get === "function"
-  );
+  return browserSupportsWebAuthn();
+}
+
+export function cancelBiometricPrompt() {
+  try {
+    WebAuthnAbortService.cancelCeremony();
+  } catch {
+    // No ceremony is active.
+  }
+}
+
+export function biometricPlatformAvailable() {
+  return platformAuthenticatorIsAvailable();
+}
+
+export function biometricAutofillAvailable() {
+  return browserSupportsWebAuthnAutofill();
+}
+
+export function biometricLabel() {
+  const ua = String(navigator.userAgent || "");
+  if (/iPhone|iPad|iPod/i.test(ua)) return "Face ID / Touch ID";
+  if (/Android/i.test(ua)) return "fingerprint / face unlock";
+  return "passkey";
+}
+
+function mapCredentialError(error, { mode = "create", hasUsername = false } = {}) {
+  if (error instanceof ApiError) return error;
+  const code = String(error?.code || "");
+  if (code === "ERROR_CEREMONY_ABORTED") return new ApiError("biometric_cancelled", 0);
+  if (code === "ERROR_AUTHENTICATOR_PREVIOUSLY_REGISTERED") {
+    return new ApiError("webauthn_credential_exists", 409);
+  }
+  if (code === "ERROR_INVALID_DOMAIN" || code === "ERROR_INVALID_RP_ID") {
+    return new ApiError("webauthn_origin_not_allowed", 0);
+  }
+  if (code === "ERROR_AUTHENTICATOR_MISSING_DISCOVERABLE_CREDENTIAL_SUPPORT") {
+    return new ApiError("biometric_no_passkey", 0);
+  }
+  if (code === "ERROR_AUTHENTICATOR_MISSING_USER_VERIFICATION_SUPPORT") {
+    return new ApiError("biometric_no_user_verification", 0);
+  }
+  if (error?.name === "NotAllowedError") {
+    if (mode === "get") return new ApiError("biometric_no_passkey", 0);
+    return new ApiError("biometric_cancelled", 0);
+  }
+  if (error?.name === "InvalidStateError") {
+    return new ApiError("webauthn_credential_exists", 409);
+  }
+  if (error?.name === "SecurityError") {
+    return new ApiError("webauthn_origin_not_allowed", 0);
+  }
+  if (error?.name === "NotSupportedError") {
+    return new ApiError("biometric_failed", 0);
+  }
+  return new ApiError("biometric_failed", 0);
 }
 
 export async function addBiometric() {
   if (!biometricsSupported()) throw new ApiError("webauthn_not_supported", 0);
   const options = await api.post("/api/auth/webauthn/register/options", {});
-  const publicKey = {
-    ...options,
-    challenge: base64urlToBytes(options.challenge),
-    user: { ...options.user, id: base64urlToBytes(options.user.id) },
-    excludeCredentials: (options.excludeCredentials || []).map((credential) => ({
-      ...credential,
-      id: base64urlToBytes(credential.id)
-    }))
-  };
-  let credential;
+  let response;
   try {
-    credential = await navigator.credentials.create({ publicKey });
+    response = await startRegistration({ optionsJSON: options });
   } catch (error) {
     throw mapCredentialError(error, { mode: "create" });
   }
-  if (!credential) throw new ApiError("biometric_failed", 0);
-  const response = {
-    id: credential.id,
-    rawId: bytesToBase64url(credential.rawId),
-    type: credential.type,
-    response: {
-      clientDataJSON: bytesToBase64url(credential.response.clientDataJSON),
-      attestationObject: bytesToBase64url(credential.response.attestationObject),
-      transports:
-        typeof credential.response.getTransports === "function"
-          ? credential.response.getTransports()
-          : []
-    },
-    clientExtensionResults:
-      typeof credential.getClientExtensionResults === "function"
-        ? credential.getClientExtensionResults()
-        : {}
-  };
-  return api.post("/api/auth/webauthn/register/verify", { response });
+  const discoverable = response?.clientExtensionResults?.credProps?.rk === true;
+  return api.post("/api/auth/webauthn/register/verify", { response, discoverable });
 }
 
 export async function loginWithBiometric(username = "") {
   if (!biometricsSupported()) throw new ApiError("webauthn_not_supported", 0);
+  const normalized = String(username || "").trim();
   const options = await api.post(
     "/api/auth/webauthn/login/options",
-    username ? { username } : {},
+    normalized ? { username: normalized } : {},
     { noCsrf: true }
   );
-  const publicKey = {
-    ...options,
-    challenge: base64urlToBytes(options.challenge),
-    allowCredentials: (options.allowCredentials || []).map((credential) => ({
-      ...credential,
-      id: base64urlToBytes(credential.id)
-    }))
-  };
-  let credential;
+  let response;
   try {
-    credential = await navigator.credentials.get({ publicKey });
+    response = await startAuthentication({ optionsJSON: options });
   } catch (error) {
-    throw mapCredentialError(error, { mode: "get" });
+    throw mapCredentialError(error, { mode: "get", hasUsername: Boolean(normalized) });
   }
-  if (!credential) throw new ApiError("biometric_failed", 0);
-  const response = {
-    id: credential.id,
-    rawId: bytesToBase64url(credential.rawId),
-    type: credential.type,
-    response: {
-      clientDataJSON: bytesToBase64url(credential.response.clientDataJSON),
-      authenticatorData: bytesToBase64url(credential.response.authenticatorData),
-      signature: bytesToBase64url(credential.response.signature),
-      userHandle: credential.response.userHandle
-        ? bytesToBase64url(credential.response.userHandle)
-        : undefined
-    },
-    clientExtensionResults:
-      typeof credential.getClientExtensionResults === "function"
-        ? credential.getClientExtensionResults()
-        : {}
-  };
   return api.post(
     "/api/auth/webauthn/login/verify",
-    username
-      ? { username, response, client: clientMetadata() }
+    normalized
+      ? { username: normalized, response, client: clientMetadata() }
       : { response, client: clientMetadata() },
     { noCsrf: true }
   );
+}
+
+export async function conditionalBiometricLogin() {
+  if (!biometricsSupported()) throw new ApiError("webauthn_not_supported", 0);
+  const options = await api.post(
+    "/api/auth/webauthn/login/options",
+    {},
+    { noCsrf: true }
+  );
+  let response;
+  try {
+    response = await startAuthentication({
+      optionsJSON: options,
+      useBrowserAutofill: true
+    });
+  } catch (error) {
+    throw mapCredentialError(error, { mode: "get", hasUsername: false });
+  }
+  return api.post(
+    "/api/auth/webauthn/login/verify",
+    { response, client: clientMetadata() },
+    { noCsrf: true }
+  );
+}
+
+export async function testBiometric() {
+  if (!biometricsSupported()) throw new ApiError("webauthn_not_supported", 0);
+  const options = await api.post("/api/auth/webauthn/test/options", {});
+  let response;
+  try {
+    response = await startAuthentication({ optionsJSON: options });
+  } catch (error) {
+    throw mapCredentialError(error, { mode: "get", hasUsername: true });
+  }
+  return api.post("/api/auth/webauthn/test/verify", { response });
 }
 
 export async function listBiometrics() {

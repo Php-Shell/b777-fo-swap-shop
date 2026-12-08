@@ -1,4 +1,4 @@
-import { addBiometric, biometricsSupported } from "./webauthn.js";
+import { addBiometric, biometricLabel, biometricsSupported } from "./webauthn.js";
 import { setButtonBusy } from "./busy.js";
 import { el, errorText, toast } from "./ui.js";
 
@@ -8,6 +8,7 @@ const CHECK = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke
 export function showBiometricSignup() {
   if (!biometricsSupported()) return Promise.resolve(false);
   return new Promise((resolve) => {
+    const label = biometricLabel();
     const backdrop = el("div", { class: "modal-backdrop biometric-backdrop" });
     const icon = el("div", { class: "biometric-signup-icon" });
     icon.innerHTML = FINGERPRINT;
@@ -18,7 +19,7 @@ export function showBiometricSignup() {
     });
     const copy = el("p", {
       class: "muted",
-      text: "Add Face ID, fingerprint, or a device passkey now so you can sign in without typing your password next time."
+      text: `Add ${label} now so you can sign in with your staff number and one tap next time.`
     });
     const note = el("p", {
       class: "fine-print",
@@ -26,7 +27,7 @@ export function showBiometricSignup() {
     });
     const error = el("p", { class: "form-error", attrs: { role: "alert" } });
     const actions = el("div", { class: "action-row biometric-actions" });
-    const add = el("button", { class: "button primary", type: "button" }, "Add Face ID / fingerprint");
+    const add = el("button", { class: "button primary", type: "button" }, `Add ${label}`);
     const skip = el("button", { class: "button ghost", type: "button" }, "Skip for now");
     actions.append(add, skip);
     const card = el(
@@ -70,7 +71,7 @@ export function showBiometricSignup() {
         icon.innerHTML = CHECK;
         eyebrow.textContent = "Ready";
         title.textContent = "Biometric sign-in added";
-        copy.textContent = "You can use Face ID or fingerprint next time you sign in.";
+        copy.textContent = "Enter your staff number at sign-in, then use the passkey saved here.";
         note.textContent = "";
         actions.hidden = true;
         setTimeout(() => close(true), 800);

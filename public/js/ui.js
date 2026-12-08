@@ -153,18 +153,22 @@ const ERROR_MESSAGES = {
   reset_email_unavailable: "This account has no six-digit staff number for an Emirates email.",
   reset_email_failed: "The reset email could not be sent. Try again or share the code privately.",
   invalid_credentials: "Incorrect username or password.",
-  biometric_not_registered: "No biometric sign-in is saved for this account. Use your password or add biometrics in Settings on this device.",
+  biometric_not_registered:
+    "No biometric sign-in is saved for this staff number on this device. Sign in with your password, then add biometrics in Settings on this device.",
   biometric_wrong_origin:
     "Your biometric was saved for a different site address. Sign in with your password, remove it, and add it again on this address.",
   biometric_no_passkey:
-    "No passkey was available on this device. If none was offered, add biometrics on this device from Settings, or sign in with your password.",
+    "No passkey was offered for this device. Enter your staff number and try again, or sign in with your password. If you cancelled the prompt, tap again.",
   biometric_cancelled: "Biometric sign-in was cancelled. Try again or use your password.",
   biometric_failed: "Biometric sign-in failed. Try again or use your password.",
+  biometric_no_user_verification:
+    "Set up a screen lock, fingerprint, or face unlock on this device before using biometric sign-in.",
   webauthn_not_supported: "This browser does not support biometric sign-in. Use your password.",
   webauthn_challenge_expired: "The sign-in request expired. Try again.",
   webauthn_verification_failed: "Biometric verification failed. Try again or use your password.",
   webauthn_credential_exists: "This device is already registered for biometric sign-in.",
-  webauthn_origin_not_allowed: "Biometrics need CrewSouk's main address. Open the app from your usual link and try again.",
+  webauthn_origin_not_allowed:
+    "Biometric sign-in is saved for a different site address. Open https://crewsouk.app and try again.",
   invalid_push_subscription: "This browser could not register for notifications. Try again.",
   push_not_subscribed: "No browser notification is set up on this device. Turn it on in Settings first.",
   credential_not_found: "That biometric credential no longer exists. Refresh and try again."

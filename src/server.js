@@ -105,7 +105,9 @@ import {
   webauthnLoginOptions,
   webauthnLoginVerify,
   webauthnRegisterOptions,
-  webauthnRegisterVerify
+  webauthnRegisterVerify,
+  webauthnTestOptions,
+  webauthnTestVerify
 } from "./webauthn.js";
 
 const app = express();
@@ -230,6 +232,8 @@ app.post("/api/polar/webhook", async (req, res) => {
 app.use("/api", requireCsrf);
 app.post("/api/auth/webauthn/register/options", requireAuth, webauthnRegisterOptions);
 app.post("/api/auth/webauthn/register/verify", requireAuth, webauthnRegisterVerify);
+app.post("/api/auth/webauthn/test/options", requireAuth, webauthnTestOptions);
+app.post("/api/auth/webauthn/test/verify", requireAuth, webauthnTestVerify);
 app.get("/api/auth/webauthn/credentials", requireAuth, listBiometricCredentials);
 app.delete("/api/auth/webauthn/credentials/:id", requireAuth, deleteBiometricCredential);
 
