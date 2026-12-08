@@ -8940,3 +8940,33 @@ html[data-theme="dark"] .compact-dd-panel {
 #view-market.is-billing-locked .market-compact-filters {
   display: none !important;
 }
+
+/* Inferred Airlabs flights: same typography, distinct sky-blue accent. */
+.duty-code.inferred-flight,
+.inferred-flight {
+  color: #2f86c4;
+}
+
+.duty-code.inferred-flight {
+  overflow-wrap: anywhere;
+}
+
+html[data-theme="dark"] .duty-code.inferred-flight,
+html[data-theme="dark"] .inferred-flight {
+  color: #7cc7f0;
+}
+
+.flight-times {
+  display: grid;
+  gap: 0.2rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.flight-times > div {
+  font-weight: 600;
+}
+
+.flight-times.inferred-flight .fine-print {
+  color: inherit;
+  opacity: 0.8;
+}

@@ -559,7 +559,62 @@ function serializeMarketOffer(
   } catch {
     routeCodes = [];
   }
-  const tripKind = classifyTripKind(routeIndex || loadRouteIndex(db), row.duty_code, routeCodes);
+  const index = routeIndex || loadRouteIndex(db);
+  const numericDutyCode = (String(row.duty_code || "").match(/^(\d{1,4})/) || [])[1] || "";
+  const tripKind = classifyTripKind(index, numericDutyCode, routeCodes);
+  let flightDisplay = tripKind.flightNumber || null;
+  let flightInferred = false;
+  let flightCandidates = [];
+  let flightNote = null;
+  if (tripKind.flightNumber) {
+    if (tripKind.route) {
+      flightCandidates = [
+        {
+          flightNumber: tripKind.flightNumber,
+          depIata: tripKind.route.dep_iata,
+          arrIata: tripKind.route.arr_iata,
+          depTime: tripKind.route.dep_time,
+          arrTime: tripKind.route.arr_time,
+          depTimeUtc: tripKind.route.dep_time_utc,
+          arrTimeUtc: tripKind.route.arr_time_utc,
+          durationMinutes: tripKind.route.duration,
+          days: safeJson(tripKind.route.days_json, []),
+          aircraft: tripKind.route.aircraft_icao
+        }
+      ];
+    }
+  } else {
+    const inferred = findFlightCandidates(db, {
+      routeCodes,
+      startDate: row.start_date,
+      tripNumber: numericDutyCode,
+      routeIndex: index,
+      lean: true
+    });
+    const candidates = inferred.candidates || [];
+    if (candidates.length) {
+      flightInferred = true;
+      flightDisplay = candidates
+        .map((candidate) => candidate.flightNumber)
+        .filter(Boolean)
+        .join(" or ");
+      flightCandidates = candidates.map((candidate) => ({
+        flightNumber: candidate.flightNumber,
+        depIata: candidate.depIata,
+        arrIata: candidate.arrIata,
+        depTime: candidate.depTime,
+        arrTime: candidate.arrTime,
+        depTimeUtc: candidate.depTimeUtc,
+        arrTimeUtc: candidate.arrTimeUtc,
+        durationMinutes: candidate.durationMinutes,
+        days: candidate.days,
+        aircraft: candidate.aircraft
+      }));
+      flightNote =
+        inferred.note ||
+        (candidates.length === 1 ? "Inferred from route and weekday." : null);
+    }
+  }
   return {
     offerId: row.offer_id,
     dutyId: row.duty_id,
@@ -568,6 +623,10 @@ function serializeMarketOffer(
     tripKind: tripKind.kind,
     tripKindVerified: Boolean(tripKind.verified),
     flightNumber: tripKind.flightNumber || null,
+    flightDisplay,
+    flightInferred,
+    flightCandidates,
+    flightNote,
     tripTiming: tripKind.route
       ? {
           depIata: tripKind.route.dep_iata,

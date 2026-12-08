@@ -1219,21 +1219,31 @@ function offerCard(offer) {
     attrs: { "aria-labelledby": `offer-${offer.offerId}-title` }
   });
   const titleId = `offer-${offer.offerId}-title`;
+  const inferredTitle = !offer.dutyCode && offer.flightDisplay ? offer.flightDisplay : null;
   const dutyTitle = offer.dutyCode
     ? offer.dutyCode
-    : offer.category === "off"
-      ? "OFF"
-      : offer.category === "training"
-        ? "TRAINING"
-        : offer.route || "Duty needs review";
+    : inferredTitle
+      ? inferredTitle
+      : offer.category === "off"
+        ? "OFF"
+        : offer.category === "training"
+          ? "TRAINING"
+          : offer.route || "Duty needs review";
+  const dutyClass = offer.dutyCode
+    ? "duty-code"
+    : inferredTitle
+      ? "duty-code inferred-flight"
+      : "route";
   const top = el(
     "div",
     { class: "offer-topline" },
     el(
       "div",
       { class: "offer-duty" },
-      el("span", { id: titleId, class: offer.dutyCode ? "duty-code" : "route", text: dutyTitle }),
-      offer.route && offer.dutyCode ? el("span", { class: "route", text: offer.route }) : null
+      el("span", { id: titleId, class: dutyClass, text: dutyTitle }),
+      offer.route && (offer.dutyCode || inferredTitle)
+        ? el("span", { class: "route", text: offer.route })
+        : null
     ),
     offer.continent ? el("span", { class: "continent-chip", text: offer.continent }) : null
   );
@@ -1834,7 +1844,8 @@ function renderOfferDetail(offer) {
   const body = document.getElementById("offerDetailBody");
   clear(body);
   const wantedText = wantedDisplayText(offer) || "Not stated";
-  const times = Array.isArray(offer.times) ? offer.times.filter(Boolean).join(", ") : "";
+  const sourceTimes = Array.isArray(offer.times) ? offer.times.filter(Boolean).join(", ") : "";
+  const inferredDetail = !offer.dutyCode && offer.flightDisplay ? offer.flightDisplay : null;
   const expiryText = `${expiryCountdown(offer.expiresAt) || "—"} · ${formatDateTime(offer.expiresAt)}`;
 
   const head = el(
@@ -1847,10 +1858,16 @@ function renderOfferDetail(offer) {
         "div",
         { class: "offer-detail-title" },
         el("span", {
-          class: offer.dutyCode ? "duty-code" : "route",
-          text: offer.dutyCode || offer.route || "Duty"
+          class: offer.dutyCode
+            ? "duty-code"
+            : inferredDetail
+              ? "duty-code inferred-flight"
+              : "route",
+          text: offer.dutyCode || inferredDetail || offer.route || "Duty"
         }),
-        offer.route && offer.dutyCode ? el("span", { class: "route", text: offer.route }) : null,
+        offer.route && (offer.dutyCode || inferredDetail)
+          ? el("span", { class: "route", text: offer.route })
+          : null,
         offer.continent ? el("span", { class: "continent-chip", text: offer.continent }) : null
       ),
       el("div", {
@@ -1870,9 +1887,41 @@ function renderOfferDetail(offer) {
       el("h5", { text: label }),
       el("p", { text: value })
     );
+  const flightTimings = (offer.flightCandidates || []).filter(
+    (candidate) => candidate.depTime || candidate.arrTime
+  );
+  const timesNode = el("div", {
+    class: `flight-times${offer.flightInferred ? " inferred-flight" : ""}`
+  });
+  if (flightTimings.length) {
+    for (const candidate of flightTimings) {
+      const flightLabel = candidate.flightNumber
+        ? `EK${String(candidate.flightNumber).replace(/^EK/i, "")}`
+        : "Flight";
+      timesNode.appendChild(
+        el("div", {
+          text: `${flightLabel} · ${candidate.depTime || "?"}–${candidate.arrTime || "?"}${
+            candidate.depIata ? ` · ${candidate.depIata}→${candidate.arrIata}` : ""
+          }${candidate.days?.length ? ` · ${candidate.days.join(", ")}` : ""}`
+        })
+      );
+    }
+    if (sourceTimes) {
+      timesNode.appendChild(
+        el("p", { class: "fine-print", text: `Posted times: ${sourceTimes}` })
+      );
+    }
+    if (offer.flightNote) {
+      timesNode.appendChild(el("p", { class: "fine-print", text: offer.flightNote }));
+    }
+  } else if (sourceTimes) {
+    timesNode.appendChild(el("div", { text: sourceTimes }));
+  } else {
+    timesNode.appendChild(el("div", { text: "Not stated" }));
+  }
   grid.append(
     field("Wanted", wantedText, true),
-    field("Times", times || "Not stated"),
+    el("div", { class: "offer-detail-field" }, el("h5", { text: "Times" }), timesNode),
     field("Compensation", offer.compensation ? "Offered" : "Not stated"),
     field("Safety pilot", offer.safetyPilot ? "Yes (-A)" : "No"),
     field("Staff ID", offer.staffIdMasked || "Not shown"),

@@ -548,7 +548,9 @@ export function findFlightCandidates(
     startDate = "",
     endDate = "",
     tripNumber = "",
-    departureCandidates: deps
+    departureCandidates: deps,
+    routeIndex = null,
+    lean = false
   } = {}
 ) {
   const codes = parseRouteCodes(routeCodes, route);
@@ -557,7 +559,7 @@ export function findFlightCandidates(
   const isoEnd = toIsoDate(endDate);
   const weekday = weekdayFor(isoStart);
   const classification = tripNumber
-    ? classifyTripKind(loadRouteIndex(db), tripNumber, codes)
+    ? classifyTripKind(routeIndex || loadRouteIndex(db), tripNumber, codes)
     : null;
   const providedFlight = classification?.flightNumber ? String(classification.flightNumber) : "";
 
@@ -610,7 +612,7 @@ export function findFlightCandidates(
   });
 
   let nextLeg = null;
-  if (info.remaining.length && info.destination) {
+  if (!lean && info.remaining.length && info.destination) {
     const depIata = info.destination;
     const arrIata = info.remaining[0];
     const cachedRows = db
@@ -650,7 +652,7 @@ export function findFlightCandidates(
     dayMatched,
     exactFlight: exactRow ? mapRow(exactRow) : null,
     candidates: candidates.map(mapRow),
-    routeCandidates: rows.map(mapRow),
+    routeCandidates: lean ? [] : rows.map(mapRow),
     nextLeg,
     note:
       candidates.length > 1
