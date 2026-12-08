@@ -292,6 +292,9 @@ function initCompactFilterReveal() {
     if (!revealed) return;
     revealed = false;
     closeCompactDatePopover();
+    compactDropdowns?.match?.close();
+    compactDropdowns?.continent?.close();
+    compactDropdowns?.sort?.close();
     animateCompactOut(bar, () => {
       if (!revealed) bar.classList.remove("is-compact-visible");
     });

@@ -1020,7 +1020,9 @@ function createOfferCandidates({
     if (source.revoked) dutyReasons.push("source_revoked");
     if (source.adapter === "manual") dutyReasons.push("manual_operator_upload_attribution_unverified");
     if (impliedDisabled) dutyReasons.push("captionless_single_crop_requires_review");
-    if (duty.needsAlternativeSelection) dutyReasons.push("alternative_duty_needs_selection");
+    // When a post is ambiguous between alternative duties, hold every duty for
+    // selection so none of them can go live while its sibling is still in review.
+    if (alternatives) dutyReasons.push("alternative_duty_needs_selection");
     const attributionStatus =
       staffResult.status === "conflicting"
         ? "conflicting"
@@ -1029,6 +1031,7 @@ function createOfferCandidates({
           : "confirmed";
     let status = "needs_review";
     if (
+      !alternatives &&
       intentResult.intent === "offered" &&
       attributionStatus === "confirmed" &&
       duty.startDate &&

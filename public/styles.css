@@ -8741,28 +8741,14 @@ html[data-theme="dark"] .market-compact-body {
 }
 
 .compact-dd-popover {
-  position: absolute;
-  top: calc(100% + 6px);
-  z-index: 60;
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 120;
   visibility: hidden;
   opacity: 0;
   pointer-events: none;
   transition: opacity 140ms ease, visibility 0s linear 140ms;
-}
-
-.compact-dd-popover.align-left {
-  left: 0;
-  right: auto;
-}
-
-.compact-dd-popover.align-center {
-  left: 50%;
-  transform: translateX(-50%);
-}
-
-.compact-dd-popover.align-right {
-  right: 0;
-  left: auto;
 }
 
 .compact-dd-popover.is-open {
@@ -8807,10 +8793,8 @@ html[data-theme="dark"] .compact-dd-panel {
 
 .compact-dd-list {
   position: relative;
-  max-height: 15rem;
   margin: 0;
   padding: 0;
-  overflow-y: auto;
   list-style: none;
   outline: none;
 }

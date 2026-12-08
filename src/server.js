@@ -1033,6 +1033,10 @@ app.get("/api/admin/review", requireAdmin, (req, res) => {
            WHERE o.source_id = s.id AND o.status IN ('pending', 'needs_review')
              AND (o.intent = 'offered' OR (o.intent = 'unclear' AND o.duty_id IS NOT NULL))
          )
+         AND NOT EXISTS (
+           SELECT 1 FROM offers o
+           WHERE o.source_id = s.id AND o.status = 'active'
+         )
          AND NOT (
            EXISTS (
              SELECT 1 FROM duties d
@@ -1683,6 +1687,25 @@ app.post("/api/admin/offers/:id/approve", requireAdmin, (req, res) => {
     db.prepare(
       "UPDATE offers SET status = 'active', intent = 'offered', reviewed_by = ?, reviewed_at = ?, updated_at = ?, auto_publish_blocked_reason = NULL WHERE id = ?"
     ).run(req.user.id, timestamp, timestamp, offer.id);
+    // Publishing one alternative retires the rest of that post's alternatives so
+    // the duty cannot be both live on the market and waiting in the queue.
+    const withdrawnAlternatives = db
+      .prepare(
+        `UPDATE offers SET status = 'withdrawn', withdrawn_at = ?, updated_at = ?
+         WHERE source_id = ? AND id <> ? AND status IN ('pending', 'needs_review')
+           AND auto_publish_blocked_reason LIKE '%alternative_duty_needs_selection%'`
+      )
+      .run(timestamp, timestamp, offer.source_id, offer.id).changes;
+    if (withdrawnAlternatives) {
+      db.prepare(
+        "INSERT INTO audit_log (actor_user_id, action, entity_type, entity_id, meta_json, created_at) VALUES (?, 'offer_alternatives_withdrawn_on_approval', 'offer', ?, ?, ?)"
+      ).run(
+        req.user.id,
+        offer.id,
+        JSON.stringify({ sourceId: offer.source_id, count: withdrawnAlternatives }),
+        timestamp
+      );
+    }
     recordOfferFeedback(db, offer, "approve");
     db.prepare(
       "INSERT INTO review_actions (actor_user_id, action, entity_type, entity_id, note, created_at) VALUES (?, 'approve', 'offer', ?, NULL, ?)"

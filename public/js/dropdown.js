@@ -59,7 +59,7 @@ export function createDropdown({ root, items, value = "", align = "left", onChan
 
   panel.appendChild(list);
   popover.appendChild(panel);
-  root.appendChild(popover);
+  document.body.appendChild(popover);
 
   function findIndex(next) {
     return items.findIndex((item) => item.value === next);
@@ -86,6 +86,25 @@ export function createDropdown({ root, items, value = "", align = "left", onChan
     return current;
   }
 
+  function positionMenu() {
+    const triggerRect = trigger.getBoundingClientRect();
+    const margin = 8;
+    const width = panel.offsetWidth;
+    const height = panel.offsetHeight;
+    let left;
+    if (alignment === "right") left = triggerRect.right - width;
+    else if (alignment === "center") left = triggerRect.left + triggerRect.width / 2 - width / 2;
+    else left = triggerRect.left;
+    left = Math.min(Math.max(margin, left), Math.max(margin, window.innerWidth - width - margin));
+    let top = triggerRect.bottom + 6;
+    if (top + height > window.innerHeight - margin) {
+      const above = triggerRect.top - height - 6;
+      top = above >= margin ? above : Math.max(margin, window.innerHeight - height - margin);
+    }
+    popover.style.left = `${Math.round(left)}px`;
+    popover.style.top = `${Math.round(top)}px`;
+  }
+
   function openMenu(startIndex) {
     if (open) return;
     open = true;
@@ -96,6 +115,7 @@ export function createDropdown({ root, items, value = "", align = "left", onChan
         ? selected
         : 0;
     setActive(index);
+    positionMenu();
     popover.classList.add("is-open");
     trigger.setAttribute("aria-expanded", "true");
     list.focus({ preventScroll: true });
@@ -172,7 +192,7 @@ export function createDropdown({ root, items, value = "", align = "left", onChan
 
   function onDocumentPointerDown(event) {
     if (!open) return;
-    if (root.contains(event.target)) return;
+    if (root.contains(event.target) || popover.contains(event.target)) return;
     closeMenu({ focus: false });
   }
 
@@ -180,11 +200,17 @@ export function createDropdown({ root, items, value = "", align = "left", onChan
     closeMenu({ focus: false });
   }
 
+  function onViewportChange() {
+    if (open) positionMenu();
+  }
+
   trigger.addEventListener("click", onTriggerClick);
   trigger.addEventListener("keydown", onTriggerKeyDown);
   list.addEventListener("keydown", onListKeyDown);
   document.addEventListener("pointerdown", onDocumentPointerDown, true);
   window.addEventListener("blur", onWindowBlur);
+  window.addEventListener("scroll", onViewportChange, { passive: true, capture: true });
+  window.addEventListener("resize", onViewportChange);
 
   setValue(value);
 
@@ -198,6 +224,8 @@ export function createDropdown({ root, items, value = "", align = "left", onChan
       list.removeEventListener("keydown", onListKeyDown);
       document.removeEventListener("pointerdown", onDocumentPointerDown, true);
       window.removeEventListener("blur", onWindowBlur);
+      window.removeEventListener("scroll", onViewportChange, true);
+      window.removeEventListener("resize", onViewportChange);
       popover.remove();
     }
   };
