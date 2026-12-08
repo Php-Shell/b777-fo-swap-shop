@@ -35,7 +35,7 @@ RUN apt-get update \
 
 WORKDIR /app
 COPY package.json package-lock.json ./
-RUN npm ci --no-audit --no-fund
+RUN npm ci --omit=dev --no-audit --no-fund
 
 COPY worker/requirements.txt /app/worker/requirements.txt
 RUN python3 -m venv /opt/venv \
