@@ -652,7 +652,7 @@ export function findFlightCandidates(
     dayMatched,
     exactFlight: exactRow ? mapRow(exactRow) : null,
     candidates: candidates.map(mapRow),
-    routeCandidates: lean ? [] : rows.map(mapRow),
+    routeCandidates: rows.map(mapRow),
     nextLeg,
     note:
       candidates.length > 1

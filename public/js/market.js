@@ -1212,6 +1212,28 @@ function wantedDisplayText(offer) {
   return bits.filter(Boolean).join(" · ");
 }
 
+function inferredFlightNumbers(offer) {
+  return (offer.flightCandidates || [])
+    .map((candidate) => candidate.flightNumber)
+    .filter(Boolean);
+}
+
+function inferredFlightLabel(numbers, { id = null } = {}) {
+  const label = el("span", { class: "duty-code inferred-flight" });
+  if (id) label.id = id;
+  numbers.forEach((number, index) => {
+    if (index > 0) label.appendChild(el("span", { class: "inferred-flight-or", text: "or" }));
+    label.appendChild(el("span", { class: "inferred-flight-number", text: String(number) }));
+  });
+  return label;
+}
+
+function inferredFlightPill(offer) {
+  if (!offer.flightInferred) return null;
+  if (inferredFlightNumbers(offer).length < 2) return null;
+  return el("span", { class: "badge inferred-pill", text: "Flight not specified" });
+}
+
 function offerCard(offer) {
   const card = el("article", {
     class: "offer-card",
@@ -1219,31 +1241,33 @@ function offerCard(offer) {
     attrs: { "aria-labelledby": `offer-${offer.offerId}-title` }
   });
   const titleId = `offer-${offer.offerId}-title`;
-  const inferredTitle = !offer.dutyCode && offer.flightDisplay ? offer.flightDisplay : null;
-  const dutyTitle = offer.dutyCode
-    ? offer.dutyCode
-    : inferredTitle
-      ? inferredTitle
-      : offer.category === "off"
-        ? "OFF"
-        : offer.category === "training"
-          ? "TRAINING"
-          : offer.route || "Duty needs review";
-  const dutyClass = offer.dutyCode
-    ? "duty-code"
-    : inferredTitle
-      ? "duty-code inferred-flight"
-      : "route";
+  const inferredNumbers = offer.dutyCode ? [] : inferredFlightNumbers(offer);
+  const hasInferred = inferredNumbers.length > 0;
+  const titleNode = offer.dutyCode
+    ? el("span", { id: titleId, class: "duty-code", text: offer.dutyCode })
+    : hasInferred
+      ? inferredFlightLabel(inferredNumbers, { id: titleId })
+      : el("span", {
+          id: titleId,
+          class: "route",
+          text:
+            offer.category === "off"
+              ? "OFF"
+              : offer.category === "training"
+                ? "TRAINING"
+                : offer.route || "Duty needs review"
+        });
   const top = el(
     "div",
     { class: "offer-topline" },
     el(
       "div",
       { class: "offer-duty" },
-      el("span", { id: titleId, class: dutyClass, text: dutyTitle }),
-      offer.route && (offer.dutyCode || inferredTitle)
+      titleNode,
+      offer.route && (offer.dutyCode || hasInferred)
         ? el("span", { class: "route", text: offer.route })
-        : null
+        : null,
+      inferredFlightPill(offer)
     ),
     offer.continent ? el("span", { class: "continent-chip", text: offer.continent }) : null
   );
@@ -1845,7 +1869,8 @@ function renderOfferDetail(offer) {
   clear(body);
   const wantedText = wantedDisplayText(offer) || "Not stated";
   const sourceTimes = Array.isArray(offer.times) ? offer.times.filter(Boolean).join(", ") : "";
-  const inferredDetail = !offer.dutyCode && offer.flightDisplay ? offer.flightDisplay : null;
+  const inferredDetailNumbers = offer.dutyCode ? [] : inferredFlightNumbers(offer);
+  const hasInferredDetail = inferredDetailNumbers.length > 0;
   const expiryText = `${expiryCountdown(offer.expiresAt) || "—"} · ${formatDateTime(offer.expiresAt)}`;
 
   const head = el(
@@ -1857,17 +1882,15 @@ function renderOfferDetail(offer) {
       el(
         "div",
         { class: "offer-detail-title" },
-        el("span", {
-          class: offer.dutyCode
-            ? "duty-code"
-            : inferredDetail
-              ? "duty-code inferred-flight"
-              : "route",
-          text: offer.dutyCode || inferredDetail || offer.route || "Duty"
-        }),
-        offer.route && (offer.dutyCode || inferredDetail)
+        offer.dutyCode
+          ? el("span", { class: "duty-code", text: offer.dutyCode })
+          : hasInferredDetail
+            ? inferredFlightLabel(inferredDetailNumbers)
+            : el("span", { class: "route", text: offer.route || "Duty" }),
+        offer.route && (offer.dutyCode || hasInferredDetail)
           ? el("span", { class: "route", text: offer.route })
           : null,
+        inferredFlightPill(offer),
         offer.continent ? el("span", { class: "continent-chip", text: offer.continent }) : null
       ),
       el("div", {

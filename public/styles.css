@@ -8951,9 +8951,33 @@ html[data-theme="dark"] .compact-dd-panel {
   overflow-wrap: anywhere;
 }
 
+.inferred-flight-or {
+  display: inline-block;
+  margin: 0 0.2em;
+  font-size: 0.5em;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: inherit;
+}
+
+.inferred-pill {
+  color: #2f86c4;
+  border-color: color-mix(in srgb, #2f86c4 38%, transparent);
+  background: color-mix(in srgb, #2f86c4 12%, transparent);
+  font-size: 0.66rem;
+  font-weight: 650;
+  padding: 0.16rem 0.45rem;
+}
+
 html[data-theme="dark"] .duty-code.inferred-flight,
 html[data-theme="dark"] .inferred-flight {
   color: #7cc7f0;
+}
+
+html[data-theme="dark"] .inferred-pill {
+  color: #7cc7f0;
+  border-color: rgba(124, 199, 240, 0.38);
+  background: rgba(124, 199, 240, 0.14);
 }
 
 .flight-times {

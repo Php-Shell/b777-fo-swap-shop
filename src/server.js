@@ -591,7 +591,10 @@ function serializeMarketOffer(
       routeIndex: index,
       lean: true
     });
-    const candidates = inferred.candidates || [];
+    const dayCandidates = inferred.candidates || [];
+    const candidates = dayCandidates.length
+      ? dayCandidates
+      : inferred.routeCandidates || [];
     if (candidates.length) {
       flightInferred = true;
       flightDisplay = candidates
@@ -610,9 +613,12 @@ function serializeMarketOffer(
         days: candidate.days,
         aircraft: candidate.aircraft
       }));
-      flightNote =
-        inferred.note ||
-        (candidates.length === 1 ? "Inferred from route and weekday." : null);
+      flightNote = dayCandidates.length
+        ? inferred.note ||
+          (candidates.length === 1 ? "Inferred from route and weekday." : null)
+        : `No cached flight operates on ${(inferred.weekday || "that day").toUpperCase()}; showing all ${
+            inferred.destination || "route"
+          } flights with their operating days.`;
     }
   }
   return {
