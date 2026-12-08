@@ -14,6 +14,7 @@ export function initAirlabs() {
   document.getElementById("seedDxbAll")?.addEventListener("click", () => seed("DXB", { pages: 8 }));
   document.getElementById("seedDwcAll")?.addEventListener("click", () => seed("DWC", { pages: 8 }));
   document.getElementById("airlabsResolve")?.addEventListener("click", runResolve);
+  document.getElementById("airlabsFindFlights")?.addEventListener("click", runFindFlights);
   document.getElementById("airlabsLookup")?.addEventListener("click", runLookup);
   for (const id of ["airlabsTripNumber", "airlabsRoute", "airlabsDepartures"]) {
     document.getElementById(id)?.addEventListener("keydown", (event) => {
@@ -23,6 +24,12 @@ export function initAirlabs() {
       }
     });
   }
+  document.getElementById("airlabsStartDate")?.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      runFindFlights();
+    }
+  });
   refreshAirlabs();
 }
 
@@ -157,7 +164,9 @@ function renderDuties(duties) {
           onclick: () => {
             document.getElementById("airlabsTripNumber").value = duty.dutyCode || "";
             document.getElementById("airlabsRoute").value = routeText;
+            document.getElementById("airlabsStartDate").value = duty.startDate || "";
             runResolve();
+            runFindFlights();
           }
         },
         "Use"
@@ -300,6 +309,182 @@ function renderResult(result) {
     if (flightInput) flightInput.value = result.flightNumber || "";
     if (depInput) depInput.value = result.timing?.depIata || (result.departureCandidates || [])[0] || "";
     if (arrInput) arrInput.value = result.destination || "";
+  }
+}
+
+async function runFindFlights() {
+  const tripNumber = document.getElementById("airlabsTripNumber")?.value.trim() || "";
+  const route = document.getElementById("airlabsRoute")?.value.trim() || "";
+  const startDate = document.getElementById("airlabsStartDate")?.value.trim() || "";
+  const departures = document.getElementById("airlabsDepartures")?.value.trim() || "";
+  setError("airlabsResolveError", "");
+  try {
+    const data = await api.post("/api/admin/airlabs/candidates", {
+      tripNumber,
+      route,
+      startDate,
+      departureCandidates: departures
+        ? departures.split(",").map((code) => code.trim().toUpperCase()).filter(Boolean)
+        : undefined
+    });
+    renderCandidates(data.result);
+  } catch (error) {
+    setError("airlabsResolveError", errorText(error));
+  }
+}
+
+function candidateRow(candidate, extraBadge) {
+  const days = Array.isArray(candidate.days) ? candidate.days.join(", ") : "";
+  return el(
+    "div",
+    { class: "duty-row" },
+    el(
+      "div",
+      { class: "offer-duty" },
+      el("span", {
+        class: "duty-code",
+        text: candidate.flightIata || candidate.flightNumber || "—"
+      }),
+      el("span", {
+        class: "route",
+        text: `${candidate.depIata || "?"} → ${candidate.arrIata || "?"}`
+      })
+    ),
+    el("div", {
+      text: `${candidate.depTime || "?"}–${candidate.arrTime || "?"} · ${
+        candidate.durationMinutes ?? "?"
+      } min${days ? ` · ${days}` : ""}${
+        candidate.aircraft ? ` · ${candidate.aircraft}` : ""
+      }`
+    }),
+    extraBadge || null
+  );
+}
+
+function rememberLookupTarget(candidate) {
+  if (!candidate) return;
+  const depInput = document.getElementById("airlabsLookupDep");
+  const arrInput = document.getElementById("airlabsLookupArr");
+  const flightInput = document.getElementById("airlabsLookupFlight");
+  if (depInput) depInput.value = candidate.depIata || "";
+  if (arrInput) arrInput.value = candidate.arrIata || "";
+  if (flightInput) flightInput.value = candidate.flightNumber || "";
+}
+
+function renderCandidates(result) {
+  const box = document.getElementById("airlabsCandidates");
+  if (!box) return;
+  box.innerHTML = "";
+  if (!result || !result.destination) {
+    box.appendChild(
+      el("p", { class: "fine-print", text: "Enter a route such as MLE or CKY-DSS." })
+    );
+    return;
+  }
+  box.appendChild(
+    el(
+      "div",
+      { class: "action-row" },
+      badge(`To ${result.destination}`, "neutral"),
+      badge(
+        result.weekday ? `Departs ${result.weekday.toUpperCase()}` : "No start date",
+        result.weekday ? "neutral" : "possible"
+      ),
+      badge(`From ${(result.departureCandidates || []).join("/")}`, "neutral"),
+      result.classification
+        ? badge(
+            `${result.classification.kind}${
+              result.classification.verified ? " · API-verified" : " · rule only"
+            }`,
+            result.classification.verified ? "fit" : "possible"
+          )
+        : null
+    )
+  );
+
+  if (result.candidates?.length) {
+    box.appendChild(
+      el("p", {
+        class: "fine-print",
+        text:
+          result.matchedBy === "flight-number"
+            ? "Exact flight matched from the trip number and verified on the route."
+            : result.matchedBy === "flight-number-missing"
+              ? `Flight ${result.providedFlight} is not on this route; these are the flights that operate it.`
+              : "Flights inferred from destination and departure weekday."
+      })
+    );
+    for (const candidate of result.candidates) {
+      box.appendChild(
+        candidateRow(
+          candidate,
+          result.matchedBy === "flight-number" ? badge("Exact", "fit") : badge("Possible", "possible")
+        )
+      );
+    }
+    if (result.note) box.appendChild(el("p", { class: "fine-print", text: result.note }));
+    rememberLookupTarget(result.candidates[0]);
+  } else if (result.exactFlight) {
+    box.appendChild(
+      el("p", {
+        class: "fine-print",
+        text: `Flight ${result.providedFlight} operates on ${(result.exactFlight.days || []).join(
+          ", "
+        ) || "unknown days"}, not ${result.weekday}.`
+      })
+    );
+    box.appendChild(candidateRow(result.exactFlight, badge("Not on this weekday", "possible")));
+    rememberLookupTarget(result.exactFlight);
+  } else if (result.routeCandidates?.length) {
+    box.appendChild(
+      el("p", {
+        class: "fine-print",
+        text: `No cached flight departs on ${result.weekday}; this route operates on:`
+      })
+    );
+    for (const candidate of result.routeCandidates.slice(0, 8)) {
+      box.appendChild(candidateRow(candidate, null));
+    }
+  } else {
+    box.appendChild(
+      el("p", {
+        class: "fine-print",
+        text: `No cached EK flights from ${(result.departureCandidates || []).join(
+          "/"
+        )} to ${result.destination}. Seed more routes or fetch this leg.`
+      })
+    );
+    rememberLookupTarget({
+      depIata: (result.departureCandidates || [])[0] || "",
+      arrIata: result.destination,
+      flightNumber: ""
+    });
+  }
+
+  if (result.nextLeg) {
+    if (result.nextLeg.cached?.length) {
+      box.appendChild(
+        el("p", {
+          class: "fine-print",
+          text: `Next leg ${result.nextLeg.depIata} → ${result.nextLeg.arrIata}:`
+        })
+      );
+      for (const candidate of result.nextLeg.cached) {
+        box.appendChild(candidateRow(candidate, null));
+      }
+    } else {
+      box.appendChild(
+        el("p", {
+          class: "fine-print",
+          text: `Next leg ${result.nextLeg.depIata} → ${result.nextLeg.arrIata} is not cached. Use “Fetch this leg” (1 call).`
+        })
+      );
+      rememberLookupTarget({
+        depIata: result.nextLeg.depIata,
+        arrIata: result.nextLeg.arrIata,
+        flightNumber: ""
+      });
+    }
   }
 }
 

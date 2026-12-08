@@ -492,6 +492,173 @@ export function resolveTrip(db, { tripNumber, routeCodes, route, departureCandid
   };
 }
 
+const WEEKDAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+
+export function toIsoDate(value) {
+  const text = String(value || "").trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return text;
+  const match = text.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  if (match) return `${match[3]}-${match[2]}-${match[1]}`;
+  return "";
+}
+
+export function weekdayFor(startDate) {
+  const iso = toIsoDate(startDate);
+  if (!iso) return null;
+  const date = new Date(`${iso}T00:00:00Z`);
+  if (Number.isNaN(date.getTime())) return null;
+  return WEEKDAYS[date.getUTCDay()];
+}
+
+function parseRouteCodes(routeCodes, route) {
+  const codes = (Array.isArray(routeCodes) ? routeCodes : [])
+    .map((code) => String(code).toUpperCase().trim())
+    .filter((code) => /^[A-Z]{3}$/.test(code));
+  if (codes.length) return codes;
+  return String(route || "")
+    .toUpperCase()
+    .match(/\b[A-Z]{3}\b/g) || [];
+}
+
+function describeRoute(codes, providedDeps) {
+  const deps = (providedDeps || []).map((code) => String(code).toUpperCase()).filter(Boolean);
+  if (codes.length && (codes[0] === "DXB" || codes[0] === "DWC")) {
+    return {
+      departureCandidates: deps.length ? deps : [codes[0], codes[0] === "DXB" ? "DWC" : "DXB"],
+      destination: codes[1] || null,
+      remaining: codes.slice(2)
+    };
+  }
+  return {
+    departureCandidates: deps.length
+      ? deps
+      : codes.includes("DWC")
+        ? ["DWC", "DXB"]
+        : ["DXB", "DWC"],
+    destination: codes[0] || null,
+    remaining: codes.slice(1)
+  };
+}
+
+export function findFlightCandidates(
+  db,
+  {
+    routeCodes = [],
+    route = "",
+    startDate = "",
+    endDate = "",
+    tripNumber = "",
+    departureCandidates: deps
+  } = {}
+) {
+  const codes = parseRouteCodes(routeCodes, route);
+  const info = describeRoute(codes, deps);
+  const isoStart = toIsoDate(startDate);
+  const isoEnd = toIsoDate(endDate);
+  const weekday = weekdayFor(isoStart);
+  const classification = tripNumber
+    ? classifyTripKind(loadRouteIndex(db), tripNumber, codes)
+    : null;
+  const providedFlight = classification?.flightNumber ? String(classification.flightNumber) : "";
+
+  let rows = [];
+  if (info.destination) {
+    const placeholders = info.departureCandidates.map(() => "?").join(",");
+    rows = db
+      .prepare(
+        `SELECT * FROM airlabs_routes
+         WHERE airline_iata = ? AND arr_iata = ? AND dep_iata IN (${placeholders})
+         ORDER BY TIME(dep_time), CAST(flight_number AS INTEGER)`
+      )
+      .all(config.airlabsAirlineIata, info.destination, ...info.departureCandidates);
+  }
+
+  const operatesOnWeekday = (row) => {
+    const days = safeJsonArray(row.days_json);
+    if (!weekday || !days.length) return true;
+    return days.includes(weekday);
+  };
+
+  const exactRow = providedFlight
+    ? rows.find((row) => String(row.flight_number) === providedFlight) || null
+    : null;
+  let candidates = [];
+  let matchedBy = "destination-weekday";
+  let dayMatched = true;
+  if (exactRow) {
+    matchedBy = "flight-number";
+    dayMatched = operatesOnWeekday(exactRow);
+    candidates = dayMatched ? [exactRow] : [];
+  } else {
+    candidates = rows.filter(operatesOnWeekday);
+    matchedBy = providedFlight ? "flight-number-missing" : "destination-weekday";
+    dayMatched = candidates.length > 0;
+  }
+
+  const mapRow = (row) => ({
+    flightIata: row.flight_iata,
+    flightNumber: row.flight_number,
+    depIata: row.dep_iata,
+    arrIata: row.arr_iata,
+    depTime: row.dep_time,
+    depTimeUtc: row.dep_time_utc,
+    arrTime: row.arr_time,
+    arrTimeUtc: row.arr_time_utc,
+    durationMinutes: row.duration,
+    days: safeJsonArray(row.days_json),
+    aircraft: row.aircraft_icao
+  });
+
+  let nextLeg = null;
+  if (info.remaining.length && info.destination) {
+    const depIata = info.destination;
+    const arrIata = info.remaining[0];
+    const cachedRows = db
+      .prepare(
+        `SELECT * FROM airlabs_routes
+         WHERE airline_iata = ? AND dep_iata = ? AND arr_iata = ?
+         ORDER BY TIME(dep_time), CAST(flight_number AS INTEGER)`
+      )
+      .all(config.airlabsAirlineIata, depIata, arrIata);
+    nextLeg = {
+      depIata,
+      arrIata,
+      cached: cachedRows.map(mapRow),
+      remainingAfter: info.remaining.slice(1),
+      weekday
+    };
+  }
+
+  return {
+    routeCodes: codes,
+    destination: info.destination,
+    departureCandidates: info.departureCandidates,
+    startDate: isoStart || null,
+    endDate: isoEnd || null,
+    weekday,
+    classification: classification
+      ? {
+          kind: classification.kind,
+          flightNumber: classification.flightNumber,
+          verified: Boolean(classification.verified),
+          heuristic: Boolean(classification.heuristic),
+          ambiguous: Boolean(classification.ambiguous)
+        }
+      : null,
+    providedFlight: providedFlight || null,
+    matchedBy,
+    dayMatched,
+    exactFlight: exactRow ? mapRow(exactRow) : null,
+    candidates: candidates.map(mapRow),
+    routeCandidates: rows.map(mapRow),
+    nextLeg,
+    note:
+      candidates.length > 1
+        ? "Multiple EK flights operate this route on that weekday; confirm the correct flight."
+        : null
+  };
+}
+
 function safeJsonArray(value) {
   try {
     const parsed = JSON.parse(value || "[]");

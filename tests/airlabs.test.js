@@ -10,7 +10,40 @@ process.env.NODE_ENV = "test";
 process.env.SESSION_SECRET = "airlabs-test-secret";
 process.env.AIRLABS_API_KEY = "";
 
-const { classifyTripKind } = await import("../src/airlabs.js");
+const { initializeDatabase, getDb } = await import("../src/db.js");
+const { classifyTripKind, findFlightCandidates } = await import("../src/airlabs.js");
+
+initializeDatabase();
+const db = getDb();
+
+function insertRoute({
+  flightNumber,
+  depIata,
+  arrIata,
+  depTime = "10:00",
+  arrTime = "12:00",
+  days = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
+  duration = 120,
+  aircraft = "B777"
+}) {
+  db.prepare(
+    `INSERT OR REPLACE INTO airlabs_routes
+       (airline_iata, flight_number, flight_iata, dep_iata, arr_iata, dep_time, dep_time_utc,
+        arr_time, arr_time_utc, duration, days_json, aircraft_icao, fetched_at)
+     VALUES ('EK', ?, ?, ?, ?, ?, NULL, ?, NULL, ?, ?, ?, ?)`
+  ).run(
+    flightNumber,
+    `EK${flightNumber}`,
+    depIata,
+    arrIata,
+    depTime,
+    arrTime,
+    duration,
+    JSON.stringify(days),
+    aircraft,
+    new Date().toISOString()
+  );
+}
 
 function route(flightNumber, depIata, arrIata) {
   return { flight_number: flightNumber, dep_iata: depIata, arr_iata: arrIata };
@@ -77,4 +110,57 @@ test("without cached routes the trip-number heuristic is unverified", () => {
   assert.equal(result.kind, "augmenting");
   assert.equal(result.verified, false);
   assert.equal(result.heuristic, true);
+});
+
+test("destination + weekday returns every operating flight for MLE", () => {
+  insertRoute({ flightNumber: "652", depIata: "DXB", arrIata: "MLE", depTime: "02:40", days: ["mon", "tue", "wed"] });
+  insertRoute({ flightNumber: "654", depIata: "DXB", arrIata: "MLE", depTime: "10:15", days: ["tue", "thu"] });
+  insertRoute({ flightNumber: "656", depIata: "DXB", arrIata: "MLE", depTime: "22:00", days: ["mon"] });
+  const result = findFlightCandidates(db, { routeCodes: ["MLE"], startDate: "2026-12-15" });
+  assert.equal(result.weekday, "tue");
+  assert.deepEqual(
+    result.candidates.map((candidate) => candidate.flightNumber),
+    ["652", "654"]
+  );
+  assert.equal(result.matchedBy, "destination-weekday");
+});
+
+test("a provided trip number narrows candidates to the verified flight", () => {
+  insertRoute({ flightNumber: "430", depIata: "DXB", arrIata: "BNE", depTime: "02:50" });
+  const result = findFlightCandidates(db, {
+    routeCodes: ["BNE"],
+    startDate: "2026-12-15",
+    tripNumber: "5430"
+  });
+  assert.equal(result.classification.kind, "augmenting");
+  assert.equal(result.matchedBy, "flight-number");
+  assert.deepEqual(
+    result.candidates.map((candidate) => candidate.flightNumber),
+    ["430"]
+  );
+});
+
+test("multi-sector routes surface the next uncached leg", () => {
+  insertRoute({ flightNumber: "795", depIata: "DXB", arrIata: "CKY" });
+  const result = findFlightCandidates(db, {
+    routeCodes: ["CKY", "DSS"],
+    startDate: "2026-12-15",
+    tripNumber: "5795"
+  });
+  assert.equal(result.candidates[0].flightNumber, "795");
+  assert.deepEqual(result.nextLeg, {
+    depIata: "CKY",
+    arrIata: "DSS",
+    cached: [],
+    remainingAfter: [],
+    weekday: "tue"
+  });
+});
+
+test("no operating day returns the route schedule instead of an empty answer", () => {
+  insertRoute({ flightNumber: "900", depIata: "DXB", arrIata: "GVA", depTime: "08:00", days: ["mon"] });
+  const result = findFlightCandidates(db, { routeCodes: ["GVA"], startDate: "2026-12-15" });
+  assert.equal(result.dayMatched, false);
+  assert.equal(result.candidates.length, 0);
+  assert.equal(result.routeCandidates.length, 1);
 });

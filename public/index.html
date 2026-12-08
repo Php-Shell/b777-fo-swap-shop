@@ -1107,12 +1107,15 @@
             <div class="field-grid">
               <label>Trip number<input id="airlabsTripNumber" type="text" inputmode="numeric" maxlength="8" placeholder="e.g. 5795" /></label>
               <label>Route<input id="airlabsRoute" type="text" placeholder="e.g. CKY-DSS or BNE" /></label>
+              <label>Start date<input id="airlabsStartDate" type="text" placeholder="YYYY-MM-DD" /></label>
               <label>Departures<input id="airlabsDepartures" type="text" value="DXB,DWC" /></label>
             </div>
             <div class="action-row">
-              <button class="button primary small" id="airlabsResolve" type="button">Resolve from cache</button>
+              <button class="button primary small" id="airlabsResolve" type="button">Resolve trip number</button>
+              <button class="button secondary small" id="airlabsFindFlights" type="button">Find flights by destination &amp; date (0 calls)</button>
             </div>
             <div id="airlabsResolveResult" class="stack" aria-live="polite"></div>
+            <div id="airlabsCandidates" class="stack" aria-live="polite"></div>
             <p class="form-error" id="airlabsResolveError" role="alert"></p>
           </section>
 

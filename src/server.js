@@ -63,6 +63,7 @@ import { decideDuplicate, linkOfferSource } from "./pipeline/dedupe.js";
 import {
   classifyTripKind,
   fetchRoutes,
+  findFlightCandidates,
   getAirlabsStatus,
   loadRouteIndex,
   resolveTrip,
@@ -1185,6 +1186,20 @@ app.post("/api/admin/airlabs/resolve", requireAdmin, (req, res) => {
     tripNumber,
     routeCodes,
     route,
+    departureCandidates: Array.isArray(req.body?.departureCandidates)
+      ? req.body.departureCandidates
+      : undefined
+  });
+  res.json({ result });
+});
+
+app.post("/api/admin/airlabs/candidates", requireAdmin, (req, res) => {
+  const result = findFlightCandidates(getDb(), {
+    routeCodes: Array.isArray(req.body?.routeCodes) ? req.body.routeCodes : [],
+    route: String(req.body?.route || ""),
+    startDate: String(req.body?.startDate || ""),
+    endDate: String(req.body?.endDate || ""),
+    tripNumber: String(req.body?.tripNumber || ""),
     departureCandidates: Array.isArray(req.body?.departureCandidates)
       ? req.body.departureCandidates
       : undefined
