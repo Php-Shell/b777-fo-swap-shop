@@ -8608,6 +8608,7 @@ body.nav-bottom .market-compact-filters {
 
 .market-compact-body {
   display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0.34rem;
   padding: 0.34rem;
   border: 1px solid var(--line);
@@ -8617,16 +8618,12 @@ body.nav-bottom .market-compact-filters {
   backdrop-filter: blur(16px);
 }
 
-.market-compact-row {
-  display: flex;
-  align-items: center;
-  gap: 0.3rem;
-  min-width: 0;
-}
-
 .market-compact-input,
 .market-compact-select,
 .market-compact-chip {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
   min-height: 2.35rem;
   border: 1px solid var(--line);
   border-radius: 10px;
@@ -8639,23 +8636,17 @@ body.nav-bottom .market-compact-filters {
 }
 
 .market-compact-input {
-  flex: 0 0 auto;
-  width: 8.4rem;
-  min-width: 0;
   text-transform: uppercase;
 }
 
 .market-compact-select {
-  flex: 1 1 0;
-  min-width: 0;
   padding-right: 0.3rem;
 }
 
 .market-compact-chip {
-  flex: 0 1 auto;
-  min-width: 0;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 0.3rem;
   cursor: pointer;
   white-space: nowrap;

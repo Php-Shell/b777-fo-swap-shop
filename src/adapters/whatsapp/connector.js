@@ -701,9 +701,14 @@ async function runDailyCatchup() {
   }
 }
 
+function messageChatId(message) {
+  if (!message) return null;
+  return message.fromMe ? message.to : message.from;
+}
+
 async function ingestWhatsAppMessage(client, message) {
   const groupId = await selectedGroupId();
-  if (!groupId || message.from !== groupId) return;
+  if (!groupId || messageChatId(message) !== groupId) return;
   if (message.isStatus) return;
   const messageId = message.id?._serialized;
   if (!messageId) return;
@@ -797,7 +802,7 @@ async function ingestWhatsAppMessage(client, message) {
 
 async function handleRevokedMessage(message) {
   const groupId = await selectedGroupId();
-  if (!groupId || message.from !== groupId) return;
+  if (!groupId || messageChatId(message) !== groupId) return;
   const messageId = message.id?._serialized;
   if (!messageId) return;
   const db = getDb();
@@ -818,7 +823,7 @@ async function handleRevokedMessage(message) {
 
 async function handleEditedMessage(message, newBody) {
   const groupId = await selectedGroupId();
-  if (!groupId || message.from !== groupId) return;
+  if (!groupId || messageChatId(message) !== groupId) return;
   const messageId = message.id?._serialized;
   if (!messageId) return;
   const db = getDb();

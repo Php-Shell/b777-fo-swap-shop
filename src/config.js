@@ -101,7 +101,7 @@ export const config = {
   whatsappDailyCatchupLimit: int(process.env.WHATSAPP_DAILY_CATCHUP_LIMIT, 300, 10, 1000),
   whatsappBackfillLimit: int(process.env.WHATSAPP_BACKFILL_LIMIT, 1000, 100, 5000),
   whatsappSweepEnabled: bool(process.env.WHATSAPP_SWEEP, true),
-  whatsappSweepIntervalMinutes: int(process.env.WHATSAPP_SWEEP_INTERVAL_MINUTES, 15, 5, 1440),
+  whatsappSweepIntervalMinutes: int(process.env.WHATSAPP_SWEEP_INTERVAL_MINUTES, 1440, 5, 1440),
   whatsappSweepLookbackHours: int(process.env.WHATSAPP_SWEEP_LOOKBACK_HOURS, 72, 1, 168),
   whatsappSweepLimit: int(process.env.WHATSAPP_SWEEP_LIMIT, 1200, 100, 5000),
   whatsappGroupName: process.env.WHATSAPP_GROUP_NAME || "B777 FO swap shop",
