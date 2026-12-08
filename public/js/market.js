@@ -21,6 +21,7 @@ import {
   animateCompactOut,
   prefersReducedMotion
 } from "./motion.js";
+import { createDropdown } from "./dropdown.js";
 import { renderFreezeCard } from "./freeze.js";
 import { createTimeRangeField } from "./timeRange.js";
 import {
@@ -59,6 +60,31 @@ let lastFilterSignature = "";
 let marketProgress = null;
 let marketObserver = null;
 let appendingPage = false;
+let compactDropdowns = null;
+
+const COMPACT_MATCH_ITEMS = [
+  { value: "", label: "Any match" },
+  { value: "fit", label: "Perfect match" },
+  { value: "possible", label: "Possible match" },
+  { value: "conflict", label: "Conflict" }
+];
+
+const COMPACT_CONTINENT_ITEMS = [
+  { value: "", label: "All continents" },
+  { value: "Middle East", label: "Middle East" },
+  { value: "Asia", label: "Asia" },
+  { value: "Europe", label: "Europe" },
+  { value: "Africa", label: "Africa" },
+  { value: "Americas", label: "Americas" },
+  { value: "Oceania", label: "Oceania" }
+];
+
+const COMPACT_SORT_ITEMS = [
+  { value: "fresh", label: "Newly posted" },
+  { value: "added", label: "Newly added" },
+  { value: "date-asc", label: "Nearest duties" },
+  { value: "date-desc", label: "Furthest duties" }
+];
 
 const CATEGORY_OPTIONS = [
   { value: "flight", label: "Flight" },
@@ -130,12 +156,6 @@ function bindFilterBar() {
 }
 
 
-function setMainDateValue(id, iso) {
-  const input = document.getElementById(id);
-  if (!input) return;
-  input.value = iso ? formatDateRange(iso, iso) : "";
-}
-
 function compactDateLabel(criteria = currentFilterControls()) {
   const from = parseMarketDate(criteria.dateFrom || "").iso;
   const to = parseMarketDate(criteria.dateTo || "").iso;
@@ -151,27 +171,24 @@ function syncCompactFilters() {
   if (destination && destination.value.toUpperCase() !== criteria.destination) {
     destination.value = criteria.destination;
   }
-  const match = document.getElementById("compactMatch");
-  if (match && match.value !== criteria.match) match.value = criteria.match;
-  const continent = document.getElementById("compactContinent");
-  if (continent && continent.value !== criteria.continent) continent.value = criteria.continent;
-  const sort = document.getElementById("compactSort");
-  if (sort && sort.value !== criteria.sort) sort.value = criteria.sort;
+  compactDropdowns?.match?.setValue(criteria.match);
+  compactDropdowns?.continent?.setValue(criteria.continent);
+  compactDropdowns?.sort?.setValue(criteria.sort);
   const label = document.getElementById("compactDatesLabel");
   if (label) label.textContent = compactDateLabel(criteria);
-  const from = parseMarketDate(criteria.dateFrom || "").iso || "";
-  const to = parseMarketDate(criteria.dateTo || "").iso || "";
   const compactFrom = document.getElementById("compactDateFrom");
-  if (compactFrom && compactFrom.value !== from) compactFrom.value = from;
+  if (compactFrom && compactFrom.value !== criteria.dateFrom) compactFrom.value = criteria.dateFrom;
   const compactTo = document.getElementById("compactDateTo");
-  if (compactTo && compactTo.value !== to) compactTo.value = to;
+  if (compactTo && compactTo.value !== criteria.dateTo) compactTo.value = criteria.dateTo;
 }
 
 function applyCompactDateRange() {
   const from = document.getElementById("compactDateFrom")?.value || "";
   const to = document.getElementById("compactDateTo")?.value || "";
-  setMainDateValue("filterDateFrom", from);
-  setMainDateValue("filterDateTo", to);
+  const mainFrom = document.getElementById("filterDateFrom");
+  const mainTo = document.getElementById("filterDateTo");
+  if (mainFrom) mainFrom.value = from;
+  if (mainTo) mainTo.value = to;
   syncCompactFilters();
   render();
 }
@@ -191,21 +208,38 @@ function bindCompactFilters() {
     document.getElementById("filterDestination").value = destination.value.trim().toUpperCase();
     render();
   });
-  const match = document.getElementById("compactMatch");
-  match?.addEventListener("change", () => {
-    document.getElementById("filterMatch").value = match.value;
-    render();
-  });
-  const continent = document.getElementById("compactContinent");
-  continent?.addEventListener("change", () => {
-    document.getElementById("filterContinent").value = continent.value;
-    render();
-  });
-  const sort = document.getElementById("compactSort");
-  sort?.addEventListener("change", () => {
-    document.getElementById("filterSort").value = sort.value;
-    render();
-  });
+  compactDropdowns = {
+    match: createDropdown({
+      root: document.querySelector('.compact-dd[data-dropdown="match"]'),
+      items: COMPACT_MATCH_ITEMS,
+      align: "left",
+      value: currentFilterControls().match,
+      onChange: (value) => {
+        document.getElementById("filterMatch").value = value;
+        render();
+      }
+    }),
+    continent: createDropdown({
+      root: document.querySelector('.compact-dd[data-dropdown="continent"]'),
+      items: COMPACT_CONTINENT_ITEMS,
+      align: "center",
+      value: currentFilterControls().continent,
+      onChange: (value) => {
+        document.getElementById("filterContinent").value = value;
+        render();
+      }
+    }),
+    sort: createDropdown({
+      root: document.querySelector('.compact-dd[data-dropdown="sort"]'),
+      items: COMPACT_SORT_ITEMS,
+      align: "right",
+      value: currentFilterControls().sort,
+      onChange: (value) => {
+        document.getElementById("filterSort").value = value;
+        render();
+      }
+    })
+  };
   const datesButton = document.getElementById("compactDatesButton");
   const popover = document.getElementById("compactDatePopover");
   datesButton?.addEventListener("click", (event) => {
@@ -219,8 +253,10 @@ function bindCompactFilters() {
   document.getElementById("compactDateTo")?.addEventListener("change", applyCompactDateRange);
   document.getElementById("compactDatesClear")?.addEventListener("click", (event) => {
     event.preventDefault();
-    setMainDateValue("filterDateFrom", "");
-    setMainDateValue("filterDateTo", "");
+    const from = document.getElementById("compactDateFrom");
+    const to = document.getElementById("compactDateTo");
+    if (from) from.value = "";
+    if (to) to.value = "";
     applyCompactDateRange();
   });
   document.getElementById("compactDatesDone")?.addEventListener("click", closeCompactDatePopover);
@@ -234,6 +270,7 @@ function bindCompactFilters() {
   document.addEventListener("click", (event) => {
     if (!popover || popover.hidden) return;
     if (popover.contains(event.target) || datesButton?.contains(event.target)) return;
+    if (event.target.closest?.(".date-picker-popover")) return;
     closeCompactDatePopover();
   });
   syncCompactFilters();
