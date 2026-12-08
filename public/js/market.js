@@ -15,7 +15,12 @@ import {
 } from "./ui.js";
 import { enhanceDatePicker } from "./datepicker.js";
 import { applyDestinationMask, applyRouteMask } from "./inputMasks.js";
-import { animateCards, prefersReducedMotion } from "./motion.js";
+import {
+  animateCards,
+  animateCompactIn,
+  animateCompactOut,
+  prefersReducedMotion
+} from "./motion.js";
 import { renderFreezeCard } from "./freeze.js";
 import { createTimeRangeField } from "./timeRange.js";
 import {
@@ -96,6 +101,7 @@ export function initMarket() {
   initFilterPanel();
   bindFilterBar();
   bindCompactFilters();
+  initCompactFilterReveal();
   bindOnboardingEvents();
   loadWatchlist();
   renderMarketSkeleton();
@@ -147,6 +153,8 @@ function syncCompactFilters() {
   }
   const match = document.getElementById("compactMatch");
   if (match && match.value !== criteria.match) match.value = criteria.match;
+  const continent = document.getElementById("compactContinent");
+  if (continent && continent.value !== criteria.continent) continent.value = criteria.continent;
   const sort = document.getElementById("compactSort");
   if (sort && sort.value !== criteria.sort) sort.value = criteria.sort;
   const label = document.getElementById("compactDatesLabel");
@@ -188,6 +196,11 @@ function bindCompactFilters() {
     document.getElementById("filterMatch").value = match.value;
     render();
   });
+  const continent = document.getElementById("compactContinent");
+  continent?.addEventListener("change", () => {
+    document.getElementById("filterContinent").value = continent.value;
+    render();
+  });
   const sort = document.getElementById("compactSort");
   sort?.addEventListener("change", () => {
     document.getElementById("filterSort").value = sort.value;
@@ -224,6 +237,41 @@ function bindCompactFilters() {
     closeCompactDatePopover();
   });
   syncCompactFilters();
+}
+
+function initCompactFilterReveal() {
+  const bar = document.getElementById("marketCompactFilters");
+  const panel = filtersPanel();
+  const view = document.getElementById("view-market");
+  if (!bar || !panel) return;
+  let revealed = false;
+  const show = () => {
+    if (revealed) return;
+    revealed = true;
+    bar.classList.add("is-compact-visible");
+    animateCompactIn(bar);
+  };
+  const hide = () => {
+    if (!revealed) return;
+    revealed = false;
+    closeCompactDatePopover();
+    animateCompactOut(bar, () => {
+      if (!revealed) bar.classList.remove("is-compact-visible");
+    });
+  };
+  if (!("IntersectionObserver" in window)) {
+    show();
+    return;
+  }
+  const observer = new IntersectionObserver(
+    ([entry]) => {
+      const onMarket = !view || !view.hidden;
+      if (!entry.isIntersecting && window.scrollY > 0 && onMarket) show();
+      else hide();
+    },
+    { threshold: 0 }
+  );
+  observer.observe(panel);
 }
 
 function bindOnboardingEvents() {

@@ -8589,16 +8589,21 @@ html[data-theme="dark"] #billingActivate:hover {
   }
 }
 
-/* Compact sticky market filters, layered beneath the floating nav. */
+/* Compact sticky market filters, revealed once the full filter card scrolls away. */
 .market-compact-filters {
   position: sticky;
-  top: calc(var(--tabs-flow, 4rem) + 0.15rem);
+  top: calc(var(--tabs-flow, 4rem) + 1rem);
   z-index: 24;
   margin: 0 0 0.9rem;
+  display: none;
+}
+
+.market-compact-filters.is-compact-visible {
+  display: block;
 }
 
 body.nav-bottom .market-compact-filters {
-  top: 0.15rem;
+  top: 1rem;
 }
 
 .market-compact-body {
@@ -8615,7 +8620,7 @@ body.nav-bottom .market-compact-filters {
 .market-compact-row {
   display: flex;
   align-items: center;
-  gap: 0.38rem;
+  gap: 0.3rem;
   min-width: 0;
 }
 
@@ -8634,8 +8639,9 @@ body.nav-bottom .market-compact-filters {
 }
 
 .market-compact-input {
-  flex: 1 1 auto;
-  min-width: 5rem;
+  flex: 0 0 auto;
+  width: 8.4rem;
+  min-width: 0;
   text-transform: uppercase;
 }
 
@@ -8646,7 +8652,8 @@ body.nav-bottom .market-compact-filters {
 }
 
 .market-compact-chip {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  min-width: 0;
   display: inline-flex;
   align-items: center;
   gap: 0.3rem;
@@ -8654,7 +8661,14 @@ body.nav-bottom .market-compact-filters {
   white-space: nowrap;
 }
 
+#compactDatesLabel {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .market-compact-chip svg {
+  flex: 0 0 auto;
   width: 0.9rem;
   height: 0.9rem;
   color: var(--muted);
@@ -8675,7 +8689,8 @@ body.nav-bottom .market-compact-filters {
 .market-compact-date-popover {
   position: absolute;
   top: calc(100% + 0.45rem);
-  left: 0;
+  left: 50%;
+  transform: translateX(-50%);
   z-index: 40;
   width: min(20rem, calc(100vw - 2rem));
   display: grid;
@@ -8723,10 +8738,4 @@ body.nav-bottom .market-compact-filters {
 
 #view-market.is-billing-locked .market-compact-filters {
   display: none !important;
-}
-
-@media (max-width: 380px) {
-  .market-compact-input {
-    min-width: 4.4rem;
-  }
 }

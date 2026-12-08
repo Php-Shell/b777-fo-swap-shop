@@ -356,26 +356,35 @@
           <div class="market-compact-filters" id="marketCompactFilters" role="group" aria-label="Compact market filters">
             <div class="market-compact-body">
               <div class="market-compact-row">
-                <input id="compactDestination" class="market-compact-input" type="search" maxlength="3" placeholder="DEST" aria-label="Filter by destination" />
+                <input id="compactDestination" class="market-compact-input" type="search" maxlength="3" placeholder="DESTINATION(S)" aria-label="Filter by destination" />
                 <button class="market-compact-chip" id="compactDatesButton" type="button" aria-expanded="false" aria-controls="compactDatePopover">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
                   <span id="compactDatesLabel">Dates</span>
                 </button>
+                <button class="market-compact-chip is-ghost" id="compactMore" type="button">More</button>
               </div>
               <div class="market-compact-row">
                 <select id="compactMatch" class="market-compact-select" aria-label="Filter by match">
                   <option value="">Any match</option>
-                  <option value="fit">Fits</option>
-                  <option value="possible">Possible</option>
+                  <option value="fit">Perfect match</option>
+                  <option value="possible">Possible match</option>
                   <option value="conflict">Conflict</option>
                 </select>
-                <select id="compactSort" class="market-compact-select" aria-label="Sort offers">
-                  <option value="fresh">Recent</option>
-                  <option value="added">Added</option>
-                  <option value="date-asc">Nearest</option>
-                  <option value="date-desc">Furthest</option>
+                <select id="compactContinent" class="market-compact-select" aria-label="Filter by continent">
+                  <option value="">All continents</option>
+                  <option value="Middle East">Middle East</option>
+                  <option value="Asia">Asia</option>
+                  <option value="Europe">Europe</option>
+                  <option value="Africa">Africa</option>
+                  <option value="Americas">Americas</option>
+                  <option value="Oceania">Oceania</option>
                 </select>
-                <button class="market-compact-chip is-ghost" id="compactMore" type="button">More</button>
+                <select id="compactSort" class="market-compact-select" aria-label="Sort offers">
+                  <option value="fresh">Most recently posted</option>
+                  <option value="added">Most recently published</option>
+                  <option value="date-asc">Nearest duties</option>
+                  <option value="date-desc">Furthest duties</option>
+                </select>
               </div>
             </div>
             <div class="market-compact-date-popover" id="compactDatePopover" hidden>

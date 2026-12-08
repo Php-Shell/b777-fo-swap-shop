@@ -94,6 +94,44 @@ export function animateNavIn(nav, { centered = false, onComplete } = {}) {
   });
 }
 
+export function animateCompactIn(element) {
+  const g = gsapLib();
+  if (!g || !element || prefersReducedMotion()) return;
+  g.killTweensOf(element);
+  g.fromTo(
+    element,
+    { opacity: 0, y: -18, scale: 0.94 },
+    {
+      opacity: 1,
+      y: 0,
+      scale: 1,
+      duration: 0.5,
+      ease: "back.out(1.7)",
+      clearProps: "transform,opacity"
+    }
+  );
+}
+
+export function animateCompactOut(element, onComplete) {
+  const g = gsapLib();
+  if (!g || !element || prefersReducedMotion()) {
+    onComplete?.();
+    return;
+  }
+  g.killTweensOf(element);
+  g.to(element, {
+    opacity: 0,
+    y: -12,
+    scale: 0.97,
+    duration: 0.2,
+    ease: "power2.in",
+    onComplete: () => {
+      g.set(element, { clearProps: "transform,opacity" });
+      onComplete?.();
+    }
+  });
+}
+
 export function pulseElement(element) {
   const g = gsapLib();
   if (!g || !element || prefersReducedMotion()) return;
