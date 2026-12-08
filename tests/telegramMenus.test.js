@@ -36,6 +36,7 @@ test("normal users never see admin commands in the bot list", () => {
   assert.equal(crew.includes("/review"), false);
   assert.equal(crew.includes("/qr"), false);
   assert.match(crew, /\/preferences/);
+  assert.equal(crew.includes("/sweep"), false);
   assert.match(crew, /focus=telegram/);
 });
 
@@ -44,11 +45,14 @@ test("admins see admin commands and buttons", () => {
   assert.match(admin, /Admin commands/);
   assert.match(admin, /\/status/);
   assert.match(admin, /\/stats/);
+  assert.match(admin, /\/sweep/);
+  assert.match(commandsText(true), /\/sweep/);
   const callbacksList = callbacks(mainMenuKeyboard(true));
   assert.ok(callbacksList.includes("admin:status"));
   assert.ok(callbacksList.includes("admin:review"));
   assert.ok(callbacksList.includes("admin:stats"));
   assert.ok(callbacksList.includes("admin:qr"));
+  assert.ok(callbacksList.includes("admin:sweep"));
 });
 
 test("normal menu has preferences and web app but no admin buttons", () => {

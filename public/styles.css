@@ -8589,7 +8589,7 @@ html[data-theme="dark"] #billingActivate:hover {
   }
 }
 
-/* Compact sticky market filters, replacing the old floating bottom nav. */
+/* Compact sticky market filters, layered beneath the floating nav. */
 .market-compact-filters {
   position: sticky;
   top: calc(var(--tabs-flow, 4rem) + 0.15rem);
@@ -8597,28 +8597,31 @@ html[data-theme="dark"] #billingActivate:hover {
   margin: 0 0 0.9rem;
 }
 
-.market-compact-scroll {
-  display: flex;
-  align-items: center;
-  gap: 0.38rem;
+body.nav-bottom .market-compact-filters {
+  top: 0.15rem;
+}
+
+.market-compact-body {
+  display: grid;
+  gap: 0.34rem;
   padding: 0.34rem;
   border: 1px solid var(--line);
   border-radius: 14px;
   background: color-mix(in srgb, var(--surface) 90%, transparent);
   box-shadow: 0 10px 26px -24px rgba(10, 40, 54, 0.55);
   backdrop-filter: blur(16px);
-  overflow-x: auto;
-  scrollbar-width: none;
 }
 
-.market-compact-scroll::-webkit-scrollbar {
-  display: none;
+.market-compact-row {
+  display: flex;
+  align-items: center;
+  gap: 0.38rem;
+  min-width: 0;
 }
 
 .market-compact-input,
 .market-compact-select,
 .market-compact-chip {
-  flex: 0 0 auto;
   min-height: 2.35rem;
   border: 1px solid var(--line);
   border-radius: 10px;
@@ -8631,16 +8634,19 @@ html[data-theme="dark"] #billingActivate:hover {
 }
 
 .market-compact-input {
-  width: 4.4rem;
+  flex: 1 1 auto;
+  min-width: 5rem;
   text-transform: uppercase;
 }
 
 .market-compact-select {
-  max-width: 6.4rem;
+  flex: 1 1 0;
+  min-width: 0;
   padding-right: 0.3rem;
 }
 
 .market-compact-chip {
+  flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
   gap: 0.3rem;
@@ -8719,12 +8725,8 @@ html[data-theme="dark"] #billingActivate:hover {
   display: none !important;
 }
 
-@media (max-width: 640px) {
+@media (max-width: 380px) {
   .market-compact-input {
-    width: 4rem;
-  }
-
-  .market-compact-select {
-    max-width: 5.6rem;
+    min-width: 4.4rem;
   }
 }
