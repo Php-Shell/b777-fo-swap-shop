@@ -9,11 +9,12 @@ function notifyMutationBusy(delta) {
 }
 
 export class ApiError extends Error {
-  constructor(code, status) {
+  constructor(code, status, payload = null) {
     super(code || "request_failed");
     this.name = "ApiError";
     this.code = code || "request_failed";
     this.status = status;
+    this.payload = payload;
   }
 }
 
@@ -73,7 +74,7 @@ async function request(path, { method = "GET", body, form, noCsrf = false, heade
     if (response.status === 401) {
       window.dispatchEvent(new CustomEvent("session-expired"));
     }
-    throw new ApiError(payload?.error || `http_${response.status}`, response.status);
+    throw new ApiError(payload?.error || `http_${response.status}`, response.status, payload);
   }
   return payload;
   } finally {

@@ -9,11 +9,17 @@ import { createSource } from "../../ingest.js";
 import { validateAndStoreImage } from "../../media.js";
 import { withdrawOffers } from "../../pipeline/attribution.js";
 import { applySettingsFromDb } from "../../settings.js";
-import { buildConnectionAlertTelegramText, sendTelegramMessage } from "../../telegram.js";
+import {
+  buildConnectionAlertTelegramText,
+  sendTelegramMessage,
+  sendTelegramMessageTo,
+  webAppUrl
+} from "../../telegram.js";
 
 const qrFile = path.join(config.dataDir, "whatsapp-qr.txt");
 let controller = null;
 let catchupRunning = false;
+let sweepRunning = false;
 
 function normalizeGroupName(value) {
   return String(value || "").replace(/\s+/g, " ").trim().toLowerCase();
@@ -522,6 +528,164 @@ async function catchUp(client, { lookbackHours = null, reason = "reconnect", lim
   }
 }
 
+async function notifyAdminsSweep(summary, details) {
+  const db = getDb();
+  const adminChats = [
+    ...new Set(
+      db
+        .prepare(
+          `SELECT l.chat_id FROM telegram_links l
+           JOIN users u ON u.id = l.user_id
+           WHERE u.role = 'admin' AND u.active = 1 AND l.chat_id IS NOT NULL`
+        )
+        .all()
+        .map((row) => row.chat_id)
+        .filter(Boolean)
+    )
+  ];
+  if (!adminChats.length && config.telegramChatId) adminChats.push(config.telegramChatId);
+  if (!adminChats.length) return;
+  const lines = [
+    `WhatsApp sweep found ${summary.missing} missed message${summary.missing === 1 ? "" : "s"} in the last ${summary.lookbackHours}h.`,
+    `Checked ${summary.checked}; processed ${summary.inserted}; media unavailable ${summary.mediaUnavailable}.`
+  ];
+  if (summary.windowIncomplete) {
+    lines.push(
+      "The fetch window did not reach the cutoff. Raise WHATSAPP_SWEEP_LIMIT for a complete scan."
+    );
+  }
+  if (details.length) {
+    lines.push("", "Message IDs:");
+    for (const detail of details.slice(0, 10)) {
+      lines.push(
+        `• ${detail.messageId} → source #${detail.sourceId}${
+          detail.mediaStatus ? ` (${detail.mediaStatus})` : ""
+        }`
+      );
+    }
+    if (details.length > 10) lines.push(`…and ${details.length - 10} more`);
+  }
+  lines.push("", `Review: ${webAppUrl("review")}`);
+  const text = lines.join("\n");
+  for (const chatId of adminChats) {
+    const outcome = await sendTelegramMessageTo(chatId, text);
+    if (!outcome.sent) {
+      log.warn("whatsapp_sweep_telegram_failed", { reason: outcome.reason || null });
+    }
+  }
+}
+
+export async function sweepMissedOffers({
+  notify = true,
+  reason = "scheduled",
+  lookbackHours = config.whatsappSweepLookbackHours,
+  limit = config.whatsappSweepLimit
+} = {}) {
+  if (!config.whatsappSweepEnabled) return null;
+  if (sweepRunning || catchupRunning) return null;
+  if (!controller?.client || !controller.ready) return null;
+  const groupId = await selectedGroupId();
+  if (!groupId) return null;
+  sweepRunning = true;
+  try {
+    const socket = controller.client;
+    let chat;
+    try {
+      chat = await socket.getChatById(groupId);
+    } catch {
+      return null;
+    }
+    if (!chat || !chat.isGroup || !isEligibleGroupName(chat.name)) return null;
+    const cutoff = Date.now() - lookbackHours * 3_600_000;
+    const hardCap = Math.max(100, Number(limit) || config.whatsappSweepLimit);
+    let pageLimit = Math.min(hardCap, 500);
+    let messages = [];
+    try {
+      messages = await chat.fetchMessages({ limit: pageLimit });
+    } catch {
+      return null;
+    }
+    while (
+      messages.length >= pageLimit &&
+      pageLimit < hardCap &&
+      (!messages[0] || messages[0].timestamp * 1000 > cutoff)
+    ) {
+      pageLimit = Math.min(hardCap, pageLimit * 2);
+      try {
+        messages = await chat.fetchMessages({ limit: pageLimit });
+      } catch {
+        break;
+      }
+    }
+    messages.sort((a, b) => a.timestamp - b.timestamp);
+    const candidates = messages.filter(
+      (message) =>
+        !message.isStatus &&
+        message.id?._serialized &&
+        Number(message.timestamp || 0) * 1000 >= cutoff
+    );
+    const existing = new Set();
+    for (let index = 0; index < candidates.length; index += 400) {
+      const chunk = candidates
+        .slice(index, index + 400)
+        .map((message) => message.id._serialized);
+      if (!chunk.length) continue;
+      const placeholders = chunk.map(() => "?").join(",");
+      const rows = getDb()
+        .prepare(
+          `SELECT external_message_id FROM sources
+           WHERE adapter = 'whatsapp' AND external_message_id IN (${placeholders})`
+        )
+        .all(...chunk);
+      for (const row of rows) existing.add(row.external_message_id);
+    }
+    const missing = candidates.filter((message) => !existing.has(message.id._serialized));
+    const details = [];
+    let inserted = 0;
+    let mediaUnavailable = 0;
+    for (const message of missing) {
+      try {
+        const created = await ingestWhatsAppMessage(socket, message);
+        if (!created?.inserted) continue;
+        inserted += 1;
+        const source = getDb()
+          .prepare("SELECT id, media_status FROM sources WHERE id = ?")
+          .get(created.sourceId);
+        if (source?.media_status === "unavailable") mediaUnavailable += 1;
+        details.push({
+          messageId: message.id._serialized,
+          sourceId: created.sourceId,
+          hasMedia: Boolean(message.hasMedia),
+          mediaStatus: source?.media_status || null
+        });
+      } catch (error) {
+        log.warn("whatsapp_sweep_message_failed", {
+          messageId: message.id?._serialized || null,
+          code: error.code || error.name
+        });
+      }
+    }
+    const summary = {
+      reason,
+      checked: candidates.length,
+      missing: missing.length,
+      inserted,
+      mediaUnavailable,
+      fetched: messages.length,
+      lookbackHours,
+      windowIncomplete: Boolean(messages[0] && messages[0].timestamp * 1000 > cutoff)
+    };
+    log.info("whatsapp_sweep_complete", summary);
+    if (notify && missing.length) await notifyAdminsSweep(summary, details);
+    return summary;
+  } catch (error) {
+    log.warn("whatsapp_sweep_failed", { code: error.code || error.name });
+    return null;
+  } finally {
+    sweepRunning = false;
+  }
+}
+
 async function runDailyCatchup() {
   if (!config.whatsappDailyCatchup) return;
   if (!config.whatsappEnabled) return;
@@ -877,6 +1041,11 @@ export async function startWhatsAppIfEnabled() {
   }, 24 * 60 * 60 * 1000);
   dailyTimer.unref?.();
   instance.dailyTimer = dailyTimer;
+  const sweepTimer = setInterval(() => {
+    sweepMissedOffers({ notify: true, reason: "scheduled" }).catch(() => {});
+  }, config.whatsappSweepIntervalMinutes * 60 * 1000);
+  sweepTimer.unref?.();
+  instance.sweepTimer = sweepTimer;
   const settingsWatch = setInterval(() => {
     try {
       applySettingsFromDb();
@@ -901,6 +1070,7 @@ export async function startWhatsAppIfEnabled() {
       if (interval) clearInterval(interval);
       if (heartbeat) clearInterval(heartbeat);
       if (dailyTimer) clearInterval(dailyTimer);
+      if (instance.sweepTimer) clearInterval(instance.sweepTimer);
       if (instance.settingsWatch) clearInterval(instance.settingsWatch);
       deleteQrFile();
       await instance.stop();

@@ -900,6 +900,21 @@ test("a calendar grid never pulls the blank day before a trip into the trip", ()
   assert.equal(byRoute["GIG–EZE–GIG"], "2026-12-19");
 });
 
+test("XXM and XXC are off-day codes, not flight routes", () => {
+  const base = calendarResult();
+  const tokens = base.tokens.filter((item) => !/045 FRA/.test(item.text));
+  tokens.push(token("XXM", 346, 382, 60, 18));
+  const parsed = parseLayout(
+    { ...base, tokens },
+    { referenceDate: "2026-12-01T00:00:00.000Z" }
+  );
+  assert.ok(
+    !parsed.duties.some(
+      (duty) => duty.category === "flight" && /FRA/.test(String(duty.route || ""))
+    )
+  );
+});
+
 test("a marked rest cell before a calendar ULR trip is included", () => {
   const base = calendarResult();
   const restMark = {

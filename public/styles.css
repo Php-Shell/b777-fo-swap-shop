@@ -8575,3 +8575,156 @@ html[data-theme="dark"] #billingActivate:hover {
 .inbox-toast-card.is-actionable:hover {
   border-color: var(--brand-2);
 }
+
+.review-card.is-flash {
+  animation: review-card-flash 1.4s ease-out;
+}
+
+@keyframes review-card-flash {
+  0% {
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--billing-gold) 65%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+
+/* Compact sticky market filters, replacing the old floating bottom nav. */
+.market-compact-filters {
+  position: sticky;
+  top: calc(var(--tabs-flow, 4rem) + 0.15rem);
+  z-index: 24;
+  margin: 0 0 0.9rem;
+}
+
+.market-compact-scroll {
+  display: flex;
+  align-items: center;
+  gap: 0.38rem;
+  padding: 0.34rem;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--surface) 90%, transparent);
+  box-shadow: 0 10px 26px -24px rgba(10, 40, 54, 0.55);
+  backdrop-filter: blur(16px);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.market-compact-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.market-compact-input,
+.market-compact-select,
+.market-compact-chip {
+  flex: 0 0 auto;
+  min-height: 2.35rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.76rem;
+  font-weight: 600;
+  padding: 0 0.55rem;
+}
+
+.market-compact-input {
+  width: 4.4rem;
+  text-transform: uppercase;
+}
+
+.market-compact-select {
+  max-width: 6.4rem;
+  padding-right: 0.3rem;
+}
+
+.market-compact-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.market-compact-chip svg {
+  width: 0.9rem;
+  height: 0.9rem;
+  color: var(--muted);
+}
+
+.market-compact-chip.is-ghost {
+  color: var(--muted);
+  background: var(--surface-2);
+}
+
+.market-compact-chip:hover,
+.market-compact-input:focus-visible,
+.market-compact-select:focus-visible {
+  border-color: var(--brand-2);
+  outline: none;
+}
+
+.market-compact-date-popover {
+  position: absolute;
+  top: calc(100% + 0.45rem);
+  left: 0;
+  z-index: 40;
+  width: min(20rem, calc(100vw - 2rem));
+  display: grid;
+  gap: 0.55rem;
+  padding: 0.8rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.market-compact-date-popover label {
+  display: grid;
+  gap: 0.2rem;
+  font-size: 0.7rem;
+  font-weight: 650;
+  color: var(--muted);
+}
+
+.market-compact-date-popover input {
+  min-height: 2.4rem;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.8rem;
+  padding: 0 0.55rem;
+}
+
+.market-compact-date-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.market-list-ghost {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  pointer-events: none;
+  z-index: 1;
+}
+
+#view-market.is-billing-locked .market-compact-filters {
+  display: none !important;
+}
+
+@media (max-width: 640px) {
+  .market-compact-input {
+    width: 4rem;
+  }
+
+  .market-compact-select {
+    max-width: 5.6rem;
+  }
+}

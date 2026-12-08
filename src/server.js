@@ -1073,6 +1073,22 @@ app.get("/api/admin/review", requireAdmin, (req, res) => {
   });
 });
 
+function offersByDutyForSource(db, sourceId) {
+  const rows = db
+    .prepare(
+      `SELECT duty_id, id, status FROM offers
+       WHERE source_id = ? AND duty_id IS NOT NULL
+         AND status IN ('pending', 'needs_review', 'active')
+       ORDER BY id DESC`
+    )
+    .all(sourceId);
+  const map = new Map();
+  for (const row of rows) {
+    if (!map.has(row.duty_id)) map.set(row.duty_id, row);
+  }
+  return map;
+}
+
 function reviewOffer(db, offer) {
   const source = db.prepare("SELECT * FROM sources WHERE id = ?").get(offer.source_id);
   const parse = db
@@ -1085,6 +1101,7 @@ function reviewOffer(db, offer) {
   } catch {
     warnings = [];
   }
+  const offersByDuty = offersByDutyForSource(db, offer.source_id);
   const duties = db
     .prepare(
       `SELECT id, category, duty_code, route, start_date, end_date, date_precision,
@@ -1092,22 +1109,27 @@ function reviewOffer(db, offer) {
        FROM duties WHERE source_id = ? AND kind = 'offer_duty' ORDER BY id`
     )
     .all(offer.source_id)
-    .map((duty) => ({
-      id: duty.id,
-      category: duty.category,
-      dutyCode: duty.duty_code,
-      safetyPilot: isSafetyPilotDutyCode(duty.duty_code),
-      route: duty.route,
-      startDate: duty.start_date,
-      endDate: duty.end_date,
-      datePrecision: duty.date_precision,
-      yearInferred: Boolean(duty.year_inferred),
-      times: safeJson(duty.times_json, []),
-      confidence: duty.confidence,
-      uncertain: Boolean(duty.uncertain),
-      evidence: safeJson(duty.evidence_json, {}),
-      selected: Boolean(duty.selected)
-    }));
+    .map((duty) => {
+      const existing = offersByDuty.get(duty.id);
+      return {
+        id: duty.id,
+        category: duty.category,
+        dutyCode: duty.duty_code,
+        safetyPilot: isSafetyPilotDutyCode(duty.duty_code),
+        route: duty.route,
+        startDate: duty.start_date,
+        endDate: duty.end_date,
+        datePrecision: duty.date_precision,
+        yearInferred: Boolean(duty.year_inferred),
+        times: safeJson(duty.times_json, []),
+        confidence: duty.confidence,
+        uncertain: Boolean(duty.uncertain),
+        evidence: safeJson(duty.evidence_json, {}),
+        selected: Boolean(duty.selected),
+        offerId: existing?.id || null,
+        offerStatus: existing?.status || null
+      };
+    });
   const staffCandidates = db
     .prepare(
       "SELECT id, raw_value, normalized_value, confidence, origin, status FROM staff_ids WHERE source_id = ?"
@@ -1198,6 +1220,7 @@ function reviewSource(db, source) {
   } catch {
     reviewReason = null;
   }
+  const offersByDuty = offersByDutyForSource(db, source.id);
   const duties = db
     .prepare(
       `SELECT id, category, duty_code, route, start_date, end_date, date_precision,
@@ -1205,21 +1228,26 @@ function reviewSource(db, source) {
        FROM duties WHERE source_id = ? AND kind = 'offer_duty' ORDER BY id`
     )
     .all(source.id)
-    .map((duty) => ({
-      id: duty.id,
-      category: duty.category,
-      dutyCode: duty.duty_code,
-      safetyPilot: isSafetyPilotDutyCode(duty.duty_code),
-      route: duty.route,
-      startDate: duty.start_date,
-      endDate: duty.end_date,
-      datePrecision: duty.date_precision,
-      times: safeJson(duty.times_json, []),
-      confidence: duty.confidence,
-      uncertain: Boolean(duty.uncertain),
-      evidence: safeJson(duty.evidence_json, {}),
-      bbox: safeJson(duty.bbox_json, null)
-    }));
+    .map((duty) => {
+      const existing = offersByDuty.get(duty.id);
+      return {
+        id: duty.id,
+        category: duty.category,
+        dutyCode: duty.duty_code,
+        safetyPilot: isSafetyPilotDutyCode(duty.duty_code),
+        route: duty.route,
+        startDate: duty.start_date,
+        endDate: duty.end_date,
+        datePrecision: duty.date_precision,
+        times: safeJson(duty.times_json, []),
+        confidence: duty.confidence,
+        uncertain: Boolean(duty.uncertain),
+        evidence: safeJson(duty.evidence_json, {}),
+        bbox: safeJson(duty.bbox_json, null),
+        offerId: existing?.id || null,
+        offerStatus: existing?.status || null
+      };
+    });
   return {
     sourceId: source.id,
     adapter: source.adapter,
@@ -1957,9 +1985,17 @@ app.post("/api/admin/sources/:id/promote", requireAdmin, (req, res) => {
   if (!source || !duty) return res.status(404).json({ error: "source_or_duty_not_found" });
   if (source.source_kind !== "market") return res.status(403).json({ error: "personal_roster_owner_only" });
   const existingOffer = db
-    .prepare("SELECT 1 FROM offers WHERE duty_id = ? AND status IN ('pending', 'needs_review', 'active') LIMIT 1")
+    .prepare(
+      "SELECT id, status FROM offers WHERE duty_id = ? AND status IN ('pending', 'needs_review', 'active') ORDER BY id DESC LIMIT 1"
+    )
     .get(duty.id);
-  if (existingOffer) return res.status(409).json({ error: "duty_already_has_offer" });
+  if (existingOffer) {
+    return res.status(409).json({
+      error: "duty_already_has_offer",
+      offerId: existingOffer.id,
+      offerStatus: existingOffer.status
+    });
+  }
   const parse = db
     .prepare("SELECT * FROM parses WHERE source_id = ? ORDER BY id DESC LIMIT 1")
     .get(source.id);

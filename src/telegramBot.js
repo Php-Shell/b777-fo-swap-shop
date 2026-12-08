@@ -16,7 +16,11 @@ import {
   unlinkTelegramChat,
   userForTelegramChat
 } from "./telegramLinks.js";
-import { getWhatsAppAdminState, runWhatsAppCommand } from "./adapters/whatsapp/connector.js";
+import {
+  getWhatsAppAdminState,
+  runWhatsAppCommand,
+  sweepMissedOffers
+} from "./adapters/whatsapp/connector.js";
 import { config } from "./config.js";
 import {
   addDaysToDateKey,
@@ -106,7 +110,8 @@ export function commandsText(admin = false) {
       "",
       "Admin commands:",
       "/status /stats /review /qr",
-      "/rosterreminder send a roster upload reminder to all users"
+      "/rosterreminder send a roster upload reminder to all users",
+      "/sweep scan the last 72h for missed group offers"
     );
   }
   lines.push("", "You can do everything below with the buttons — no typing needed.");
@@ -258,7 +263,8 @@ export function helpText(admin = false) {
       "/stats daily activity",
       "/review open Review & connection",
       "/qr request a fresh WhatsApp QR",
-      "/rosterreminder send a roster upload reminder to all users"
+      "/rosterreminder send a roster upload reminder to all users",
+      "/sweep scan the last 72h for missed group offers"
     );
   }
   lines.push("", "Send one roster image to add it to your private roster. Only you can see it.");
@@ -1052,6 +1058,39 @@ async function handleUpdate(update) {
     } else {
       await reply(chatId, matchesMenuText(db, user.id), { replyMarkup: matchesKeyboard() });
     }
+    return;
+  }
+
+  if (command === "/sweep") {
+    if (!isPrivate) {
+      await reply(chatId, "Admin commands are only available in a private admin chat.");
+      return;
+    }
+    if (!isAdminTelegramChat(chatId)) {
+      await reply(chatId, "That command is only available in the admin chat.");
+      return;
+    }
+    await reply(
+      chatId,
+      `Scanning the last ${config.whatsappSweepLookbackHours} hours of group messages…`
+    );
+    const result = await sweepMissedOffers({ notify: false, reason: "telegram" });
+    if (!result) {
+      await reply(
+        chatId,
+        "WhatsApp is not connected, the group is unavailable, or a sync is already running."
+      );
+      return;
+    }
+    const lines = [
+      `Sweep complete. Checked ${result.checked} messages in the last ${result.lookbackHours}h.`,
+      `Missing: ${result.missing}. Processed: ${result.inserted}. Media unavailable: ${result.mediaUnavailable}.`
+    ];
+    if (result.windowIncomplete) {
+      lines.push("The fetch window did not reach the cutoff; raise WHATSAPP_SWEEP_LIMIT.");
+    }
+    if (result.missing) lines.push("", `Review: ${webAppUrl("review")}`);
+    await reply(chatId, lines.join("\n"));
     return;
   }
 

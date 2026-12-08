@@ -198,7 +198,13 @@ function parseDateField(value) {
 }
 
 function reviewOfferCard(offer) {
-  const card = el("article", { class: "review-card", dataset: { sourceId: String(offer.sourceId || offer.source?.id || "") } });
+  const card = el("article", {
+    class: "review-card",
+    dataset: {
+      sourceId: String(offer.sourceId || offer.source?.id || ""),
+      offerId: String(offer.offerId)
+    }
+  });
   const grid = el("div", { class: "review-grid" });
   const visual = el("div", { class: "review-visual" });
   const frame = el("div", { class: "image-frame" });
@@ -600,6 +606,26 @@ function reviewSourceCard(source) {
   if (source.duties?.length) {
     const list = el("div", { class: "stack" });
     for (const duty of source.duties) {
+      const hasOffer = Boolean(duty.offerId);
+      const action = hasOffer
+        ? el(
+            "button",
+            {
+              class: "button ghost small",
+              type: "button",
+              onclick: () => openExistingOffer(duty.offerId, duty.offerStatus)
+            },
+            duty.offerStatus === "active" ? "Edit live offer" : "Open offer"
+          )
+        : el(
+            "button",
+            {
+              class: "button secondary small",
+              type: "button",
+              onclick: () => promoteDuty(source.sourceId, duty.id)
+            },
+            "Promote this duty"
+          );
       const item = el(
         "div",
         { class: "duty-row" },
@@ -610,15 +636,8 @@ function reviewSourceCard(source) {
           el("span", { class: "route", text: duty.route || "" })
         ),
         el("div", { text: formatDateRange(duty.startDate, duty.endDate) }),
-        el(
-          "button",
-          {
-            class: "button secondary small",
-            type: "button",
-            onclick: () => promoteDuty(source.sourceId, duty.id)
-          },
-          "Promote this duty"
-        )
+        hasOffer ? badge(duty.offerStatus === "active" ? "Already live" : "Already in review", "neutral") : null,
+        action
       );
       list.appendChild(item);
     }
@@ -749,6 +768,36 @@ async function splitSource(sourceId) {
   }
 }
 
+function flashReviewOffer(offerId) {
+  const card = document.querySelector(`.review-card[data-offer-id="${offerId}"]`);
+  if (!card) return false;
+  card.scrollIntoView({ behavior: "smooth", block: "center" });
+  card.classList.remove("is-flash");
+  void card.offsetWidth;
+  card.classList.add("is-flash");
+  window.setTimeout(() => card.classList.remove("is-flash"), 1600);
+  return true;
+}
+
+function openExistingOffer(offerId, offerStatus) {
+  if (offerStatus === "active") {
+    toast(`Offer #${offerId} is live. Opening it for editing.`);
+    window.dispatchEvent(new CustomEvent("crewsouk:navigate", { detail: { view: "market" } }));
+    window.setTimeout(() => {
+      window.dispatchEvent(new CustomEvent("crewsouk:open-offer", { detail: { offerId } }));
+    }, 400);
+    return;
+  }
+  if (flashReviewOffer(offerId)) {
+    toast(`This duty is already in offer #${offerId}. Edit that offer instead.`);
+    return;
+  }
+  toast(`This duty is already in offer #${offerId}. Refreshing review.`);
+  refreshReview().then(() => {
+    window.setTimeout(() => flashReviewOffer(offerId), 150);
+  });
+}
+
 async function promoteDuty(sourceId, dutyId) {
   try {
     await api.post(`/api/admin/sources/${sourceId}/promote`, { dutyId });
@@ -756,6 +805,10 @@ async function promoteDuty(sourceId, dutyId) {
     toast("Duty promoted to a review offer.");
     refreshReview();
   } catch (error) {
+    if (error.code === "duty_already_has_offer" && error.payload?.offerId) {
+      openExistingOffer(error.payload.offerId, error.payload.offerStatus);
+      return;
+    }
     toast(errorText(error), "error");
   }
 }

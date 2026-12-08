@@ -39,7 +39,7 @@ import { initBilling } from "./billing.js";
 import { setButtonBusy } from "./busy.js";
 import { showBiometricSignup } from "./biometricSignup.js";
 import { initTheme } from "./theme.js";
-import { animateNavIn, animateNavOut, animateView, initMotion } from "./motion.js";
+import { animateView, initMotion } from "./motion.js";
 
 const canonicalHost = "crewsouk.app";
 const hostname = location.hostname.toLowerCase();
@@ -114,79 +114,18 @@ function initConnectionStatus() {
   sync();
 }
 
-function initFloatingNav() {
+function initTabs() {
   const tabs = document.querySelector(".tabs");
-  const sentinel = document.getElementById("tabsSentinel");
-  if (!tabs || !sentinel) return;
+  if (!tabs) return;
   const measure = () => {
-    const wasBottom = document.body.classList.contains("nav-bottom");
-    if (wasBottom) tabs.style.visibility = "hidden";
-    if (wasBottom) document.body.classList.remove("nav-bottom");
     const style = getComputedStyle(tabs);
     const flow = tabs.offsetHeight + (parseFloat(style.marginBottom) || 0);
     document.documentElement.style.setProperty("--tabs-flow", `${Math.round(flow)}px`);
-    if (wasBottom) {
-      document.body.classList.add("nav-bottom");
-      tabs.style.visibility = "";
-    }
     updateTabIndicator(true);
   };
   window.__measureTabsFlow = measure;
   measure();
   window.addEventListener("resize", measure);
-  window.addEventListener("resize", () => updateTabIndicator(true));
-
-  let targetBottom = document.body.classList.contains("nav-bottom");
-  let animating = false;
-  const run = () => {
-    const isBottom = document.body.classList.contains("nav-bottom");
-    if (targetBottom === isBottom) {
-      animating = false;
-      return;
-    }
-    animating = true;
-    if (targetBottom) {
-      animateNavOut(tabs, () => {
-        document.body.classList.add("nav-bottom");
-        updateTabIndicator();
-        animateNavIn(tabs, {
-          centered: true,
-          onComplete: () => {
-            animating = false;
-            run();
-          }
-        });
-      });
-    } else {
-      animateNavOut(tabs, () => {
-        document.body.classList.remove("nav-bottom");
-        updateTabIndicator();
-        animateNavIn(tabs, {
-          centered: false,
-          onComplete: () => {
-            animating = false;
-            run();
-          }
-        });
-      });
-    }
-  };
-  const setBottom = (bottom) => {
-    if (bottom === targetBottom) return;
-    targetBottom = bottom;
-    if (!animating) run();
-  };
-  if ("IntersectionObserver" in window) {
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        // The first callback can fire before layout settles (scrollY 0). Never
-        // collapse the bar while the page is at the top.
-        setBottom(!entry.isIntersecting && window.scrollY > 0);
-      },
-      { rootMargin: "-1px 0px 0px 0px", threshold: 0 }
-    );
-    observer.observe(sentinel);
-  }
 }
 
 function updateTabIndicator(snap = false) {
@@ -222,7 +161,7 @@ async function boot() {
   initMotion();
   initTheme();
   initDatePickers();
-  initFloatingNav();
+  initTabs();
   initInstallBanner();
   initLayoverLoopPromo();
   initConnectionStatus();

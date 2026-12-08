@@ -95,6 +95,7 @@ export function initMarket() {
   });
   initFilterPanel();
   bindFilterBar();
+  bindCompactFilters();
   bindOnboardingEvents();
   loadWatchlist();
   renderMarketSkeleton();
@@ -122,6 +123,109 @@ function bindFilterBar() {
   });
 }
 
+
+function setMainDateValue(id, iso) {
+  const input = document.getElementById(id);
+  if (!input) return;
+  input.value = iso ? formatDateRange(iso, iso) : "";
+}
+
+function compactDateLabel(criteria = currentFilterControls()) {
+  const from = parseMarketDate(criteria.dateFrom || "").iso;
+  const to = parseMarketDate(criteria.dateTo || "").iso;
+  if (from && to) return formatDateRange(from, to);
+  if (from) return `From ${formatDateRange(from, from)}`;
+  if (to) return `Until ${formatDateRange(to, to)}`;
+  return "Dates";
+}
+
+function syncCompactFilters() {
+  const criteria = currentFilterControls();
+  const destination = document.getElementById("compactDestination");
+  if (destination && destination.value.toUpperCase() !== criteria.destination) {
+    destination.value = criteria.destination;
+  }
+  const match = document.getElementById("compactMatch");
+  if (match && match.value !== criteria.match) match.value = criteria.match;
+  const sort = document.getElementById("compactSort");
+  if (sort && sort.value !== criteria.sort) sort.value = criteria.sort;
+  const label = document.getElementById("compactDatesLabel");
+  if (label) label.textContent = compactDateLabel(criteria);
+  const from = parseMarketDate(criteria.dateFrom || "").iso || "";
+  const to = parseMarketDate(criteria.dateTo || "").iso || "";
+  const compactFrom = document.getElementById("compactDateFrom");
+  if (compactFrom && compactFrom.value !== from) compactFrom.value = from;
+  const compactTo = document.getElementById("compactDateTo");
+  if (compactTo && compactTo.value !== to) compactTo.value = to;
+}
+
+function applyCompactDateRange() {
+  const from = document.getElementById("compactDateFrom")?.value || "";
+  const to = document.getElementById("compactDateTo")?.value || "";
+  setMainDateValue("filterDateFrom", from);
+  setMainDateValue("filterDateTo", to);
+  syncCompactFilters();
+  render();
+}
+
+function closeCompactDatePopover() {
+  const popover = document.getElementById("compactDatePopover");
+  const button = document.getElementById("compactDatesButton");
+  if (popover) popover.hidden = true;
+  if (button) button.setAttribute("aria-expanded", "false");
+}
+
+function bindCompactFilters() {
+  const destination = document.getElementById("compactDestination");
+  if (!destination) return;
+  applyDestinationMask(destination);
+  destination.addEventListener("input", () => {
+    document.getElementById("filterDestination").value = destination.value.trim().toUpperCase();
+    render();
+  });
+  const match = document.getElementById("compactMatch");
+  match?.addEventListener("change", () => {
+    document.getElementById("filterMatch").value = match.value;
+    render();
+  });
+  const sort = document.getElementById("compactSort");
+  sort?.addEventListener("change", () => {
+    document.getElementById("filterSort").value = sort.value;
+    render();
+  });
+  const datesButton = document.getElementById("compactDatesButton");
+  const popover = document.getElementById("compactDatePopover");
+  datesButton?.addEventListener("click", (event) => {
+    event.stopPropagation();
+    const open = popover?.hidden !== false;
+    if (popover) popover.hidden = !open;
+    datesButton.setAttribute("aria-expanded", String(open));
+    if (open) syncCompactFilters();
+  });
+  document.getElementById("compactDateFrom")?.addEventListener("change", applyCompactDateRange);
+  document.getElementById("compactDateTo")?.addEventListener("change", applyCompactDateRange);
+  document.getElementById("compactDatesClear")?.addEventListener("click", (event) => {
+    event.preventDefault();
+    setMainDateValue("filterDateFrom", "");
+    setMainDateValue("filterDateTo", "");
+    applyCompactDateRange();
+  });
+  document.getElementById("compactDatesDone")?.addEventListener("click", closeCompactDatePopover);
+  document.getElementById("compactMore")?.addEventListener("click", () => {
+    setFiltersOpen(true);
+    filtersPanel()?.scrollIntoView({
+      behavior: prefersReducedMotion() ? "auto" : "smooth",
+      block: "start"
+    });
+  });
+  document.addEventListener("click", (event) => {
+    if (!popover || popover.hidden) return;
+    if (popover.contains(event.target) || datesButton?.contains(event.target)) return;
+    closeCompactDatePopover();
+  });
+  syncCompactFilters();
+}
+
 function bindOnboardingEvents() {
   window.addEventListener("crewsouk:focus-market-filter", (event) => {
     const target =
@@ -141,6 +245,10 @@ function bindOnboardingEvents() {
   });
   window.addEventListener("crewsouk:restore-market-scroll", (event) => {
     pendingScrollRestore = event.detail || null;
+  });
+  window.addEventListener("crewsouk:open-offer", (event) => {
+    const offerId = Number(event.detail?.offerId);
+    if (offerId) void openOfferDetail(offerId);
   });
 }
 
@@ -625,7 +733,6 @@ function render() {
     return;
   }
   clearLockedMarket();
-  clear(list);
   const range = dateRangeValues();
   dateError.textContent = range.error || "";
   const visible = filtered(range);
@@ -633,7 +740,32 @@ function render() {
   const filterActive = hasActiveFilters(criteria) && !range.error;
   const filterLabel = filterActive ? activeFilterLabel(criteria) : "";
   const signature = filterSignature();
-  const filterChanged = signature !== lastFilterSignature;
+  const previousSignature = lastFilterSignature;
+  const filterChanged = signature !== previousSignature;
+  if (
+    marketVisible &&
+    filterChanged &&
+    previousSignature &&
+    list.children.length &&
+    !prefersReducedMotion()
+  ) {
+    const ghost = list.cloneNode(true);
+    ghost.classList.add("market-list-ghost");
+    ghost.setAttribute("aria-hidden", "true");
+    const wrapper = document.getElementById("marketResults");
+    if (wrapper) wrapper.appendChild(ghost);
+    const fade = ghost.animate(
+      [
+        { opacity: 1 },
+        { opacity: 0 }
+      ],
+      { duration: 220, easing: "ease-out", fill: "forwards" }
+    );
+    fade.onfinish = () => ghost.remove();
+    window.setTimeout(() => ghost.remove(), 400);
+  }
+  clear(list);
+  syncCompactFilters();
   if (filterChanged) {
     lastFilterSignature = signature;
     renderedCount = 0;
@@ -738,17 +870,17 @@ function render() {
     g.fromTo(
       freshCards,
       {
-        x: -Math.min(window.innerWidth * 0.38, 320),
+        y: 10,
         opacity: 0,
-        scale: 0.985
+        scale: 0.992
       },
       {
-        x: 0,
+        y: 0,
         opacity: 1,
         scale: 1,
-        duration: 0.55,
-        stagger: 0.07,
-        ease: "power3.out",
+        duration: 0.36,
+        stagger: 0.045,
+        ease: "power2.out",
         clearProps: "transform,opacity"
       }
     );

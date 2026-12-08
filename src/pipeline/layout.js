@@ -15,7 +15,7 @@ import { extractRouteNearDuty, extractRoutesFromText } from "./routes.js";
 import { isUlorRoute } from "../ulrAirports.js";
 
 const BASE_AIRPORTS = new Set(["DXB", "DWC"]);
-const OFF_ROUTE_CODES = new Set(["XX", "XXR", "XXH", "XXT"]);
+const OFF_ROUTE_CODES = new Set(["XX", "XXR", "XXH", "XXT", "XXM", "XXC"]);
 const REST_TEXT = /\bREST(?:\s+DAY)?\b/i;
 
 const DUTY_LABELS = {
