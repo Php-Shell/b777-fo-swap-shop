@@ -11,6 +11,7 @@ import {
 import { processSource } from "./pipeline/process.js";
 import { publishEvent } from "./sse.js";
 import { startWhatsAppIfEnabled } from "./adapters/whatsapp/connector.js";
+import { prunePastFlightDates } from "./airlabs.js";
 import { applySettingsFromDb } from "./settings.js";
 import { addDaysToDateKey, dubaiDateKey, minimumVisibleDutyDate } from "./marketTime.js";
 import { startTelegramBot } from "./telegramBot.js";
@@ -479,6 +480,20 @@ async function freezeLoop() {
 async function main() {
   const db = getDb();
   applySettingsFromDb();
+  try {
+    const pruned = prunePastFlightDates(db);
+    if (pruned) log.info("airlabs_past_dates_pruned", { count: pruned });
+  } catch {
+    // transient SQLite lock; the hourly timer retries
+  }
+  const airlabsPruneTimer = setInterval(() => {
+    try {
+      prunePastFlightDates(db);
+    } catch {
+      // transient SQLite lock; retry next hour
+    }
+  }, 60 * 60 * 1000);
+  airlabsPruneTimer.unref?.();
   const settingsTimer = setInterval(() => {
     try {
       applySettingsFromDb();
@@ -515,6 +530,7 @@ async function main() {
     stopping = true;
     log.info("worker_stopping", { signal });
     clearInterval(recoveryTimer);
+    clearInterval(airlabsPruneTimer);
     await whatsapp?.stop?.();
     process.exit(0);
   };

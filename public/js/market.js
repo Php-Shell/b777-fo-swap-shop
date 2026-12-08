@@ -22,6 +22,7 @@ import {
   prefersReducedMotion
 } from "./motion.js";
 import { createDropdown } from "./dropdown.js";
+import { setupAccordion } from "./accordion.js";
 import { renderFreezeCard } from "./freeze.js";
 import { createTimeRangeField } from "./timeRange.js";
 import {
@@ -132,6 +133,7 @@ export function initMarket() {
     }
   });
   initFilterPanel();
+  initWatchlistAccordion();
   bindFilterBar();
   bindCompactFilters();
   initCompactFilterReveal();
@@ -208,6 +210,24 @@ function closeCompactDatePopover() {
   if (button) button.setAttribute("aria-expanded", "false");
 }
 
+let compactScrollTimer = null;
+function scrollToFirstMarketResult() {
+  if (compactScrollTimer) clearTimeout(compactScrollTimer);
+  compactScrollTimer = setTimeout(() => {
+    compactScrollTimer = null;
+    const view = document.getElementById("view-market");
+    if (view?.hidden) return;
+    const list = document.getElementById("marketList");
+    const firstCard = list?.querySelector(".offer-card");
+    const target = firstCard || document.getElementById("marketResults");
+    if (!target) return;
+    target.scrollIntoView({
+      behavior: prefersReducedMotion() ? "auto" : "smooth",
+      block: "center"
+    });
+  }, 140);
+}
+
 function bindCompactFilters() {
   const destination = document.getElementById("compactDestination");
   if (!destination) return;
@@ -215,6 +235,7 @@ function bindCompactFilters() {
   destination.addEventListener("input", () => {
     document.getElementById("filterDestination").value = destination.value.trim().toUpperCase();
     render();
+    scrollToFirstMarketResult();
   });
   compactDropdowns = {
     match: createDropdown({
@@ -225,6 +246,7 @@ function bindCompactFilters() {
       onChange: (value) => {
         document.getElementById("filterMatch").value = value;
         render();
+        scrollToFirstMarketResult();
       }
     }),
     continent: createDropdown({
@@ -235,6 +257,7 @@ function bindCompactFilters() {
       onChange: (value) => {
         document.getElementById("filterContinent").value = value;
         render();
+        scrollToFirstMarketResult();
       }
     }),
     sort: createDropdown({
@@ -245,6 +268,7 @@ function bindCompactFilters() {
       onChange: (value) => {
         document.getElementById("filterSort").value = value;
         render();
+        scrollToFirstMarketResult();
       }
     }),
     tripType: createDropdown({
@@ -255,6 +279,7 @@ function bindCompactFilters() {
       onChange: (value) => {
         document.getElementById("filterTripType").value = value;
         render();
+        scrollToFirstMarketResult();
       }
     })
   };
@@ -277,7 +302,10 @@ function bindCompactFilters() {
     if (to) to.value = "";
     applyCompactDateRange();
   });
-  document.getElementById("compactDatesDone")?.addEventListener("click", closeCompactDatePopover);
+  document.getElementById("compactDatesDone")?.addEventListener("click", () => {
+    closeCompactDatePopover();
+    scrollToFirstMarketResult();
+  });
   document.getElementById("compactMore")?.addEventListener("click", () => {
     setFiltersOpen(true);
     filtersPanel()?.scrollIntoView({
@@ -407,6 +435,16 @@ function initFilterPanel() {
   toggle.addEventListener("click", () => {
     setFiltersOpen(!panel.classList.contains("is-open"));
   });
+}
+
+function initWatchlistAccordion() {
+  const panel = document.getElementById("watchlistPanel");
+  const toggle = document.getElementById("watchlistToggle");
+  const body = document.getElementById("watchlistBody");
+  const inner = body?.firstElementChild;
+  if (!panel || !toggle || !body || !inner || panel.dataset.accordionReady) return;
+  panel.dataset.accordionReady = "1";
+  setupAccordion({ root: panel, toggle, body, inner, open: false, animate: false });
 }
 
 async function loadWatchlist() {
@@ -1266,12 +1304,15 @@ function offerCard(offer) {
       titleNode,
       offer.route && (offer.dutyCode || hasInferred)
         ? el("span", { class: "route", text: offer.route })
-        : null,
-      inferredFlightPill(offer)
+        : null
     ),
     offer.continent ? el("span", { class: "continent-chip", text: offer.continent }) : null
   );
   card.appendChild(top);
+  const flightPill = inferredFlightPill(offer);
+  if (flightPill) {
+    card.appendChild(el("div", { class: "inferred-pill-row" }, flightPill));
+  }
   card.appendChild(
     el(
       "div",
@@ -1871,6 +1912,7 @@ function renderOfferDetail(offer) {
   const sourceTimes = Array.isArray(offer.times) ? offer.times.filter(Boolean).join(", ") : "";
   const inferredDetailNumbers = offer.dutyCode ? [] : inferredFlightNumbers(offer);
   const hasInferredDetail = inferredDetailNumbers.length > 0;
+  const detailPill = inferredFlightPill(offer);
   const expiryText = `${expiryCountdown(offer.expiresAt) || "—"} · ${formatDateTime(offer.expiresAt)}`;
 
   const head = el(
@@ -1890,9 +1932,9 @@ function renderOfferDetail(offer) {
         offer.route && (offer.dutyCode || hasInferredDetail)
           ? el("span", { class: "route", text: offer.route })
           : null,
-        inferredFlightPill(offer),
         offer.continent ? el("span", { class: "continent-chip", text: offer.continent }) : null
       ),
+      detailPill ? el("div", { class: "inferred-pill-row" }, detailPill) : null,
       el("div", {
         class: "offer-detail-dates",
         text: formatDateRange(offer.startDate, offer.endDate)

@@ -1,5 +1,6 @@
 import { config } from "./config.js";
 import { log } from "./logger.js";
+import { dubaiDateKey } from "./marketTime.js";
 
 const ENDPOINT = "https://airlabs.co/api/v9/routes";
 const ROUTE_FIELDS =
@@ -82,6 +83,10 @@ export function getAirlabsStatus(db) {
       totalRows: row.total_rows,
       lastSeededAt: row.last_seeded_at
     }));
+  const scheduledDates = db
+    .prepare("SELECT COUNT(*) AS c FROM airlabs_flight_dates WHERE flight_date >= ?")
+    .get(dubaiDateKey()).c;
+  const nextMonth = nextMonthKey();
   return {
     configured: Boolean(config.airlabsApiKey),
     airline: config.airlabsAirlineIata,
@@ -89,6 +94,9 @@ export function getAirlabsStatus(db) {
     routeCount,
     departures,
     seeds,
+    nextMonth,
+    nextMonthLabel: monthLabel(nextMonth),
+    scheduledDates,
     lastFetchedAt,
     note: budget.beforeFifteenth
       ? "Before the 15th, calls are capped at the pre-publish limit so at least 500 remain in reserve."
@@ -106,7 +114,7 @@ function parseRoutesPayload(json) {
 
 export async function fetchRoutes(
   db,
-  { depIata, arrIata, flightNumber, limit = 500, ttlDays = null, offset = null } = {}
+  { depIata, arrIata, flightNumber, limit = 500, ttlDays = null, offset = null, force = false } = {}
 ) {
   const params = {
     airline_iata: config.airlabsAirlineIata,
@@ -120,7 +128,7 @@ export async function fetchRoutes(
   const cacheKey = `routes:${JSON.stringify(params)}`;
   const cached = db.prepare("SELECT * FROM airlabs_cache WHERE cache_key = ?").get(cacheKey);
   const now = Date.now();
-  if (cached && (!cached.expires_at || new Date(cached.expires_at).getTime() > now)) {
+  if (!force && cached && (!cached.expires_at || new Date(cached.expires_at).getTime() > now)) {
     let cachedRoutes = [];
     try {
       const parsed = JSON.parse(cached.response_json);
@@ -270,7 +278,7 @@ function saveSeedState(db, airport, { nextOffset, hasMore, totalRows }) {
   ).run(airport, nextOffset, hasMore ? 1 : 0, totalRows, nowIso());
 }
 
-export async function seedAirport(db, airport, { offset = null, pages = 1 } = {}) {
+export async function seedAirport(db, airport, { offset = null, pages = 1, force = false } = {}) {
   const code = String(airport || "").trim().toUpperCase();
   if (!/^[A-Z]{3}$/.test(code)) return { error: "invalid_airport", calls: 0 };
   const state = seedState(db, code);
@@ -300,7 +308,8 @@ export async function seedAirport(db, airport, { offset = null, pages = 1 } = {}
       depIata: code,
       limit: config.airlabsPageSize,
       offset: page,
-      ttlDays: config.airlabsCacheTtlDays
+      ttlDays: config.airlabsCacheTtlDays,
+      force
     });
     if (result.blocked || result.error) {
       const totalRows = db
@@ -344,6 +353,122 @@ export async function seedAirport(db, airport, { offset = null, pages = 1 } = {}
     cachedPages,
     hasMore,
     totalRows
+  };
+}
+
+export function normalizeMonth(month) {
+  const text = String(month || "").trim();
+  return /^\d{4}-(0[1-9]|1[0-2])$/.test(text) ? text : null;
+}
+
+export function nextMonthKey(date = new Date()) {
+  const next = new Date(date.getFullYear(), date.getMonth() + 1, 1);
+  return `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, "0")}`;
+}
+
+export function monthLabel(month) {
+  const target = normalizeMonth(month);
+  if (!target) return "";
+  const [year, mon] = target.split("-").map(Number);
+  return new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric", timeZone: "UTC" }).format(
+    new Date(Date.UTC(year, mon - 1, 1))
+  );
+}
+
+export function expandFlightDates(db, month, { depIata = null } = {}) {
+  const target = normalizeMonth(month);
+  if (!target) return 0;
+  const [year, mon] = target.split("-").map(Number);
+  const lastDay = new Date(Date.UTC(year, mon, 0)).getUTCDate();
+  const airports = depIata ? [String(depIata).toUpperCase()] : ["DXB", "DWC"];
+  const insert = db.prepare(
+    `INSERT INTO airlabs_flight_dates
+       (schedule_month, flight_date, airline_iata, flight_number, flight_iata, dep_iata, arr_iata,
+        dep_time, arr_time, duration, aircraft_icao)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(airline_iata, flight_iata, dep_iata, arr_iata, flight_date) DO UPDATE SET
+       schedule_month = excluded.schedule_month, dep_time = excluded.dep_time,
+       arr_time = excluded.arr_time, duration = excluded.duration,
+       aircraft_icao = excluded.aircraft_icao`
+  );
+  let inserted = 0;
+  db.transaction(() => {
+    for (const airport of airports) {
+      db.prepare("DELETE FROM airlabs_flight_dates WHERE schedule_month = ? AND dep_iata = ?").run(
+        target,
+        airport
+      );
+      const routes = db.prepare("SELECT * FROM airlabs_routes WHERE dep_iata = ?").all(airport);
+      for (const route of routes) {
+        const days = safeJsonArray(route.days_json);
+        for (let day = 1; day <= lastDay; day += 1) {
+          const date = new Date(Date.UTC(year, mon - 1, day));
+          const weekday = WEEKDAYS[date.getUTCDay()];
+          if (days.length && !days.includes(weekday)) continue;
+          const flightDate = `${target}-${String(day).padStart(2, "0")}`;
+          insert.run(
+            target,
+            flightDate,
+            route.airline_iata,
+            route.flight_number,
+            route.flight_iata,
+            route.dep_iata,
+            route.arr_iata,
+            route.dep_time,
+            route.arr_time,
+            route.duration,
+            route.aircraft_icao
+          );
+          inserted += 1;
+        }
+      }
+    }
+  })();
+  return inserted;
+}
+
+export function prunePastFlightDates(db, { today = dubaiDateKey() } = {}) {
+  return db.prepare("DELETE FROM airlabs_flight_dates WHERE flight_date < ?").run(today).changes;
+}
+
+export async function refreshRoutesForMonth(
+  db,
+  { month = nextMonthKey(), airports = ["DXB", "DWC"], force = true, pages = 12 } = {}
+) {
+  const target = normalizeMonth(month) || nextMonthKey();
+  const results = [];
+  let calls = 0;
+  for (const airport of airports) {
+    db.prepare("DELETE FROM airlabs_seed_state WHERE airport = ?").run(airport);
+    const seed = await seedAirport(db, airport, { offset: 0, pages, force });
+    calls += seed.calls || 0;
+    if (seed.blocked || seed.error) {
+      results.push({
+        airport,
+        blocked: seed.blocked,
+        error: seed.error,
+        calls: seed.calls || 0
+      });
+      if (seed.blocked) break;
+      continue;
+    }
+    const dates = expandFlightDates(db, target, { depIata: airport });
+    results.push({
+      airport,
+      calls: seed.calls || 0,
+      rows: seed.rows || 0,
+      totalRows: seed.totalRows || 0,
+      hasMore: Boolean(seed.hasMore),
+      dates
+    });
+  }
+  prunePastFlightDates(db);
+  return {
+    month: target,
+    monthLabel: monthLabel(target),
+    calls,
+    airports: results,
+    status: getAirlabsStatus(db)
   };
 }
 
@@ -563,17 +688,29 @@ export function findFlightCandidates(
     : null;
   const providedFlight = classification?.flightNumber ? String(classification.flightNumber) : "";
 
-  let rows = [];
+  let scheduleRows = [];
+  let dateRows = [];
   if (info.destination) {
     const placeholders = info.departureCandidates.map(() => "?").join(",");
-    rows = db
+    scheduleRows = db
       .prepare(
         `SELECT * FROM airlabs_routes
          WHERE airline_iata = ? AND arr_iata = ? AND dep_iata IN (${placeholders})
          ORDER BY TIME(dep_time), CAST(flight_number AS INTEGER)`
       )
       .all(config.airlabsAirlineIata, info.destination, ...info.departureCandidates);
+    if (isoStart) {
+      dateRows = db
+        .prepare(
+          `SELECT * FROM airlabs_flight_dates
+           WHERE flight_date = ? AND arr_iata = ? AND dep_iata IN (${placeholders})
+           ORDER BY TIME(dep_time), CAST(flight_number AS INTEGER)`
+        )
+        .all(isoStart, info.destination, ...info.departureCandidates);
+    }
   }
+  const dateMatched = dateRows.length > 0;
+  const rows = dateMatched ? dateRows : scheduleRows;
 
   const operatesOnWeekday = (row) => {
     const days = safeJsonArray(row.days_json);
@@ -596,6 +733,8 @@ export function findFlightCandidates(
     matchedBy = providedFlight ? "flight-number-missing" : "destination-weekday";
     dayMatched = candidates.length > 0;
   }
+
+  if (dateMatched && matchedBy === "destination-weekday") matchedBy = "date";
 
   const mapRow = (row) => ({
     flightIata: row.flight_iata,
@@ -650,13 +789,16 @@ export function findFlightCandidates(
     providedFlight: providedFlight || null,
     matchedBy,
     dayMatched,
+    dateMatched,
     exactFlight: exactRow ? mapRow(exactRow) : null,
     candidates: candidates.map(mapRow),
-    routeCandidates: rows.map(mapRow),
+    routeCandidates: scheduleRows.map(mapRow),
     nextLeg,
     note:
       candidates.length > 1
-        ? "Multiple EK flights operate this route on that weekday; confirm the correct flight."
+        ? dateMatched
+          ? "Multiple EK flights operate on that exact date; confirm the correct flight."
+          : "Multiple EK flights operate this route on that weekday; confirm the correct flight."
         : null
   };
 }

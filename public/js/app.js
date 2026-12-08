@@ -29,6 +29,7 @@ import { initSettings, refreshSettings } from "./settings.js";
 import { initStats, refreshStats } from "./stats.js";
 import { initReferralTree, refreshReferralTree } from "./referralTree.js";
 import { initAirlabs, refreshAirlabs } from "./airlabs.js";
+import { initSectionAccordions } from "./accordion.js";
 import { enhancePasswordFields, passwordProblem } from "./passwords.js";
 import { initReferral, setReferralAccount } from "./referral.js";
 import { initInfoBubbles } from "./info.js";
@@ -659,6 +660,7 @@ function enterApp(session) {
       initSettings();
       initConnection();
       initAirlabs();
+      initSectionAccordions("#view-review > .admin-block, #view-airlabs > .admin-block");
     }
     modulesInitialized = true;
   }

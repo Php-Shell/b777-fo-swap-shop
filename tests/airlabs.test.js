@@ -11,7 +11,14 @@ process.env.SESSION_SECRET = "airlabs-test-secret";
 process.env.AIRLABS_API_KEY = "";
 
 const { initializeDatabase, getDb } = await import("../src/db.js");
-const { classifyTripKind, findFlightCandidates } = await import("../src/airlabs.js");
+const {
+  classifyTripKind,
+  expandFlightDates,
+  findFlightCandidates,
+  monthLabel,
+  nextMonthKey,
+  prunePastFlightDates
+} = await import("../src/airlabs.js");
 
 initializeDatabase();
 const db = getDb();
@@ -163,4 +170,39 @@ test("no operating day returns the route schedule instead of an empty answer", (
   assert.equal(result.dayMatched, false);
   assert.equal(result.candidates.length, 0);
   assert.equal(result.routeCandidates.length, 1);
+});
+
+test("next month handles the December to January rollover", () => {
+  assert.equal(nextMonthKey(new Date(2026, 11, 10)), "2027-01");
+  assert.equal(monthLabel("2027-01"), "January 2027");
+});
+
+test("monthly expansion stores exact dates and daily pruning removes past ones", () => {
+  insertRoute({ flightNumber: "652", depIata: "DXB", arrIata: "MLE", depTime: "02:40", days: ["tue"] });
+  const inserted = expandFlightDates(db, "2027-01", { depIata: "DXB" });
+  assert.ok(inserted > 0);
+  const jan5 = db
+    .prepare("SELECT COUNT(*) AS c FROM airlabs_flight_dates WHERE flight_date = '2027-01-05'")
+    .get().c;
+  assert.ok(jan5 > 0);
+  const pruned = prunePastFlightDates(db, { today: "2027-01-15" });
+  assert.ok(pruned > 0);
+  const expired = db
+    .prepare("SELECT COUNT(*) AS c FROM airlabs_flight_dates WHERE flight_date < '2027-01-15'")
+    .get().c;
+  assert.equal(expired, 0);
+  const future = db
+    .prepare("SELECT COUNT(*) AS c FROM airlabs_flight_dates WHERE flight_date >= '2027-01-15'")
+    .get().c;
+  assert.ok(future > 0);
+});
+
+test("exact-date cache is preferred over the weekday fallback", () => {
+  insertRoute({ flightNumber: "652", depIata: "DXB", arrIata: "MLE", depTime: "02:40", days: ["tue"] });
+  expandFlightDates(db, "2027-01", { depIata: "DXB" });
+  const result = findFlightCandidates(db, { routeCodes: ["MLE"], startDate: "2027-01-05" });
+  assert.equal(result.dateMatched, true);
+  assert.equal(result.matchedBy, "date");
+  assert.ok(result.candidates.every((candidate) => candidate.days.length === 0));
+  assert.ok(result.candidates.some((candidate) => candidate.flightNumber === "652"));
 });

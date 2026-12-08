@@ -412,13 +412,14 @@
               </div>
             </div>
           </div>
-          <details class="watchlist-panel" id="watchlistPanel">
-            <summary class="watchlist-summary">
+          <div class="watchlist-panel" id="watchlistPanel">
+            <button class="watchlist-summary" id="watchlistToggle" type="button" aria-expanded="false" aria-controls="watchlistBody">
               <span class="watchlist-summary-title">Watchlist <span class="count-chip" id="watchCount">0</span></span>
               <span class="fine-print">Get alerts for a route, date range, safety pilot, or compensation</span>
               <span class="chevron watchlist-chevron" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></span>
-            </summary>
-            <div class="watchlist-body">
+            </button>
+            <div class="watchlist-body" id="watchlistBody">
+              <div class="watchlist-body-inner">
               <form id="watchlistForm" class="watchlist-form">
                 <label>
                   <span>Route</span>
@@ -450,8 +451,9 @@
                 <a href="#settings" id="watchTelegramLink">Open Settings</a> to connect Telegram.
               </p>
               <div class="watchlist-items" id="watchlistItems"></div>
+              </div>
             </div>
-          </details>
+          </div>
           <details class="help-panel">
             <summary>How the Market and matching labels work</summary>
             <ul>
@@ -1084,6 +1086,8 @@
               </div>
             </div>
             <p class="notice">Routes arrive in pages (this key returns up to 50 rows per call). Continue page by page, or use “Fetch all remaining”, until complete. Each page is 1 call unless cached; lookups then run from the local cache with zero calls.</p>
+            <button class="button primary airlabs-refresh-month" id="airlabsRefreshMonth" type="button">Refresh all routes for next month</button>
+            <p class="fine-print" id="airlabsRefreshNote">Use this between the 15th and 18th once the new roster is out. It refetches the full DXB/DWC schedules and rebuilds the date cache for the upcoming month, then prunes past dates.</p>
             <div class="action-row">
               <button class="button secondary small" id="seedDxb" type="button">Load / continue EK routes from DXB</button>
               <button class="button secondary small" id="seedDwc" type="button">Load / continue EK routes from DWC</button>

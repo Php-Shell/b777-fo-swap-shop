@@ -4026,7 +4026,12 @@ textarea:focus {
   position: relative;
   display: grid;
   gap: 0.15rem;
+  width: 100%;
   padding: 0.8rem 2.6rem 0.8rem 1rem;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  font: inherit;
   cursor: pointer;
   list-style: none;
   color: var(--ink);
@@ -4055,10 +4060,30 @@ textarea:focus {
 }
 
 .watchlist-body {
+  height: 0;
+  overflow: hidden;
+  transition: height 640ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: height;
+}
+
+.watchlist-panel.is-open .watchlist-body {
+  height: auto;
+}
+
+.watchlist-body-inner {
   border-top: 1px solid var(--line);
   padding: 0 1rem 1rem;
   display: grid;
   gap: 0.8rem;
+  opacity: 0;
+  transform: translateY(-8px);
+  transition: opacity 500ms ease, transform 640ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: opacity, transform;
+}
+
+.watchlist-panel.is-open .watchlist-body-inner {
+  opacity: 1;
+  transform: none;
 }
 
 .watchlist-form {
@@ -6767,8 +6792,65 @@ html[data-theme="dark"] .inbox-toast-card[data-kind="error"] {
   height: 100%;
 }
 
-.watchlist-panel[open] .watchlist-summary .chevron {
+.watchlist-panel.is-open .watchlist-summary .chevron {
   transform: rotate(180deg);
+}
+
+/* Section accordions share the filter timing. */
+.accordion-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  align-self: center;
+  width: 2rem;
+  height: 2rem;
+  margin-left: auto;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition: border-color 160ms ease, color 160ms ease;
+}
+
+.accordion-toggle:hover {
+  border-color: var(--brand-2);
+  color: var(--ink);
+}
+
+.accordion-toggle svg {
+  width: 1rem;
+  height: 1rem;
+  transform: rotate(180deg);
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.admin-block:not(.is-open) .accordion-toggle svg {
+  transform: rotate(0deg);
+}
+
+.accordion-body {
+  height: 0;
+  overflow: hidden;
+  transition: height 640ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: height;
+}
+
+.admin-block.is-open .accordion-body {
+  height: auto;
+}
+
+.accordion-inner {
+  opacity: 0;
+  transform: translateY(-8px);
+  transition: opacity 500ms ease, transform 640ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: opacity, transform;
+}
+
+.admin-block.is-open .accordion-inner {
+  opacity: 1;
+  transform: none;
 }
 
 /* Filter accordion */
@@ -7164,9 +7246,22 @@ body.nav-bottom .tab-indicator {
   .compact-dd-panel,
   .compact-dd-chevron,
   .compact-dd-option,
-  .compact-dd-check {
+  .compact-dd-check,
+  .watchlist-body,
+  .watchlist-body-inner,
+  .accordion-body,
+  .accordion-inner,
+  .accordion-toggle svg {
     transition: none;
   }
+}
+
+.airlabs-refresh-month {
+  width: 100%;
+  min-height: 3.1rem;
+  margin: 0.2rem 0 0.55rem;
+  font-size: 0.95rem;
+  font-weight: 700;
 }
 
 /* Progressive market loading */
@@ -8958,6 +9053,11 @@ html[data-theme="dark"] .compact-dd-panel {
   font-weight: 600;
   letter-spacing: 0;
   color: inherit;
+}
+
+.inferred-pill-row {
+  display: flex;
+  margin-top: 0.35rem;
 }
 
 .inferred-pill {

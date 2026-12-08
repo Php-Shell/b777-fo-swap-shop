@@ -66,6 +66,8 @@ import {
   findFlightCandidates,
   getAirlabsStatus,
   loadRouteIndex,
+  prunePastFlightDates,
+  refreshRoutesForMonth,
   resolveTrip,
   seedAirport,
   upsertRoutes
@@ -1176,7 +1178,9 @@ app.get("/api/admin/review", requireAdmin, (req, res) => {
 });
 
 app.get("/api/admin/airlabs/status", requireAdmin, (req, res) => {
-  res.json({ status: getAirlabsStatus(getDb()) });
+  const db = getDb();
+  prunePastFlightDates(db);
+  res.json({ status: getAirlabsStatus(db) });
 });
 
 app.get("/api/admin/airlabs/duties", requireAdmin, (req, res) => {
@@ -1237,6 +1241,22 @@ app.post("/api/admin/airlabs/seed", requireAdmin, async (req, res) => {
   } catch (error) {
     log.warn("airlabs_seed_failed", { code: error.code || error.name });
     res.status(500).json({ error: "airlabs_seed_failed" });
+  }
+});
+
+app.post("/api/admin/airlabs/refresh-month", requireAdmin, async (req, res) => {
+  const db = getDb();
+  const month = req.body?.month ? String(req.body.month) : undefined;
+  try {
+    const result = await refreshRoutesForMonth(db, { month });
+    const blocked = result.airports.find((entry) => entry.blocked);
+    if (blocked) return res.status(429).json({ error: blocked.blocked, result });
+    const failed = result.airports.find((entry) => entry.error);
+    if (failed) return res.status(502).json({ error: failed.error, result });
+    res.json({ ok: true, result });
+  } catch (error) {
+    log.warn("airlabs_month_refresh_failed", { code: error.code || error.name });
+    res.status(500).json({ error: "airlabs_month_refresh_failed" });
   }
 });
 

@@ -13,6 +13,7 @@ export function initAirlabs() {
   document.getElementById("seedDwc")?.addEventListener("click", () => seed("DWC"));
   document.getElementById("seedDxbAll")?.addEventListener("click", () => seed("DXB", { pages: 8 }));
   document.getElementById("seedDwcAll")?.addEventListener("click", () => seed("DWC", { pages: 8 }));
+  document.getElementById("airlabsRefreshMonth")?.addEventListener("click", refreshMonth);
   document.getElementById("airlabsResolve")?.addEventListener("click", runResolve);
   document.getElementById("airlabsFindFlights")?.addEventListener("click", runFindFlights);
   document.getElementById("airlabsLookup")?.addEventListener("click", runLookup);
@@ -89,10 +90,15 @@ function renderStatus() {
     (s.departures || []).map((row) => `${row.dep_iata} (${row.c})`).join(", ") || "none";
   setText(
     "airlabsCacheInfo",
-    `Cached routes: ${s.routeCount} · Departures: ${departures} · Last fetch: ${
+    `Cached routes: ${s.routeCount} · Scheduled dates: ${s.scheduledDates || 0} · Departures: ${departures} · Last fetch: ${
       s.lastFetchedAt || "never"
     }`
   );
+  const refreshButton = document.getElementById("airlabsRefreshMonth");
+  if (refreshButton) {
+    refreshButton.textContent = `Refresh all routes for ${s.nextMonthLabel || "next month"}`;
+    refreshButton.disabled = !s.configured;
+  }
   renderSeeds(s);
 }
 
@@ -214,6 +220,48 @@ async function seed(airport, { pages = 1 } = {}) {
     handleAirlabsError(error, "seedStatus");
   } finally {
     if (button) button.disabled = false;
+    renderStatus();
+  }
+}
+
+async function refreshMonth() {
+  if (!status) await loadStatus();
+  const label = status?.nextMonthLabel || "next month";
+  const message = `Refetch every EK route for ${label} and rebuild its date cache?\n\nThis forces all DXB/DWC pages (about 9–12 API calls) and prunes past dates.`;
+  if (!window.confirm(message)) return;
+  const button = document.getElementById("airlabsRefreshMonth");
+  if (button) {
+    button.disabled = true;
+    button.textContent = `Refreshing ${label}…`;
+  }
+  setText("airlabsRefreshNote", `Refreshing ${label}…`);
+  try {
+    const data = await api.post("/api/admin/airlabs/refresh-month", {});
+    const result = data.result;
+    status = result.status;
+    renderStatus();
+    toast(
+      `${result.monthLabel} refreshed: ${result.calls} call${result.calls === 1 ? "" : "s"}.`
+    );
+    setText(
+      "seedStatus",
+      `${result.monthLabel}: ${(result.airports || [])
+        .map(
+          (entry) =>
+            `${entry.airport} ${entry.dates || 0} dates (${entry.calls || 0} call${
+              entry.calls === 1 ? "" : "s"
+            })`
+        )
+        .join(" · ")}`
+    );
+    setText(
+      "airlabsRefreshNote",
+      `${result.monthLabel} date cache rebuilt. Past dates pruned.`
+    );
+    await loadDuties();
+  } catch (error) {
+    handleAirlabsError(error, "seedStatus");
+  } finally {
     renderStatus();
   }
 }
