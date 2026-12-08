@@ -4088,9 +4088,9 @@ textarea:focus {
 
 .watchlist-form {
   display: grid;
-  grid-template-columns: 1fr 1fr 1fr auto;
-  gap: 0.6rem;
-  align-items: end;
+  grid-template-columns: 1fr;
+  gap: 0.7rem;
+  align-items: stretch;
   margin-top: 0.85rem;
 }
 
@@ -4098,15 +4098,20 @@ textarea:focus {
   grid-column: 1 / -1;
 }
 
-.watchlist-form .button {
-  align-self: end;
+.watchlist-form .watch-route-label,
+.watchlist-form .watch-dates-label {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.watch-dates-label .date-range input {
+  flex: 1 1 0;
 }
 
 .watch-flags {
-  grid-column: 1 / -1;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.6rem 1.2rem;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.55rem 1rem;
 }
 
 .watch-flags .checkline {
@@ -4115,6 +4120,10 @@ textarea:focus {
   gap: 0.45rem;
   font-size: 0.8rem;
   color: var(--ink-2);
+}
+
+.watchlist-form .watch-submit {
+  justify-self: start;
 }
 
 .watchlist-help a {
@@ -4154,15 +4163,6 @@ textarea:focus {
 }
 
 @media (max-width: 700px) {
-  .watchlist-form {
-    grid-template-columns: 1fr 1fr;
-  }
-
-  .watchlist-form .button {
-    grid-column: 1 / -1;
-    justify-self: start;
-  }
-
   .watchlist-summary .fine-print {
     margin-left: 0;
   }
@@ -7262,6 +7262,57 @@ body.nav-bottom .tab-indicator {
   margin: 0.2rem 0 0.55rem;
   font-size: 0.95rem;
   font-weight: 700;
+}
+
+.airlabs-missing-card {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+
+.airlabs-missing-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.airlabs-missing-route {
+  font-family: var(--font-mono);
+  font-size: 1.05rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--brand);
+}
+
+.airlabs-missing-edit {
+  display: grid;
+  grid-template-columns: minmax(6rem, 1.2fr) minmax(5rem, 1fr) minmax(5rem, 1fr) auto;
+  gap: 0.45rem;
+  align-items: center;
+}
+
+.airlabs-missing-edit .form-error {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 700px) {
+  .airlabs-missing-edit {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .airlabs-missing-edit input:first-child {
+    grid-column: 1 / -1;
+  }
+
+  .airlabs-missing-edit button {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
 }
 
 /* Progressive market loading */

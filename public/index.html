@@ -421,20 +421,21 @@
             <div class="watchlist-body" id="watchlistBody">
               <div class="watchlist-body-inner">
               <form id="watchlistForm" class="watchlist-form">
-                <label>
+                <label class="watch-route-label">
                   <span>Route</span>
                   <input id="watchRoute" type="text" maxlength="16" placeholder="e.g. FRA" autocomplete="off" />
                 </label>
-                <label>
-                  <span>From</span>
-                  <input id="watchFrom" data-date-range="watchlist" data-date-role="from" data-date-picker type="text" inputmode="numeric" maxlength="10" placeholder="DD/MM/YYYY" autocomplete="off" />
+                <label class="watch-dates-label date-range-label">
+                  <span>Dates</span>
+                  <span class="date-range">
+                    <input id="watchFrom" data-date-range="watchlist" data-date-role="from" data-date-picker type="text" inputmode="numeric" maxlength="10" placeholder="DD/MM/YYYY" autocomplete="off" />
+                    <span class="date-range-arrow" aria-hidden="true">
+                      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="currentColor"><path d="M502.6 278.6c12.5-12.5 12.5-32.8 0-45.3l-128-128c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3L402.7 224 32 224c-17.7 0-32 14.3-32 32s14.3 32 32 32l370.7 0-73.4 73.4c-12.5 12.5-12.5 32.8 0 45.3s32.8 12.5 45.3 0l128-128z"/></svg>
+                    </span>
+                    <input id="watchTo" data-date-range="watchlist" data-date-role="to" data-date-picker type="text" inputmode="numeric" maxlength="10" placeholder="DD/MM/YYYY" autocomplete="off" />
+                  </span>
                 </label>
-                <label>
-                  <span>To</span>
-                  <input id="watchTo" data-date-range="watchlist" data-date-role="to" data-date-picker type="text" inputmode="numeric" maxlength="10" placeholder="DD/MM/YYYY" autocomplete="off" />
-                </label>
-                <button class="button primary small" type="submit">Add watch</button>
-                <div class="watch-flags">
+                <div class="watch-flags" role="group" aria-label="Watch criteria">
                   <label class="checkline">
                     <input type="checkbox" id="watchSafetyPilot" />
                     <span>Safety pilot duties</span>
@@ -443,7 +444,16 @@
                     <input type="checkbox" id="watchCompensation" />
                     <span>Compensation flights</span>
                   </label>
+                  <label class="checkline">
+                    <input type="checkbox" id="watchAugmenting" />
+                    <span>Augmenting trips</span>
+                  </label>
+                  <label class="checkline">
+                    <input type="checkbox" id="watchDeadheading" />
+                    <span>Deadheading trips</span>
+                  </label>
                 </div>
+                <button class="button primary small watch-submit" type="submit">Add watch</button>
                 <p class="form-error" id="watchError" role="alert"></p>
               </form>
               <p class="fine-print watchlist-help">
@@ -1126,12 +1136,13 @@
           <section class="admin-block" aria-labelledby="airlabsDutiesTitle">
             <div class="section-heading compact">
               <div>
-                <p class="eyebrow">Recent market</p>
-                <h3 id="airlabsDutiesTitle">Try a live card</h3>
+                <p class="eyebrow">Missing flight numbers</p>
+                <h3 id="airlabsDutiesTitle">Active cards without a flight number</h3>
               </div>
+              <span class="count-chip" id="airlabsMissingCount">0</span>
             </div>
-            <p class="fine-print">Pick a card to prefill the resolver with its trip number and route.</p>
-            <div id="airlabsDuties" class="account-list"></div>
+            <p class="fine-print">These active cards have no flight number in Airlabs. Use the IATA codes, dates, and staff number to look them up and add the flight/trip number manually.</p>
+            <div id="airlabsDuties" class="stack"></div>
           </section>
 
           <section class="admin-block" aria-labelledby="airlabsLookupTitle">

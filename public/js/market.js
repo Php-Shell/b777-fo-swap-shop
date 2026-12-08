@@ -1526,6 +1526,9 @@ function watchLabel(watch) {
   if (dates) bits.push(dates);
   if (watch.safetyPilot) bits.push("Safety pilot");
   if (watch.compensation) bits.push("Compensation");
+  if (watch.augmenting && watch.deadheading) bits.push("Augmenting or deadheading");
+  else if (watch.augmenting) bits.push("Augmenting");
+  else if (watch.deadheading) bits.push("Deadheading");
   return bits.join(" · ") || "Watch";
 }
 
@@ -1544,7 +1547,23 @@ function watchMatchesOffer(offer, watch) {
   }
   if (watch.safetyPilot && !offer.safetyPilot) return false;
   if (watch.compensation && !offer.compensation) return false;
-  return Boolean(watch.route || watch.startDate || watch.endDate || watch.safetyPilot || watch.compensation);
+  const wantAugmenting = Boolean(watch.augmenting);
+  const wantDeadheading = Boolean(watch.deadheading);
+  if (wantAugmenting || wantDeadheading) {
+    const kind = offer.tripKind;
+    const ok =
+      (wantAugmenting && kind === "augmenting") || (wantDeadheading && kind === "deadheading");
+    if (!ok) return false;
+  }
+  return Boolean(
+    watch.route ||
+      watch.startDate ||
+      watch.endDate ||
+      watch.safetyPilot ||
+      watch.compensation ||
+      wantAugmenting ||
+      wantDeadheading
+  );
 }
 
 function renderWatchlist() {
@@ -1557,7 +1576,7 @@ function renderWatchlist() {
     container.appendChild(
       el("p", {
         class: "fine-print",
-        text: "No watches yet. Add a route, date range, safety pilot, or compensation to get alerts when a matching offer appears."
+        text: "No watches yet. Add a route, date range, safety pilot, compensation, augmenting, or deadheading to get alerts when a matching offer appears."
       })
     );
     return;
@@ -1606,8 +1625,19 @@ async function addWatchFromForm(event) {
   }
   const safetyPilot = document.getElementById("watchSafetyPilot").checked;
   const compensation = document.getElementById("watchCompensation").checked;
-  if (!route && !from.iso && !to.iso && !safetyPilot && !compensation) {
-    errorNode.textContent = "Add a route, a date, safety pilot, or compensation.";
+  const augmenting = document.getElementById("watchAugmenting").checked;
+  const deadheading = document.getElementById("watchDeadheading").checked;
+  if (
+    !route &&
+    !from.iso &&
+    !to.iso &&
+    !safetyPilot &&
+    !compensation &&
+    !augmenting &&
+    !deadheading
+  ) {
+    errorNode.textContent =
+      "Add a route, a date, safety pilot, compensation, augmenting, or deadheading.";
     return;
   }
   errorNode.textContent = "";
@@ -1620,7 +1650,9 @@ async function addWatchFromForm(event) {
       startDate: from.iso,
       endDate: to.iso,
       safetyPilot,
-      compensation
+      compensation,
+      augmenting,
+      deadheading
     });
     watches = [data.watch, ...watches.filter((watch) => watch.id !== data.watch.id)];
     document.getElementById("watchRoute").value = "";
@@ -1628,6 +1660,8 @@ async function addWatchFromForm(event) {
     document.getElementById("watchTo").value = "";
     document.getElementById("watchSafetyPilot").checked = false;
     document.getElementById("watchCompensation").checked = false;
+    document.getElementById("watchAugmenting").checked = false;
+    document.getElementById("watchDeadheading").checked = false;
     renderWatchlist();
     if (telegram?.configured && !telegram.linked) {
       toast("Watch saved. Connect Telegram to get alerts.");

@@ -1,5 +1,5 @@
 import { api } from "./api.js";
-import { badge, el, errorText, toast } from "./ui.js";
+import { badge, el, errorText, formatDateRange, toast } from "./ui.js";
 
 let initialized = false;
 let status = null;
@@ -137,48 +137,109 @@ function renderSeeds(statusData) {
   }
 }
 
+function routeCodesForDuty(duty) {
+  if (duty.routeCodes?.length) return duty.routeCodes;
+  return String(duty.route || "")
+    .toUpperCase()
+    .match(/\b[A-Z]{3}\b/g) || [];
+}
+
 function renderDuties(duties) {
   const box = document.getElementById("airlabsDuties");
   if (!box) return;
   box.innerHTML = "";
+  const countNode = document.getElementById("airlabsMissingCount");
+  if (countNode) countNode.textContent = String(duties.length);
   if (!duties.length) {
-    box.appendChild(el("p", { class: "fine-print", text: "No active market cards yet." }));
+    box.appendChild(
+      el("p", {
+        class: "fine-print",
+        text: "No active cards are missing a flight number right now."
+      })
+    );
     return;
   }
   for (const duty of duties) {
-    const routeText = duty.routeCodes?.length
-      ? duty.routeCodes.join("-")
-      : duty.route || "";
-    const row = el(
+    const codes = routeCodesForDuty(duty);
+    const routeText = codes.length ? codes.join(" → ") : duty.route || "—";
+    const card = el(
       "div",
-      { class: "duty-row" },
+      { class: "airlabs-missing-card" },
       el(
         "div",
-        { class: "offer-duty" },
+        { class: "airlabs-missing-head" },
+        el("strong", { class: "airlabs-missing-route", text: routeText }),
         el("span", {
-          class: duty.dutyCode ? "duty-code" : "route",
-          text: duty.dutyCode || duty.route || "—"
-        }),
-        el("span", { class: "route", text: routeText })
+          class: "fine-print",
+          text: `${formatDateRange(duty.startDate, duty.endDate)}${
+            duty.category ? ` · ${duty.category}` : ""
+          }`
+        })
       ),
-      el("div", { text: `${duty.startDate || "?"} → ${duty.endDate || "?"}` }),
-      el(
-        "button",
-        {
-          class: "button ghost small",
-          type: "button",
-          onclick: () => {
-            document.getElementById("airlabsTripNumber").value = duty.dutyCode || "";
-            document.getElementById("airlabsRoute").value = routeText;
-            document.getElementById("airlabsStartDate").value = duty.startDate || "";
-            runResolve();
-            runFindFlights();
-          }
-        },
-        "Use"
-      )
+      el("p", {
+        class: "fine-print",
+        text: `Staff: ${duty.staffNumber || "not shown"}${
+          duty.times?.length ? ` · Posted times: ${duty.times.join(", ")}` : ""
+        }`
+      })
     );
-    box.appendChild(row);
+    const flightInput = el("input", {
+      type: "text",
+      inputmode: "numeric",
+      maxlength: "8",
+      placeholder: "Flight / trip number",
+      value: duty.dutyCode || "",
+      attrs: { "aria-label": "Flight or trip number" }
+    });
+    const depInput = el("input", {
+      type: "text",
+      maxlength: "5",
+      placeholder: "Dep HH:MM",
+      value: duty.times?.[0] || "",
+      attrs: { "aria-label": "Departure time HH:MM" }
+    });
+    const arrInput = el("input", {
+      type: "text",
+      maxlength: "5",
+      placeholder: "Arr HH:MM",
+      value: duty.times?.[1] || "",
+      attrs: { "aria-label": "Arrival time HH:MM" }
+    });
+    const error = el("p", { class: "form-error", attrs: { role: "alert" } });
+    const form = el(
+      "form",
+      { class: "airlabs-missing-edit" },
+      flightInput,
+      depInput,
+      arrInput,
+      el("button", { class: "button primary small", type: "submit" }, "Save"),
+      error
+    );
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const dutyCode = flightInput.value.trim();
+      if (!dutyCode) {
+        error.textContent = "Enter the flight or trip number.";
+        return;
+      }
+      const times = [depInput.value.trim(), arrInput.value.trim()].filter(Boolean);
+      const body = { dutyCode };
+      if (times.length) body.times = times;
+      const button = form.querySelector("button[type='submit']");
+      if (button) button.disabled = true;
+      try {
+        await api.put(`/api/admin/offers/${duty.offerId}`, body);
+        toast(`Saved ${dutyCode} for ${routeText}.`);
+        await loadDuties();
+        await loadStatus();
+      } catch (submitError) {
+        error.textContent = errorText(submitError);
+      } finally {
+        if (button) button.disabled = false;
+      }
+    });
+    card.appendChild(form);
+    box.appendChild(card);
   }
 }
 

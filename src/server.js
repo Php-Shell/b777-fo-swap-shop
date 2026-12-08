@@ -726,7 +726,8 @@ const WATCH_ERRORS = {
   watch_route_invalid: "Use a short route code such as FRA.",
   watch_dates_invalid: "Use DD/MM/YYYY dates.",
   watch_dates_reversed: "The start date is after the end date.",
-  watch_route_or_dates_required: "Add a route, a date, safety pilot, or compensation.",
+  watch_route_or_dates_required:
+    "Add a route, a date, safety pilot, compensation, augmenting, or deadheading.",
   watch_limit_reached: "You can keep up to 25 watches. Remove one to add another."
 };
 
@@ -741,7 +742,9 @@ app.post("/api/watchlist", requireAuth, (req, res, next) => {
       startDate: req.body?.startDate,
       endDate: req.body?.endDate,
       safetyPilot: req.body?.safetyPilot,
-      compensation: req.body?.compensation
+      compensation: req.body?.compensation,
+      augmenting: req.body?.augmenting,
+      deadheading: req.body?.deadheading
     });
     res.status(result.existing ? 200 : 201).json({ watch: serializeWatch(result.watch) });
   } catch (error) {
@@ -1188,27 +1191,49 @@ app.get("/api/admin/airlabs/duties", requireAdmin, (req, res) => {
   const rows = db
     .prepare(
       `SELECT o.id AS offer_id, d.id AS duty_id, d.duty_code, d.route, d.route_codes_json,
-              d.start_date, d.end_date, d.times_json, o.updated_at
+              d.start_date, d.end_date, d.times_json, d.category, o.compensation_flag,
+              st.normalized_value AS staff_number, o.updated_at
        FROM offers o
        JOIN duties d ON d.id = o.duty_id
        JOIN sources s ON s.id = o.source_id
+       LEFT JOIN staff_ids st ON st.id = o.staff_id_id
        WHERE o.status = 'active' AND o.intent = 'offered' AND s.archived_at IS NULL
-       ORDER BY o.updated_at DESC, o.id DESC LIMIT 50`
+       ORDER BY o.updated_at DESC, o.id DESC`
     )
     .all();
-  res.json({
-    duties: rows.map((row) => ({
+  const routeIndex = loadRouteIndex(db);
+  const missing = [];
+  for (const row of rows) {
+    const routeCodes = safeJson(row.route_codes_json, []);
+    const numeric = (String(row.duty_code || "").match(/^(\d{1,4})/) || [])[1] || "";
+    const kind = classifyTripKind(routeIndex, numeric, routeCodes);
+    if (kind.flightNumber) continue;
+    const inferred = findFlightCandidates(db, {
+      routeCodes,
+      route: row.route,
+      startDate: row.start_date,
+      tripNumber: numeric,
+      routeIndex,
+      lean: true
+    });
+    const chosen = inferred.candidates.length ? inferred.candidates : inferred.routeCandidates;
+    if (chosen.length) continue;
+    missing.push({
       offerId: row.offer_id,
       dutyId: row.duty_id,
       dutyCode: row.duty_code,
       route: row.route,
-      routeCodes: safeJson(row.route_codes_json, []),
+      routeCodes,
       startDate: row.start_date,
       endDate: row.end_date,
       times: safeJson(row.times_json, []),
+      category: row.category,
+      staffNumber: row.staff_number || null,
+      compensation: Boolean(row.compensation_flag),
       updatedAt: row.updated_at
-    }))
-  });
+    });
+  }
+  res.json({ duties: missing });
 });
 
 app.post("/api/admin/airlabs/seed", requireAdmin, async (req, res) => {

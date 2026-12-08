@@ -6,6 +6,7 @@ import { isDutyVisible } from "./marketTime.js";
 import { sendTelegramMessageTo } from "./telegram.js";
 import { createNotification } from "./notifications.js";
 import { canReceiveMarketAlerts } from "./billing.js";
+import { classifyTripKind, loadRouteIndex } from "./airlabs.js";
 
 const DATE_KEY = /^\d{4}-\d{2}-\d{2}$/;
 const ROUTE = /^[A-Z0-9][A-Z0-9 -]{1,15}$/;
@@ -26,17 +27,32 @@ export function listWatches(userId) {
     .all(userId);
 }
 
-export function addWatch(userId, { route, startDate, endDate, safetyPilot = false, compensation = false } = {}) {
+export function addWatch(
+  userId,
+  {
+    route,
+    startDate,
+    endDate,
+    safetyPilot = false,
+    compensation = false,
+    augmenting = false,
+    deadheading = false
+  } = {}
+) {
   const db = getDb();
   const clean = cleanRoute(route);
   const start = startDate && DATE_KEY.test(String(startDate)) ? String(startDate) : null;
   const end = endDate && DATE_KEY.test(String(endDate)) ? String(endDate) : null;
   const safety = safetyPilot ? 1 : 0;
   const comp = compensation ? 1 : 0;
+  const aug = augmenting ? 1 : 0;
+  const dead = deadheading ? 1 : 0;
   if (route && !clean) throw makeError("watch_route_invalid");
   if (clean && !ROUTE.test(clean)) throw makeError("watch_route_invalid");
   if ((startDate && !start) || (endDate && !end)) throw makeError("watch_dates_invalid");
-  if (!clean && !start && !end && !safety && !comp) throw makeError("watch_route_or_dates_required");
+  if (!clean && !start && !end && !safety && !comp && !aug && !dead) {
+    throw makeError("watch_route_or_dates_required");
+  }
   if (start && end && start > end) throw makeError("watch_dates_reversed");
   const count = db.prepare("SELECT COUNT(*) AS n FROM watchlist WHERE user_id = ?").get(userId).n;
   const existing = db
@@ -44,18 +60,18 @@ export function addWatch(userId, { route, startDate, endDate, safetyPilot = fals
       `SELECT * FROM watchlist
        WHERE user_id = ? AND IFNULL(route, '') = IFNULL(?, '')
          AND IFNULL(start_date, '') = IFNULL(?, '') AND IFNULL(end_date, '') = IFNULL(?, '')
-         AND safety_pilot = ? AND compensation = ?`
+         AND safety_pilot = ? AND compensation = ? AND augmenting = ? AND deadheading = ?`
     )
-    .get(userId, clean, start, end, safety, comp);
+    .get(userId, clean, start, end, safety, comp, aug, dead);
   if (existing) return { watch: existing, existing: true };
   if (count >= MAX_WATCHES) throw makeError("watch_limit_reached");
   const info = db
     .prepare(
       `INSERT INTO watchlist
-        (user_id, route, start_date, end_date, safety_pilot, compensation, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`
+        (user_id, route, start_date, end_date, safety_pilot, compensation, augmenting, deadheading, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
-    .run(userId, clean, start, end, safety, comp, nowIso());
+    .run(userId, clean, start, end, safety, comp, aug, dead, nowIso());
   return {
     watch: db.prepare("SELECT * FROM watchlist WHERE id = ?").get(Number(info.lastInsertRowid)),
     existing: false
@@ -75,6 +91,8 @@ export function serializeWatch(watch) {
     endDate: watch.end_date || null,
     safetyPilot: Boolean(watch.safety_pilot),
     compensation: Boolean(watch.compensation),
+    augmenting: Boolean(watch.augmenting),
+    deadheading: Boolean(watch.deadheading),
     createdAt: watch.created_at
   };
 }
@@ -95,7 +113,17 @@ export function watchMatchesOffer(watch, offer) {
   }
   if (watch.safety_pilot && !/-A$/i.test(String(offer.duty_code || "").trim())) return false;
   if (watch.compensation && !offer.compensation_flag) return false;
-  return Boolean(route || start || end || watch.safety_pilot || watch.compensation);
+  const wantAugmenting = Boolean(watch.augmenting);
+  const wantDeadheading = Boolean(watch.deadheading);
+  if (wantAugmenting || wantDeadheading) {
+    const kind = offer.tripKind;
+    const ok =
+      (wantAugmenting && kind === "augmenting") || (wantDeadheading && kind === "deadheading");
+    if (!ok) return false;
+  }
+  return Boolean(
+    route || start || end || watch.safety_pilot || watch.compensation || wantAugmenting || wantDeadheading
+  );
 }
 
 function formatDate(iso) {
@@ -124,6 +152,9 @@ export function watchLabel(watch) {
   if (dates) bits.push(dates);
   if (watch.safety_pilot) bits.push("Safety pilot");
   if (watch.compensation) bits.push("Compensation");
+  if (watch.augmenting && watch.deadheading) bits.push("Augmenting or deadheading");
+  else if (watch.augmenting) bits.push("Augmenting");
+  else if (watch.deadheading) bits.push("Deadheading");
   return bits.join(" · ") || "Watch";
 }
 
@@ -164,6 +195,7 @@ export async function notifyWatchMatches(db, sourceId, now = new Date()) {
   if (!watches.length) return { sent: 0, queued: 0 };
 
   const groups = new Map();
+  const routeIndex = loadRouteIndex(db);
   for (const offer of offers) {
     let routeCodes = [];
     try {
@@ -171,7 +203,9 @@ export async function notifyWatchMatches(db, sourceId, now = new Date()) {
     } catch {
       routeCodes = [];
     }
-    const normalized = { ...offer, routeCodes };
+    const numeric = (String(offer.duty_code || "").match(/^(\d{1,4})/) || [])[1] || "";
+    const tripKind = classifyTripKind(routeIndex, numeric, routeCodes).kind;
+    const normalized = { ...offer, routeCodes, tripKind };
     for (const watch of watches) {
       if (!watchMatchesOffer(watch, normalized)) continue;
       const key = `${watch.user_id}:${offer.id}`;

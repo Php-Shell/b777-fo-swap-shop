@@ -77,6 +77,29 @@ test("route and date watches match overlapping offers", () => {
   assert.equal(watchMatchesOffer({ safety_pilot: 1 }, { ...offer, duty_code: "508" }), false);
   assert.equal(watchMatchesOffer({ compensation: 1 }, { ...offer, compensation_flag: 1 }), true);
   assert.equal(watchMatchesOffer({ compensation: 1 }, { ...offer, compensation_flag: 0 }), false);
+  assert.equal(watchMatchesOffer({ augmenting: 1 }, { ...offer, tripKind: "augmenting" }), true);
+  assert.equal(watchMatchesOffer({ augmenting: 1 }, { ...offer, tripKind: "deadheading" }), false);
+  assert.equal(watchMatchesOffer({ deadheading: 1 }, { ...offer, tripKind: "deadheading" }), true);
+  assert.equal(
+    watchMatchesOffer({ augmenting: 1, deadheading: 1 }, { ...offer, tripKind: "augmenting" }),
+    true
+  );
+  assert.equal(
+    watchMatchesOffer({ augmenting: 1, deadheading: 1 }, { ...offer, tripKind: "standard" }),
+    false
+  );
+});
+
+test("watches can target augmenting and deadheading offers", () => {
+  const user = addUser();
+  const augmenting = addWatch(user, { augmenting: true });
+  assert.equal(serializeWatch(augmenting.watch).augmenting, true);
+  assert.equal(watchLabel(augmenting.watch), "Augmenting");
+  const deadheading = addWatch(user, { deadheading: true });
+  assert.equal(serializeWatch(deadheading.watch).deadheading, true);
+  assert.equal(watchLabel(deadheading.watch), "Deadheading");
+  const both = addWatch(user, { augmenting: true, deadheading: true });
+  assert.equal(watchLabel(both.watch), "Augmenting or deadheading");
 });
 
 test("watches can target safety pilot and compensation offers", () => {
