@@ -457,6 +457,19 @@ function reviewOfferCard(offer) {
   const splitButton = el("button", { class: "button ghost small", type: "button" }, "Split source duties");
   splitButton.addEventListener("click", () => splitSource(offer.source.id));
   buttons.appendChild(splitButton);
+  if (offer.alternative) {
+    buttons.appendChild(
+      el(
+        "button",
+        {
+          class: "button ghost small",
+          type: "button",
+          onclick: () => clearSourceReview(offer.sourceId)
+        },
+        "Clear post from review"
+      )
+    );
+  }
   buttons.appendChild(
     el(
       "button",
@@ -680,6 +693,15 @@ function reviewSourceCard(source) {
       el(
         "button",
         {
+          class: "button ghost small",
+          type: "button",
+          onclick: () => clearSourceReview(source.sourceId)
+        },
+        "Clear from review"
+      ),
+      el(
+        "button",
+        {
           class: "button danger small",
           type: "button",
           onclick: () => deleteSource(source.sourceId)
@@ -763,6 +785,24 @@ async function splitSource(sourceId) {
     reviewDirty = false;
     toast("Parsed duties split into review offers.");
     refreshReview();
+  } catch (error) {
+    toast(errorText(error), "error");
+  }
+}
+
+async function clearSourceReview(sourceId) {
+  if (!sourceId) return;
+  try {
+    const result = await api.post(`/api/admin/sources/${sourceId}/clear-review`, {});
+    reviewDirty = false;
+    toast(
+      result?.withdrawn
+        ? `Post cleared from review. ${result.withdrawn} unapproved alternative${
+            result.withdrawn === 1 ? "" : "s"
+          } withdrawn.`
+        : "Post cleared from review."
+    );
+    await refreshReview();
   } catch (error) {
     toast(errorText(error), "error");
   }

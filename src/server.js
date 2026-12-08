@@ -1157,6 +1157,9 @@ function reviewOffer(db, offer) {
     conditionsText: offer.conditions_text,
     compensation: Boolean(offer.compensation_flag),
     blockedReason: offer.auto_publish_blocked_reason,
+    alternative: String(offer.auto_publish_blocked_reason || "").includes(
+      "alternative_duty_needs_selection"
+    ),
     revisionOfOfferId: offer.revision_of_offer_id,
     duty: {
       id: offer.duty_row_id,
@@ -1687,25 +1690,6 @@ app.post("/api/admin/offers/:id/approve", requireAdmin, (req, res) => {
     db.prepare(
       "UPDATE offers SET status = 'active', intent = 'offered', reviewed_by = ?, reviewed_at = ?, updated_at = ?, auto_publish_blocked_reason = NULL WHERE id = ?"
     ).run(req.user.id, timestamp, timestamp, offer.id);
-    // Publishing one alternative retires the rest of that post's alternatives so
-    // the duty cannot be both live on the market and waiting in the queue.
-    const withdrawnAlternatives = db
-      .prepare(
-        `UPDATE offers SET status = 'withdrawn', withdrawn_at = ?, updated_at = ?
-         WHERE source_id = ? AND id <> ? AND status IN ('pending', 'needs_review')
-           AND auto_publish_blocked_reason LIKE '%alternative_duty_needs_selection%'`
-      )
-      .run(timestamp, timestamp, offer.source_id, offer.id).changes;
-    if (withdrawnAlternatives) {
-      db.prepare(
-        "INSERT INTO audit_log (actor_user_id, action, entity_type, entity_id, meta_json, created_at) VALUES (?, 'offer_alternatives_withdrawn_on_approval', 'offer', ?, ?, ?)"
-      ).run(
-        req.user.id,
-        offer.id,
-        JSON.stringify({ sourceId: offer.source_id, count: withdrawnAlternatives }),
-        timestamp
-      );
-    }
     recordOfferFeedback(db, offer, "approve");
     db.prepare(
       "INSERT INTO review_actions (actor_user_id, action, entity_type, entity_id, note, created_at) VALUES (?, 'approve', 'offer', ?, NULL, ?)"
@@ -2067,6 +2051,34 @@ app.post("/api/admin/sources/:id/promote", requireAdmin, (req, res) => {
   );
   publishEvent("offer_promoted", "offer", offerId, { sourceId: source.id });
   res.json({ ok: true, offerId });
+});
+
+app.post("/api/admin/sources/:id/clear-review", requireAdmin, (req, res) => {
+  const db = getDb();
+  const source = db.prepare("SELECT * FROM sources WHERE id = ?").get(Number(req.params.id));
+  if (!source) return res.status(404).json({ error: "source_not_found" });
+  if (source.source_kind !== "market") {
+    return res.status(403).json({ error: "personal_roster_owner_only" });
+  }
+  const timestamp = nowIso();
+  let withdrawn = 0;
+  db.transaction(() => {
+    withdrawn = db
+      .prepare(
+        `UPDATE offers SET status = 'withdrawn', withdrawn_at = ?, updated_at = ?
+         WHERE source_id = ? AND status IN ('pending', 'needs_review')`
+      )
+      .run(timestamp, timestamp, source.id).changes;
+    db.prepare("UPDATE sources SET status = 'parsed', updated_at = ? WHERE id = ?").run(
+      timestamp,
+      source.id
+    );
+    db.prepare(
+      "INSERT INTO audit_log (actor_user_id, action, entity_type, entity_id, meta_json, created_at) VALUES (?, 'source_review_cleared', 'source', ?, ?, ?)"
+    ).run(req.user.id, source.id, JSON.stringify({ withdrawn }), timestamp);
+  })();
+  publishEvent("source_review_cleared", "source", source.id, { withdrawn });
+  res.json({ ok: true, withdrawn });
 });
 
 app.post("/api/admin/sources/:id/requeue", requireAdmin, (req, res) => {
