@@ -416,7 +416,7 @@ function renderRosters(data) {
         "div",
         { class: "empty-state" },
         el("strong", { text: "No private roster uploaded yet." }),
-        el("p", { text: "Upload a roster screenshot, then review the parsed timeline and mark the duties you are willing to exchange." })
+        el("p", { text: "Upload a screenshot, then check the days and pick the trips you'd swap." })
       )
     );
     return;
@@ -540,12 +540,29 @@ function renderShareContacts() {
       }
     });
     if (roleDropdown) shareDropdowns.push(roleDropdown);
-    box.appendChild(el("div", { class: "roster-share-contact" }, email, roleRoot));
+    const remove = el("button", {
+      class: "roster-share-remove",
+      type: "button",
+      attrs: { "aria-label": "Remove this person" }
+    });
+    remove.innerHTML =
+      '<svg viewBox="0 0 448 512" aria-hidden="true"><path d="M135.2 17.7C140.6 6.8 151.7 0 163.8 0L284.2 0c12.1 0 23.2 6.8 28.6 17.7L320 32l96 0c17.7 0 32 14.3 32 32s-14.3 32-32 32L32 96C14.3 96 0 81.7 0 64S14.3 32 32 32l96 0 7.2-14.3zM32 128l384 0 0 320c0 35.3-28.7 64-64 64L96 512c-35.3 0-64-28.7-64-64l0-320zM96 192c-8.8 0-16 7.2-16 16l0 256c0 8.8 7.2 16 16 16s16-7.2 16-16l0-256c0-8.8-7.2-16-16-16zm80 0c-8.8 0-16 7.2-16 16l0 256c0 8.8 7.2 16 16 16s16-7.2 16-16l0-256c0-8.8-7.2-16-16-16zm96 0c-8.8 0-16 7.2-16 16l0 256c0 8.8 7.2 16 16 16s16-7.2 16-16l0-256c0-8.8-7.2-16-16-16zm96 0c-8.8 0-16 7.2-16 16l0 256c0 8.8 7.2 16 16 16s16-7.2 16-16l0-256c0-8.8-7.2-16-16-16z"/></svg>';
+    remove.addEventListener("click", () => {
+      shareContacts.splice(index, 1);
+      renderShareContacts();
+    });
+    box.appendChild(
+      el("div", { class: "roster-share-contact" }, email, roleRoot, remove)
+    );
   });
   const count = document.getElementById("rosterShareCount");
   if (count) count.textContent = `${shareContacts.length} of ${ROSTER_SHARE_MAX}`;
   const add = document.getElementById("rosterShareAdd");
-  if (add) add.disabled = shareContacts.length >= ROSTER_SHARE_MAX;
+  if (add) {
+    const atMax = shareContacts.length >= ROSTER_SHARE_MAX;
+    add.hidden = atMax;
+    add.disabled = atMax;
+  }
 }
 
 async function shareRoster() {
@@ -738,7 +755,9 @@ function rosterCard(roster) {
       el(
         "div",
         { class: "action-row", style: "margin-top:.4rem" },
-        badge(statusLabel(roster.status), roster.status === "needs_review" ? "possible" : "neutral"),
+        roster.status !== "parsed"
+          ? badge(statusLabel(roster.status), roster.status === "needs_review" ? "possible" : "neutral")
+          : null,
         roster.archived ? badge("Past month • view only", "neutral") : null,
         roster.coverageStart
           ? badge(`Visible ${formatDate(roster.coverageStart)} – ${formatDate(roster.coverageEnd)}`, "neutral")
@@ -766,7 +785,7 @@ function rosterCard(roster) {
         class: "empty-state",
         text: roster.coverageNotes
           ? "No duties were added from this upload."
-          : "Queued or no readable duties. OCR may still be running; refresh in a moment."
+          : "We're still reading this roster. Refresh in a moment."
       })
     );
     return card;
@@ -799,8 +818,8 @@ function rosterCard(roster) {
       "button",
       { class: "text-button", type: "button" },
       showDismissedCards
-        ? `Hide ${hiddenCount} dismissed card${hiddenCount === 1 ? "" : "s"}`
-        : `Show ${hiddenCount} dismissed card${hiddenCount === 1 ? "" : "s"}`
+        ? `Hide ${hiddenCount} hidden card${hiddenCount === 1 ? "" : "s"}`
+        : `Show ${hiddenCount} hidden card${hiddenCount === 1 ? "" : "s"}`
     );
     toggle.addEventListener("click", () => {
       showDismissedCards = !showDismissedCards;
@@ -815,7 +834,7 @@ function rosterCard(roster) {
     table.appendChild(
       el("p", {
         class: "fine-print",
-        text: "All duty cards are hidden. Open the calendar to edit a trip, or show dismissed cards."
+        text: "All duty cards are hidden. Open the calendar to edit a trip, or show hidden cards."
       })
     );
   }
@@ -1198,7 +1217,7 @@ function dutyRow(roster, duty) {
       row.appendChild(
         el("p", {
           class: "fine-print",
-          text: `Airlabs suggests: ${inferredNumbers.join(" or ")}`
+          text: `Suggested: ${inferredNumbers.join(" or ")}`
         })
       );
     }
@@ -1317,7 +1336,7 @@ function dutyRow(roster, duty) {
 
   const saveHide = el(
     "button",
-    { class: "button secondary small", type: "button" },
+    { class: "button primary small", type: "button" },
     duty.dismissed ? "Restore card" : "Save & hide card"
   );
   saveHide.addEventListener("click", async () => {
@@ -1385,7 +1404,7 @@ function dutyRow(roster, duty) {
     row.appendChild(el("p", { class: "warning-line", text: reasons.join("; ") }));
   }
   if (!duty.startDate) {
-    row.appendChild(el("p", { class: "warning-line", text: "No defensible date is visible. Set the date before relying on a fit." }));
+    row.appendChild(el("p", { class: "warning-line", text: "Add a date so this trip can be matched." }));
   }
   if (archived) {
     for (const input of [start, end, code, route, category]) input.disabled = true;
@@ -1543,7 +1562,7 @@ function renderCalendar(data) {
     container.appendChild(grid);
   }
   if (partial.length) {
-    container.appendChild(el("p", { class: "warning-line", text: `${partial.length} parsed dut${partial.length === 1 ? "y has" : "ies have"} no confirmed date. Correct them in the timeline below.` }));
+    container.appendChild(el("p", { class: "warning-line", text: `${partial.length} dut${partial.length === 1 ? "y still needs" : "ies still need"} a date. Add ${partial.length === 1 ? "it" : "them"} below.` }));
   }
 }
 
@@ -1648,6 +1667,11 @@ async function deleteDutyFromEditor() {
 }
 
 function statusLabel(status) {
+  const value = String(status || "").toLowerCase();
+  if (value === "parsed" || value === "done") return "Ready";
+  if (value === "needs_review" || value === "issues") return "Needs review";
+  if (value === "queued" || value === "processing") return "Reading roster";
+  if (value === "failed") return "Couldn't read";
   return String(status || "unknown").replaceAll("_", " ");
 }
 

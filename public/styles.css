@@ -1680,11 +1680,20 @@ input[type="radio"] {
 }
 
 .roster-head {
+  position: relative;
   display: flex;
   justify-content: space-between;
   gap: 0.8rem;
   flex-wrap: wrap;
   align-items: flex-start;
+  padding-right: 1.7rem;
+}
+
+.roster-head .accordion-chevron {
+  position: absolute;
+  top: 0.15rem;
+  right: 0;
+  margin: 0;
 }
 
 .roster-head-actions {
@@ -7754,13 +7763,36 @@ body.nav-bottom .tab-indicator {
 
 .roster-share-role .compact-dd-trigger {
   width: 100%;
-  justify-content: flex-end;
-  text-align: right;
-  padding-right: 1.4rem;
 }
 
-.roster-share-role .compact-dd-text {
-  text-align: right;
+.roster-share-remove {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.35rem;
+  height: 2.35rem;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--muted);
+  cursor: pointer;
+  transition: border-color 150ms ease, background 150ms ease, color 150ms ease;
+}
+
+.roster-share-remove:hover,
+.roster-share-remove:focus-visible {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+  color: var(--danger);
+  outline: none;
+}
+
+.roster-share-remove svg {
+  width: 0.95rem;
+  height: 0.95rem;
+  fill: currentColor;
 }
 
 .roster-share-add {

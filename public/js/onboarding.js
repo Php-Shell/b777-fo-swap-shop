@@ -485,7 +485,7 @@ function renderUploadResult() {
       el("strong", { text: "Roster is still processing" }),
       el("p", {
         class: "fine-print",
-        text: "It will appear here when the local scanner is done. You can keep using the Market."
+        text: "It will appear here in a moment. You can keep using the Market."
       })
     );
     pending.appendChild(
@@ -529,7 +529,7 @@ function renderUploadResult() {
   const card = el("div", { class: "roster-upload-result" });
   card.appendChild(
     el("strong", {
-      text: pendingUpload.needsReview ? "Roster saved — check the parsed duties" : "Roster saved"
+      text: pendingUpload.needsReview ? "Roster saved — check the days" : "Roster saved"
     })
   );
   card.appendChild(

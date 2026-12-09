@@ -260,10 +260,10 @@
             </div>
             <div class="market-heading-actions">
               <span class="market-live-note"><span class="status-dot connected"></span> Live</span>
-              <span class="info-dot" tabindex="0" aria-label="Live market updates" data-tip="New group offers are processed automatically. This list updates on its own, so you do not need to refresh.">i</span>
+              <span class="info-dot" tabindex="0" aria-label="Live market updates" data-tip="New offers update on their own. No need to refresh.">i</span>
             </div>
           </div>
-          <p class="fine-print market-live-help">New group offers are processed automatically; this list updates live.</p>
+          <p class="fine-print market-live-help">New offers appear automatically and update live.</p>
           <aside class="market-membership-banner" id="marketMembershipBanner" hidden>
             <div>
               <p class="eyebrow">Membership required</p>
@@ -535,15 +535,14 @@
             </div>
           </div>
           <p class="notice">
-            Your uploads are private. Unknown or unpictured days are not treated as free days.
-            Select one or more duties you are willing to exchange.
+            Only you can see this. Pick the trips you're willing to swap; days we can't read are never treated as free.
           </p>
           <section class="roster-lesson" id="rosterLesson" hidden></section>
           <form class="upload-card stack" id="personalUploadForm">
             <div class="section-heading compact">
               <div>
                 <h3>Upload roster screenshot</h3>
-                <p class="fine-print">Only you can see this roster. Admins cannot inspect it, and nothing from it is shared with the group.</p>
+                <p class="fine-print">Only you can see this. Nothing here is shared with the group.</p>
               </div>
             </div>
             <div class="roster-drop" data-roster-drop data-input="personalImages">
@@ -578,18 +577,18 @@
             <details class="help-panel">
               <summary>How private rosters and willing-to-exchange selection work</summary>
               <ul>
-                <li>Upload a roster screenshot. The local scanner reads it; only you can review the result.</li>
-                <li>Correct dates, duty codes, routes, and categories before trusting a match. Corrections stay after OCR runs again.</li>
-                <li>The duty you are willing to exchange is removed for the check. That keeps a same-date exchange from clashing with the duty you are trading away.</li>
-                <li>Unknown or unpictured days are not free days. They show as "Possible — upload or check your roster", not a confirmed fit.</li>
-                <li>Use the +/− controls or pinch to zoom into a roster image, then drag with one finger to pan.</li>
+                <li>Upload a screenshot of your roster.</li>
+                <li>Check the dates, routes and codes, and fix anything that looks off. Your fixes are kept.</li>
+                <li>The trip you're swapping is set aside when we check for clashes.</li>
+                <li>Days we can't read show as possible, never as a confirmed fit.</li>
+                <li>Pinch to zoom and drag to look around the screenshot.</li>
               </ul>
             </details>
           </form>
           <div id="rosterUploadResult"></div>
           <section class="upload-card stack" id="rosterCalendarCard">
             <div class="section-heading compact">
-              <div><h3>Monthly calendar</h3><p class="fine-print">Parsed duties grouped by month. Click a duty to edit the trip; changes save automatically.</p></div>
+              <div><h3>Monthly calendar</h3><p class="fine-print">Your trips by month. Tap one to edit; changes save automatically.</p></div>
             </div>
             <div class="calendar-controls">
               <button class="button ghost small calendar-nav" id="calendarPrev" type="button" aria-label="Previous month">←</button>
@@ -637,8 +636,7 @@
             <button class="button ghost small" id="backToRosterFromSettings" type="button">Back to My roster</button>
           </div>
           <p class="notice">
-            Manage your crew verification, password, and biometric sign-in here. Roster uploads and
-            duty corrections stay in My roster.
+            Manage your account, password and sign-in here.
           </p>
 
           <section class="upload-card stack membership-card" id="membershipCard">
@@ -1288,7 +1286,7 @@
           <p class="form-error" id="dutyEditError" role="alert"></p>
           <div class="button-row">
             <button class="button primary" type="submit">Save trip</button>
-            <button class="button ghost" id="dutyEditToggleCard" type="button">Hide card from list</button>
+            <button class="button secondary" id="dutyEditToggleCard" type="button">Hide card from list</button>
             <button class="button danger" id="dutyEditDelete" type="button">Delete trip</button>
           </div>
         </form>

@@ -141,6 +141,19 @@ function leadInMarkers(duty) {
   return markers;
 }
 
+function cellLabelFor(duty) {
+  if (duty.category === "flight") {
+    const code = duty.code ? String(duty.code) : "";
+    return code && code.length <= 5 ? code : "Flight";
+  }
+  if (duty.category === "sim") return "SIM";
+  if (duty.category === "sby") return "SBY";
+  if (duty.category === "off") return "Off";
+  if (duty.category === "training") return "TRG";
+  if (duty.category === "office") return "Office";
+  return "Duty";
+}
+
 function prepareDuties(rows) {
   return (rows || [])
     .map((row) => {
@@ -168,6 +181,7 @@ function prepareDuties(rows) {
         evidence
       };
       duty.label = dutyLabel(duty);
+      duty.cellLabel = cellLabelFor(duty);
       duty.markers = leadInMarkers(duty);
       return duty;
     })
@@ -185,18 +199,26 @@ function monthGrid(monthKey, duties) {
   for (let index = 0; index < 42; index += 1) {
     const date = new Date(start.getTime() + index * 86_400_000);
     const iso = date.toISOString().slice(0, 10);
-    const labels = new Set();
+    const labels = new Map();
     for (const duty of duties) {
-      if (iso >= duty.calendarStart && iso <= duty.end) labels.add(duty.label);
+      if (iso >= duty.calendarStart && iso <= duty.end) {
+        labels.set(`${duty.category}:${duty.cellLabel}`, {
+          short: duty.cellLabel,
+          category: duty.category
+        });
+      }
       for (const marker of duty.markers) {
-        if (iso >= marker.start && iso <= marker.end) labels.add(marker.label);
+        if (iso >= marker.start && iso <= marker.end) {
+          const short = marker.label === "REST" ? "Rest" : marker.label;
+          labels.set(`sby:${short}`, { short, category: "sby" });
+        }
       }
     }
     cells.push({
       iso,
       day: date.getUTCDate(),
       inMonth: date.getUTCMonth() === month - 1,
-      labels: [...labels]
+      labels: [...labels.values()]
     });
   }
   return cells;
@@ -292,30 +314,20 @@ export function buildRosterShareEmail({
         ${rowCells
           .map((cell, column) => {
             const chips = cell.labels
-              .map((label) => {
-                const category =
-                  label === "SIM"
-                    ? "sim"
-                    : label === "SBY" || label === "REST"
-                      ? "sby"
-                      : label === "OFF"
-                        ? "off"
-                        : label === "TRG" || label === "OFFICE" || label === "DUTY"
-                          ? "other"
-                          : "flight";
+              .map(({ short, category }) => {
                 const colors = categoryColors(category);
-                return `<span style="display:inline-block;margin:1px 0;padding:1px 4px;border-radius:4px;background:${colors.background};color:${colors.color};font-size:8.5px;line-height:1.35;white-space:nowrap;">${escapeHtml(label)}</span>`;
+                return `<div style="display:block;margin:0 0 2px;padding:1px 3px;border-radius:4px;background:${colors.background};color:${colors.color};font-size:8.5px;font-weight:700;line-height:1.35;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(short)}</div>`;
               })
-              .join(" ");
+              .join("");
             const weekend = column >= 5;
             const background = cell.inMonth
               ? weekend
                 ? "#fbf7ee"
                 : "#fffdf8"
               : "#f6f1e8";
-            return `<td style="width:14.28%;height:74px;vertical-align:top;padding:5px 6px;border:1px solid #ece4d6;background:${background};">
-              <div style="font-size:10.5px;font-weight:700;color:${cell.inMonth ? "#0f3345" : "#b7ae9f"};margin-bottom:3px;">${cell.day}</div>
-              <div style="line-height:1.2;">${chips}</div>
+            return `<td style="width:14.28%;height:74px;vertical-align:top;padding:4px;border:1px solid #ece4d6;background:${background};">
+              <div style="font-size:10.5px;font-weight:700;line-height:1;color:${cell.inMonth ? "#0f3345" : "#b7ae9f"};margin-bottom:3px;">${cell.day}</div>
+              <div style="overflow:hidden;">${chips}</div>
             </td>`;
           })
           .join("")}
@@ -340,7 +352,7 @@ export function buildRosterShareEmail({
       const times = formatTimes(duty.times);
       const flightNote =
         duty.flightDate && duty.flightDate !== duty.start
-          ? `<div style="margin:3px 0 0;font-size:11px;color:#7a7469;">Airlabs flight date: ${escapeHtml(formatDate(duty.flightDate))}</div>`
+          ? `<div style="margin:3px 0 0;font-size:11px;color:#7a7469;">Flight date: ${escapeHtml(formatDate(duty.flightDate))}</div>`
           : "";
       const markerNote = duty.markers.length
         ? `<div style="margin:3px 0 0;font-size:11px;color:#7a7469;">${duty.markers
@@ -399,7 +411,7 @@ export function buildRosterShareEmail({
                       ${["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
                         .map(
                           (day) =>
-                            `<th style="padding:7px 4px;background:#f1ece1;border-bottom:1px solid #ece4d6;font-size:9.5px;letter-spacing:0.08em;text-transform:uppercase;color:#7a7469;font-weight:800;">${day}</th>`
+                            `<th style="padding:7px 3px;background:#f1ece1;border-bottom:1px solid #ece4d6;font-size:9px;letter-spacing:0.02em;text-transform:uppercase;color:#7a7469;font-weight:800;white-space:nowrap;">${day}</th>`
                         )
                         .join("")}
                     </tr>

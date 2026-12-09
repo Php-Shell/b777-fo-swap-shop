@@ -92,7 +92,8 @@ test("children email uses dad/mom and includes the calendar and duties", () => {
   assert.match(result.html, /5237 BOS/);
   assert.match(result.html, /SIM/);
   assert.match(result.html, /14:04–08:49/);
-  assert.match(result.html, /Airlabs flight date: 05\/12\/2026/);
+  assert.match(result.html, /Flight date: 05\/12\/2026/);
+  assert.doesNotMatch(result.html, /Airlabs/i);
   assert.match(result.html, /SBY 04\/12\/2026/);
   assert.match(result.html, /table-layout:fixed/);
   assert.match(result.html, /height:74px/);

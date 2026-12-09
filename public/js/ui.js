@@ -66,11 +66,11 @@ export function toast(message, type = "info", timeout = 4200) {
 }
 
 const ERROR_MESSAGES = {
-  network_error: "Network error. Check the local server or Netlify proxy.",
-  backend_not_configured: "Netlify has no BACKEND_URL configured yet.",
-  backend_url_invalid: "The configured BACKEND_URL is invalid.",
-  backend_url_must_use_https: "The Netlify BACKEND_URL must use HTTPS.",
-  backend_unreachable: "Netlify could not reach the backend API.",
+  network_error: "Network error. Please try again.",
+  backend_not_configured: "Service is not configured yet.",
+  backend_url_invalid: "Service address is invalid.",
+  backend_url_must_use_https: "Service address must use HTTPS.",
+  backend_unreachable: "Can't reach the server right now. Try again.",
   authentication_required: "Please sign in again.",
   admin_required: "Admin access is required.",
   owner_required: "This private roster belongs to another user.",

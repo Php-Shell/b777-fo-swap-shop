@@ -1591,7 +1591,7 @@ function renderWatchlist() {
     container.appendChild(
       el("p", {
         class: "fine-print",
-        text: "No watches yet. Add a route, date range, safety pilot, compensation, augmenting, or deadheading to get alerts when a matching offer appears."
+        text: "No alerts yet. Add a route, dates, or trip type to get notified when a match appears."
       })
     );
     return;
@@ -1820,7 +1820,7 @@ function renderSourceInspector(data) {
     body.appendChild(
       el("p", {
         class: "fine-print",
-        text: "The highlighted box is the parsed duty region. Compare it with the fields below."
+        text: "The highlighted box is the part we read. Compare it with the fields below."
       })
     );
   } else {
@@ -1845,10 +1845,10 @@ function renderSourceInspector(data) {
     field("Confidence", duty.confidence != null ? String(duty.confidence) : null)
   );
   if (duty.yearInferred) {
-    grid.appendChild(el("p", { class: "warning-line", text: "Year was inferred from the message date." }));
+    grid.appendChild(el("p", { class: "warning-line", text: "Year filled in from the post date." }));
   }
   if (duty.uncertain) {
-    grid.appendChild(el("p", { class: "warning-line", text: "Parser marked this duty uncertain." }));
+    grid.appendChild(el("p", { class: "warning-line", text: "This duty looks unsure. Check it." }));
   }
   body.appendChild(grid);
   if (data.caption) {
@@ -1856,7 +1856,7 @@ function renderSourceInspector(data) {
   }
   const rawText = duty.evidence?.rawText || duty.evidence?.evidence?.rawText;
   if (rawText) {
-    body.appendChild(el("p", { class: "fine-print", text: `OCR raw text: ${rawText}` }));
+    body.appendChild(el("p", { class: "fine-print", text: `Screenshot text: ${rawText}` }));
   }
   if (data.occurredAt) {
     body.appendChild(el("p", { class: "fine-print", text: `Posted ${formatDateTime(data.occurredAt)}` }));
@@ -1934,7 +1934,7 @@ function renderDateFitPreview(preview, { compact = false } = {}) {
     wrapper.appendChild(
       el("p", {
         class: "fine-print",
-        text: "Your roster is shown as currently parsed. Unknown or unpictured days are not treated as free."
+        text: "This is how we read your roster. Days we can't read are never treated as free."
       })
     );
   }
@@ -2062,7 +2062,7 @@ function renderOfferDetail(offer) {
       timesNode.appendChild(
         el("p", {
           class: "fine-print",
-          text: `Airlabs flight date: ${formatDateRange(
+          text: `Flight date: ${formatDateRange(
             offer.flightStartDate,
             offer.flightStartDate
           )} (trip starts ${formatDateRange(offer.startDate, offer.startDate)}).`
@@ -2114,7 +2114,7 @@ function renderOfferDetail(offer) {
     el("h5", { text: "Share card" }),
     el("p", {
       class: "fine-print",
-      text: "Staff IDs, names, and poster notes are removed. Only the route, dates, wanted summary, times, and compensation flag are included."
+      text: "Names and staff IDs are hidden. Only the route, dates, times and request are included."
     }),
     preview
   );
