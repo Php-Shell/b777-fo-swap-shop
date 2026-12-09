@@ -66,6 +66,8 @@ Current Netlify site: <https://crewsouk.app> (Netlify name: `b777-fo-swap-shop`)
 
 Every push to `main` then auto-deploys the static frontend to Netlify. The backend can run on Oracle Always Free with the files in `deploy/oracle/` ([ORACLE.md](ORACLE.md)) or auto-deploy on Render via [`render.yaml`](render.yaml) ([RENDER.md](RENDER.md)). See [NETLIFY.md](NETLIFY.md) for the full setup and limits.
 
+Netlify build minutes are billed at the team level, so the `ignore` rule in `netlify.toml` skips a Netlify build when a push only changes backend, deploy, test, or documentation files. Only changes under `public/`, `netlify.toml`, or `netlify/` trigger a frontend build.
+
 ## Quick start
 
 ```sh
