@@ -32,11 +32,24 @@ export function flightDateForDuty({ startDate, start_date, evidence, evidence_js
   }
   const iso = (value) => (DATE_KEY.test(String(value || "")) ? String(value) : null);
 
-  const explicit = iso(parsedEvidence?.flightStartDate);
-  if (explicit) return explicit;
+  // Layout evidence sits at the top level, while parser evidence (tripGroup,
+  // standby) is nested under `evidence`. Read both shapes.
+  const layers = [];
+  if (parsedEvidence && typeof parsedEvidence === "object") {
+    layers.push(parsedEvidence);
+    if (parsedEvidence.evidence && typeof parsedEvidence.evidence === "object") {
+      layers.push(parsedEvidence.evidence);
+    }
+  }
 
-  const parts = parsedEvidence?.tripGroup?.sourceParts;
-  if (Array.isArray(parts)) {
+  for (const layer of layers) {
+    const explicit = iso(layer.flightStartDate);
+    if (explicit) return explicit;
+  }
+
+  for (const layer of layers) {
+    const parts = layer.tripGroup?.sourceParts;
+    if (!Array.isArray(parts)) continue;
     for (const part of parts) {
       if (Array.isArray(part?.routes) && part.routes.length && iso(part.date)) {
         return part.date;
@@ -44,13 +57,15 @@ export function flightDateForDuty({ startDate, start_date, evidence, evidence_js
     }
   }
 
-  const standbyEnd =
-    iso(parsedEvidence?.standby?.endDate) || iso(parsedEvidence?.standby?.startDate);
-  if (standbyEnd) return addDateKey(standbyEnd, 1);
+  for (const layer of layers) {
+    const standbyEnd = iso(layer.standby?.endDate) || iso(layer.standby?.startDate);
+    if (standbyEnd) return addDateKey(standbyEnd, 1);
+  }
 
-  const restEnd =
-    iso(parsedEvidence?.restDayBefore?.endDate) || iso(parsedEvidence?.restDayBefore?.startDate);
-  if (restEnd) return addDateKey(restEnd, 1);
+  for (const layer of layers) {
+    const restEnd = iso(layer.restDayBefore?.endDate) || iso(layer.restDayBefore?.startDate);
+    if (restEnd) return addDateKey(restEnd, 1);
+  }
 
   return base;
 }

@@ -74,6 +74,26 @@ test("flight date isolates a standby lead-in but the trip still starts earlier",
   assert.equal(flightDateForDuty(duty), "2026-12-22");
 });
 
+test("flight date reads the nested parser evidence used in production", () => {
+  assert.equal(
+    flightDateForDuty({
+      startDate: "2026-12-21",
+      evidence: {
+        evidence: {
+          standby: { startDate: "2026-12-21", endDate: "2026-12-21" },
+          tripGroup: {
+            sourceParts: [
+              { date: "2026-12-21", routes: [] },
+              { date: "2026-12-22", routes: ["SEA"] }
+            ]
+          }
+        }
+      }
+    }),
+    "2026-12-22"
+  );
+});
+
 test("flight date isolates a rest-day lead-in and handles year rollover", () => {
   assert.equal(
     flightDateForDuty({
