@@ -2706,6 +2706,7 @@ hr {
   place-items: center;
   padding: 1rem;
   animation: backdrop-in 160ms ease-out;
+  overscroll-behavior: contain;
 }
 
 @keyframes backdrop-in {
@@ -2725,6 +2726,8 @@ body.modal-open {
   max-height: min(90vh, 46rem);
   overflow-y: auto;
   overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: calc(var(--radius) + 4px);
@@ -7773,6 +7776,8 @@ body.nav-bottom .tab-indicator {
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
   padding-right: 0.2rem;
 }
 

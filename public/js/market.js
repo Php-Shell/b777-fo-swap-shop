@@ -215,6 +215,8 @@ function scrollToFirstMarketResult() {
   if (compactScrollTimer) clearTimeout(compactScrollTimer);
   compactScrollTimer = setTimeout(() => {
     compactScrollTimer = null;
+    const detailModal = document.getElementById("offerDetailModal");
+    if (detailModal && !detailModal.hidden) return;
     const view = document.getElementById("view-market");
     if (view?.hidden) return;
     const list = document.getElementById("marketList");
@@ -735,6 +737,8 @@ function syncFilterBar(active, label, count) {
 function applyPendingScrollRestore() {
   const restore = pendingScrollRestore;
   if (!restore) return;
+  const detail = document.getElementById("offerDetailModal");
+  if (detail && !detail.hidden) return;
   pendingScrollRestore = null;
   requestAnimationFrame(() => {
     if (restore.offerId) {
@@ -1689,6 +1693,33 @@ async function removeWatch(id) {
   }
 }
 
+let offerScrollY = null;
+function lockOfferScroll() {
+  if (offerScrollY !== null) return;
+  offerScrollY = window.scrollY || window.pageYOffset || 0;
+  document.documentElement.style.overflow = "hidden";
+  document.body.style.position = "fixed";
+  document.body.style.top = `-${offerScrollY}px`;
+  document.body.style.left = "0";
+  document.body.style.right = "0";
+  document.body.style.width = "100%";
+  document.body.style.overflow = "hidden";
+}
+
+function unlockOfferScroll() {
+  if (offerScrollY === null) return;
+  const scrollY = offerScrollY;
+  offerScrollY = null;
+  document.documentElement.style.overflow = "";
+  document.body.style.position = "";
+  document.body.style.top = "";
+  document.body.style.left = "";
+  document.body.style.right = "";
+  document.body.style.width = "";
+  document.body.style.overflow = "";
+  window.scrollTo(0, scrollY);
+}
+
 async function openOfferDetail(offerId) {
   markOfferOpened(offerId);
   const modal = document.getElementById("offerDetailModal");
@@ -1700,6 +1731,7 @@ async function openOfferDetail(offerId) {
   modal.hidden = false;
   document.documentElement.classList.add("modal-open");
   document.body.classList.add("modal-open");
+  lockOfferScroll();
   try {
     const data = await api.get(`/api/offers/${offerId}`);
     renderOfferDetail(data.offer);
@@ -1713,6 +1745,7 @@ function closeOfferDetail() {
   document.getElementById("offerDetailModal").hidden = true;
   document.documentElement.classList.remove("modal-open");
   document.body.classList.remove("modal-open");
+  unlockOfferScroll();
 }
 
 async function openSourceInspector(offerId) {
@@ -1725,6 +1758,7 @@ async function openSourceInspector(offerId) {
   modal.hidden = false;
   document.documentElement.classList.add("modal-open");
   document.body.classList.add("modal-open");
+  lockOfferScroll();
   try {
     const data = await api.get(`/api/admin/offers/${offerId}/source`);
     renderSourceInspector(data);
