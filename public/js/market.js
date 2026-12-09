@@ -2013,6 +2013,17 @@ function renderOfferDetail(offer) {
     if (offer.flightNote) {
       timesNode.appendChild(el("p", { class: "fine-print", text: offer.flightNote }));
     }
+    if (offer.flightInferred && offer.flightStartDate && offer.flightStartDate !== offer.startDate) {
+      timesNode.appendChild(
+        el("p", {
+          class: "fine-print",
+          text: `Airlabs flight date: ${formatDateRange(
+            offer.flightStartDate,
+            offer.flightStartDate
+          )} (trip starts ${formatDateRange(offer.startDate, offer.startDate)}).`
+        })
+      );
+    }
   } else if (sourceTimes) {
     timesNode.appendChild(el("div", { text: sourceTimes }));
   } else {

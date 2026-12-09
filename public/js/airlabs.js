@@ -162,6 +162,13 @@ function renderDuties(duties) {
   for (const duty of duties) {
     const codes = routeCodesForDuty(duty);
     const routeText = codes.length ? codes.join(" → ") : duty.route || "—";
+    const dateText =
+      duty.flightDate && duty.flightDate !== duty.startDate
+        ? `Flight ${formatDateRange(duty.flightDate, duty.flightDate)} · Trip ${formatDateRange(
+            duty.startDate,
+            duty.endDate
+          )}`
+        : formatDateRange(duty.startDate, duty.endDate);
     const card = el(
       "div",
       { class: "airlabs-missing-card" },
@@ -171,9 +178,7 @@ function renderDuties(duties) {
         el("strong", { class: "airlabs-missing-route", text: routeText }),
         el("span", {
           class: "fine-print",
-          text: `${formatDateRange(duty.startDate, duty.endDate)}${
-            duty.category ? ` · ${duty.category}` : ""
-          }`
+          text: `${dateText}${duty.category ? ` · ${duty.category}` : ""}`
         })
       ),
       el("p", {

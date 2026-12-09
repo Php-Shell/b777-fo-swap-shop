@@ -90,6 +90,7 @@ import { detectFreezePublication } from "./freeze.js";
 import {
   addDaysToDateKey,
   dubaiDateKey,
+  flightDateForDuty,
   isDutyExpiringSoon,
   isDutyVisible,
   minimumVisibleDutyDate,
@@ -563,6 +564,10 @@ function serializeMarketOffer(
   }
   const index = routeIndex || loadRouteIndex(db);
   const numericDutyCode = (String(row.duty_code || "").match(/^(\d{1,4})/) || [])[1] || "";
+  const flightStartDate = flightDateForDuty({
+    startDate: row.start_date,
+    evidence_json: row.evidence_json
+  });
   const tripKind = classifyTripKind(index, numericDutyCode, routeCodes);
   let flightDisplay = tripKind.flightNumber || null;
   let flightInferred = false;
@@ -588,7 +593,7 @@ function serializeMarketOffer(
   } else {
     const inferred = findFlightCandidates(db, {
       routeCodes,
-      startDate: row.start_date,
+      startDate: flightStartDate,
       tripNumber: numericDutyCode,
       routeIndex: index,
       lean: true
@@ -657,6 +662,7 @@ function serializeMarketOffer(
     category: row.category,
     startDate: row.start_date,
     endDate: row.end_date,
+    flightStartDate,
     datePrecision: row.date_precision,
     yearInferred: Boolean(row.year_inferred),
     times: safeJson(row.times_json, []),
@@ -1191,8 +1197,8 @@ app.get("/api/admin/airlabs/duties", requireAdmin, (req, res) => {
   const rows = db
     .prepare(
       `SELECT o.id AS offer_id, d.id AS duty_id, d.duty_code, d.route, d.route_codes_json,
-              d.start_date, d.end_date, d.times_json, d.category, o.compensation_flag,
-              st.normalized_value AS staff_number, o.updated_at
+              d.start_date, d.end_date, d.times_json, d.category, d.evidence_json,
+              o.compensation_flag, st.normalized_value AS staff_number, o.updated_at
        FROM offers o
        JOIN duties d ON d.id = o.duty_id
        JOIN sources s ON s.id = o.source_id
@@ -1206,12 +1212,16 @@ app.get("/api/admin/airlabs/duties", requireAdmin, (req, res) => {
   for (const row of rows) {
     const routeCodes = safeJson(row.route_codes_json, []);
     const numeric = (String(row.duty_code || "").match(/^(\d{1,4})/) || [])[1] || "";
+    const flightDate = flightDateForDuty({
+      startDate: row.start_date,
+      evidence_json: row.evidence_json
+    });
     const kind = classifyTripKind(routeIndex, numeric, routeCodes);
     if (kind.flightNumber) continue;
     const inferred = findFlightCandidates(db, {
       routeCodes,
       route: row.route,
-      startDate: row.start_date,
+      startDate: flightDate,
       tripNumber: numeric,
       routeIndex,
       lean: true
@@ -1226,6 +1236,7 @@ app.get("/api/admin/airlabs/duties", requireAdmin, (req, res) => {
       routeCodes,
       startDate: row.start_date,
       endDate: row.end_date,
+      flightDate,
       times: safeJson(row.times_json, []),
       category: row.category,
       staffNumber: row.staff_number || null,

@@ -1847,6 +1847,7 @@ export function extendDutiesWithRestDays(parsed) {
       return true;
     });
     if (!rest) continue;
+    const originalFlightStart = duty.startDate;
     duty.startDate = rest.startDate;
     duty.dateParts = {
       ...(duty.dateParts || {}),
@@ -1859,6 +1860,7 @@ export function extendDutiesWithRestDays(parsed) {
     duty.weekday = rest.weekday || duty.weekday;
     duty.evidence = {
       ...(duty.evidence || {}),
+      flightStartDate: duty.evidence?.flightStartDate || originalFlightStart,
       restDayBefore: {
         startDate: rest.startDate,
         endDate: rest.endDate,
@@ -1970,6 +1972,7 @@ export function attachUlorStandbys(parsed) {
     const gap = dayDiff(standbyEnd, flightStart);
     if (gap === null || gap < 0 || gap > 1) continue;
 
+    const originalFlightStart = flight.startDate;
     if (
       !/^\d{4}-\d{2}-\d{2}$/.test(String(flight.startDate)) ||
       standby.startDate < flight.startDate
@@ -2008,6 +2011,7 @@ export function attachUlorStandbys(parsed) {
     }
     flight.evidence = {
       ...(flight.evidence || {}),
+      flightStartDate: flight.evidence?.flightStartDate || originalFlightStart,
       standby: {
         startDate: standby.startDate,
         endDate: standby.endDate,
@@ -2069,6 +2073,7 @@ export function attachUlorRestDays(parsed) {
     const restStart = isoParts(rest.startDate);
     if (!restStart) continue;
 
+    const originalFlightStart = flight.startDate;
     flight.startDate = rest.startDate;
     flight.dateParts = {
       ...(flight.dateParts || {}),
@@ -2081,6 +2086,7 @@ export function attachUlorRestDays(parsed) {
     flight.yearInferred = Boolean(flight.yearInferred || rest.yearInferred);
     flight.evidence = {
       ...(flight.evidence || {}),
+      flightStartDate: flight.evidence?.flightStartDate || originalFlightStart,
       restDayBefore: {
         startDate: rest.startDate,
         endDate: rest.endDate,

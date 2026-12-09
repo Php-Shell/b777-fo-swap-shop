@@ -6,7 +6,8 @@ import {
   isDutyExpiringSoon,
   inQuietHours,
   parseClock,
-  addDaysToDateKey
+  addDaysToDateKey,
+  flightDateForDuty
 } from "../src/marketTime.js";
 
 const now = new Date("2026-12-04T06:00:00.000Z"); // 10:00 in Dubai
@@ -54,4 +55,49 @@ test("date-key arithmetic handles month and year rollover", () => {
   assert.equal(addDaysToDateKey("2026-12-01", -1), "2026-11-30");
   assert.equal(addDaysToDateKey("2026-12-31", 1), "2027-01-01");
   assert.equal(addDaysToDateKey("2026-03-01", -1), "2026-02-28");
+});
+
+test("flight date isolates a standby lead-in but the trip still starts earlier", () => {
+  const duty = {
+    startDate: "2026-12-21",
+    evidence: {
+      standby: { startDate: "2026-12-21", endDate: "2026-12-21" },
+      tripGroup: {
+        sourceParts: [
+          { date: "2026-12-21", routes: [] },
+          { date: "2026-12-22", routes: ["SEA"] },
+          { date: "2026-12-24", routes: ["DXB"] }
+        ]
+      }
+    }
+  };
+  assert.equal(flightDateForDuty(duty), "2026-12-22");
+});
+
+test("flight date isolates a rest-day lead-in and handles year rollover", () => {
+  assert.equal(
+    flightDateForDuty({
+      startDate: "2026-12-31",
+      evidence: { restDayBefore: { startDate: "2026-12-31", endDate: "2026-12-31" } }
+    }),
+    "2027-01-01"
+  );
+});
+
+test("flight date prefers an explicit parser field and falls back to the trip start", () => {
+  assert.equal(
+    flightDateForDuty({
+      startDate: "2026-12-21",
+      evidence: { flightStartDate: "2026-12-23" }
+    }),
+    "2026-12-23"
+  );
+  assert.equal(flightDateForDuty({ startDate: "2026-12-21" }), "2026-12-21");
+  assert.equal(
+    flightDateForDuty({
+      start_date: "2026-12-21",
+      evidence_json: JSON.stringify({ standby: { endDate: "2026-12-21" } })
+    }),
+    "2026-12-22"
+  );
 });

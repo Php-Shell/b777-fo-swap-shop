@@ -15,6 +15,46 @@ export function addDaysToDateKey(dateKey, days) {
   return addDateKey(dateKey, Number(days) || 0);
 }
 
+/**
+ * The duty start date may include a rest or standby lead-in so swaps match the
+ * full trip. Airlabs schedules must use the first actual flight day instead.
+ */
+export function flightDateForDuty({ startDate, start_date, evidence, evidence_json } = {}) {
+  const baseSource = String(startDate || start_date || "");
+  const base = DATE_KEY.test(baseSource) ? baseSource : null;
+  let parsedEvidence = evidence;
+  if (!parsedEvidence && evidence_json) {
+    try {
+      parsedEvidence = JSON.parse(evidence_json);
+    } catch {
+      parsedEvidence = null;
+    }
+  }
+  const iso = (value) => (DATE_KEY.test(String(value || "")) ? String(value) : null);
+
+  const explicit = iso(parsedEvidence?.flightStartDate);
+  if (explicit) return explicit;
+
+  const parts = parsedEvidence?.tripGroup?.sourceParts;
+  if (Array.isArray(parts)) {
+    for (const part of parts) {
+      if (Array.isArray(part?.routes) && part.routes.length && iso(part.date)) {
+        return part.date;
+      }
+    }
+  }
+
+  const standbyEnd =
+    iso(parsedEvidence?.standby?.endDate) || iso(parsedEvidence?.standby?.startDate);
+  if (standbyEnd) return addDateKey(standbyEnd, 1);
+
+  const restEnd =
+    iso(parsedEvidence?.restDayBefore?.endDate) || iso(parsedEvidence?.restDayBefore?.startDate);
+  if (restEnd) return addDateKey(restEnd, 1);
+
+  return base;
+}
+
 export function startOfDubaiDay(dateKey) {
   return new Date(`${dateKey}T00:00:00+04:00`);
 }
