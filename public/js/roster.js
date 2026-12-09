@@ -2,6 +2,8 @@ import { api } from "./api.js";
 import { uploadRosterFiles } from "./rosterUpload.js";
 import { passwordProblem } from "./passwords.js";
 import { enhanceDatePicker } from "./datepicker.js";
+import { createDropdown } from "./dropdown.js";
+import { initSectionAccordions, setupAccordion } from "./accordion.js";
 import { applyRouteMask } from "./inputMasks.js";
 import {
   badge,
@@ -56,11 +58,19 @@ const ROSTER_SHARE_ROLES = [
   { value: "friend", label: "Friend" },
   { value: "family", label: "Family" }
 ];
+const ROSTER_SHARE_GENDER_ITEMS = [
+  { value: "", label: "Prefer not to say" },
+  { value: "male", label: "Dad / he" },
+  { value: "female", label: "Mom / she" }
+];
 const ROSTER_SHARE_MAX = 5;
 let shareContacts = [];
 let shareSourceId = null;
 let shareWidgetBuilt = false;
 let shareSending = false;
+let shareGender = "";
+let shareGenderDropdown = null;
+let shareDropdowns = [];
 
 function displayDutyCards(duties = []) {
   return duties.filter((duty) => DUTY_CARD_CATEGORIES.has(duty.category || "unknown"));
@@ -87,6 +97,7 @@ export function initRoster() {
   document.getElementById("calendarPrev").addEventListener("click", () => shiftCalendar(-1));
   document.getElementById("calendarNext").addEventListener("click", () => shiftCalendar(1));
   initRosterShare();
+  initSectionAccordions("#view-roster > .upload-card, #view-roster > form.upload-card");
   const editCategory = document.getElementById("dutyEditCategory");
   for (const option of CATEGORY_OPTIONS) {
     editCategory.appendChild(el("option", { value: option.value }, option.label));
@@ -414,6 +425,31 @@ function renderRosters(data) {
   if (earlierRostersList.length) {
     container.appendChild(earlierRosters(earlierRostersList));
   }
+  initRosterCardAccordions(container);
+}
+
+function initRosterCardAccordions(container) {
+  for (const card of container.querySelectorAll(".roster-card")) {
+    if (card.dataset.accordionReady) continue;
+    const heading = card.querySelector(":scope > .roster-head");
+    if (!heading) continue;
+    card.dataset.accordionReady = "1";
+    const toggle = el("button", {
+      class: "accordion-toggle",
+      type: "button",
+      attrs: { "aria-label": "Collapse roster" }
+    });
+    toggle.innerHTML =
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
+    const actions = heading.querySelector(".roster-head-actions") || heading;
+    actions.appendChild(toggle);
+    const body = el("div", { class: "accordion-body" });
+    const inner = el("div", { class: "accordion-inner" });
+    body.appendChild(inner);
+    while (heading.nextSibling) inner.appendChild(heading.nextSibling);
+    card.appendChild(body);
+    setupAccordion({ root: card, toggle, body, inner, open: true, animate: false });
+  }
 }
 
 function initRosterShare() {
@@ -461,8 +497,19 @@ function renderRosterShare(data) {
       .slice(0, ROSTER_SHARE_MAX)
       .map((contact) => ({ email: contact.email, role: contact.role || "family" }));
     if (!shareContacts.length) shareContacts = [{ email: "", role: "family" }];
-    const gender = document.getElementById("rosterShareGender");
-    if (gender) gender.value = data.share?.gender || "";
+    shareGender = data.share?.gender || "";
+    const genderRoot = document.querySelector("[data-roster-gender]");
+    if (genderRoot) {
+      shareGenderDropdown = createDropdown({
+        root: genderRoot,
+        items: ROSTER_SHARE_GENDER_ITEMS,
+        value: shareGender,
+        align: "center",
+        onChange: (value) => {
+          shareGender = value;
+        }
+      });
+    }
     renderShareContacts();
   }
 }
@@ -470,6 +517,8 @@ function renderRosterShare(data) {
 function renderShareContacts() {
   const box = document.getElementById("rosterShareContacts");
   if (!box) return;
+  for (const dropdown of shareDropdowns) dropdown?.destroy?.();
+  shareDropdowns = [];
   clear(box);
   shareContacts = shareContacts.slice(0, ROSTER_SHARE_MAX);
   shareContacts.forEach((contact, index) => {
@@ -482,30 +531,29 @@ function renderShareContacts() {
     email.addEventListener("input", () => {
       shareContacts[index].email = email.value;
     });
-    const role = el(
-      "select",
-      { attrs: { "aria-label": "Relationship" } },
-      ROSTER_SHARE_ROLES.map((option) =>
-        el(
-          "option",
-          { value: option.value, selected: option.value === (contact.role || "family") },
-          option.label
-        )
-      )
+    const roleRoot = el(
+      "div",
+      { class: "compact-dd roster-share-role" },
+      el("button", {
+        class: "market-compact-select compact-dd-trigger",
+        type: "button",
+        attrs: { "aria-label": "Relationship" }
+      })
     );
-    role.addEventListener("change", () => {
-      shareContacts[index].role = role.value;
+    const roleDropdown = createDropdown({
+      root: roleRoot,
+      items: ROSTER_SHARE_ROLES,
+      value: contact.role || "family",
+      align: "center",
+      onChange: (value) => {
+        shareContacts[index].role = value;
+      }
     });
-    const remove = el("button", { class: "button ghost small", type: "button" }, "Remove");
-    remove.addEventListener("click", () => {
-      shareContacts.splice(index, 1);
-      if (!shareContacts.length) shareContacts = [{ email: "", role: "family" }];
-      renderShareContacts();
-    });
-    box.appendChild(el("div", { class: "roster-share-contact" }, email, role, remove));
+    if (roleDropdown) shareDropdowns.push(roleDropdown);
+    box.appendChild(el("div", { class: "roster-share-contact" }, email, roleRoot));
   });
   const count = document.getElementById("rosterShareCount");
-  if (count) count.textContent = `${shareContacts.length}/${ROSTER_SHARE_MAX}`;
+  if (count) count.textContent = `${shareContacts.length} of ${ROSTER_SHARE_MAX}`;
   const add = document.getElementById("rosterShareAdd");
   if (add) add.disabled = shareContacts.length >= ROSTER_SHARE_MAX;
 }
@@ -542,7 +590,7 @@ async function shareRoster() {
     button.textContent = "Sharing…";
   }
   try {
-    const gender = document.getElementById("rosterShareGender")?.value || null;
+    const gender = shareGender || null;
     const data = await api.post("/api/my-roster/share", {
       contacts,
       gender: gender || undefined,
@@ -575,7 +623,7 @@ async function shareRoster() {
     shareSending = false;
     if (button) {
       button.disabled = false;
-      button.textContent = "Share email";
+      button.textContent = "Share roster by email";
     }
     renderShareContacts();
   }
@@ -707,7 +755,7 @@ function rosterCard(roster) {
           : null
       )
     ),
-    deleteButton
+    el("div", { class: "roster-head-actions" }, deleteButton)
   );
   card.appendChild(head);
 

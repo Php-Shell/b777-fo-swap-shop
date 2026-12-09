@@ -85,16 +85,34 @@ test("children email uses dad/mom and includes the calendar and duties", () => {
     monthLabel: "December 2026",
     duties
   });
-  assert.match(result.subject, /Alain/);
+  assert.equal(result.fromName, "Dad");
+  assert.match(result.subject, /Dad/);
   assert.match(result.subject, /December 2026/);
-  assert.match(result.html, /dad/i);
+  assert.match(result.html, /A roster from Dad/);
   assert.match(result.html, /5237 BOS/);
   assert.match(result.html, /SIM/);
   assert.match(result.html, /14:04–08:49/);
   assert.match(result.html, /Airlabs flight date: 05\/12\/2026/);
   assert.match(result.html, /SBY 04\/12\/2026/);
+  assert.match(result.html, /table-layout:fixed/);
+  assert.match(result.html, /height:74px/);
   assert.match(result.text, /December 2026 calendar/);
-  assert.match(result.text, /Lots of love/);
+  assert.match(result.text, /Lots of love,\nDad/);
+});
+
+test("non-children emails sign as Your favorite pilot", () => {
+  const result = buildRosterShareEmail({
+    userName: "Alain H",
+    role: "friend",
+    gender: "male",
+    monthKey: "2026-12",
+    monthLabel: "December 2026",
+    duties
+  });
+  assert.equal(result.fromName, "Your favorite pilot");
+  assert.match(result.subject, /Your favorite pilot/);
+  assert.match(result.html, /A roster from Your favorite pilot/);
+  assert.match(result.text, /See you soon,\nYour favorite pilot/);
 });
 
 test("share settings persist contacts and gender", () => {
@@ -114,5 +132,6 @@ test("female children email uses mom", () => {
     monthLabel: "December 2026",
     duties
   });
-  assert.match(result.html, /mom/i);
+  assert.equal(result.fromName, "Mom");
+  assert.match(result.html, /A roster from Mom/);
 });

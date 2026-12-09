@@ -564,6 +564,7 @@ function serializeMarketOffer(
   { verified = false, now = new Date(), role = "crew", routeIndex = null } = {}
 ) {
   const match = evaluateOfferForUser(db, row.offer_id, userId);
+  const canSeeStaff = Boolean(verified || role === "admin");
   const canEdit = role === "admin" || (row.owner_user_id && Number(row.owner_user_id) === Number(userId));
   let wantedRoutes = [];
   try {
@@ -684,9 +685,9 @@ function serializeMarketOffer(
     wantedRoutes,
     wantedTypes: safeJson(row.wanted_types_json, []),
     wantedDates: safeJson(row.wanted_dates_json, []),
-    wantedText: verified ? row.wanted_text : redactSixDigit(row.wanted_text),
-    conditionsText: verified ? row.conditions_text : redactSixDigit(row.conditions_text),
-    posterNote: (verified ? String(row.source_caption || "") : redactSixDigit(row.source_caption || "")).slice(0, 400),
+    wantedText: canSeeStaff ? row.wanted_text : redactSixDigit(row.wanted_text),
+    conditionsText: canSeeStaff ? row.conditions_text : redactSixDigit(row.conditions_text),
+    posterNote: (canSeeStaff ? String(row.source_caption || "") : redactSixDigit(row.source_caption || "")).slice(0, 400),
     postedAt: row.source_occurred_at || row.created_at || null,
     compensation: Boolean(row.compensation_flag),
     expiresSoon: isDutyExpiringSoon(row.start_date, now),
@@ -694,8 +695,8 @@ function serializeMarketOffer(
       row.start_date && /^\d{4}-\d{2}-\d{2}$/.test(row.start_date)
         ? new Date(startOfDubaiDay(row.start_date).getTime() - 86_400_000).toISOString()
         : null,
-    staffIdMasked: verified && row.staff_number ? row.staff_number : maskStaffId(row.staff_number),
-    staffIdVisible: Boolean(verified && row.staff_number),
+    staffIdMasked: canSeeStaff && row.staff_number ? row.staff_number : maskStaffId(row.staff_number),
+    staffIdVisible: Boolean(canSeeStaff && row.staff_number),
     staffIdKnown: Boolean(row.staff_number),
     attributionStatus: row.attribution_status,
     freshness: row.updated_at || row.created_at,

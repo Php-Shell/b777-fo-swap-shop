@@ -117,7 +117,7 @@ export function renderFreezeCard(container, status, { preview = false } = {}) {
       el(
         "div",
         { class: "freeze-kicker" },
-        pill(active ? "Roster freeze" : preview ? "Preview" : "Roster freeze", "freeze-badge"),
+        pill(preview ? "Preview" : "Freeze period", "freeze-badge"),
         pill(active ? "Active now" : publication ? "Cleared" : "Upcoming", "freeze-status-pill")
       ),
       el("h3", { class: "freeze-title", text: title }),

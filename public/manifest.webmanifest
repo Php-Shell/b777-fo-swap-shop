@@ -7,6 +7,12 @@
   "display": "standalone",
   "background_color": "#f4f0e7",
   "theme_color": "#0f3345",
+  "related_applications": [
+    {
+      "platform": "play",
+      "id": "com.pwa.layoverloop.app"
+    }
+  ],
   "icons": [
     {
       "src": "/icons/icon-192.png?v=20261204",

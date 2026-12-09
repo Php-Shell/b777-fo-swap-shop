@@ -540,8 +540,12 @@
           </p>
           <section class="roster-lesson" id="rosterLesson" hidden></section>
           <form class="upload-card stack" id="personalUploadForm">
-            <h3>Upload roster screenshot</h3>
-            <p class="fine-print">Only you can see this roster. Admins cannot inspect it, and nothing from it is shared with the group.</p>
+            <div class="section-heading compact">
+              <div>
+                <h3>Upload roster screenshot</h3>
+                <p class="fine-print">Only you can see this roster. Admins cannot inspect it, and nothing from it is shared with the group.</p>
+              </div>
+            </div>
             <div class="roster-drop" data-roster-drop data-input="personalImages">
                 <div class="roster-drop-surface">
                   <button class="roster-drop-target" type="button" data-drop-target aria-label="Choose one roster screenshot">
@@ -598,20 +602,22 @@
               </div>
               <strong id="rosterShareMonth" class="fine-print"></strong>
             </div>
-            <label>
-              I am
-              <select id="rosterShareGender">
-                <option value="">Prefer not to say</option>
-                <option value="male">Dad / he</option>
-                <option value="female">Mom / she</option>
-              </select>
-            </label>
-            <div id="rosterShareContacts" class="stack"></div>
-            <div class="action-row">
-              <button class="button ghost small" id="rosterShareAdd" type="button">Add another</button>
-              <span class="fine-print" id="rosterShareCount">0/5</span>
+            <div class="roster-share-gender-field">
+              <span class="roster-share-field-label">I am</span>
+              <div class="compact-dd roster-share-gender" data-roster-gender>
+                <button class="market-compact-select compact-dd-trigger" id="rosterShareGender" type="button" aria-label="How the email is signed">
+                  <span class="compact-dd-text">Prefer not to say</span>
+                </button>
+              </div>
             </div>
-            <button class="button primary roster-share-send" id="rosterShareSend" type="button">Share email</button>
+            <div id="rosterShareContacts" class="stack"></div>
+            <button class="button secondary roster-share-add" id="rosterShareAdd" type="button">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+              Add another
+            </button>
+            <p class="fine-print roster-share-count" id="rosterShareCount">1 of 5</p>
+            <div class="roster-share-divider" aria-hidden="true"></div>
+            <button class="button primary roster-share-send" id="rosterShareSend" type="button">Share roster by email</button>
             <p class="form-error" id="rosterShareError" role="alert"></p>
             <p class="fine-print" id="rosterShareStatus" aria-live="polite"></p>
           </section>

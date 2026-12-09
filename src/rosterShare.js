@@ -241,18 +241,23 @@ export function buildRosterShareEmail({
   monthLabel,
   duties = []
 }) {
-  const name = String(userName || "").trim();
-  const firstName = name.split(/\s+/)[0] || "";
-  const relationship = gender === "female" ? "mom" : gender === "male" ? "dad" : "parent";
+  const relationship =
+    gender === "female" ? "mom" : gender === "male" ? "dad" : "parent";
+  const fromLabel =
+    role === "children" && gender === "female"
+      ? "Mom"
+      : role === "children" && gender === "male"
+        ? "Dad"
+        : "Your favorite pilot";
   const safeMonth = monthLabel || monthKey || "this month";
   const prepared = prepareDuties(duties);
   const cells = monthGrid(monthKey, prepared);
-  const intro = roleIntro(role, { firstName, relationship, monthLabel: safeMonth });
+  const intro = roleIntro(role, { relationship, monthLabel: safeMonth });
   const closing =
     role === "friend"
-      ? `See you soon${firstName ? `,\n${firstName}` : "!"}`
-      : `Lots of love${firstName ? `,\n${firstName}` : "!"}`;
-  const subject = `${firstName || "My"} — ${safeMonth} roster`;
+      ? `See you soon,\n${fromLabel}`
+      : `Lots of love,\n${fromLabel}`;
+  const subject = `${fromLabel} — ${safeMonth} roster`;
   const base = String(config.appPublicUrl || "https://crewsouk.app").replace(/\/+$/, "");
   const logo = `${base}/brand/crewsouk-logo-transparent.png`;
 
@@ -285,29 +290,49 @@ export function buildRosterShareEmail({
     calendarRows.push(`
       <tr>
         ${rowCells
-          .map((cell) => {
+          .map((cell, column) => {
             const chips = cell.labels
               .map((label) => {
-                const colors = categoryColors(
+                const category =
                   label === "SIM"
                     ? "sim"
                     : label === "SBY" || label === "REST"
                       ? "sby"
                       : label === "OFF"
                         ? "off"
-                        : "flight"
-                );
-                return `<span style="display:inline-block;margin:1px 2px 0 0;padding:1px 4px;border-radius:4px;border:1px solid ${colors.border};background:${colors.background};color:${colors.color};font-size:9px;line-height:1.4;white-space:nowrap;">${escapeHtml(label)}</span>`;
+                        : label === "TRG" || label === "OFFICE" || label === "DUTY"
+                          ? "other"
+                          : "flight";
+                const colors = categoryColors(category);
+                return `<span style="display:inline-block;margin:1px 0;padding:1px 4px;border-radius:4px;background:${colors.background};color:${colors.color};font-size:8.5px;line-height:1.35;white-space:nowrap;">${escapeHtml(label)}</span>`;
               })
-              .join("");
-            return `<td style="vertical-align:top;width:14.28%;height:58px;padding:5px;border:1px solid #e7dfd1;background:${cell.inMonth ? "#fffdf8" : "#f7f2e8"};">
-              <div style="font-size:11px;font-weight:700;color:${cell.inMonth ? "#0f3345" : "#b4ac9d"};margin-bottom:3px;">${cell.day}</div>
-              <div style="line-height:1.25;">${chips}</div>
+              .join(" ");
+            const weekend = column >= 5;
+            const background = cell.inMonth
+              ? weekend
+                ? "#fbf7ee"
+                : "#fffdf8"
+              : "#f6f1e8";
+            return `<td style="width:14.28%;height:74px;vertical-align:top;padding:5px 6px;border:1px solid #ece4d6;background:${background};">
+              <div style="font-size:10.5px;font-weight:700;color:${cell.inMonth ? "#0f3345" : "#b7ae9f"};margin-bottom:3px;">${cell.day}</div>
+              <div style="line-height:1.2;">${chips}</div>
             </td>`;
           })
           .join("")}
       </tr>`);
   }
+  const legend = [
+    ["Flight", "flight"],
+    ["SIM", "sim"],
+    ["SBY / Rest", "sby"],
+    ["Off", "off"],
+    ["Other", "other"]
+  ]
+    .map(([label, category]) => {
+      const colors = categoryColors(category);
+      return `<span style="display:inline-block;margin:0 10px 0 0;font-size:9.5px;color:#7a7469;white-space:nowrap;"><span style="display:inline-block;width:6px;height:6px;border-radius:50%;background:${colors.color};margin-right:4px;"></span>${label}</span>`;
+    })
+    .join("");
 
   const listRows = list
     .map((duty) => {
@@ -357,24 +382,31 @@ export function buildRosterShareEmail({
             </tr>
             <tr>
               <td style="padding:8px 26px 0;">
-                <p style="margin:0 0 8px;font-size:10px;letter-spacing:0.18em;text-transform:uppercase;color:#a5791a;font-weight:800;">A roster from ${escapeHtml(firstName || name || "me")}</p>
-                <h1 style="margin:0;font-family:Georgia,'Times New Roman',serif;font-size:32px;line-height:1.1;font-weight:400;color:#0f3345;">My ${escapeHtml(safeMonth)}</h1>
+                <p style="margin:0 0 8px;font-size:10px;letter-spacing:0.18em;text-transform:uppercase;color:#a5791a;font-weight:800;">A roster from ${escapeHtml(fromLabel)}</p>
+                <h1 style="margin:0;font-family:Georgia,'Times New Roman',serif;font-size:34px;line-height:1.1;font-weight:400;color:#0f3345;">${escapeHtml(fromLabel)}</h1>
+                <p style="margin:6px 0 0;font-size:12px;letter-spacing:0.12em;text-transform:uppercase;color:#9a9386;font-weight:700;">My ${escapeHtml(safeMonth)} roster</p>
                 <p style="margin:14px 0 0;font-size:15px;line-height:1.65;color:#3f5a60;">${escapeHtml(intro)}</p>
               </td>
             </tr>
             <tr>
               <td style="padding:20px 26px 0;">
-                <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border:1px solid #e7dfd1;border-radius:12px;overflow:hidden;background:#fffdf8;">
-                  <tr>
-                    ${["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
-                      .map(
-                        (day) =>
-                          `<th style="padding:7px 4px;background:#f1ece1;border-bottom:1px solid #e7dfd1;font-size:10px;letter-spacing:0.08em;text-transform:uppercase;color:#7a7469;font-weight:800;">${day}</th>`
-                      )
-                      .join("")}
-                  </tr>
-                  ${calendarRows.join("")}
-                </table>
+                <div style="border:1px solid #ece4d6;border-radius:16px;overflow:hidden;background:#fffdf8;">
+                  <div style="padding:10px 14px;background:#0f3345;">
+                    <span style="font-size:10px;letter-spacing:0.18em;text-transform:uppercase;color:#f4f0e7;font-weight:800;">${escapeHtml(safeMonth)}</span>
+                  </div>
+                  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;table-layout:fixed;border-collapse:collapse;">
+                    <tr>
+                      ${["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+                        .map(
+                          (day) =>
+                            `<th style="padding:7px 4px;background:#f1ece1;border-bottom:1px solid #ece4d6;font-size:9.5px;letter-spacing:0.08em;text-transform:uppercase;color:#7a7469;font-weight:800;">${day}</th>`
+                        )
+                        .join("")}
+                    </tr>
+                    ${calendarRows.join("")}
+                  </table>
+                  <div style="padding:8px 12px 9px;background:#fbf7ee;border-top:1px solid #ece4d6;line-height:1.6;">${legend}</div>
+                </div>
               </td>
             </tr>
             <tr>
@@ -405,5 +437,5 @@ export function buildRosterShareEmail({
   </body>
 </html>`;
 
-  return { subject, text, html, fromName: `${name || "CrewSouk"} via CrewSouk` };
+  return { subject, text, html, fromName: fromLabel };
 }

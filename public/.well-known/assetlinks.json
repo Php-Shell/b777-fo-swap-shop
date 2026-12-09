@@ -1,0 +1,14 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.pwa.layoverloop.app",
+      "sha256_cert_fingerprints": [
+        "34:99:CF:06:70:1E:FF:B0:06:AB:56:CC:49:67:6B:F8:A4:00:40:34:81:A2:5C:55:02:7B:26:97:FD:97:A8:8F",
+        "A6:13:A6:CE:AE:18:30:C9:61:92:51:69:58:75:55:3D:CC:7F:84:F6:34:C0:0C:CF:24:70:E4:48:40:CB:84:13",
+        "B8:D5:F2:7E:3C:39:1D:60:5B:30:01:AB:8B:95:B8:28:1F:A8:00:1E:9C:1F:AB:DA:8F:7E:3A:0D:4F:5C:EB:52"
+      ]
+    }
+  }
+]
