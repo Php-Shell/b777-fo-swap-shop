@@ -1,0 +1,118 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "b777-share-test-"));
+process.env.DATA_DIR = dataDir;
+process.env.NODE_ENV = "test";
+process.env.SESSION_SECRET = "share-test-secret";
+process.env.MARKET_NOW_ISO = "2026-12-09T06:00:00.000Z";
+
+const { initializeDatabase, getDb } = await import("../src/db.js");
+const {
+  buildRosterShareEmail,
+  getRosterShareSettings,
+  normalizeRosterShareContacts,
+  saveRosterShareSettings
+} = await import("../src/rosterShare.js");
+initializeDatabase();
+
+const duties = [
+  {
+    id: 1,
+    category: "flight",
+    duty_code: "5237",
+    flight_number: "237",
+    route: "BOS",
+    start_date: "2026-12-04",
+    end_date: "2026-12-08",
+    times_json: '["14:04","08:49"]',
+    evidence_json: JSON.stringify({
+      evidence: {
+        standby: { startDate: "2026-12-04", endDate: "2026-12-04" },
+        tripGroup: {
+          sourceParts: [
+            { date: "2026-12-04", routes: [] },
+            { date: "2026-12-05", routes: ["BOS"] }
+          ]
+        }
+      }
+    })
+  },
+  {
+    id: 2,
+    category: "sim",
+    duty_code: null,
+    flight_number: null,
+    route: null,
+    start_date: "2026-12-11",
+    end_date: "2026-12-11",
+    times_json: "[]",
+    evidence_json: "{}"
+  }
+];
+
+test("share contacts validate roles, dedupe emails and enforce the limit", () => {
+  const result = normalizeRosterShareContacts([
+    { email: "A@Example.com", role: "partner" },
+    { email: "a@example.com", role: "friend" },
+    { email: "b@example.com", role: "family" },
+    { email: "c@example.com", role: "children" },
+    { email: "d@example.com", role: "friend" },
+    { email: "e@example.com", role: "family" },
+    { email: "f@example.com", role: "partner" }
+  ]);
+  assert.equal(result.error, undefined);
+  assert.equal(result.contacts.length, 5);
+  assert.equal(result.contacts[0].email, "a@example.com");
+  assert.equal(result.contacts[0].role, "partner");
+  assert.equal(normalizeRosterShareContacts([{ email: "bad", role: "friend" }]).error, "invalid_email");
+  assert.equal(
+    normalizeRosterShareContacts([{ email: "a@b.com", role: "boss" }]).error,
+    "invalid_role"
+  );
+  assert.equal(normalizeRosterShareContacts([]).error, "no_recipients");
+});
+
+test("children email uses dad/mom and includes the calendar and duties", () => {
+  const result = buildRosterShareEmail({
+    userName: "Alain H",
+    role: "children",
+    gender: "male",
+    monthKey: "2026-12",
+    monthLabel: "December 2026",
+    duties
+  });
+  assert.match(result.subject, /Alain/);
+  assert.match(result.subject, /December 2026/);
+  assert.match(result.html, /dad/i);
+  assert.match(result.html, /5237 BOS/);
+  assert.match(result.html, /SIM/);
+  assert.match(result.html, /14:04–08:49/);
+  assert.match(result.html, /Airlabs flight date: 05\/12\/2026/);
+  assert.match(result.html, /SBY 04\/12\/2026/);
+  assert.match(result.text, /December 2026 calendar/);
+  assert.match(result.text, /Lots of love/);
+});
+
+test("share settings persist contacts and gender", () => {
+  const contacts = [{ email: "family@example.com", role: "family" }];
+  saveRosterShareSettings(getDb(), 1, { contacts, gender: "female" });
+  const settings = getRosterShareSettings(getDb(), 1);
+  assert.deepEqual(settings.contacts, contacts);
+  assert.equal(settings.gender, "female");
+});
+
+test("female children email uses mom", () => {
+  const result = buildRosterShareEmail({
+    userName: "Alain H",
+    role: "children",
+    gender: "female",
+    monthKey: "2026-12",
+    monthLabel: "December 2026",
+    duties
+  });
+  assert.match(result.html, /mom/i);
+});

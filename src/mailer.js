@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import nodemailer from "nodemailer";
 import { config } from "./config.js";
+import { log } from "./logger.js";
 
 let transporter = null;
 
@@ -444,7 +445,7 @@ export function buildTrialEndedEmailHtml({ staffNumber, lockedCount = 0 }) {
 </html>`;
 }
 
-async function sendWithResend({ to, subject, text, html }) {
+async function sendWithResend({ to, subject, text, html, from = config.resendFrom }) {
   const response = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: {
@@ -452,7 +453,7 @@ async function sendWithResend({ to, subject, text, html }) {
       "Content-Type": "application/json"
     },
     body: JSON.stringify({
-      from: config.resendFrom,
+      from,
       to: [to],
       subject,
       text,
@@ -467,6 +468,23 @@ async function sendWithResend({ to, subject, text, html }) {
     throw error;
   }
   return { sent: true, provider: "resend" };
+}
+
+export async function sendRosterShareEmail({ to, fromName, subject, text, html }) {
+  if (!isResendConfigured()) return { sent: false, reason: "resend_not_configured" };
+  const address = (String(config.resendFrom).match(/<([^>]+)>/) || [])[1] || "hello@crewsouk.app";
+  const safeName = String(fromName || "")
+    .replace(/[<>"\r\n]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 64);
+  const from = safeName ? `${safeName} <${address}>` : config.resendFrom;
+  try {
+    return await sendWithResend({ to, subject, text, html, from });
+  } catch (error) {
+    log.warn("roster_share_email_failed", { code: error.message || "send_failed" });
+    return { sent: false, reason: error.message || "send_failed" };
+  }
 }
 
 export async function sendTrialEndedEmail({ to, staffNumber, lockedCount = 0 }) {

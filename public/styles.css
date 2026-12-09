@@ -7634,6 +7634,27 @@ body.nav-bottom .tab-indicator {
   accent-color: var(--brand);
 }
 
+.roster-share-contact {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 8.5rem auto;
+  gap: 0.45rem;
+  align-items: center;
+}
+
+.roster-share-send {
+  width: 100%;
+}
+
+@media (max-width: 700px) {
+  .roster-share-contact {
+    grid-template-columns: 1fr;
+  }
+
+  .roster-share-contact button {
+    justify-self: start;
+  }
+}
+
 .example-duty-card {
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);

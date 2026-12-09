@@ -305,10 +305,10 @@
               <input type="search" id="filterDestination" placeholder="e.g. FRA" maxlength="3" />
             </label>
             <label>
-              <span>Status <span class="info-dot" tabindex="0" aria-label="Open offers versus recently updated offers." data-tip="Open offers shows every active approved offer. Updated in 24h is a freshness filter, not a lifecycle status.">i</span></span>
+              <span>Status <span class="info-dot" tabindex="0" aria-label="Open offers versus duties starting soon." data-tip="Open offers shows every active approved offer. Expiring soon keeps duties that start within the next 72 hours.">i</span></span>
               <select id="filterStatus">
                 <option value="active">Open offers</option>
-                <option value="recent">Updated in 24h</option>
+                <option value="expiring">Expiring soon (&lt;72h)</option>
               </select>
             </label>
             <label>
@@ -471,7 +471,7 @@
               <li><strong>Possible — upload or check your roster:</strong> we still need roster details, or the poster's request is incomplete.</li>
               <li><strong>Conflict:</strong> a known duty overlaps the incoming date, or your outgoing duty does not match the request.</li>
               <li><strong>Freshness:</strong> when the offer was last updated. Staff IDs are masked unless your account is referral-verified.</li>
-              <li><strong>Open offers:</strong> all active approved offers. <strong>Updated in 24h</strong> is a freshness filter, not another offer status.</li>
+              <li><strong>Open offers:</strong> all active approved offers. <strong>Expiring soon (&lt;72h)</strong> keeps duties that start within the next 72 hours.</li>
               <li><strong>Compensation offered:</strong> found from money emojis or the words compensate/compensation. Treat it as a signal, not an agreement.</li>
               <li><strong>Expires in:</strong> the countdown shows when the offer leaves the Market — 24 hours before the duty starts, using Dubai time. Offers within 72 hours show a countdown.</li>
               <li><strong>Dates:</strong> typed as DD/MM/YYYY. Start date alone shows duties starting that day; end date alone shows duties finishing that day; both show duties that start and finish inside the window.</li>
@@ -589,6 +589,31 @@
               <div class="button-row"><strong id="calendarMonthLabel" class="fine-print"></strong><button class="button ghost small" id="calendarPrev" type="button">←</button><button class="button ghost small" id="calendarNext" type="button">→</button></div>
             </div>
             <div id="rosterCalendar"></div>
+          </section>
+          <section class="upload-card stack roster-share-card" id="rosterShareCard" hidden>
+            <div class="section-heading compact">
+              <div>
+                <h3>Share this roster</h3>
+                <p class="fine-print">Send this month's calendar and duty list to family and friends.</p>
+              </div>
+              <strong id="rosterShareMonth" class="fine-print"></strong>
+            </div>
+            <label>
+              I am
+              <select id="rosterShareGender">
+                <option value="">Prefer not to say</option>
+                <option value="male">Dad / he</option>
+                <option value="female">Mom / she</option>
+              </select>
+            </label>
+            <div id="rosterShareContacts" class="stack"></div>
+            <div class="action-row">
+              <button class="button ghost small" id="rosterShareAdd" type="button">Add another</button>
+              <span class="fine-print" id="rosterShareCount">0/5</span>
+            </div>
+            <button class="button primary roster-share-send" id="rosterShareSend" type="button">Share email</button>
+            <p class="form-error" id="rosterShareError" role="alert"></p>
+            <p class="fine-print" id="rosterShareStatus" aria-live="polite"></p>
           </section>
           <div id="rosterList" class="stack"></div>
         </section>

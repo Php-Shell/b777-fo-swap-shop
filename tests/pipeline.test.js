@@ -10,6 +10,8 @@ process.env.NODE_ENV = "test";
 process.env.AUTO_PUBLISH = "false";
 process.env.IMPLICIT_SINGLE_CROP_OFFER = "false";
 process.env.SESSION_SECRET = "test-secret";
+// Keep date-sensitive pipeline fixtures stable as real time passes.
+process.env.MARKET_NOW_ISO = "2026-12-09T06:00:00.000Z";
 
 const { initializeDatabase, getDb, nowIso, closeDb } = await import("../src/db.js");
 const { createSource } = await import("../src/ingest.js");

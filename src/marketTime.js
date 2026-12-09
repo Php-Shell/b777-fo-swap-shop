@@ -2,7 +2,16 @@ const DAY_MS = 86_400_000;
 const DUBAI_OFFSET_MS = 4 * 60 * 60 * 1000;
 const DATE_KEY = /^\d{4}-\d{2}-\d{2}$/;
 
-export function dubaiDateKey(date = new Date()) {
+function referenceNow() {
+  const raw = process.env.MARKET_NOW_ISO || process.env.TEST_NOW_ISO || "";
+  if (raw) {
+    const date = new Date(raw);
+    if (!Number.isNaN(date.getTime())) return date;
+  }
+  return new Date();
+}
+
+export function dubaiDateKey(date = referenceNow()) {
   return new Date(date.getTime() + DUBAI_OFFSET_MS).toISOString().slice(0, 10);
 }
 
@@ -74,7 +83,7 @@ export function startOfDubaiDay(dateKey) {
   return new Date(`${dateKey}T00:00:00+04:00`);
 }
 
-export function minimumVisibleDutyDate(now = new Date()) {
+export function minimumVisibleDutyDate(now = referenceNow()) {
   const cutoff = new Date(now.getTime() + DAY_MS);
   let dateKey = dubaiDateKey(cutoff);
   if (startOfDubaiDay(dateKey).getTime() < cutoff.getTime()) {
@@ -83,12 +92,12 @@ export function minimumVisibleDutyDate(now = new Date()) {
   return dateKey;
 }
 
-export function isDutyVisible(startDate, now = new Date()) {
+export function isDutyVisible(startDate, now = referenceNow()) {
   if (!DATE_KEY.test(String(startDate || ""))) return false;
   return startDate >= minimumVisibleDutyDate(now);
 }
 
-export function isDutyExpiringSoon(startDate, now = new Date()) {
+export function isDutyExpiringSoon(startDate, now = referenceNow()) {
   if (!isDutyVisible(startDate, now)) return false;
   return startOfDubaiDay(startDate).getTime() <= now.getTime() + 2 * DAY_MS;
 }

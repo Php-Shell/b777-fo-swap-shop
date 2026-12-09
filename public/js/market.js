@@ -612,6 +612,14 @@ function rangeForCriteria(criteria) {
   return { from: from.iso, to: to.iso, error: "" };
 }
 
+function startsWithin72Hours(offer) {
+  if (!offer.startDate) return false;
+  const start = Date.parse(`${offer.startDate}T00:00:00+04:00`);
+  if (!Number.isFinite(start)) return false;
+  const diff = start - Date.now();
+  return diff >= 0 && diff <= 72 * 60 * 60 * 1000;
+}
+
 function matchesCriteria(offer, criteria, range) {
   if (range.error) return false;
   if (range.from && range.to) {
@@ -628,9 +636,7 @@ function matchesCriteria(offer, criteria, range) {
   }
   if (criteria.continent && (offer.continent || "Unknown") !== criteria.continent) return false;
   if (criteria.tripType && (offer.tripKind || "unknown") !== criteria.tripType) return false;
-  if (criteria.status === "recent" && Date.now() - new Date(offer.freshness).getTime() > 86_400_000) {
-    return false;
-  }
+  if (criteria.status === "expiring" && !startsWithin72Hours(offer)) return false;
   if (criteria.match && offer.match?.verdict !== criteria.match) return false;
   if (criteria.compensation && !offer.compensation) return false;
   if (criteria.safetyPilot && !offer.safetyPilot) return false;
@@ -685,7 +691,7 @@ function activeFilterLabel(criteria = currentFilterSnapshot()) {
   }
   if (criteria.compensation) parts.push("Compensation");
   if (criteria.safetyPilot) parts.push("Safety pilot");
-  if (criteria.status === "recent") parts.push("Updated in 24h");
+  if (criteria.status === "expiring") parts.push("Expiring <72h");
   return parts.join(" · ");
 }
 
@@ -1361,10 +1367,15 @@ function offerCard(offer) {
       el("span", { text: offer.staffIdMasked || "Not shown" }),
       offer.staffIdVisible
         ? null
-        : el("span", {
-            class: "fine-print",
-            text: " · Masked. Referral verification required."
-          })
+        : offer.staffIdKnown
+          ? el("span", {
+              class: "fine-print",
+              text: " · Masked. Referral verification required."
+            })
+          : el("span", {
+              class: "fine-print",
+              text: " · Not included in this post."
+            })
     )
   );
   card.appendChild(meta);
@@ -1401,7 +1412,7 @@ function offerCard(offer) {
     el("span", { text: `Updated ${relativeTime(offer.freshness)}` }),
     el("span", { text: `Offer #${offer.offerId}` }),
     offer.attributionStatus === "provisional"
-      ? el("span", { class: "warning-line", text: "Staff ID not yet verified" })
+      ? el("span", { class: "warning-line", text: "Poster's staff ID not yet confirmed" })
       : null
   );
   const footerActions = el("div", { class: "action-row" });

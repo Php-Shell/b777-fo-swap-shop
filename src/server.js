@@ -36,9 +36,17 @@ import { feedbackSignature, recordReviewFeedback } from "./learning.js";
 import {
   buildInvitationLink,
   isMailConfigured,
+  isResendConfigured,
   sendInvitationEmail,
-  sendPasswordResetEmail
+  sendPasswordResetEmail,
+  sendRosterShareEmail
 } from "./mailer.js";
+import {
+  buildRosterShareEmail,
+  getRosterShareSettings,
+  normalizeRosterShareContacts,
+  saveRosterShareSettings
+} from "./rosterShare.js";
 import { log } from "./logger.js";
 import { publishEvent, sseHandler } from "./sse.js";
 import { createSource, registerPersonalRoster, requeueSource } from "./ingest.js";
@@ -50,7 +58,12 @@ import {
   mockActivate,
   refreshFromPolar
 } from "./billing.js";
-import { allowedRosterMonths, currentRosterMonth } from "./rosterMonth.js";
+import {
+  allowedRosterMonths,
+  currentRosterMonth,
+  monthKeyFromDateKey,
+  rosterMonthLabel
+} from "./rosterMonth.js";
 import { deleteMediaFile, safeMediaPath, validateAndStoreImage } from "./media.js";
 import { maskStaffId } from "./pipeline/staffIds.js";
 import { evaluateOfferForUser } from "./pipeline/matching.js";
@@ -452,9 +465,11 @@ app.get("/api/market", requireAuth, (req, res) => {
        LEFT JOIN staff_ids s ON s.id = o.staff_id_id
        WHERE o.status = 'active' AND o.intent = 'offered' AND src.archived_at IS NULL
          AND d.start_date IS NOT NULL AND d.start_date >= ?
+         AND (o.owner_user_id IS NULL OR o.owner_user_id <> ?)
+         AND (s.normalized_value IS NULL OR ? IS NULL OR s.normalized_value <> ?)
        ORDER BY o.updated_at DESC, o.id DESC LIMIT 1000`
     )
-    .all(minDutyDate);
+    .all(minDutyDate, req.user.id, req.user.staff_number ?? null, req.user.staff_number ?? null);
   const verified = isVerifiedCrew(db, req.user.id);
   const routeIndex = loadRouteIndex(db);
   const uniqueRows = dedupeMarketRows(rows);
@@ -681,6 +696,7 @@ function serializeMarketOffer(
         : null,
     staffIdMasked: verified && row.staff_number ? row.staff_number : maskStaffId(row.staff_number),
     staffIdVisible: Boolean(verified && row.staff_number),
+    staffIdKnown: Boolean(row.staff_number),
     attributionStatus: row.attribution_status,
     freshness: row.updated_at || row.created_at,
     confidence: row.confidence,
@@ -974,6 +990,7 @@ app.get("/api/my-roster", requireAuth, (req, res) => {
     rosters: result,
     selectedOutgoingCount: selected.length,
     account: getAccountProfile(db, req.user.id),
+    share: getRosterShareSettings(db, req.user.id),
     note: "Unknown or unpictured days are not treated as free days."
   });
 });
@@ -981,6 +998,87 @@ app.get("/api/my-roster", requireAuth, (req, res) => {
 app.post("/api/onboarding/complete", requireAuth, (req, res) => {
   getDb().prepare("UPDATE users SET preview_onboarding = 0 WHERE id = ?").run(req.user.id);
   res.json({ ok: true });
+});
+
+app.post("/api/my-roster/share", requireAuth, async (req, res, next) => {
+  try {
+    const db = getDb();
+    const normalized = normalizeRosterShareContacts(req.body?.contacts);
+    if (normalized.error) return res.status(400).json({ error: normalized.error });
+    const gender = ["male", "female"].includes(req.body?.gender) ? req.body.gender : null;
+    saveRosterShareSettings(db, req.user.id, {
+      contacts: normalized.contacts,
+      gender
+    });
+
+    const sourceId = Number(req.body?.sourceId);
+    let roster = null;
+    if (Number.isInteger(sourceId) && sourceId > 0) {
+      roster = db
+        .prepare(
+          "SELECT * FROM personal_rosters WHERE source_id = ? AND user_id = ? AND status <> 'deleted'"
+        )
+        .get(sourceId, req.user.id);
+      if (!roster) return res.status(404).json({ error: "roster_not_found" });
+    } else {
+      roster = db
+        .prepare(
+          "SELECT * FROM personal_rosters WHERE user_id = ? AND status <> 'deleted' ORDER BY created_at DESC LIMIT 1"
+        )
+        .get(req.user.id);
+    }
+    if (!roster) return res.status(400).json({ error: "roster_required" });
+
+    const duties = db
+      .prepare(
+        `SELECT id, category, duty_code, flight_number, augmenting, route, start_date, end_date,
+                times_json, evidence_json
+         FROM duties WHERE source_id = ? AND kind = 'roster_duty' AND removed = 0
+         ORDER BY COALESCE(start_date, '9999-12-31'), id`
+      )
+      .all(roster.source_id);
+    if (!duties.length) return res.status(400).json({ error: "roster_required" });
+
+    const monthKey =
+      roster.roster_month ||
+      monthKeyFromDateKey(duties.find((duty) => duty.start_date)?.start_date) ||
+      currentRosterMonth();
+    const monthLabel = rosterMonthLabel(monthKey);
+    if (!isResendConfigured()) {
+      return res.status(503).json({ error: "email_not_configured" });
+    }
+
+    const results = [];
+    for (const contact of normalized.contacts) {
+      const payload = buildRosterShareEmail({
+        userName: req.user.display_name || req.user.username,
+        role: contact.role,
+        gender,
+        monthKey,
+        monthLabel,
+        duties
+      });
+      const sent = await sendRosterShareEmail({
+        to: contact.email,
+        fromName: payload.fromName,
+        subject: payload.subject,
+        text: payload.text,
+        html: payload.html
+      });
+      results.push({ email: contact.email, role: contact.role, ...sent });
+    }
+    const sentCount = results.filter((result) => result.sent).length;
+    if (!sentCount) return res.status(502).json({ error: "share_failed", results });
+    res.json({
+      ok: true,
+      sent: sentCount,
+      results,
+      month: monthKey,
+      monthLabel
+    });
+  } catch (error) {
+    next(error);
+  }
 });
 
 app.put("/api/my-roster/duties/:id", requireAuth, (req, res, next) => {

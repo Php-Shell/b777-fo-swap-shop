@@ -50,6 +50,18 @@ const CATEGORY_OPTIONS = [
 
 const DUTY_CARD_CATEGORIES = new Set(["flight", "sim", "unknown", "other"]);
 
+const ROSTER_SHARE_ROLES = [
+  { value: "partner", label: "Partner" },
+  { value: "children", label: "Children" },
+  { value: "friend", label: "Friend" },
+  { value: "family", label: "Family" }
+];
+const ROSTER_SHARE_MAX = 5;
+let shareContacts = [];
+let shareSourceId = null;
+let shareWidgetBuilt = false;
+let shareSending = false;
+
 function displayDutyCards(duties = []) {
   return duties.filter((duty) => DUTY_CARD_CATEGORIES.has(duty.category || "unknown"));
 }
@@ -74,6 +86,7 @@ export function initRoster() {
   document.getElementById("staffNumberForm").addEventListener("submit", saveStaffNumber);
   document.getElementById("calendarPrev").addEventListener("click", () => shiftCalendar(-1));
   document.getElementById("calendarNext").addEventListener("click", () => shiftCalendar(1));
+  initRosterShare();
   const editCategory = document.getElementById("dutyEditCategory");
   for (const option of CATEGORY_OPTIONS) {
     editCategory.appendChild(el("option", { value: option.value }, option.label));
@@ -379,6 +392,7 @@ async function uploadRoster(event) {
 function renderRosters(data) {
   lastRosterData = data;
   renderCalendar(data);
+  renderRosterShare(data);
   setRosterPresent((data.rosters || []).some((roster) => !roster.calendarRejected));
   const container = document.getElementById("rosterList");
   clear(container);
@@ -399,6 +413,171 @@ function renderRosters(data) {
   for (const roster of currentRosters) container.appendChild(rosterCard(roster));
   if (earlierRostersList.length) {
     container.appendChild(earlierRosters(earlierRostersList));
+  }
+}
+
+function initRosterShare() {
+  document.getElementById("rosterShareAdd")?.addEventListener("click", () => {
+    if (shareContacts.length >= ROSTER_SHARE_MAX) return;
+    shareContacts.push({ email: "", role: "family" });
+    renderShareContacts();
+  });
+  document.getElementById("rosterShareSend")?.addEventListener("click", shareRoster);
+}
+
+function rosterShareTarget(data) {
+  const rosters = (data?.rosters || []).filter(
+    (roster) => !roster.archived && (roster.duties || []).some((duty) => duty.startDate)
+  );
+  if (calendarMonthKey) {
+    const matching = rosters.find(
+      (roster) =>
+        (roster.rosterMonth ||
+          ((roster.duties || []).find((duty) => duty.startDate)?.startDate || "").slice(0, 7)) ===
+        calendarMonthKey
+    );
+    if (matching) return matching;
+  }
+  return rosters[0] || null;
+}
+
+function renderRosterShare(data) {
+  const card = document.getElementById("rosterShareCard");
+  if (!card) return;
+  const roster = rosterShareTarget(data);
+  const canShare = Boolean(roster && (roster.duties || []).some((duty) => duty.startDate));
+  card.hidden = !canShare;
+  if (!canShare) return;
+  shareSourceId = roster.sourceId;
+  const month =
+    roster.rosterMonth ||
+    ((roster.duties || []).find((duty) => duty.startDate)?.startDate || "").slice(0, 7);
+  const label = document.getElementById("rosterShareMonth");
+  if (label) label.textContent = formatRosterMonth(month) || "";
+  if (!shareWidgetBuilt) {
+    shareWidgetBuilt = true;
+    shareContacts = (data.share?.contacts || [])
+      .filter((contact) => contact?.email)
+      .slice(0, ROSTER_SHARE_MAX)
+      .map((contact) => ({ email: contact.email, role: contact.role || "family" }));
+    if (!shareContacts.length) shareContacts = [{ email: "", role: "family" }];
+    const gender = document.getElementById("rosterShareGender");
+    if (gender) gender.value = data.share?.gender || "";
+    renderShareContacts();
+  }
+}
+
+function renderShareContacts() {
+  const box = document.getElementById("rosterShareContacts");
+  if (!box) return;
+  clear(box);
+  shareContacts = shareContacts.slice(0, ROSTER_SHARE_MAX);
+  shareContacts.forEach((contact, index) => {
+    const email = el("input", {
+      type: "email",
+      value: contact.email || "",
+      placeholder: "name@example.com",
+      attrs: { "aria-label": "Recipient email" }
+    });
+    email.addEventListener("input", () => {
+      shareContacts[index].email = email.value;
+    });
+    const role = el(
+      "select",
+      { attrs: { "aria-label": "Relationship" } },
+      ROSTER_SHARE_ROLES.map((option) =>
+        el(
+          "option",
+          { value: option.value, selected: option.value === (contact.role || "family") },
+          option.label
+        )
+      )
+    );
+    role.addEventListener("change", () => {
+      shareContacts[index].role = role.value;
+    });
+    const remove = el("button", { class: "button ghost small", type: "button" }, "Remove");
+    remove.addEventListener("click", () => {
+      shareContacts.splice(index, 1);
+      if (!shareContacts.length) shareContacts = [{ email: "", role: "family" }];
+      renderShareContacts();
+    });
+    box.appendChild(el("div", { class: "roster-share-contact" }, email, role, remove));
+  });
+  const count = document.getElementById("rosterShareCount");
+  if (count) count.textContent = `${shareContacts.length}/${ROSTER_SHARE_MAX}`;
+  const add = document.getElementById("rosterShareAdd");
+  if (add) add.disabled = shareContacts.length >= ROSTER_SHARE_MAX;
+}
+
+async function shareRoster() {
+  if (shareSending) return;
+  const errorNode = document.getElementById("rosterShareError");
+  const statusNode = document.getElementById("rosterShareStatus");
+  const button = document.getElementById("rosterShareSend");
+  setFormError(errorNode, null);
+  if (statusNode) statusNode.textContent = "";
+  const contacts = shareContacts
+    .map((contact) => ({
+      email: String(contact.email || "").trim().toLowerCase(),
+      role: contact.role || "family"
+    }))
+    .filter((contact) => contact.email);
+  if (!contacts.length) {
+    setFormError(errorNode, { code: "no_recipients", message: "Add at least one email." });
+    return;
+  }
+  const invalid = contacts.find((contact) => !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(contact.email));
+  if (invalid) {
+    setFormError(errorNode, { code: "invalid_email", message: "Check the email addresses." });
+    return;
+  }
+  if (!shareSourceId) {
+    setFormError(errorNode, { code: "roster_required", message: "Upload a roster first." });
+    return;
+  }
+  shareSending = true;
+  if (button) {
+    button.disabled = true;
+    button.textContent = "Sharing…";
+  }
+  try {
+    const gender = document.getElementById("rosterShareGender")?.value || null;
+    const data = await api.post("/api/my-roster/share", {
+      contacts,
+      gender: gender || undefined,
+      sourceId: shareSourceId
+    });
+    const failed = (data.results || []).filter((result) => !result.sent);
+    if (failed.length) {
+      toast(`Shared with ${data.sent} of ${contacts.length}; ${failed.length} failed.`, "error");
+      if (statusNode) {
+        statusNode.textContent = failed
+          .map((result) => `${result.email}: ${result.reason || "failed"}`)
+          .join(" · ");
+      }
+    } else {
+      toast(`Shared with ${data.sent} ${data.sent === 1 ? "email" : "emails"}.`);
+      if (statusNode) {
+        statusNode.textContent = `Sent ${data.monthLabel || "this month"} to ${
+          data.sent === 1 ? "1 person" : `${data.sent} people`
+        }.`;
+      }
+    }
+  } catch (error) {
+    const code = error?.payload?.error;
+    const message =
+      code === "email_not_configured"
+        ? "Email sending is not configured."
+        : errorText(error);
+    setFormError(errorNode, { code, message });
+  } finally {
+    shareSending = false;
+    if (button) {
+      button.disabled = false;
+      button.textContent = "Share email";
+    }
+    renderShareContacts();
   }
 }
 
@@ -1219,6 +1398,7 @@ function shiftCalendar(amount) {
   if (index === -1) index = months.length - 1;
   calendarMonthKey = months[Math.max(0, Math.min(months.length - 1, index + amount))];
   renderCalendar(lastRosterData);
+  renderRosterShare(lastRosterData);
 }
 
 function rosterMonths(data) {
@@ -1226,6 +1406,10 @@ function rosterMonths(data) {
   for (const roster of data?.rosters || []) {
     for (const duty of roster.duties || []) {
       if (duty.startDate) keys.add(duty.startDate.slice(0, 7));
+      if (duty.endDate) keys.add(duty.endDate.slice(0, 7));
+      if (duty.category === "flight" && duty.flightDate) {
+        keys.add(duty.flightDate.slice(0, 7));
+      }
     }
   }
   return [...keys].sort();
@@ -1285,7 +1469,9 @@ function renderCalendar(data) {
       day.appendChild(el("div", { class: "calendar-day-number", text: String(date.getUTCDate()) }));
       for (const duty of duties) {
         const end = duty.endDate || duty.startDate;
-        if (iso < duty.startDate || iso > end) continue;
+        const displayStart =
+          duty.category === "flight" && duty.flightDate ? duty.flightDate : duty.startDate;
+        if (iso < displayStart || iso > end) continue;
         const text =
           duty.category === "off"
             ? "OFF"
@@ -1305,8 +1491,8 @@ function renderCalendar(data) {
           } ${duty.archived ? "archived" : ""}`,
           text,
           attrs: {
-            title: `${text} • ${duty.startDate}${
-              duty.endDate && duty.endDate !== duty.startDate ? ` to ${duty.endDate}` : ""
+            title: `${text} • ${displayStart}${
+              duty.endDate && duty.endDate !== displayStart ? ` to ${duty.endDate}` : ""
             } • ${duty.archived ? "Past month — view only" : "Click to edit"}`,
             ...(duty.archived ? { disabled: "disabled" } : {})
           },
