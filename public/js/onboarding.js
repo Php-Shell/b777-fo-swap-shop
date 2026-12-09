@@ -2,7 +2,6 @@ import { api } from "./api.js";
 import { clear, el, toast } from "./ui.js";
 
 const VERSION = 1;
-const LESSON_ROW = "Tue 15 Dec – Thu 17 Dec · 045 – FRA";
 
 let state = null;
 let userId = null;
@@ -330,15 +329,15 @@ function buildLesson(container) {
       "div",
       { class: "roster-sample-crop", attrs: { "aria-label": "Example roster screenshot" } },
       el("span", { class: "roster-sample-label", text: "Example roster" }),
-      el(
-        "div",
-        { class: "roster-sample-row" },
-        el("span", { class: "roster-sample-dates", text: LESSON_ROW.split(" · ")[0] }),
-        el("span", { class: "roster-sample-sep", text: "·" }),
-        el("span", { class: "roster-sample-code", text: "045" }),
-        el("span", { class: "roster-sample-sep", text: "·" }),
-        el("span", { class: "roster-sample-route", text: "FRA" })
-      )
+      el("img", {
+        class: "roster-sample-image",
+        src: "/img/icon-legend/example.webp",
+        alt: "Example roster screenshot: trip 8125 to VIE, 30/10/2026 to 01/11/2026",
+        width: "702",
+        height: "135",
+        loading: "lazy",
+        decoding: "async"
+      })
     )
   );
   sample.appendChild(
@@ -374,10 +373,10 @@ function buildLesson(container) {
       el(
         "div",
         { class: "example-duty-top" },
-        el("span", { class: "duty-code", text: "045" }),
-        el("span", { class: "route", text: "FRA" })
+        el("span", { class: "duty-code", text: "8125" }),
+        el("span", { class: "route", text: "VIE" })
       ),
-      el("div", { class: "example-duty-dates", text: "15/12/2026 – 17/12/2026" }),
+      el("div", { class: "example-duty-dates", text: "30/10/2026 – 01/11/2026" }),
       el("p", {
         class: "fine-print",
         text: "Unclear dates or codes can be corrected before you rely on a match."

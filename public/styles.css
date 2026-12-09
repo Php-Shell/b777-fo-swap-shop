@@ -7573,6 +7573,14 @@ body.nav-bottom .tab-indicator {
   font-weight: 700;
 }
 
+.roster-sample-image {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: var(--radius-xs);
+  background: var(--surface);
+}
+
 .roster-sample-row {
   display: flex;
   align-items: center;
