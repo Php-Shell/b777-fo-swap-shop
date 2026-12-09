@@ -3,7 +3,7 @@ import { uploadRosterFiles } from "./rosterUpload.js";
 import { passwordProblem } from "./passwords.js";
 import { enhanceDatePicker } from "./datepicker.js";
 import { createDropdown } from "./dropdown.js";
-import { initSectionAccordions, setupAccordion } from "./accordion.js";
+import { initSectionAccordions, makeCardAccordion } from "./accordion.js";
 import { applyRouteMask } from "./inputMasks.js";
 import {
   badge,
@@ -97,7 +97,9 @@ export function initRoster() {
   document.getElementById("calendarPrev").addEventListener("click", () => shiftCalendar(-1));
   document.getElementById("calendarNext").addEventListener("click", () => shiftCalendar(1));
   initRosterShare();
-  initSectionAccordions("#view-roster > .upload-card, #view-roster > form.upload-card");
+  initSectionAccordions(
+    "#view-roster > .upload-card, #view-roster > form.upload-card, #view-settings > .upload-card, #view-settings > form.upload-card"
+  );
   const editCategory = document.getElementById("dutyEditCategory");
   for (const option of CATEGORY_OPTIONS) {
     editCategory.appendChild(el("option", { value: option.value }, option.label));
@@ -430,25 +432,13 @@ function renderRosters(data) {
 
 function initRosterCardAccordions(container) {
   for (const card of container.querySelectorAll(".roster-card")) {
-    if (card.dataset.accordionReady) continue;
     const heading = card.querySelector(":scope > .roster-head");
     if (!heading) continue;
-    card.dataset.accordionReady = "1";
-    const toggle = el("button", {
-      class: "accordion-toggle",
-      type: "button",
-      attrs: { "aria-label": "Collapse roster" }
+    makeCardAccordion(card, heading, {
+      chevronTarget: heading.querySelector(".roster-head-actions") || heading,
+      open: true,
+      animate: false
     });
-    toggle.innerHTML =
-      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
-    const actions = heading.querySelector(".roster-head-actions") || heading;
-    actions.appendChild(toggle);
-    const body = el("div", { class: "accordion-body" });
-    const inner = el("div", { class: "accordion-inner" });
-    body.appendChild(inner);
-    while (heading.nextSibling) inner.appendChild(heading.nextSibling);
-    card.appendChild(body);
-    setupAccordion({ root: card, toggle, body, inner, open: true, animate: false });
   }
 }
 
@@ -544,7 +534,7 @@ function renderShareContacts() {
       root: roleRoot,
       items: ROSTER_SHARE_ROLES,
       value: contact.role || "family",
-      align: "center",
+      align: "right",
       onChange: (value) => {
         shareContacts[index].role = value;
       }

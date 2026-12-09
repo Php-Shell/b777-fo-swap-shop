@@ -18,6 +18,10 @@ services:
       - "3000"
     volumes:
       - swap_data:/data
+      # Frontend is served straight from the host checkout so `git pull`
+      # updates the static app without rebuilding the image. Backend code is
+      # still baked into the image via the Dockerfile.
+      - ../../public:/app/public:ro
     healthcheck:
       test:
         [
