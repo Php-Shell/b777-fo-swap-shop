@@ -7621,6 +7621,19 @@ body.nav-bottom .tab-indicator {
   gap: 0.5rem;
 }
 
+.roster-lesson-duties {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.augmenting-line {
+  margin-top: 0.15rem;
+}
+
+.augmenting-line input {
+  accent-color: var(--brand);
+}
+
 .example-duty-card {
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);

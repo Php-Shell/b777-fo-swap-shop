@@ -18,7 +18,8 @@ import { allowedRosterMonths, rosterMonthLabel } from "../rosterMonth.js";
 import { extractStaffIds } from "./staffIds.js";
 import { classifyIntent, detectCompensation, extractWantedDetails, mentionsSingleDuty } from "./intent.js";
 import { decideDuplicate, linkOfferSource } from "./dedupe.js";
-import { dubaiDateKey } from "../marketTime.js";
+import { dubaiDateKey, flightDateForDuty } from "../marketTime.js";
+import { findFlightCandidates, loadRouteIndex } from "../airlabs.js";
 import { eachIsoDate } from "./matching.js";
 import {
   attachStaffCandidates,
@@ -377,6 +378,7 @@ function persistPersonalRoster(source, parsed, parseId, { monthCheck = null, req
       monthRejected: true
     };
   }
+  enrichPersonalFlightNumbers(parsed.duties);
   let count = 0;
   const dutyCount = countRosterDuties(parsed.duties);
   db.transaction(() => {
@@ -1208,6 +1210,36 @@ function offeredDates(duty) {
   ];
 }
 
+function enrichPersonalFlightNumbers(duties = []) {
+  const db = getDb();
+  const routeIndex = loadRouteIndex(db);
+  for (const duty of duties) {
+    if (duty.category !== "flight") continue;
+    const codes = Array.isArray(duty.routeCodes) ? duty.routeCodes : [];
+    if (!codes.length) continue;
+    if (duty.dutyCode) {
+      duty.flightNumber = duty.dutyCode;
+      continue;
+    }
+    const flightDate = flightDateForDuty({
+      startDate: duty.startDate,
+      evidence: duty.evidence
+    });
+    const inferred = findFlightCandidates(db, {
+      routeCodes: codes,
+      startDate: flightDate,
+      tripNumber: "",
+      routeIndex,
+      lean: true
+    });
+    const candidates = (inferred.candidates || []).filter((candidate) => candidate.flightNumber);
+    if (candidates.length === 1) {
+      duty.dutyCode = String(candidates[0].flightNumber);
+      duty.flightNumber = duty.dutyCode;
+    }
+  }
+}
+
 function upsertDuty({ source, parseId, duty, stableKey, kind, ownerUserId, offerId, timestamp }) {
   const db = getDb();
   // Every flying duty starts as willing to exchange. SIM, SBY, leave, and
@@ -1218,13 +1250,19 @@ function upsertDuty({ source, parseId, duty, stableKey, kind, ownerUserId, offer
     .prepare(
       `INSERT INTO duties
         (source_id, parse_id, offer_id, owner_user_id, group_key, stable_key, kind,
-         category, duty_code, route, route_codes_json, start_date, end_date,
+         category, duty_code, flight_number, route, route_codes_json, start_date, end_date,
          date_precision, year_inferred, weekday, times_json, confidence, uncertain,
          bbox_json, evidence_json, selected, removed, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
        ON CONFLICT(source_id, stable_key) DO UPDATE SET
          parse_id = excluded.parse_id, offer_id = excluded.offer_id,
-         category = excluded.category, duty_code = excluded.duty_code,
+         category = excluded.category,
+         duty_code = CASE
+           WHEN excluded.kind = 'roster_duty' AND duties.augmenting = 1 THEN duties.duty_code
+           WHEN excluded.kind = 'roster_duty' AND excluded.duty_code IS NULL THEN duties.duty_code
+           ELSE excluded.duty_code
+         END,
+         flight_number = COALESCE(excluded.flight_number, duties.flight_number),
          route = excluded.route, route_codes_json = excluded.route_codes_json,
          start_date = excluded.start_date, end_date = excluded.end_date,
          date_precision = excluded.date_precision, year_inferred = excluded.year_inferred,
@@ -1247,6 +1285,7 @@ function upsertDuty({ source, parseId, duty, stableKey, kind, ownerUserId, offer
       kind,
       duty.category || "unknown",
       duty.dutyCode || null,
+      duty.flightNumber || null,
       duty.route || null,
       json(duty.routeCodes || []),
       duty.startDate || null,

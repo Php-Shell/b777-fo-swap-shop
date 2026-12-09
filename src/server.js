@@ -892,22 +892,51 @@ app.get("/api/my-roster", requireAuth, (req, res) => {
     )
     .all(req.user.id);
   const currentMonth = currentRosterMonth();
+  const routeIndex = loadRouteIndex(db);
   const result = rosters.map((roster) => {
     const archived = Boolean(roster.roster_month && roster.roster_month < currentMonth);
     const duties = db
       .prepare(
-        `SELECT id, category, duty_code, route, route_codes_json, start_date, end_date,
-                date_precision, year_inferred, weekday, times_json, confidence, uncertain,
-                bbox_json, evidence_json, selected, card_dismissed
+        `SELECT id, category, duty_code, flight_number, augmenting, route, route_codes_json,
+                start_date, end_date, date_precision, year_inferred, weekday, times_json,
+                confidence, uncertain, bbox_json, evidence_json, selected, card_dismissed
          FROM duties WHERE source_id = ? AND kind = 'roster_duty' AND removed = 0
          ORDER BY COALESCE(start_date, '9999-12-31'), id`
       )
       .all(roster.source_id)
-      .map((duty) => ({
-        ...serializeRosterDuty(duty),
-        archived,
-        selected: archived ? false : Boolean(duty.selected)
-      }));
+      .map((duty) => {
+        const serialized = serializeRosterDuty(duty);
+        if (duty.category === "flight") {
+          const flightDate = flightDateForDuty({
+            startDate: duty.start_date,
+            evidence_json: duty.evidence_json
+          });
+          const inferred = findFlightCandidates(db, {
+            routeCodes: serialized.routeCodes,
+            startDate: flightDate,
+            tripNumber: "",
+            routeIndex,
+            lean: true
+          });
+          const list = inferred.candidates.length ? inferred.candidates : inferred.routeCandidates;
+          serialized.flightDate = flightDate;
+          serialized.inferredFlights = list.map((candidate) => ({
+            flightNumber: candidate.flightNumber,
+            depTime: candidate.depTime,
+            arrTime: candidate.arrTime,
+            days: candidate.days
+          }));
+          const numbers = [
+            ...new Set(list.map((candidate) => candidate.flightNumber).filter(Boolean))
+          ];
+          serialized.suggestedFlightNumber = numbers.length === 1 ? numbers[0] : null;
+        }
+        return {
+          ...serialized,
+          archived,
+          selected: archived ? false : Boolean(duty.selected)
+        };
+      });
     const parse = db
       .prepare(
         "SELECT layout_type, confidence, result_json FROM parses WHERE source_id = ? ORDER BY id DESC LIMIT 1"
@@ -962,6 +991,23 @@ app.put("/api/my-roster/duties/:id", requireAuth, (req, res, next) => {
     if (duty.owner_user_id !== req.user.id) return res.status(403).json({ error: "owner_required" });
     if (rejectArchivedRosterDuty(db, duty, req.user.id, res)) return;
     const fields = buildDutyEditFields(req.body || {});
+    if (
+      Object.prototype.hasOwnProperty.call(fields, "augmenting") &&
+      !Object.prototype.hasOwnProperty.call(fields, "duty_code")
+    ) {
+      fields.duty_code = duty.duty_code;
+    }
+    if (Object.prototype.hasOwnProperty.call(fields, "duty_code")) {
+      const augmenting = Object.prototype.hasOwnProperty.call(fields, "augmenting")
+        ? Number(fields.augmenting)
+        : duty.augmenting
+          ? 1
+          : 0;
+      const code = String(fields.duty_code || "").trim();
+      let base = code;
+      if (augmenting && /^5\d{3,4}$/.test(code)) base = code.slice(1);
+      fields.flight_number = base || null;
+    }
     if (!Object.keys(fields).length) return res.status(400).json({ error: "no_editable_fields" });
     setDutyOverrides(duty.id, fields, req.user.id);
     publishEvent("roster_duty_corrected", "duty", duty.id, {});
@@ -2968,6 +3014,8 @@ function serializeRosterDuty(duty) {
     id: duty.id,
     category: duty.category,
     dutyCode: duty.duty_code,
+    flightNumber: duty.flight_number || null,
+    augmenting: Boolean(duty.augmenting),
     safetyPilot: isSafetyPilotDutyCode(duty.duty_code),
     flightType: (() => {
       const evidence = safeJson(duty.evidence_json, {});

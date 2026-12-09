@@ -331,10 +331,10 @@ function buildLesson(container) {
       el("span", { class: "roster-sample-label", text: "Example roster" }),
       el("img", {
         class: "roster-sample-image",
-        src: "/img/icon-legend/example.webp",
-        alt: "Example roster screenshot: trip 8125 to VIE, 30/10/2026 to 01/11/2026",
-        width: "702",
-        height: "135",
+        src: "/img/icon-legend/rosterexample.webp",
+        alt: "Example roster calendar screenshot",
+        width: "813",
+        height: "822",
         loading: "lazy",
         decoding: "async"
       })
@@ -366,22 +366,35 @@ function buildLesson(container) {
       "Review what was read."
     )
   );
-  preview.appendChild(
-    el(
-      "div",
-      { class: "example-duty-card" },
+  const exampleDuties = [
+    { code: "237", route: "BOS", dates: "05/12/2026 – 08/12/2026" },
+    { code: "SIM", dates: "11/12/2026" },
+    { code: "SIM", dates: "12/12/2026" },
+    { code: "209", route: "ATH EWR ATH", dates: "15/12/2026 – 20/12/2026" },
+    { code: "235", route: "ORD", dates: "24/12/2026 – 27/12/2026" }
+  ];
+  const dutyList = el("div", { class: "roster-lesson-duties" });
+  for (const example of exampleDuties) {
+    dutyList.appendChild(
       el(
         "div",
-        { class: "example-duty-top" },
-        el("span", { class: "duty-code", text: "8125" }),
-        el("span", { class: "route", text: "VIE" })
-      ),
-      el("div", { class: "example-duty-dates", text: "30/10/2026 – 01/11/2026" }),
-      el("p", {
-        class: "fine-print",
-        text: "Unclear dates or codes can be corrected before you rely on a match."
-      })
-    )
+        { class: "example-duty-card" },
+        el(
+          "div",
+          { class: "example-duty-top" },
+          el("span", { class: "duty-code", text: example.code }),
+          example.route ? el("span", { class: "route", text: example.route }) : null
+        ),
+        el("div", { class: "example-duty-dates", text: example.dates })
+      )
+    );
+  }
+  preview.appendChild(dutyList);
+  preview.appendChild(
+    el("p", {
+      class: "fine-print",
+      text: "Unclear dates or codes can be corrected before you rely on a match."
+    })
   );
   container.appendChild(preview);
 

@@ -3,6 +3,8 @@ import { getDb, nowIso } from "./db.js";
 export const DUTY_OVERRIDE_FIELDS = new Set([
   "category",
   "duty_code",
+  "flight_number",
+  "augmenting",
   "route",
   "route_codes_json",
   "start_date",

@@ -99,6 +99,9 @@ export function buildDutyEditFields(body) {
   if (Object.prototype.hasOwnProperty.call(body, "uncertain")) {
     fields.uncertain = body.uncertain ? 1 : 0;
   }
+  if (Object.prototype.hasOwnProperty.call(body, "augmenting")) {
+    fields.augmenting = body.augmenting ? 1 : 0;
+  }
   return fields;
 }
 

@@ -905,7 +905,7 @@ function dutyRow(roster, duty) {
   const code = el("input", {
     type: "text",
     maxlength: "8",
-    value: duty.dutyCode || "",
+    value: duty.dutyCode || duty.flightNumber || "",
     placeholder: "e.g. 81451 or 508-A",
     attrs: { "aria-label": "Duty code, kept as text" }
   });
@@ -933,6 +933,59 @@ function dutyRow(roster, duty) {
   enhanceDatePicker(end);
   applyRouteMask(route);
   row.appendChild(fields);
+  if (duty.category === "flight") {
+    const augmentingCheck = el("input", {
+      type: "checkbox",
+      checked: Boolean(duty.augmenting),
+      attrs: {
+        "aria-label": "Mark this trip as augmenting (prefix the flight number with 5)"
+      }
+    });
+    if (archived) augmentingCheck.disabled = true;
+    const augmentingLine = el(
+      "label",
+      { class: "checkline augmenting-line" },
+      augmentingCheck,
+      el("span", { text: "Augmenting trip" })
+    );
+    const inferredNumbers = [
+      ...new Set((duty.inferredFlights || []).map((item) => item.flightNumber).filter(Boolean))
+    ];
+    augmentingCheck.addEventListener("change", (event) => {
+      if (archived) {
+        event.target.checked = false;
+        return;
+      }
+      const currentCode = code.value.trim();
+      const base =
+        duty.flightNumber ||
+        (duty.augmenting && /^5\d{3,4}$/.test(currentCode) ? currentCode.slice(1) : currentCode);
+      if (!base) {
+        event.target.checked = false;
+        toast("Add a flight number first.", "error");
+        return;
+      }
+      duty.augmenting = event.target.checked;
+      duty.flightNumber = base;
+      code.value = duty.augmenting ? `5${base}` : base;
+      duty.dutyCode = code.value || null;
+      flush();
+      toast(
+        duty.augmenting
+          ? `Augmenting trip marked: ${code.value}.`
+          : `Augmenting removed: ${code.value || "no code"}.`
+      );
+    });
+    row.appendChild(augmentingLine);
+    if (!duty.dutyCode && inferredNumbers.length) {
+      row.appendChild(
+        el("p", {
+          class: "fine-print",
+          text: `Airlabs suggests: ${inferredNumbers.join(" or ")}`
+        })
+      );
+    }
+  }
   const actions = el("div", { class: "action-row" });
   const saveStatus = el("span", { class: "fine-print", attrs: { "aria-live": "polite" } });
   let saveTimer = null;
@@ -955,7 +1008,8 @@ function dutyRow(roster, duty) {
         end_date: endValue.iso,
         duty_code: code.value.trim(),
         route: route.value.trim(),
-        category: category.value
+        category: category.value,
+        augmenting: duty.augmenting ? 1 : 0
       }
     };
   };
@@ -989,6 +1043,11 @@ function dutyRow(roster, duty) {
       duty.dutyCode = result.data.duty_code || null;
       duty.route = result.data.route || null;
       duty.category = result.data.category;
+      const savedCode = result.data.duty_code || "";
+      duty.flightNumber =
+        duty.augmenting && /^5\d{3,4}$/.test(savedCode)
+          ? savedCode.slice(1)
+          : savedCode || null;
       start.value = formatDateField(duty.startDate);
       end.value = formatDateField(duty.endDate);
       code.value = duty.dutyCode || "";

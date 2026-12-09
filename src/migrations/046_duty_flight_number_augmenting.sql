@@ -1,0 +1,2 @@
+ALTER TABLE duties ADD COLUMN flight_number TEXT;
+ALTER TABLE duties ADD COLUMN augmenting INTEGER NOT NULL DEFAULT 0;
