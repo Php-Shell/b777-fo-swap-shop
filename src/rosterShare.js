@@ -256,9 +256,7 @@ export function buildRosterShareEmail({
   const base = String(config.appPublicUrl || "https://crewsouk.app").replace(/\/+$/, "");
   const logo = `${base}/brand/crewsouk-logo-transparent.png`;
 
-  const list = prepared.filter((duty) =>
-    ["flight", "sim", "training", "office", "other", "unknown"].includes(duty.category)
-  );
+  const list = prepared.filter((duty) => ["flight", "sim"].includes(duty.category));
   const detailLines = list.map((duty) => {
     const range = formatRange(duty.start, duty.end);
     const times = formatTimes(duty.times);
