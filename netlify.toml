@@ -4,6 +4,10 @@
 [build]
   publish = "public"
   command = "echo 'Static frontend: no build required'"
+  # Build minutes are billed account-wide. Skip builds for backend/deploy/test
+  # only pushes so routine server work does not consume the frontend allowance.
+  # Exit 0 = skip; non-zero = run the build.
+  ignore = "git diff --quiet $CACHED_COMMIT_REF $COMMIT_REF -- public netlify.toml netlify || exit 1"
 
 [build.environment]
   NODE_VERSION = "22"
