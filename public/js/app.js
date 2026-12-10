@@ -37,7 +37,7 @@ import { renderFreezeCard } from "./freeze.js";
 import { initDatePickers } from "./datepicker.js";
 import { initRosterDrops } from "./rosterDrop.js";
 import { initOnboarding } from "./onboarding.js";
-import { initBilling } from "./billing.js";
+import { applyBillingState, initBilling } from "./billing.js";
 import { setButtonBusy } from "./busy.js";
 import { showBiometricSignup } from "./biometricSignup.js";
 import { initTheme } from "./theme.js";
@@ -60,6 +60,7 @@ let currentView = "market";
 let eventSource = null;
 let refreshTimer = null;
 let modulesInitialized = false;
+let billingRefreshBound = false;
 
 const VIEW_LOADERS = {
   market: () => refreshMarket(),
@@ -700,6 +701,20 @@ function enterApp(session) {
   document.body.classList.remove("nav-bottom");
   initOnboarding({ user: session.user });
   initBilling(session);
+  if (!billingRefreshBound) {
+    billingRefreshBound = true;
+    const refreshBilling = () => {
+      if (document.visibilityState === "hidden") return;
+      api
+        .get("/api/session")
+        .then((next) => {
+          if (next?.billing) applyBillingState(next.billing);
+        })
+        .catch(() => {});
+    };
+    window.addEventListener("focus", refreshBilling);
+    document.addEventListener("visibilitychange", refreshBilling);
+  }
   // The session already carries the roster status, so the freeze card renders
   // with the shell. Fall back to a tiny request for login responses.
   const freezeBanner = document.getElementById("freezeBanner");

@@ -19,7 +19,10 @@ function wasDismissed() {
 
 export function initInstallBanner() {
   if ("serviceWorker" in navigator) {
-    navigator.serviceWorker.register("/sw.js").catch(() => {});
+    navigator.serviceWorker
+      .register("/sw.js", { updateViaCache: "none" })
+      .then((registration) => registration.update())
+      .catch(() => {});
   }
   if (isStandalone()) return;
   const banner = document.getElementById("installBanner");

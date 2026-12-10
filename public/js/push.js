@@ -43,7 +43,14 @@ function urlBase64ToUint8Array(base64String) {
 
 async function ensureRegistration() {
   const existing = await navigator.serviceWorker.getRegistration();
-  const registration = existing || (await navigator.serviceWorker.register("/sw.js"));
+  const registration =
+    existing ||
+    (await navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" }));
+  try {
+    await registration.update();
+  } catch {
+    // updates are best-effort
+  }
   await navigator.serviceWorker.ready;
   return registration;
 }
