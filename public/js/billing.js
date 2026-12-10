@@ -122,6 +122,11 @@ export function isMarketLocked() {
   return previewMode || Boolean(billing?.marketLocked);
 }
 
+export function applyBillingState(next) {
+  if (next) billing = next;
+  renderSettingsCard();
+}
+
 export function setMarketBillingState(data) {
   if (data?.billing) billing = data.billing;
   lastOffers = data?.offers || [];

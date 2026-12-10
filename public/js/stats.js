@@ -4,6 +4,21 @@ import { badge, clear, el, errorText, formatDateTime } from "./ui.js";
 let initialized = false;
 let loading = false;
 
+function membershipBadge(state) {
+  const map = {
+    trialing: ["Trial active", "fit"],
+    trialing_subscription: ["Member · trial", "fit"],
+    active: ["Member", "fit"],
+    comped: ["Complimentary", "fit"],
+    admin: ["Admin", "neutral"],
+    past_due: ["Payment issue", "possible"],
+    expired: ["Trial ended", "possible"],
+    disabled: ["Billing off", "neutral"]
+  };
+  const [label, tone] = map[state] || ["—", "neutral"];
+  return badge(label, tone);
+}
+
 export function initStats() {
   if (initialized) return;
   initialized = true;
@@ -39,6 +54,9 @@ function renderStats(data) {
     ["Total accounts", summary.totalUsers],
     ["Admins", summary.admins],
     ["Crew accounts", summary.crew],
+    ["Active trials", summary.activeTrials],
+    ["Expired trials", summary.expiredTrials],
+    ["Active memberships", summary.activeMemberships],
     ["Active accounts", summary.activeUsers],
     ["Verified crew", summary.verifiedUsers],
     ["Rosters uploaded", `${summary.usersWithRoster} / ${summary.totalUsers}`],
@@ -190,11 +208,12 @@ function renderStats(data) {
             ? el("span", { text: `@${user.telegramUsername}` })
             : el("span", { class: "muted", text: "Not shared" })
           : el("span", { class: "muted", text: "—" })
-      )
+      ),
+      el("td", {}, membershipBadge(user.billingState))
     );
     tbody.appendChild(tr);
   }
   if (!data.users?.length) {
-    tbody.appendChild(el("tr", {}, el("td", { colspan: "11", class: "muted", text: "No crew accounts yet. Invited crew will appear here." })));
+    tbody.appendChild(el("tr", {}, el("td", { colspan: "12", class: "muted", text: "No crew accounts yet. Invited crew will appear here." })));
   }
 }

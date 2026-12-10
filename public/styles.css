@@ -6248,7 +6248,7 @@ html[data-theme="dark"] .freeze-card {
 .busy-check svg {
   width: 2.3rem;
   height: 2.3rem;
-  transform: rotate(90deg);
+  transform: rotate(0deg);
 }
 
 .busy-alert {
@@ -10014,4 +10014,14 @@ html[data-theme="dark"] .inferred-pill {
   .freeze-card::after {
     animation: none;
   }
+}
+
+.home-contact {
+  margin-top: 0.65rem;
+  text-align: center;
+}
+
+.home-contact a {
+  color: var(--brand-2);
+  font-weight: 600;
 }

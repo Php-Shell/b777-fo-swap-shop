@@ -1,5 +1,5 @@
 import { api } from "./api.js";
-import { isMarketLocked } from "./billing.js";
+import { applyBillingState, isMarketLocked } from "./billing.js";
 import { uploadRosterFiles } from "./rosterUpload.js";
 import { passwordProblem } from "./passwords.js";
 import { enhanceDatePicker } from "./datepicker.js";
@@ -480,6 +480,7 @@ async function uploadRoster(event) {
 
 function renderRosters(data) {
   lastRosterData = data;
+  if (data?.billing) applyBillingState(data.billing);
   for (const dropdown of dutyCardDropdowns) dropdown?.destroy?.();
   dutyCardDropdowns.length = 0;
   renderCalendar(data);

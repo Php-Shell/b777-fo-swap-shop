@@ -568,6 +568,7 @@ app.get("/api/market", requireAuth, (req, res) => {
   res.json({
     offers,
     total: offers.length,
+    billing,
     freeze: detectFreezePublication(db, now).status,
     disclaimer:
       "Fits known dates and stated request means only what it says. No legality, rest, qualification, or airline approval is assessed."
@@ -1074,6 +1075,7 @@ app.get("/api/my-roster", requireAuth, (req, res) => {
     selectedOutgoingCount: selected.length,
     account: getAccountProfile(db, req.user.id),
     share: getRosterShareSettings(db, req.user.id),
+    billing: getBillingAccess(db, req.user, { startTrial: false }),
     note: "Unknown or unpictured days are not treated as free days."
   });
 });
@@ -2945,7 +2947,9 @@ app.get("/api/admin/stats", requireAdmin, (req, res) => {
        ORDER BY u.created_at ASC, u.id ASC`
     )
     .all()
-    .map((row) => ({
+    .map((row) => {
+      const access = getBillingAccess(db, { id: row.id, role: row.role }, { startTrial: false });
+      return {
       id: row.id,
       username: row.username,
       displayName: row.display_name,
@@ -2971,8 +2975,11 @@ app.get("/api/admin/stats", requireAdmin, (req, res) => {
         /^\d{6}$/.test(row.staff_number || "") &&
           row.referral_id &&
           /^\d{6}$/.test(row.referrer_staff_number || "")
-      )
-    }));
+      ),
+      billingState: access.state,
+      marketLocked: access.marketLocked
+      };
+    });
   const invites = db.prepare("SELECT * FROM invites").all();
   const timestamp = nowIso();
   const inviteCounts = { total: invites.length, active: 0, revoked: 0, exhausted: 0, expired: 0 };
@@ -3053,6 +3060,9 @@ app.get("/api/admin/stats", requireAdmin, (req, res) => {
       admins: users.filter((user) => user.role === "admin").length,
       crew: users.filter((user) => user.role === "crew").length,
       activeUsers: users.filter((user) => user.active).length,
+      activeTrials: users.filter((user) => user.billingState === "trialing").length,
+      expiredTrials: users.filter((user) => user.billingState === "expired").length,
+      activeMemberships: users.filter((user) => user.billingState === "active").length,
       verifiedUsers: users.filter((user) => user.verified).length,
       usersWithRoster: users.filter((user) => user.hasRoster).length,
       usersWithoutRoster: users.filter((user) => !user.hasRoster).length,
