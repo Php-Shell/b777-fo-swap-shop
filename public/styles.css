@@ -550,7 +550,7 @@ a {
 .login-shell {
   min-height: calc(100vh - 6.5rem);
   display: grid;
-  place-items: center;
+  place-items: start center;
   padding: 1.5rem;
 }
 
