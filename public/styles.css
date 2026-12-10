@@ -2123,29 +2123,43 @@ input[type="radio"] {
   perspective: 1100px;
 }
 
-.roster-drop::before {
-  content: "";
-  position: absolute;
-  inset: -0.55rem;
-  z-index: 0;
-  border-radius: 1.7rem;
-  background: conic-gradient(
-    from 35deg,
-    var(--brand),
-    var(--brand-3),
-    var(--gold),
-    var(--brand-2),
-    var(--brand)
-  );
-  opacity: 0.16;
-  filter: blur(20px);
-  animation: roster-drop-glow 7s ease-in-out infinite;
-  pointer-events: none;
+@property --roster-beam-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
 }
 
-@keyframes roster-drop-glow {
-  0%, 100% { opacity: 0.1; transform: scale(0.985); }
-  50% { opacity: 0.24; transform: scale(1.01); }
+.roster-drop-surface::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1.5px;
+  background: conic-gradient(
+    from var(--roster-beam-angle),
+    transparent 0deg,
+    color-mix(in srgb, var(--brand-2) 70%, transparent) 38deg,
+    color-mix(in srgb, var(--gold) 80%, transparent) 78deg,
+    transparent 128deg
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  opacity: 0.6;
+  pointer-events: none;
+  animation:
+    roster-beam-spin 6.5s linear infinite,
+    roster-beam-shimmer 3.4s ease-in-out infinite;
+}
+
+@keyframes roster-beam-spin {
+  to { --roster-beam-angle: 360deg; }
+}
+
+@keyframes roster-beam-shimmer {
+  0%, 100% { opacity: 0.32; }
+  50% { opacity: 0.82; }
 }
 
 .roster-drop-surface {
@@ -2383,7 +2397,7 @@ html[data-theme="dark"] .roster-drop-target.has-file {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .roster-drop::before {
+  .roster-drop-surface::after {
     animation: none;
   }
 
@@ -3011,9 +3025,9 @@ body.modal-open {
 }
 
 .calendar-duty.selected {
-  border-color: var(--brand-2);
+  /* Keep the same subtle border as unselected chips; selection is shown by a
+     soft lift only, so every day cell looks consistent. */
   box-shadow:
-    inset 0 0 0 1px color-mix(in srgb, var(--brand-2) 34%, transparent),
     inset 0 1px 0 rgba(255, 255, 255, 0.38),
     0 2px 8px -4px rgba(15, 51, 69, 0.36);
 }
@@ -5165,9 +5179,8 @@ html[data-theme="dark"] .calendar-duty:hover {
 }
 
 html[data-theme="dark"] .calendar-duty.selected {
-  border-color: #6fd3df;
   box-shadow:
-    inset 0 0 0 1px rgba(143, 220, 230, 0.32),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
     0 2px 8px -4px rgba(0, 0, 0, 0.55);
 }
 
@@ -9569,8 +9582,9 @@ html[data-theme="dark"] .inferred-pill {
 
 .calendar-split-toggle[aria-pressed="true"] {
   border-color: var(--brand-2);
-  color: var(--brand-2);
-  background: color-mix(in srgb, var(--brand-2) 10%, var(--surface));
+  background: var(--brand-2);
+  color: #fff;
+  box-shadow: 0 8px 18px -10px color-mix(in srgb, var(--brand-2) 75%, transparent);
 }
 
 .roster-calendar.split-mode {
@@ -9649,25 +9663,26 @@ html[data-theme="dark"] .inferred-pill {
   margin-top: -0.55rem;
 }
 
-/* Duty card: category + augmenting on one line, 2x2 actions */
-.category-field {
+/* Duty card: category dropdown matches other fields; augmenting shares the row */
+.category-field--wide {
   grid-column: 1 / -1;
 }
 
-.category-control {
+.category-field .compact-dd {
+  width: 100%;
+}
+
+.category-field .compact-dd-trigger {
+  width: 100%;
+}
+
+.category-augmenting {
   display: flex;
-  align-items: center;
-  gap: 0.7rem;
+  align-items: flex-end;
 }
 
-.category-control > select {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.category-control .augmenting-line {
-  margin-top: 0;
-  flex: 0 0 auto;
+.category-augmenting .augmenting-line {
+  margin: 0 0 0.2rem;
   white-space: nowrap;
 }
 

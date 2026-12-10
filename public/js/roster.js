@@ -132,6 +132,12 @@ export function initRoster() {
     splitMode = !splitMode;
     const toggle = document.getElementById("calendarSplitToggle");
     toggle.setAttribute("aria-pressed", splitMode ? "true" : "false");
+    toggle.setAttribute(
+      "aria-label",
+      splitMode ? "Exit split mode" : "Split a trip between two days"
+    );
+    const label = document.getElementById("calendarSplitLabel");
+    if (label) label.textContent = splitMode ? "Exit split mode" : "Split a trip";
     if (lastRosterData) renderCalendar(lastRosterData);
   });
   document.getElementById("dutySplitForm").addEventListener("submit", submitDutySplit);
@@ -1285,6 +1291,7 @@ function dutyRow(roster, duty) {
     placeholder: "e.g. GIG-EZE-GIG",
     attrs: { "aria-label": "Ordered route" }
   });
+  const isFlight = duty.category === "flight";
   const categoryRoot = el("div", { class: "compact-dd duty-card-category" });
   const categoryTrigger = el("button", {
     class: "market-compact-select compact-dd-trigger",
@@ -1297,12 +1304,12 @@ function dutyRow(roster, duty) {
     root: categoryRoot,
     items: CATEGORY_OPTIONS,
     value: duty.category || "unknown",
-    align: "left",
+    align: isFlight ? "left" : "center",
     onChange: () => flush()
   });
   if (categoryDropdown) dutyCardDropdowns.push(categoryDropdown);
   let augmentingLine = null;
-  if (duty.category === "flight") {
+  if (isFlight) {
     const augmentingCheck = el("input", {
       type: "checkbox",
       checked: Boolean(duty.augmenting),
@@ -1343,14 +1350,22 @@ function dutyRow(roster, duty) {
       );
     });
   }
-  const categoryControl = el("div", { class: "category-control" }, categoryRoot, augmentingLine);
+  const categoryField = el(
+    "label",
+    { class: `category-field${isFlight ? "" : " category-field--wide"}` },
+    "Category",
+    categoryRoot
+  );
   fields.append(
     el("label", {}, "Start date", start),
     el("label", {}, "End date", end),
     el("label", {}, "Duty code", code),
     el("label", {}, "Route", route),
-    el("label", { class: "category-field" }, "Category", categoryControl)
+    categoryField
   );
+  if (isFlight && augmentingLine) {
+    fields.append(el("div", { class: "category-augmenting" }, augmentingLine));
+  }
   enhanceDatePicker(start);
   enhanceDatePicker(end);
   applyRouteMask(route);
@@ -1571,6 +1586,14 @@ function dutyRow(roster, duty) {
     (Array.isArray(duty.evidence?.evidence?.uncertainReasons) ? duty.evidence.evidence.uncertainReasons : []);
   if (duty.uncertain && reasons.length) {
     row.appendChild(el("p", { class: "warning-line", text: reasons.join("; ") }));
+  }
+  if (reasons.some((reason) => /base return only/i.test(String(reason)))) {
+    row.appendChild(
+      el("p", {
+        class: "fine-print",
+        text: "Safe to delete — base return only, no flight destination."
+      })
+    );
   }
   if (!duty.startDate) {
     row.appendChild(el("p", { class: "warning-line", text: "Add a date so this trip can be matched." }));
