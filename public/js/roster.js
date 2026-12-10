@@ -509,11 +509,37 @@ function maybeScrollToDuties(rosters, container) {
   );
   if (!ready) return;
   pendingRosterScroll = false;
-  requestAnimationFrame(() => {
-    const card = container.querySelector(".roster-card");
-    const target = card?.querySelector(".duty-table") || card || container;
-    target.scrollIntoView({ behavior: "smooth", block: "start" });
-  });
+  scrollToDutiesWhenReady(container);
+}
+
+function isVisibleNode(node) {
+  if (!node || node.hidden) return false;
+  const style = window.getComputedStyle(node);
+  return style.display !== "none" && style.visibility !== "hidden" && Number(style.opacity || 1) > 0;
+}
+
+function overlayBlocking() {
+  if (isVisibleNode(document.getElementById("busyOverlay"))) return true;
+  for (const node of document.querySelectorAll(".modal-backdrop")) {
+    if (isVisibleNode(node)) return true;
+  }
+  return false;
+}
+
+function scrollToDutiesWhenReady(container) {
+  const started = Date.now();
+  const attempt = () => {
+    const calendarReady = Boolean(document.querySelector("#rosterCalendar .roster-calendar"));
+    if (!overlayBlocking() && calendarReady) {
+      const card = container.querySelector(".roster-card");
+      const target = card?.querySelector(".duty-table") || card || container;
+      requestAnimationFrame(() => target.scrollIntoView({ behavior: "smooth", block: "start" }));
+      return;
+    }
+    if (Date.now() - started > 30_000) return;
+    setTimeout(attempt, 180);
+  };
+  attempt();
 }
 
 function initRosterCardAccordions(container) {
@@ -1498,7 +1524,15 @@ function dutyRow(roster, duty) {
   actions.appendChild(remove);
   if (duty.dismissed) actions.appendChild(badge("Hidden from list", "neutral"));
   if (duty.uncertain) actions.appendChild(badge("Needs review", "possible"));
-  if (duty.yearInferred) actions.appendChild(badge("Year inferred", "possible"));
+  if (duty.evidence?.manualSplit || duty.evidence?.splitFrom) {
+    const mark = el("span", {
+      class: "split-mark",
+      attrs: { title: "Split from the calendar", "aria-label": "Split from the calendar" }
+    });
+    mark.innerHTML =
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4 8.12 15.88M14.47 14.48 20 20M8.12 8.12 12 12"/></svg>';
+    actions.appendChild(mark);
+  }
   row.appendChild(actions);
   const reasons =
     duty.evidence?.uncertainReasons ||

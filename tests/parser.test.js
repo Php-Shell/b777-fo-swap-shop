@@ -4,6 +4,7 @@ import {
   applyFlightIconTypes,
   groupCalendarTrips,
   iconKindForMark,
+  pairFlightsWithRestDays,
   parseLayout,
   parseDutyFromText,
   shiftContextDutiesAfterFlights
@@ -41,6 +42,10 @@ function tripDuty(date, codes, category = "flight") {
     bbox: { x: day, y: month, width: 10, height: 10 },
     evidence: { rawText: `${day} ${codes.join(" ")}` }
   };
+}
+
+function rest(date) {
+  return { startDate: date, endDate: date, explicitRest: true, evidence: { rawText: "REST" } };
 }
 
 test("parses a light list and preserves duty code strings", () => {
@@ -284,6 +289,63 @@ test("a rest day between two route cells splits them into separate trips", () =>
   assert.deepEqual(grouped.map((duty) => duty.route), ["JED", "DPS"]);
   assert.equal(grouped[0].startDate, "2026-12-02");
   assert.equal(grouped[1].startDate, "2026-12-04");
+});
+
+test("rest pairs with the following flight (rest-flight)", () => {
+  const parsed = { duties: [tripDuty("2026-12-02", ["JED"])], restDays: [rest("2026-12-01")] };
+  pairFlightsWithRestDays(parsed);
+  assert.equal(parsed.duties.length, 1);
+  assert.equal(parsed.duties[0].startDate, "2026-12-01");
+  assert.equal(parsed.duties[0].endDate, "2026-12-02");
+  assert.equal(parsed.restDays.length, 0);
+});
+
+test("flight-rest-flight splits into flight-rest and flight", () => {
+  const parsed = {
+    duties: [tripDuty("2026-12-02", ["JED"]), tripDuty("2026-12-04", ["DPS"])],
+    restDays: [rest("2026-12-03")]
+  };
+  pairFlightsWithRestDays(parsed);
+  assert.equal(parsed.duties.length, 2);
+  assert.equal(parsed.duties[0].endDate, "2026-12-03");
+  assert.equal(parsed.duties[1].startDate, "2026-12-04");
+});
+
+test("rest-flight-rest stays a single duty", () => {
+  const parsed = {
+    duties: [tripDuty("2026-12-02", ["JED"])],
+    restDays: [rest("2026-12-01"), rest("2026-12-03")]
+  };
+  pairFlightsWithRestDays(parsed);
+  assert.equal(parsed.duties.length, 1);
+  assert.equal(parsed.duties[0].startDate, "2026-12-01");
+  assert.equal(parsed.duties[0].endDate, "2026-12-03");
+});
+
+test("a merged flight spanning a rest is split then paired", () => {
+  const merged = tripDuty("2026-12-02", ["JED"]);
+  merged.endDate = "2026-12-04";
+  const parsed = { duties: [merged], restDays: [rest("2026-12-03")] };
+  pairFlightsWithRestDays(parsed);
+  assert.equal(parsed.duties.length, 2);
+  assert.equal(parsed.duties[0].endDate, "2026-12-03");
+  assert.equal(parsed.duties[1].startDate, "2026-12-04");
+});
+
+test("alternating rest/flight segments pair from the left", () => {
+  const a = {
+    duties: [tripDuty("2026-12-02", ["JED"]), tripDuty("2026-12-04", ["DPS"])],
+    restDays: [rest("2026-12-03"), rest("2026-12-05")]
+  };
+  pairFlightsWithRestDays(a);
+  assert.deepEqual(a.duties.map((duty) => duty.endDate), ["2026-12-03", "2026-12-05"]);
+
+  const b = {
+    duties: [tripDuty("2026-12-02", ["JED"]), tripDuty("2026-12-04", ["DPS"])],
+    restDays: [rest("2026-12-01"), rest("2026-12-03")]
+  };
+  pairFlightsWithRestDays(b);
+  assert.deepEqual(b.duties.map((duty) => duty.startDate), ["2026-12-01", "2026-12-03"]);
 });
 
 test("calendar duties without a base terminator stay separate", () => {

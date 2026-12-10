@@ -9,6 +9,7 @@ import {
   attachUlorRestDays,
   attachUlorStandbys,
   extendDutiesWithRestDays,
+  pairFlightsWithRestDays,
   parseLayout,
   shiftContextDutiesAfterFlights
 } from "./layout.js";
@@ -205,6 +206,7 @@ async function processImageSource(source, ocrRunner) {
     caption: source.caption
   });
   applyYearInference(parsed, source.occurred_at, { enabled: config.inferYearFromMessageDate });
+  if (parsed.layoutType === "calendar") pairFlightsWithRestDays(parsed);
   extendDutiesWithRestDays(parsed);
   await applyCalendarBarEnds(parsed, source, ocrResult.preview_path || null);
   shiftContextDutiesAfterFlights(parsed);

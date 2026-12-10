@@ -9592,3 +9592,22 @@ html[data-theme="dark"] .inferred-pill {
   color: #fff;
   outline: none;
 }
+
+.split-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.6rem;
+  height: 1.6rem;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--brand-2);
+  opacity: 0.75;
+}
+
+.split-mark svg {
+  width: 0.9rem;
+  height: 0.9rem;
+  transform: rotate(90deg);
+}

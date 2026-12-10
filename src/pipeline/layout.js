@@ -577,7 +577,6 @@ function buildCalendar(lines, tokens, context, referenceDate = null, { extendRes
     },
     warnings: [
       ...(!context.year || !context.month ? ["Calendar month/year is not visible; dates are partial."] : []),
-      ...(context.inferredFromReference ? ["Calendar month/year inferred from the WhatsApp message date and weekday grid."] : []),
       ...(!origin && context.year && context.month ? ["Could not anchor calendar grid to day 1."] : [])
     ]
   };
@@ -1816,9 +1815,7 @@ function buildCalendarStrip(tokens, context, referenceDate, width, height, capti
       rows: rowClusters.length,
       inferred: Boolean(inferred.inferred)
     },
-    warnings: inferred.inferred
-      ? ["Calendar strip month/year inferred from the current/next month pattern."]
-      : []
+    warnings: []
   };
 }
 
@@ -1889,6 +1886,142 @@ export function extendDutiesWithRestDays(parsed) {
     };
     duty.confidence = Math.min(0.98, (duty.confidence || 0.5) + 0.02);
   }
+  return parsed;
+}
+
+// Assign rest days to flight strips with a greedy "pair from the left" rule,
+// scoped to off/leave/context-bounded segments:
+//   R F R F -> [R F][R F]     F R F R -> [F R][F R]
+//   R F R   -> [R F R]        F R F   -> [F R][F]
+// A merged flight that still contains an internal rest day is first split there.
+export function pairFlightsWithRestDays(parsed) {
+  const duties = Array.isArray(parsed?.duties) ? parsed.duties : [];
+  const rests = Array.isArray(parsed?.restDays)
+    ? parsed.restDays.filter((rest) => rest?.startDate)
+    : [];
+  if (!rests.length) return parsed;
+  const isFlight = (duty) =>
+    duty.category === "flight" && duty.startDate && duty.endDate;
+  const boundaryCategories = new Set(["off", "training", "sim", "sby", "office"]);
+
+  // Split any flight duty that still spans an internal rest day.
+  const splitDuties = [];
+  for (const duty of duties) {
+    if (!isFlight(duty)) {
+      splitDuties.push(duty);
+      continue;
+    }
+    const internal = rests
+      .filter((rest) => rest.startDate > duty.startDate && rest.startDate < duty.endDate)
+      .sort((a, b) => a.startDate.localeCompare(b.startDate));
+    if (!internal.length) {
+      splitDuties.push(duty);
+      continue;
+    }
+    let segStart = duty.startDate;
+    const pieces = [];
+    for (const rest of internal) {
+      const segEnd = previousDayIso(rest.startDate);
+      if (segEnd && segEnd >= segStart) pieces.push({ start: segStart, end: segEnd });
+      segStart = nextDayIso(rest.endDate || rest.startDate) || rest.startDate;
+    }
+    if (segStart && segStart <= duty.endDate) pieces.push({ start: segStart, end: duty.endDate });
+    for (const piece of pieces) {
+      splitDuties.push({
+        ...duty,
+        startDate: piece.start,
+        endDate: piece.end,
+        dateParts: duty.dateParts ? { ...duty.dateParts } : duty.dateParts
+      });
+    }
+  }
+
+  const offDates = new Set();
+  for (const duty of splitDuties) {
+    if (boundaryCategories.has(duty.category) && duty.startDate) offDates.add(duty.startDate);
+  }
+  const tokens = [];
+  for (const duty of splitDuties) {
+    if (isFlight(duty)) {
+      tokens.push({ type: "flight", duty, start: duty.startDate, end: duty.endDate });
+    }
+  }
+  for (const rest of rests) {
+    tokens.push({ type: "rest", rest, start: rest.startDate, end: rest.endDate || rest.startDate });
+  }
+  for (const date of offDates) tokens.push({ type: "off", start: date, end: date });
+  tokens.sort(
+    (a, b) =>
+      a.start.localeCompare(b.start) ||
+      (a.type === "off" ? -1 : b.type === "off" ? 1 : 0)
+  );
+
+  const segments = [];
+  let current = [];
+  for (const token of tokens) {
+    if (token.type === "off") {
+      if (current.length) segments.push(current);
+      current = [];
+      continue;
+    }
+    current.push(token);
+  }
+  if (current.length) segments.push(current);
+
+  const consumed = new Set();
+  const groups = [];
+  for (const segment of segments) {
+    let i = 0;
+    while (i < segment.length) {
+      const token = segment[i];
+      const next = segment[i + 1];
+      if (token.type === "flight") {
+        if (next && next.type === "rest" && previousDayIso(next.start) === token.end) {
+          groups.push({ flight: token, leads: [], trails: [next] });
+          consumed.add(next.rest);
+          i += 2;
+        } else {
+          groups.push({ flight: token, leads: [], trails: [] });
+          i += 1;
+        }
+      } else if (token.type === "rest") {
+        if (next && next.type === "flight" && previousDayIso(next.start) === token.end) {
+          groups.push({ flight: next, leads: [token], trails: [] });
+          consumed.add(token.rest);
+          i += 2;
+        } else {
+          const last = groups[groups.length - 1];
+          if (last && !last.trails.length && previousDayIso(token.start) === last.flight.end) {
+            last.trails.push(token);
+            consumed.add(token.rest);
+          }
+          i += 1;
+        }
+      } else {
+        i += 1;
+      }
+    }
+  }
+
+  for (const group of groups) {
+    const duty = group.flight.duty;
+    const lead = group.leads[0];
+    const trail = group.trails[group.trails.length - 1];
+    const evidence = { ...(duty.evidence || {}) };
+    if (lead) {
+      duty.startDate = lead.start;
+      evidence.restDayBefore = { startDate: lead.start, endDate: lead.end };
+      duty.yearInferred = Boolean(duty.yearInferred || lead.rest?.yearInferred);
+    }
+    if (trail) {
+      duty.endDate = trail.end;
+      evidence.restDayAfter = { startDate: trail.start, endDate: trail.end };
+    }
+    duty.evidence = evidence;
+  }
+
+  parsed.duties = splitDuties;
+  parsed.restDays = rests.filter((rest) => !consumed.has(rest));
   return parsed;
 }
 

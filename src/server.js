@@ -1259,12 +1259,18 @@ app.post("/api/my-roster/duties/:id/split", requireAuth, (req, res, next) => {
     previous.setUTCDate(previous.getUTCDate() - 1);
     const previousIso = previous.toISOString().slice(0, 10);
     const timestamp = nowIso();
+    let originalEvidence = {};
+    try {
+      originalEvidence = JSON.parse(duty.evidence_json || "{}") || {};
+    } catch {
+      originalEvidence = {};
+    }
+    originalEvidence.manualSplit = true;
+    originalEvidence.splitDate = splitDate;
     db.transaction(() => {
-      db.prepare("UPDATE duties SET end_date = ?, uncertain = 1, updated_at = ? WHERE id = ?").run(
-        previousIso,
-        timestamp,
-        duty.id
-      );
+      db.prepare(
+        "UPDATE duties SET end_date = ?, uncertain = 1, evidence_json = ?, updated_at = ? WHERE id = ?"
+      ).run(previousIso, JSON.stringify(originalEvidence), timestamp, duty.id);
       db.prepare(
         `INSERT INTO duties
           (source_id, parse_id, offer_id, owner_user_id, group_key, stable_key, kind,
@@ -1293,7 +1299,7 @@ app.post("/api/my-roster/duties/:id/split", requireAuth, (req, res, next) => {
         duty.weekday,
         duty.times_json || "[]",
         Math.min(Number(duty.confidence) || 0.5, 0.6),
-        JSON.stringify({ splitFrom: duty.id, splitDate }),
+        JSON.stringify({ manualSplit: true, splitFrom: duty.id, splitDate }),
         timestamp,
         timestamp,
         duty.augmenting || 0
@@ -1340,11 +1346,20 @@ app.post("/api/my-roster/duties/:id/merge", requireAuth, (req, res, next) => {
       }
     };
     const times = [...new Set([...parseTimes(first.times_json), ...parseTimes(last.times_json)])];
+    let mergedEvidence = {};
+    try {
+      mergedEvidence = JSON.parse(first.evidence_json || "{}") || {};
+    } catch {
+      mergedEvidence = {};
+    }
+    delete mergedEvidence.manualSplit;
+    delete mergedEvidence.splitFrom;
+    delete mergedEvidence.splitDate;
     const timestamp = nowIso();
     db.transaction(() => {
       db.prepare(
         `UPDATE duties SET
-           start_date = ?, end_date = ?, times_json = ?, uncertain = 1,
+           start_date = ?, end_date = ?, times_json = ?, uncertain = 1, evidence_json = ?,
            route = COALESCE(route, ?), duty_code = COALESCE(duty_code, ?),
            flight_number = COALESCE(flight_number, ?), updated_at = ?
          WHERE id = ?`
@@ -1352,6 +1367,7 @@ app.post("/api/my-roster/duties/:id/merge", requireAuth, (req, res, next) => {
         combinedStart,
         combinedEnd,
         JSON.stringify(times),
+        JSON.stringify(mergedEvidence),
         last.route,
         last.duty_code,
         last.flight_number,

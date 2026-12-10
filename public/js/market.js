@@ -1844,9 +1844,6 @@ function renderSourceInspector(data) {
   grid.appendChild(
     field("Confidence", duty.confidence != null ? String(duty.confidence) : null)
   );
-  if (duty.yearInferred) {
-    grid.appendChild(el("p", { class: "warning-line", text: "Year filled in from the post date." }));
-  }
   if (duty.uncertain) {
     grid.appendChild(el("p", { class: "warning-line", text: "This duty looks unsure. Check it." }));
   }
