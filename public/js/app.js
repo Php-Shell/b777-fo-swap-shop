@@ -464,7 +464,7 @@ function setAuthMode(mode) {
   } else {
     title.textContent = "Sign in";
     intro.textContent =
-      "Invitation-only market for B777 first officers. Sign in with your crew account, or redeem an invitation to join. Sessions expire after 48 hours; use your password or saved biometrics to return.";
+      "Invitation-only market for B777 first officers. Sign in, or redeem an invitation to join. We’re between us.";
   }
   for (const node of [document.getElementById("loginError"), document.getElementById("registerError"), document.getElementById("resetError")]) {
     if (node) node.textContent = "";
