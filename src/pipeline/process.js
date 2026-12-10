@@ -202,9 +202,14 @@ async function processImageSource(source, ocrRunner) {
     caption: source.caption
   });
   applyYearInference(parsed, source.occurred_at, { enabled: config.inferYearFromMessageDate });
-  if (parsed.layoutType === "calendar") pairFlightsWithRestDays(parsed);
-  extendDutiesWithRestDays(parsed);
-  await applyCalendarBarEnds(parsed, source, ocrResult.preview_path || null);
+  if (parsed.layoutType === "calendar") {
+    // Bar ends first (visual strip extents), then rest pairing last so an
+    // attached rest is not trimmed back off by the bar end.
+    await applyCalendarBarEnds(parsed, source, ocrResult.preview_path || null);
+    pairFlightsWithRestDays(parsed);
+  } else {
+    extendDutiesWithRestDays(parsed);
+  }
   shiftContextDutiesAfterFlights(parsed);
   applyTripDetailCard(parsed, ocrResult, source.occurred_at);
   attachUlorStandbys(parsed);
