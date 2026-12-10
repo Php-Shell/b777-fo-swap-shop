@@ -121,14 +121,13 @@
         <p class="notice" id="loginFocusNotice" hidden>Sign in to connect Telegram and open your alert settings.</p>
         <h2 id="loginTitle">Sign in</h2>
         <p class="muted" id="loginIntro">
-          Invitation-only market for B777 first officers. Sign in with your crew account, or redeem
-          an invitation to join. Sessions expire after 48 hours; use your password or saved
-          biometrics to return.
+          Invitation-only market for B777 first officers. Sign in, or redeem an invitation to join.
+          We’re between us.
         </p>
         <form id="loginForm" class="stack">
           <label>
-            Username
-            <input id="loginUsername" name="username" autocomplete="username webauthn" required />
+            Staff number (6 digits)
+            <input id="loginUsername" name="username" autocomplete="username webauthn" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" placeholder="123456" required />
           </label>
           <label>
             Password

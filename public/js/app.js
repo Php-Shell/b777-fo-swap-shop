@@ -474,7 +474,9 @@ function setAuthMode(mode) {
 function bindLogin() {
   const usernameInput = document.getElementById("loginUsername");
   const remembered = localStorage.getItem("lastUsername");
-  if (usernameInput && remembered && !usernameInput.value) usernameInput.value = remembered;
+  if (usernameInput && remembered && /^\d{6}$/.test(remembered) && !usernameInput.value) {
+    usernameInput.value = remembered;
+  }
   const biometricButton = document.getElementById("biometricLoginButton");
   const biometricHint = document.getElementById("biometricLoginHint");
 

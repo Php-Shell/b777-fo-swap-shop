@@ -195,8 +195,12 @@ export function login(req, res) {
   const password = String(req.body?.password || "");
   if (!username || !password) return res.status(400).json({ error: "missing_credentials" });
   const user = getDb()
-    .prepare("SELECT * FROM users WHERE lower(username) = ? AND active = 1")
-    .get(username);
+    .prepare(
+      `SELECT * FROM users
+       WHERE active = 1 AND (lower(username) = ? OR (staff_number IS NOT NULL AND staff_number = ?))
+       LIMIT 1`
+    )
+    .get(username, username);
   if (!user || !verifyPassword(password, user.password_hash)) {
     return res.status(401).json({ error: "invalid_credentials" });
   }
