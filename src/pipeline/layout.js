@@ -544,6 +544,11 @@ function buildCalendar(lines, tokens, context, referenceDate = null, { extendRes
     duties.push(duty);
   }
 
+  const existingRestDates = new Set(restDays.map((rest) => rest.startDate).filter(Boolean));
+  const gapRests = syntheticRestDaysForGaps(duties, existingRestDates);
+  if (gapRests.length) restDays.push(...gapRests);
+  const restBreakDates = restDays.map((rest) => rest.startDate).filter(Boolean);
+
   return {
     layoutType: "calendar",
     confidence: context.year && context.month ? 0.82 : 0.5,
@@ -551,7 +556,7 @@ function buildCalendar(lines, tokens, context, referenceDate = null, { extendRes
     // Blank calendar cells are days off, not rest days. Never use them to pull
     // a trip's first day backwards. Only an explicit SBY lead-in may move the
     // start, and only via attachUlorStandbys.
-    duties: groupCalendarTrips(duties),
+    duties: groupCalendarTrips(duties, restBreakDates),
     cells: cells
       .filter((cell) => cell.date)
       .map((cell) => ({
@@ -1666,6 +1671,14 @@ function buildCalendarStrip(tokens, context, referenceDate, width, height, capti
       routeCodes: cell.routeCodes
     }
   }));
+  const stripExistingRestDates = new Set(
+    stripRestDays.map((day) => day.startDate).filter(Boolean)
+  );
+  const stripGapRests = syntheticRestDaysForGaps(
+    [...parts, ...stripContextDuties],
+    stripExistingRestDates
+  );
+  if (stripGapRests.length) stripRestDays.push(...stripGapRests);
   const restBreakDates = stripRestDays.map((day) => day.startDate).filter(Boolean);
   let trips = groupCalendarTrips(parts, restBreakDates);
   const routeFirstDate = parts.reduce(
@@ -1887,6 +1900,52 @@ export function extendDutiesWithRestDays(parsed) {
     duty.confidence = Math.min(0.98, (duty.confidence || 0.5) + 0.02);
   }
   return parsed;
+}
+
+// A single unclassified day between two non-base flight cells is a rest
+// boundary (e.g. BOM on 22, rest on 23, ISB on 24) even when the rest icon was
+// missed by OCR. Synthesize a rest day so grouping and pairing split it.
+function syntheticRestDaysForGaps(allDuties, existingRestDates = new Set()) {
+  const flights = (allDuties || []).filter(
+    (duty) =>
+      duty.category === "flight" &&
+      duty.startDate &&
+      Array.isArray(duty.routeCodes) &&
+      duty.routeCodes.length
+  );
+  if (flights.length < 2) return [];
+  flights.sort((a, b) => String(a.startDate).localeCompare(String(b.startDate)));
+  const out = [];
+  for (let index = 1; index < flights.length; index += 1) {
+    const prev = flights[index - 1];
+    const cur = flights[index];
+    const diff = Math.abs(Date.parse(cur.startDate) - Date.parse(prev.startDate)) / 86_400_000;
+    if (diff !== 2) continue;
+    const mid = nextDayIso(prev.startDate);
+    if (!mid || existingRestDates.has(mid)) continue;
+    const prevLast = prev.routeCodes[prev.routeCodes.length - 1];
+    const curLast = cur.routeCodes[cur.routeCodes.length - 1];
+    if (BASE_AIRPORTS.has(prevLast) || BASE_AIRPORTS.has(curLast)) continue;
+    if (
+      (allDuties || []).some(
+        (duty) => duty !== prev && duty !== cur && duty.startDate === mid
+      )
+    ) {
+      continue;
+    }
+    out.push({
+      startDate: mid,
+      endDate: mid,
+      datePrecision: "full",
+      yearInferred: Boolean(prev.yearInferred || cur.yearInferred),
+      confidence: 0.5,
+      explicitRest: true,
+      synthetic: true,
+      evidence: { rawText: "REST" }
+    });
+    existingRestDates.add(mid);
+  }
+  return out;
 }
 
 // Assign rest days to flight strips with a greedy "pair from the left" rule,

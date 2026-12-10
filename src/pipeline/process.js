@@ -111,22 +111,32 @@ export function evaluateRosterMonth({ source, parsed, requestedMonth }) {
     return { ok: true, monthKey: requestedMonth };
   }
 
-  let monthKey = contextMonth;
-  if (!monthKey && detectedMonth && detectedYear) {
-    monthKey = `${detectedYear}-${String(detectedMonth).padStart(2, "0")}`;
+  // Infer the month from the calendar days themselves, restricted to the
+  // current or next month. This works even when the month header is cropped,
+  // and avoids picking a stale year for a next-month roster.
+  const counts = new Map();
+  for (const duty of parsed.duties || []) {
+    const value = String(duty.startDate || "").slice(0, 7);
+    if (/^\d{4}-\d{2}$/.test(value)) counts.set(value, (counts.get(value) || 0) + 1);
   }
+  let monthKey = null;
+  const allowedHit = [...counts.entries()]
+    .filter(([value]) => allowed.includes(value))
+    .sort((a, b) => b[1] - a[1])[0];
+  if (allowedHit) monthKey = allowedHit[0];
+
   if (!monthKey) {
-    const dutyMonths = (parsed.duties || [])
-      .map((duty) => String(duty.startDate || "").slice(0, 7))
-      .filter((value) => /^\d{4}-\d{2}$/.test(value));
-    const counts = new Map();
-    for (const value of dutyMonths) counts.set(value, (counts.get(value) || 0) + 1);
-    const allowedHit = [...counts.entries()]
-      .filter(([value]) => allowed.includes(value))
-      .sort((a, b) => b[1] - a[1])[0];
-    if (allowedHit) monthKey = allowedHit[0];
-    else if (counts.size === 1) monthKey = [...counts.keys()][0];
+    const monthNumber = Number(detectedMonth) || Number(context.month) || null;
+    if (monthNumber) {
+      const currentNumber = Number(String(current || "").slice(5, 7));
+      const nextNumber = Number(String(next || "").slice(5, 7));
+      if (next && monthNumber === nextNumber) monthKey = next;
+      else if (monthNumber === currentNumber) monthKey = current;
+    }
   }
+
+  if (!monthKey && counts.size === 1) monthKey = [...counts.keys()][0];
+  if (!monthKey && contextMonth) monthKey = contextMonth;
 
   if (!monthKey) {
     return {
@@ -134,7 +144,7 @@ export function evaluateRosterMonth({ source, parsed, requestedMonth }) {
       monthKey: null,
       code: "roster_month_unconfirmed",
       message:
-        "The roster month could not be confirmed from the image. Upload it again and choose the roster month."
+        "We couldn't read the month from the calendar. Upload the calendar view with the month header visible."
     };
   }
   if (!allowed.includes(monthKey)) {
@@ -155,20 +165,6 @@ export function evaluateRosterMonth({ source, parsed, requestedMonth }) {
       message: `This roster looks like ${rosterMonthLabel(
         monthKey
       )}, which is not the current or next month. CrewSouk only manages current and next month rosters.`
-    };
-  }
-  if (
-    !detectedMonth &&
-    parsed.evidence?.calendarStrip &&
-    context.inferredFromReference &&
-    !context.patternConfirmed
-  ) {
-    return {
-      ok: false,
-      monthKey,
-      code: "roster_month_unconfirmed",
-      message:
-        "The month is cropped from this roster. Upload it again and choose the roster month."
     };
   }
   return { ok: true, monthKey };
@@ -425,10 +421,12 @@ function persistPersonalRoster(source, parsed, parseId, { monthCheck = null, req
           timestamp,
           row.source_id
         );
-        db.prepare("UPDATE duties SET selected = 0, updated_at = ? WHERE source_id = ?").run(
-          timestamp,
-          row.source_id
-        );
+        // Only one roster survives per month: replace the older month's duties
+        // instead of adding them alongside the new upload. Kept media is pruned
+        // by retention; duty history for past months is preserved separately.
+        db.prepare(
+          "UPDATE duties SET removed = 1, selected = 0, updated_at = ? WHERE source_id = ? AND kind = 'roster_duty'"
+        ).run(timestamp, row.source_id);
       }
     }
     db.prepare(

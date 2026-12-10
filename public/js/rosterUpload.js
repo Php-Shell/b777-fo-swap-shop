@@ -74,7 +74,6 @@ function startReadingProgress(busy, start = 45) {
 
 export async function uploadRosterFiles({
   files,
-  caption,
   rosterMonth = "auto",
   button,
   onUploaded,
@@ -104,7 +103,6 @@ export async function uploadRosterFiles({
       const form = new FormData();
       form.append("kind", "personal");
       form.append("image", files[index]);
-      form.append("caption", caption);
       form.append("rosterMonth", rosterMonth || "auto");
       const data = await api.uploadWithProgress("/api/uploads", form, (percent) => {
         const overall = Math.round(((index + percent / 100) / files.length) * 45);

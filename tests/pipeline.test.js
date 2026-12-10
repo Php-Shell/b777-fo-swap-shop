@@ -616,8 +616,23 @@ test("private roster month validation accepts current and next, rejects past", (
     },
     requestedMonth: null
   });
-  assert.equal(croppedStrip.ok, false);
-  assert.equal(croppedStrip.code, "roster_month_unconfirmed");
+  // The month is inferred from the calendar days even when the header is
+  // cropped, as long as it resolves to the current or next month.
+  assert.equal(croppedStrip.ok, true);
+  assert.equal(croppedStrip.monthKey, "2026-12");
+});
+
+test("a next-month roster is inferred even when the year looks stale", () => {
+  const result = evaluateRosterMonth({
+    source: { occurred_at: "2026-12-15T10:00:00.000Z" },
+    parsed: {
+      context: { month: 1, year: 2026, detectedMonth: 1, detectedYear: null },
+      duties: [{ startDate: "2026-01-04", endDate: "2026-01-05" }]
+    },
+    requestedMonth: null
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.monthKey, "2027-01");
 });
 
 test("five-digit flight codes keep the trip on its first flight day", async () => {

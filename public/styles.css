@@ -9611,3 +9611,7 @@ html[data-theme="dark"] .inferred-pill {
   height: 0.9rem;
   transform: rotate(90deg);
 }
+
+#personalUploadForm .help-panel {
+  margin-top: -0.55rem;
+}

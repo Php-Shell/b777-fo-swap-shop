@@ -171,6 +171,40 @@ function notifyPersonalRosterComplete(db, sourceId, result) {
     });
 }
 
+function notifyRosterOut(db, month) {
+  if (!month) return;
+  const stateKey = `roster_out_notified:${month}`;
+  const already = db.prepare("SELECT value FROM telegram_bot_state WHERE key = ?").get(stateKey);
+  if (already) return;
+  const users = db.prepare("SELECT id FROM users WHERE active = 1").all();
+  for (const user of users) {
+    createNotification(db, {
+      userId: user.id,
+      kind: "roster",
+      title: "The new roster is out",
+      body: "Upload the calendar view to CrewSouk so your swaps and matches update. It takes about a minute.",
+      link: "/#roster",
+      dedupeKey: `roster_out:${month}:${user.id}`,
+      mirror: true,
+      push: true
+    });
+  }
+  const base = String(config.appPublicUrl || "").replace(/\/$/, "");
+  void sendTelegramMessage(
+    [
+      "The new roster is out.",
+      "Upload the calendar view to CrewSouk so your swaps update.",
+      base ? `${base}/#roster` : ""
+    ]
+      .filter(Boolean)
+      .join("\n")
+  ).catch(() => {});
+  db.prepare(
+    `INSERT INTO telegram_bot_state (key, value) VALUES (?, ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value`
+  ).run(stateKey, nowIso());
+}
+
 function notifyTelegramMarketPost(db, sourceId, result) {
   const post = db
     .prepare("SELECT user_id, notified_at FROM telegram_market_posts WHERE market_source_id = ?")
@@ -241,6 +275,7 @@ async function runWorker(slot) {
             month: freeze.status.month,
             messages: freeze.status.publication?.messageCount || 0
           });
+          notifyRosterOut(getDb(), freeze.status.month);
         }
       } catch (error) {
         log.warn("freeze_detection_failed", { code: error.code || error.name });
@@ -468,7 +503,10 @@ async function retentionLoop() {
 async function freezeLoop() {
   while (!stopping) {
     try {
-      detectFreezePublication(getDb());
+      const freeze = detectFreezePublication(getDb());
+      if (freeze.status?.publication) {
+        notifyRosterOut(getDb(), freeze.status.month);
+      }
       await notifyFreezeTransition(getDb());
     } catch (error) {
       log.warn("freeze_loop_error", { code: error.code || error.name });

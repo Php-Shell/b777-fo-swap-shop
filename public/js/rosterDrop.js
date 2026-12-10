@@ -31,6 +31,7 @@ function setupDrop(drop) {
   const note = drop.querySelector("[data-drop-note]");
   const remove = drop.querySelector("[data-drop-remove]");
   const form = drop.closest("form");
+  const submitButton = form?.querySelector("button[type='submit']");
   const defaultTitle = title.textContent;
   const defaultHint = hint.textContent;
   const defaultNote = note.textContent;
@@ -71,22 +72,34 @@ function setupDrop(drop) {
     setNote("1 image selected · PNG, JPG or WEBP");
   };
 
+  const autoSubmit = () => {
+    if (!form || form.id !== "personalUploadForm") return;
+    if (submitButton?.disabled) return;
+    requestAnimationFrame(() => {
+      if (!form.isConnected) return;
+      if (typeof form.requestSubmit === "function") form.requestSubmit();
+      else form.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
+    });
+  };
+
   const useFile = (file, { multiple = false } = {}) => {
     if (!file) {
       clear();
-      return;
+      return false;
     }
     if (!acceptsFile(file)) {
       input.value = "";
       clear();
       setNote("Choose one PNG, JPG or WEBP image up to 15 MB.", true);
-      return;
+      return false;
     }
     const transfer = new DataTransfer();
     transfer.items.add(file);
     input.files = transfer.files;
     showFile(file);
     if (multiple) setNote("One screenshot at a time was used.");
+    autoSubmit();
+    return true;
   };
 
   target.addEventListener("click", () => input.click());
