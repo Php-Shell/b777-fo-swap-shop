@@ -88,7 +88,9 @@ export function buildInvitationEmailText({ code, referralId, inviterName, staffN
     code,
     "",
     "Registration is invitation-only and this code can only be used once.",
-    "If you did not expect this invitation, you can ignore this email."
+    "If you did not expect this invitation, you can ignore this email.",
+    "",
+    "Questions about your invitation? Email invites@crewsouk.app."
   ];
   if (referralId) lines.push(`You've been invited by referral ${referralId}.`);
   return lines.join("\n");
@@ -168,6 +170,7 @@ export function buildInvitationEmailHtml({ code, referralId, inviterName, staffN
             <tr>
               <td style="padding:20px 30px;border-top:1px solid #ece5d8;background:#faf7f0;">
                 <p style="margin:0;font-size:11px;line-height:1.6;color:#8a8378;">CrewSouk · Private duty swaps for B777 first officers</p>
+                <p style="margin:6px 0 0;font-size:11px;line-height:1.6;color:#8a8378;">Questions? <a href="mailto:invites@crewsouk.app" style="color:#0f3345;">invites@crewsouk.app</a></p>
               </td>
             </tr>
           </table>
@@ -309,7 +312,7 @@ export async function sendInvitationEmail({ to, code, referralId, inviterName, s
     await getTransporter().sendMail({
       from: config.mailFrom,
       to,
-      replyTo: config.mailReplyTo || undefined,
+      replyTo: config.mailReplyTo || "invites@crewsouk.app",
       subject,
       text,
       html,
