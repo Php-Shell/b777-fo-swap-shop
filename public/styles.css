@@ -9580,7 +9580,9 @@ html[data-theme="dark"] .inferred-pill {
   transform: rotate(90deg);
 }
 
-.calendar-split-toggle[aria-pressed="true"] {
+.calendar-split-toggle[aria-pressed="true"],
+.calendar-split-toggle[aria-pressed="true"]:hover,
+.calendar-split-toggle[aria-pressed="true"]:focus-visible {
   border-color: var(--brand-2);
   background: var(--brand-2);
   color: #fff;
