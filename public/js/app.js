@@ -347,9 +347,9 @@ function applyResetLink({ code, username }) {
   });
 }
 
-function updatePasswordRequirements() {
-  const input = document.getElementById("resetPassword");
-  const list = document.getElementById("resetPasswordRequirements");
+function syncPasswordRequirements(inputId, listId) {
+  const input = document.getElementById(inputId);
+  const list = document.getElementById(listId);
   if (!input || !list) return;
   const value = input.value || "";
   const mark = (key, ok) => {
@@ -360,6 +360,11 @@ function updatePasswordRequirements() {
   mark("letter", /[A-Za-z]/.test(value));
   mark("number", /[0-9]/.test(value));
 }
+
+const resetRequirements = () =>
+  syncPasswordRequirements("resetPassword", "resetPasswordRequirements");
+const registerRequirements = () =>
+  syncPasswordRequirements("registerPassword", "registerPasswordRequirements");
 
 let resetSuccessBound = false;
 function showResetSuccess() {
@@ -612,7 +617,7 @@ function bindLogin() {
         newPassword: password
       });
       form.reset();
-      updatePasswordRequirements();
+      resetRequirements();
       showResetSuccess();
     } catch (error) {
       setFormError(errorNode, error);
@@ -647,8 +652,10 @@ function bindLogin() {
       }
     });
   }
-  document.getElementById("resetPassword")?.addEventListener("input", updatePasswordRequirements);
-  updatePasswordRequirements();
+  document.getElementById("resetPassword")?.addEventListener("input", resetRequirements);
+  resetRequirements();
+  document.getElementById("registerPassword")?.addEventListener("input", registerRequirements);
+  registerRequirements();
   document.getElementById("loginForm").addEventListener("submit", async (event) => {
     event.preventDefault();
     const errorNode = document.getElementById("loginError");

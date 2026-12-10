@@ -163,9 +163,14 @@
             <input id="registerUsername" autocomplete="username" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" placeholder="123456" required />
           </label>
           <label>
-            Password (8+ characters, with a letter and a number)
+            Password
             <input id="registerPassword" type="password" autocomplete="new-password" minlength="8" pattern="(?=.*[A-Za-z])(?=.*[0-9]).{8,}" title="Use at least 8 characters, including a letter and a number." required />
           </label>
+          <ul class="password-requirements" id="registerPasswordRequirements">
+            <li data-req="length">At least 8 characters</li>
+            <li data-req="letter">At least one letter</li>
+            <li data-req="number">At least one number</li>
+          </ul>
           <label>
             Confirm password
             <input id="registerPasswordConfirm" type="password" autocomplete="new-password" minlength="8" required />
@@ -679,7 +684,7 @@
             <form class="stack" id="displayNameForm">
               <label>
                 Your name (optional)
-                <input id="profileDisplayName" autocomplete="name" maxlength="80" placeholder="e.g. Alain H" />
+                <input id="profileDisplayName" autocomplete="name" maxlength="80" placeholder="e.g. John R" />
               </label>
               <p class="fine-print">Shown to you and in your roster emails and invitations. Never shown in the Market.</p>
               <div class="settings-gender-field">

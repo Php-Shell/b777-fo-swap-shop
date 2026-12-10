@@ -242,7 +242,7 @@ async function loadBiometrics() {
               class: "fine-print",
               text: `Added ${formatDateTime(credential.createdAt)}${
                 credential.lastUsedAt ? ` · Last used ${formatDateTime(credential.lastUsedAt)}` : " · Not used yet"
-              }${credential.discoverable ? " · Works without your staff number" : " · Use your staff number"}${
+              }${credential.discoverable ? "" : " · Use your staff number"}${
                 credential.rpId ? ` · Saved for ${credential.rpId}` : ""
               }`
             })
