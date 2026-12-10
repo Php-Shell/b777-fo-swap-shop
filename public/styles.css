@@ -2993,6 +2993,23 @@ body.modal-open {
   color: #7a5200;
 }
 
+.calendar-duty.rsv {
+  background: #efe9fb;
+  color: #5b3f8f;
+  border-color: #dbd0f2;
+}
+
+.calendar-duty.avbl {
+  background: #e2f5ea;
+  color: #1f6b45;
+  border-color: #bfe6d0;
+}
+
+.calendar-duty.rest {
+  background: #eef1f4;
+  color: #566773;
+}
+
 .calendar-duty.selected {
   border-color: var(--brand-2);
   box-shadow:
@@ -5180,6 +5197,21 @@ html[data-theme="dark"] .calendar-duty.sby {
   border-color: rgba(34, 211, 238, 0.4);
 }
 
+html[data-theme="dark"] .calendar-duty.rsv {
+  background: rgba(167, 139, 250, 0.2);
+  color: #d6c9ff;
+}
+
+html[data-theme="dark"] .calendar-duty.avbl {
+  background: rgba(52, 211, 153, 0.2);
+  color: #a7f3d0;
+}
+
+html[data-theme="dark"] .calendar-duty.rest {
+  background: rgba(255, 255, 255, 0.08);
+  color: #cbd5dc;
+}
+
 html[data-theme="dark"] .layoverloop-banner {
   background:
     radial-gradient(circle at 93% 8%, rgba(216, 180, 90, 0.14), transparent 34%),
@@ -6202,6 +6234,7 @@ html[data-theme="dark"] .freeze-card {
 .busy-check svg {
   width: 2.3rem;
   height: 2.3rem;
+  transform: rotate(90deg);
 }
 
 .busy-alert {
@@ -9662,5 +9695,58 @@ html[data-theme="dark"] .inferred-pill {
 }
 
 .settings-gender-field .roster-share-gender .compact-dd-trigger {
+  width: 100%;
+}
+
+/* Editable empty calendar cells */
+.calendar-day-addable {
+  cursor: pointer;
+  transition: background 120ms ease;
+}
+
+.calendar-day-addable:hover {
+  background: color-mix(in srgb, var(--brand-2) 7%, var(--surface-2));
+}
+
+.calendar-day-addable::after {
+  content: "+";
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.15rem;
+  font-weight: 600;
+  color: var(--brand-2);
+  opacity: 0;
+  transition: opacity 120ms ease;
+  pointer-events: none;
+}
+
+.calendar-day-addable:hover::after,
+.calendar-day-addable:focus-visible::after {
+  opacity: 0.55;
+}
+
+.calendar-day-addable:focus-visible {
+  outline: 2px solid var(--brand-2);
+  outline-offset: -2px;
+}
+
+/* Category dropdowns */
+.category-control > .compact-dd {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.category-control .compact-dd-trigger {
+  width: 100%;
+}
+
+.duty-edit-category {
+  width: 100%;
+}
+
+.duty-edit-category .compact-dd-trigger {
   width: 100%;
 }

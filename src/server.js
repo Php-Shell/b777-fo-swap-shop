@@ -1209,6 +1209,72 @@ app.put("/api/my-roster/duties/:id", requireAuth, (req, res, next) => {
   }
 });
 
+app.post("/api/my-roster/duties", requireAuth, (req, res, next) => {
+  try {
+    const db = getDb();
+    const sourceId = Number(req.body?.sourceId);
+    if (!Number.isInteger(sourceId) || sourceId <= 0) {
+      return res.status(400).json({ error: "roster_required" });
+    }
+    const roster = db
+      .prepare(
+        "SELECT * FROM personal_rosters WHERE source_id = ? AND user_id = ? AND status <> 'deleted'"
+      )
+      .get(sourceId, req.user.id);
+    if (!roster) return res.status(404).json({ error: "roster_not_found" });
+    if (roster.roster_month && roster.roster_month < currentRosterMonth()) {
+      return res.status(403).json({ error: "roster_read_only" });
+    }
+    let fields;
+    try {
+      fields = buildDutyEditFields(req.body || {});
+    } catch (error) {
+      return res.status(400).json({ error: error.code || "invalid_duty" });
+    }
+    if (!fields.start_date) return res.status(400).json({ error: "start_date_required" });
+    const category = fields.category || "unknown";
+    const source = db.prepare("SELECT group_key FROM sources WHERE id = ?").get(sourceId);
+    const timestamp = nowIso();
+    const selected = category === "flight" ? 1 : 0;
+    const insert = db
+      .prepare(
+        `INSERT INTO duties
+          (source_id, parse_id, offer_id, owner_user_id, group_key, stable_key, kind,
+           category, duty_code, flight_number, route, route_codes_json, start_date, end_date,
+           date_precision, year_inferred, weekday, times_json, confidence, uncertain, bbox_json,
+           evidence_json, selected, removed, created_at, updated_at, card_dismissed, augmenting)
+         VALUES (?, ?, NULL, ?, ?, ?, 'roster_duty', ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, ?, ?, 0, ?, ?, 0, ?)`
+      )
+      .run(
+        sourceId,
+        roster.parse_id || null,
+        req.user.id,
+        source?.group_key || `personal:${req.user.id}`,
+        `manual-${crypto.randomUUID().slice(0, 12)}`,
+        category,
+        fields.duty_code || null,
+        fields.route || null,
+        fields.route_codes_json || "[]",
+        fields.start_date,
+        fields.end_date || fields.start_date,
+        fields.date_precision || "full",
+        fields.year_inferred || 0,
+        fields.weekday || null,
+        fields.times_json || "[]",
+        1,
+        JSON.stringify({ manual: true }),
+        selected,
+        timestamp,
+        timestamp,
+        fields.augmenting ? 1 : 0
+      );
+    publishEvent("roster_duty_created", "duty", Number(insert.lastInsertRowid), {});
+    res.status(201).json({ ok: true, id: Number(insert.lastInsertRowid) });
+  } catch (error) {
+    next(error);
+  }
+});
+
 app.post("/api/my-roster/duties/:id/select", requireAuth, (req, res) => {
   const db = getDb();
   const duty = db.prepare("SELECT * FROM duties WHERE id = ? AND kind = 'roster_duty'").get(Number(req.params.id));

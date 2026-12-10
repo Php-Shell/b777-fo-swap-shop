@@ -42,6 +42,10 @@ export function initializeDatabase(dbPath = config.dbPath) {
     .filter((name) => name.endsWith(".sql"))
     .sort();
   const applied = new Set(db.prepare("SELECT name FROM schema_migrations").all().map((row) => row.name));
+  // Table-rebuild migrations drop and rename tables. Disable FK enforcement
+  // during the migration run so ON DELETE actions do not fire and referencing
+  // rows are preserved; re-enable before the app starts using the database.
+  db.pragma("foreign_keys = OFF");
   for (const name of files) {
     if (applied.has(name)) continue;
     const sql = fs.readFileSync(path.join(migrationsDir, name), "utf8");
@@ -50,6 +54,7 @@ export function initializeDatabase(dbPath = config.dbPath) {
       db.prepare("INSERT INTO schema_migrations (name, applied_at) VALUES (?, ?)").run(name, nowIso());
     })();
   }
+  db.pragma("foreign_keys = ON");
   seedBasics(db);
   return db;
 }
