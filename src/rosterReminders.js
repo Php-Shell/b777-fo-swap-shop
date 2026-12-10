@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { canReceiveMarketAlerts } from "./billing.js";
 import { getDb, nowIso } from "./db.js";
 import { log } from "./logger.js";
 import { createNotification } from "./notifications.js";
@@ -53,7 +54,8 @@ export async function sendRosterReminderToAll({
   const db = getDb();
   const users = db
     .prepare("SELECT id, username FROM users WHERE active = 1 ORDER BY id")
-    .all();
+    .all()
+    .filter((user) => canReceiveMarketAlerts(db, user.id));
   const linked = db
     .prepare(
       `SELECT l.chat_id, u.id AS user_id
@@ -61,7 +63,8 @@ export async function sendRosterReminderToAll({
        WHERE u.active = 1
        ORDER BY u.id`
     )
-    .all();
+    .all()
+    .filter((link) => canReceiveMarketAlerts(db, link.user_id));
   const reminderId = `rr-${nowIso()}-${crypto.randomBytes(3).toString("hex")}`;
   let appCount = 0;
   for (const user of users) {

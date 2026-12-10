@@ -147,6 +147,8 @@ export function getBillingAccess(db, user, { startTrial = false, now = new Date(
       configured: billingConfigured(),
       state: "admin",
       marketLocked: false,
+      memberSince: user.created_at || null,
+      activeUntil: null,
       subscription: null
     };
   }
@@ -176,6 +178,12 @@ export function getBillingAccess(db, user, { startTrial = false, now = new Date(
     trialStartedAt: account?.trial_started_at || null,
     trialEndsAt: account?.trial_ends_at || null,
     compedUntil: account?.comped_until || null,
+    memberSince:
+      subscription?.started_at ||
+      subscription?.current_period_start ||
+      account?.created_at ||
+      null,
+    activeUntil: subscription?.current_period_end || account?.comped_until || null,
     graceUntil,
     prices: {
       eur: config.billingPriceEurCents / 100,

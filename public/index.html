@@ -625,6 +625,7 @@
                 <strong id="rosterShareMonth" class="fine-print roster-share-month"></strong>
               </div>
             </div>
+            <p class="notice" id="rosterShareLocked" hidden>Sharing your roster by email is part of CrewSouk membership. Reactivate your membership to send it again.</p>
             <div id="rosterShareContacts" class="stack"></div>
             <button class="button secondary roster-share-add" id="rosterShareAdd" type="button">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
@@ -660,12 +661,14 @@
               </div>
               <span class="count-chip" id="membershipBadge">…</span>
             </div>
+            <div class="membership-hero" id="membershipHero" hidden></div>
             <div class="membership-price-row">
               <p class="billing-price" id="membershipPrice">€1.49<span>/ month</span></p>
               <p class="fine-print" id="membershipAlt">or AED 5.99 / month · cancel anytime</p>
             </div>
             <div class="button-row" id="membershipActions"></div>
             <p class="fine-print" id="membershipFoot">Private membership. Cancel anytime.</p>
+            <button class="text-button membership-preview-toggle" id="membershipPreviewToggle" type="button" hidden>Preview active membership</button>
             <a class="text-button membership-preview-link" id="membershipPreviewLink" href="/?billing_preview=1" target="_blank" rel="noopener" hidden>Preview membership paywall</a>
           </section>
 

@@ -84,6 +84,7 @@ const ERROR_MESSAGES = {
   backend_unreachable: "Can't reach the server right now. Try again.",
   authentication_required: "Please sign in again.",
   admin_required: "Admin access is required.",
+  membership_required: "An active membership is required for this.",
   owner_required: "This private roster belongs to another user.",
   duty_not_found: "That duty card no longer exists. Refresh the roster.",
   authorization_required: "Complete the authorization and member-notice acknowledgements first.",

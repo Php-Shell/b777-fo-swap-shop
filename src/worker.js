@@ -86,6 +86,7 @@ function notifyPersonalRosterComplete(db, sourceId, result) {
     .prepare("SELECT owner_user_id, caption FROM sources WHERE id = ?")
     .get(sourceId);
   if (!source?.owner_user_id) return;
+  if (!canReceiveMarketAlerts(db, source.owner_user_id)) return;
   const dutyCount = Number(result.dutyCount || 0);
   const calendarRejected = Boolean(result.calendarRejected);
   const needsReview =

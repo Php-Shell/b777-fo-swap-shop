@@ -322,6 +322,10 @@ test("roster reminder broadcasts to active users and linked Telegram chats", asy
   const db = getDb();
   const first = createUser({ staff: "200009" });
   const second = createUser({ staff: "200010" });
+  // Reminders (and notifications in general) are only sent to accounts with
+  // active access, so give both users a running trial.
+  ensureBillingAccount(db, first, { startTrial: true });
+  ensureBillingAccount(db, second, { startTrial: true });
   db.prepare(
     `INSERT OR REPLACE INTO telegram_links
       (user_id, chat_id, telegram_username, linked_at, last_seen_at, alerts_mode)

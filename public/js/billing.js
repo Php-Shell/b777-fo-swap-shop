@@ -8,6 +8,7 @@ let lockedPayload = null;
 let lastOffers = [];
 let initialized = false;
 let checkoutPending = false;
+let heroPreview = false;
 
 function byId(id) {
   return document.getElementById(id);
@@ -59,6 +60,10 @@ function bindOnce() {
   byId("billingActivate")?.addEventListener("click", startCheckout);
   byId("billingManage")?.addEventListener("click", openPortal);
   byId("billingRefresh")?.addEventListener("click", () => refreshAccess(true));
+  byId("membershipPreviewToggle")?.addEventListener("click", () => {
+    heroPreview = !heroPreview;
+    renderSettingsCard();
+  });
   byId("billingSuccessClose")?.addEventListener("click", () => {
     closeMembershipModal();
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -342,15 +347,86 @@ function nextPaymentText() {
     : `Next payment ${formatDate(dateKey)}.`;
 }
 
+function membershipDate(value) {
+  if (!value) return "Ongoing";
+  const iso = String(value).slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return "Ongoing";
+  if (iso.startsWith("9999")) return "Ongoing";
+  return formatDate(iso);
+}
+
+function renderMembershipHero(
+  hero,
+  { preview = false, state = "active", memberSince = null, activeUntil = null } = {}
+) {
+  if (!hero) return;
+  hero.hidden = false;
+  hero.replaceChildren();
+  const isAdmin = state === "admin";
+  const isComped = state === "comped";
+  const now = Date.now();
+  const since = preview ? new Date(now - 95 * 86_400_000).toISOString() : memberSince;
+  const until = preview ? new Date(now + 32 * 86_400_000).toISOString() : activeUntil;
+  const title = preview
+    ? "Membership active"
+    : isAdmin
+      ? "Admin access"
+      : isComped
+        ? "Complimentary membership"
+        : "You’re a member";
+  const kicker = preview ? "Preview" : isAdmin ? "Admin" : isComped ? "Complimentary" : "Member";
+  hero.appendChild(
+    el(
+      "div",
+      { class: "membership-hero-inner" },
+      el(
+        "div",
+        { class: "membership-hero-kicker" },
+        el("span", { class: "membership-hero-badge", text: kicker }),
+        el("span", { class: "membership-hero-status", text: "Active" })
+      ),
+      el("h4", { class: "membership-hero-title", text: title }),
+      el(
+        "div",
+        { class: "membership-hero-dates" },
+        el(
+          "div",
+          { class: "membership-hero-date" },
+          el("span", { text: "Member since" }),
+          el("strong", { text: membershipDate(since) })
+        ),
+        el(
+          "div",
+          { class: "membership-hero-date" },
+          el("span", { text: "Active until" }),
+          el("strong", { text: membershipDate(until) })
+        )
+      )
+    )
+  );
+}
+
 export function renderSettingsCard() {
   const status = byId("membershipStatus");
   const badge = byId("membershipBadge");
   const actions = byId("membershipActions");
   const foot = byId("membershipFoot");
   const preview = byId("membershipPreviewLink");
+  const hero = byId("membershipHero");
+  const priceRow = byId("membershipPrice")?.closest(".membership-price-row");
+  const previewToggle = byId("membershipPreviewToggle");
   if (!status || !badge || !actions) return;
   setPrices();
   if (preview) preview.hidden = !canPreview();
+  if (hero) {
+    hero.hidden = true;
+    hero.replaceChildren();
+  }
+  if (priceRow) priceRow.hidden = false;
+  if (previewToggle) {
+    previewToggle.hidden = !canPreview();
+    previewToggle.textContent = heroPreview ? "Hide active preview" : "Preview active membership";
+  }
   actions.replaceChildren();
   if (!billing) {
     status.textContent = "Checking your access…";
@@ -363,17 +439,33 @@ export function renderSettingsCard() {
     foot.textContent = "The Market stays open for everyone.";
     return;
   }
-  if (billing.state === "admin" || billing.state === "comped") {
+  if (billing.state === "admin" || billing.state === "comped" || heroPreview) {
     status.textContent =
       billing.state === "admin"
         ? "Admin account. Full access, no payment required."
-        : "Complimentary access. No payment required.";
-    foot.textContent = "Your account keeps complimentary access.";
+        : billing.state === "comped"
+          ? "Complimentary access. No payment required."
+          : "";
+    foot.textContent = "Your account keeps full access.";
+    if (priceRow) priceRow.hidden = true;
+    renderMembershipHero(hero, {
+      preview: heroPreview,
+      state: billing.state,
+      memberSince: billing.memberSince,
+      activeUntil: billing.activeUntil
+    });
     return;
   }
   if (billing.state === "active" || billing.state === "trialing_subscription") {
     status.textContent = nextPaymentText();
     foot.textContent = "Manage your card, invoices, and cancellation in the Polar portal.";
+    if (priceRow) priceRow.hidden = true;
+    renderMembershipHero(hero, {
+      preview: false,
+      state: "active",
+      memberSince: billing.memberSince,
+      activeUntil: billing.activeUntil
+    });
     actions.appendChild(
       el(
         "button",

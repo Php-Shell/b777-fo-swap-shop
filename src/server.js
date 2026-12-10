@@ -53,6 +53,7 @@ import { sendTelegramMessage } from "./telegram.js";
 import { publishEvent, sseHandler } from "./sse.js";
 import { createSource, registerPersonalRoster, requeueSource } from "./ingest.js";
 import {
+  canReceiveMarketAlerts,
   createCheckoutSession,
   createPortalSession,
   getBillingAccess,
@@ -816,6 +817,9 @@ app.get("/api/watchlist", requireAuth, (req, res) => {
 
 app.post("/api/watchlist", requireAuth, (req, res, next) => {
   try {
+    if (!canReceiveMarketAlerts(getDb(), req.user.id)) {
+      return res.status(403).json({ error: "membership_required" });
+    }
     const result = addWatch(req.user.id, {
       route: req.body?.route,
       startDate: req.body?.startDate,
@@ -1097,6 +1101,9 @@ app.post("/api/my-roster/share-settings", requireAuth, (req, res, next) => {
 app.post("/api/my-roster/share", requireAuth, async (req, res, next) => {
   try {
     const db = getDb();
+    if (!canReceiveMarketAlerts(db, req.user.id)) {
+      return res.status(403).json({ error: "membership_required" });
+    }
     const normalized = normalizeRosterShareContacts(req.body?.contacts);
     if (normalized.error) return res.status(400).json({ error: normalized.error });
     const gender = ["male", "female"].includes(req.body?.gender) ? req.body.gender : null;

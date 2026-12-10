@@ -8796,6 +8796,7 @@ html[data-theme="dark"] #billingActivate:hover {
 /* Locked market: focused membership banner */
 #view-market.is-billing-locked #marketIntro,
 #view-market.is-billing-locked #filtersPanel,
+#view-market.is-billing-locked #watchlistPanel,
 #view-market.is-billing-locked #savedSearch,
 #view-market.is-billing-locked #marketFilterBar {
   display: none !important;
@@ -9766,4 +9767,156 @@ html[data-theme="dark"] .inferred-pill {
 
 .duty-edit-category .compact-dd-trigger {
   width: 100%;
+}
+
+/* Premium active-membership card */
+.membership-hero {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--radius);
+  padding: 1.25rem 1.35rem;
+  color: #fff8ea;
+  border: 1px solid rgba(255, 224, 160, 0.42);
+  background:
+    radial-gradient(circle at 88% 12%, rgba(255, 255, 255, 0.2), transparent 24%),
+    radial-gradient(circle at 6% 92%, rgba(255, 206, 120, 0.18), transparent 36%),
+    linear-gradient(135deg, #08302f 0%, #0f4f4c 44%, #157a70 100%);
+  box-shadow:
+    0 26px 64px -34px rgba(4, 32, 30, 0.85),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+
+.membership-hero::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.05) 1px, transparent 1px);
+  background-size: 46px 46px;
+  -webkit-mask-image: radial-gradient(circle at 82% 8%, #000, transparent 72%);
+  mask-image: radial-gradient(circle at 82% 8%, #000, transparent 72%);
+  opacity: 0.55;
+}
+
+.membership-hero::after {
+  content: "";
+  position: absolute;
+  inset: -45%;
+  pointer-events: none;
+  background: conic-gradient(
+    from 0deg,
+    transparent 0deg,
+    rgba(255, 224, 150, 0.16) 60deg,
+    transparent 120deg
+  );
+  animation: membership-sheen 11s linear infinite;
+  opacity: 0.7;
+}
+
+.membership-hero-inner {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  gap: 0.55rem;
+}
+
+.membership-hero-inner::after {
+  content: "";
+  position: absolute;
+  top: -40%;
+  bottom: -40%;
+  left: -60%;
+  width: 45%;
+  background: linear-gradient(100deg, transparent, rgba(255, 255, 255, 0.16), transparent);
+  transform: skewX(-18deg);
+  animation: membership-sweep 6.5s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.membership-hero-kicker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  align-items: center;
+  text-transform: uppercase;
+  letter-spacing: 0.15em;
+  font-size: 0.62rem;
+  font-weight: 700;
+  color: #ffe9c0;
+}
+
+.membership-hero-badge,
+.membership-hero-status {
+  border-radius: 999px;
+  padding: 0.18rem 0.55rem;
+  border: 1px solid rgba(255, 228, 170, 0.4);
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff4dc;
+}
+
+.membership-hero-status {
+  background: rgba(6, 42, 40, 0.4);
+  color: #bff3e6;
+  border-color: rgba(180, 243, 230, 0.3);
+}
+
+.membership-hero-title {
+  margin: 0.1rem 0 0;
+  color: #fff;
+  font-family: var(--font-display);
+  font-size: 1.5rem;
+  line-height: 1.06;
+  letter-spacing: -0.02em;
+}
+
+.membership-hero-dates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.4rem;
+  margin-top: 0.15rem;
+}
+
+.membership-hero-date {
+  display: grid;
+  gap: 0.1rem;
+}
+
+.membership-hero-date span {
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #ffe9c0;
+}
+
+.membership-hero-date strong {
+  font-size: 0.95rem;
+  font-weight: 650;
+  color: #fff;
+}
+
+.membership-hero-actions {
+  margin-top: 0.35rem;
+}
+
+.membership-preview-toggle {
+  justify-self: start;
+}
+
+@keyframes membership-sheen {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes membership-sweep {
+  0% { left: -60%; }
+  55%, 100% { left: 120%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .membership-hero::after,
+  .membership-hero-inner::after {
+    animation: none;
+  }
 }

@@ -1,4 +1,5 @@
 import { api } from "./api.js";
+import { isMarketLocked } from "./billing.js";
 import { uploadRosterFiles } from "./rosterUpload.js";
 import { passwordProblem } from "./passwords.js";
 import { enhanceDatePicker } from "./datepicker.js";
@@ -642,6 +643,7 @@ function renderRosterShare(data) {
     if (!shareContacts.length) shareContacts = [{ email: "", role: "family" }];
     renderShareContacts();
   }
+  setShareLocked(isMarketLocked());
 }
 
 function renderShareContacts() {
@@ -703,6 +705,24 @@ function renderShareContacts() {
     add.hidden = atMax;
     add.disabled = atMax;
   }
+  setShareLocked(isMarketLocked());
+}
+
+function setShareLocked(locked) {
+  const note = document.getElementById("rosterShareLocked");
+  if (note) note.hidden = !locked;
+  const send = document.getElementById("rosterShareSend");
+  if (send) {
+    send.disabled = locked;
+    send.textContent = locked ? "Membership required" : "Share roster by email";
+  }
+  const add = document.getElementById("rosterShareAdd");
+  if (add && !add.hidden) add.disabled = locked;
+  for (const node of document.querySelectorAll(
+    "#rosterShareContacts input, #rosterShareContacts .compact-dd-trigger, #rosterShareContacts .roster-share-remove"
+  )) {
+    node.disabled = locked;
+  }
 }
 
 async function shareRoster() {
@@ -712,6 +732,11 @@ async function shareRoster() {
   const button = document.getElementById("rosterShareSend");
   setFormError(errorNode, null);
   if (statusNode) statusNode.textContent = "";
+  if (isMarketLocked()) {
+    errorNode.textContent =
+      "Sharing your roster by email is part of membership. Reactivate to send it.";
+    return;
+  }
   const contacts = shareContacts
     .map((contact) => ({
       email: String(contact.email || "").trim().toLowerCase(),
