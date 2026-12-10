@@ -657,7 +657,7 @@ function buildCalendarTrip(parts, droppedCode) {
   };
 }
 
-export function groupCalendarTrips(duties) {
+export function groupCalendarTrips(duties, breakDates = []) {
   const eligible = duties
     .filter(
       (duty) =>
@@ -700,7 +700,9 @@ export function groupCalendarTrips(duties) {
     )
     .map((duty) => duty.startDate);
   const contextBetween = (fromIso, toIso) =>
-    Boolean(fromIso && toIso) && contextDates.some((date) => date > fromIso && date < toIso);
+    Boolean(fromIso && toIso) &&
+    (contextDates.some((date) => date > fromIso && date < toIso) ||
+      breakDates.some((date) => date > fromIso && date < toIso));
   for (const duty of eligible) {
     const codes = duty.routeCodes;
     const lastCode = codes[codes.length - 1];
@@ -1665,8 +1667,25 @@ function buildCalendarStrip(tokens, context, referenceDate, width, height, capti
       routeCodes: cell.routeCodes
     }
   }));
-  let trips = groupCalendarTrips(parts);
-  if (rowClusters.length === 1 && parts.length > 1 && trips.length === parts.length) {
+  const restBreakDates = stripRestDays.map((day) => day.startDate).filter(Boolean);
+  let trips = groupCalendarTrips(parts, restBreakDates);
+  const routeFirstDate = parts.reduce(
+    (min, part) => (part.startDate < min ? part.startDate : min),
+    parts[0]?.startDate
+  );
+  const routeLastDate = parts.reduce(
+    (max, part) => (part.startDate > max ? part.startDate : max),
+    parts[0]?.startDate
+  );
+  const restBreaksRoute = restBreakDates.some(
+    (date) => date > routeFirstDate && date < routeLastDate
+  );
+  if (
+    rowClusters.length === 1 &&
+    parts.length > 1 &&
+    trips.length === parts.length &&
+    !restBreaksRoute
+  ) {
     trips = [buildCalendarTrip(parts, null)];
   }
   const scribbleSegments = [];

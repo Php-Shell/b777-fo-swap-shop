@@ -39,6 +39,12 @@ let rosterDirty = false;
 let rosterDirtyAt = 0;
 let showDismissedCards = false;
 let editingDuty = null;
+let splitTarget = null;
+let mergeTarget = null;
+let mergeOther = null;
+let pendingRosterScroll = false;
+let pendingRosterScrollSince = 0;
+let splitMode = false;
 
 const CATEGORY_OPTIONS = [
   { value: "flight", label: "Flight" },
@@ -114,10 +120,27 @@ export function initRoster() {
   document.getElementById("dutyEditModal").addEventListener("click", (event) => {
     if (event.target.id === "dutyEditModal") closeDutyEditor();
   });
+  document.getElementById("calendarSplitToggle").addEventListener("click", () => {
+    splitMode = !splitMode;
+    const toggle = document.getElementById("calendarSplitToggle");
+    toggle.setAttribute("aria-pressed", splitMode ? "true" : "false");
+    if (lastRosterData) renderCalendar(lastRosterData);
+  });
+  document.getElementById("dutySplitForm").addEventListener("submit", submitDutySplit);
+  document.getElementById("closeDutySplit").addEventListener("click", closeDutySplit);
+  document.getElementById("dutySplitModal").addEventListener("click", (event) => {
+    if (event.target.id === "dutySplitModal") closeDutySplit();
+  });
+  document.getElementById("confirmDutyMerge").addEventListener("click", submitDutyMerge);
+  document.getElementById("closeDutyMerge").addEventListener("click", closeDutyMerge);
+  document.getElementById("dutyMergeModal").addEventListener("click", (event) => {
+    if (event.target.id === "dutyMergeModal") closeDutyMerge();
+  });
   document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && !document.getElementById("dutyEditModal").hidden) {
-      closeDutyEditor();
-    }
+    if (event.key !== "Escape") return;
+    if (!document.getElementById("dutyEditModal").hidden) closeDutyEditor();
+    if (!document.getElementById("dutySplitModal").hidden) closeDutySplit();
+    if (!document.getElementById("dutyMergeModal").hidden) closeDutyMerge();
   });
   document.getElementById("addBiometricButton").addEventListener("click", addBiometricCredential);
   document.getElementById("testBiometricButton").addEventListener("click", testBiometricCredential);
@@ -434,6 +457,8 @@ async function uploadRoster(event) {
     onUploaded: async (result) => {
       document.getElementById("personalUploadForm").reset();
       calendarMonthKey = null;
+      pendingRosterScroll = true;
+      pendingRosterScrollSince = Date.now();
       notifyRosterUploaded(result || {});
       await refreshRoster();
     },
@@ -467,6 +492,28 @@ function renderRosters(data) {
     container.appendChild(earlierRosters(earlierRostersList));
   }
   initRosterCardAccordions(container);
+  maybeScrollToDuties(currentRosters, container);
+}
+
+function maybeScrollToDuties(rosters, container) {
+  if (!pendingRosterScroll) return;
+  if (Date.now() - pendingRosterScrollSince > 180_000) {
+    pendingRosterScroll = false;
+    return;
+  }
+  const ready = rosters.find(
+    (roster) =>
+      !roster.archived &&
+      !roster.calendarRejected &&
+      (roster.duties || []).some((duty) => duty.startDate)
+  );
+  if (!ready) return;
+  pendingRosterScroll = false;
+  requestAnimationFrame(() => {
+    const card = container.querySelector(".roster-card");
+    const target = card?.querySelector(".duty-table") || card || container;
+    target.scrollIntoView({ behavior: "smooth", block: "start" });
+  });
 }
 
 function initRosterCardAccordions(container) {
@@ -1408,6 +1455,23 @@ function dutyRow(roster, duty) {
   });
   actions.appendChild(saveHide);
 
+  const spansDays = Boolean(duty.startDate) && (duty.endDate || duty.startDate) > duty.startDate;
+  const splitButton = el(
+    "button",
+    {
+      class: "button ghost small",
+      type: "button",
+      disabled: !spansDays,
+      attrs: spansDays ? {} : { title: "Only multi-day trips can be split" }
+    },
+    "Split"
+  );
+  splitButton.addEventListener("click", () => openDutySplit(duty));
+  actions.appendChild(splitButton);
+  const mergeButton = el("button", { class: "button ghost small", type: "button" }, "Merge");
+  mergeButton.addEventListener("click", () => openDutyMerge(roster, duty));
+  actions.appendChild(mergeButton);
+
   const remove = el(
     "button",
     { class: "button danger small", type: "button" },
@@ -1448,6 +1512,8 @@ function dutyRow(roster, duty) {
   if (archived) {
     for (const input of [start, end, code, route, category]) input.disabled = true;
     saveHide.disabled = true;
+    splitButton.disabled = true;
+    mergeButton.disabled = true;
     remove.disabled = true;
     saveStatus.textContent = "Past month — read only";
   }
@@ -1550,7 +1616,15 @@ function renderCalendar(data) {
     label.textContent = new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric", timeZone: "UTC" }).format(
       new Date(Date.UTC(year, month - 1, 1))
     );
-    const grid = el("div", { class: "roster-calendar" });
+    const grid = el("div", { class: `roster-calendar${splitMode ? " split-mode" : ""}` });
+    if (splitMode) {
+      container.appendChild(
+        el("p", {
+          class: "calendar-split-hint",
+          text: "Tap the scissors between two days to split a merged trip there."
+        })
+      );
+    }
     for (const name of ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]) {
       grid.appendChild(el("div", { class: "calendar-weekday", text: name }));
     }
@@ -1596,12 +1670,154 @@ function renderCalendar(data) {
         });
         day.appendChild(chip);
       }
+      if (splitMode && index % 7 !== 6) {
+        const nextIso = new Date(date.getTime() + 86_400_000).toISOString().slice(0, 10);
+        const spanning = duties.find((duty) => {
+          if (duty.archived) return false;
+          const end = duty.endDate || duty.startDate;
+          const displayStart =
+            duty.category === "flight" && duty.flightDate ? duty.flightDate : duty.startDate;
+          return displayStart <= iso && end >= nextIso;
+        });
+        if (spanning) {
+          const scissors = el("button", {
+            class: "calendar-split",
+            type: "button",
+            attrs: { title: "Split here", "aria-label": "Split trip between these two days" }
+          });
+          scissors.innerHTML =
+            '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4 8.12 15.88M14.47 14.48 20 20M8.12 8.12 12 12"/></svg>';
+          scissors.addEventListener("click", (event) => {
+            event.stopPropagation();
+            openDutySplit(spanning, nextIso);
+          });
+          day.appendChild(scissors);
+        }
+      }
       grid.appendChild(day);
     }
     container.appendChild(grid);
   }
   if (partial.length) {
     container.appendChild(el("p", { class: "warning-line", text: `${partial.length} dut${partial.length === 1 ? "y still needs" : "ies still need"} a date. Add ${partial.length === 1 ? "it" : "them"} below.` }));
+  }
+}
+
+function midSplitDate(duty) {
+  const start = duty.startDate;
+  const end = duty.endDate || duty.startDate;
+  if (!start || !end) return "";
+  const a = Date.parse(`${start}T00:00:00Z`);
+  const b = Date.parse(`${end}T00:00:00Z`);
+  if (!Number.isFinite(a) || !Number.isFinite(b) || b <= a) return end;
+  const mid = new Date(a + Math.round((b - a) / 2 / 86_400_000) * 86_400_000);
+  return mid.toISOString().slice(0, 10);
+}
+
+function dutyChipLabel(duty) {
+  return [duty.dutyCode, duty.route].filter(Boolean).join(" ") || formatDate(duty.startDate);
+}
+
+function openDutySplit(duty, defaultIso) {
+  splitTarget = duty;
+  const hint = document.getElementById("dutySplitHint");
+  const title = duty.route || duty.dutyCode || "this trip";
+  if (hint) hint.textContent = `Split ${title}. The second trip starts on the date you pick.`;
+  document.getElementById("dutySplitDate").value = formatDateField(defaultIso || midSplitDate(duty));
+  document.getElementById("dutySplitError").textContent = "";
+  document.getElementById("dutySplitModal").hidden = false;
+  setTimeout(() => document.getElementById("dutySplitDate").focus(), 60);
+}
+
+function closeDutySplit() {
+  const modal = document.getElementById("dutySplitModal");
+  if (modal) modal.hidden = true;
+  splitTarget = null;
+}
+
+async function submitDutySplit(event) {
+  event.preventDefault();
+  if (!splitTarget) return;
+  const errorNode = document.getElementById("dutySplitError");
+  errorNode.textContent = "";
+  const parsed = parseDateField(document.getElementById("dutySplitDate").value);
+  if (parsed.error) {
+    errorNode.textContent = parsed.error;
+    return;
+  }
+  const button = event.currentTarget.querySelector("button[type='submit']");
+  if (button) button.disabled = true;
+  try {
+    await api.post(`/api/my-roster/duties/${splitTarget.id}/split`, { splitDate: parsed.iso });
+    closeDutySplit();
+    rosterDirty = false;
+    toast("Trip split. Both parts are in the calendar now.");
+    refreshRoster();
+  } catch (error) {
+    setFormError(errorNode, error);
+  } finally {
+    if (button) button.disabled = false;
+  }
+}
+
+function adjacentDuty(roster, duty) {
+  const list = displayDutyCards(roster.duties || []).filter(
+    (item) => item.id !== duty.id && item.startDate && !item.archived
+  );
+  const after = list
+    .filter((item) => String(item.startDate) >= String(duty.endDate || duty.startDate))
+    .sort((a, b) => String(a.startDate).localeCompare(String(b.startDate)))[0];
+  if (after) return after;
+  return (
+    list
+      .filter((item) => String(item.endDate || item.startDate) <= String(duty.startDate))
+      .sort((a, b) => String(b.startDate).localeCompare(String(a.startDate)))[0] || null
+  );
+}
+
+function openDutyMerge(roster, duty) {
+  const other = adjacentDuty(roster, duty);
+  if (!other) {
+    toast("No adjacent trip to merge with.", "error");
+    return;
+  }
+  mergeTarget = duty;
+  mergeOther = other;
+  const from = duty.startDate <= other.startDate ? duty.startDate : other.startDate;
+  const to = (duty.endDate || duty.startDate) >= (other.endDate || other.startDate)
+    ? duty.endDate || duty.startDate
+    : other.endDate || other.startDate;
+  document.getElementById("dutyMergeText").textContent =
+    `Merge ${dutyChipLabel(duty)} with ${dutyChipLabel(other)} into one trip, ${formatDate(from)} to ${formatDate(to)}.`;
+  document.getElementById("dutyMergeError").textContent = "";
+  document.getElementById("dutyMergeModal").hidden = false;
+}
+
+function closeDutyMerge() {
+  const modal = document.getElementById("dutyMergeModal");
+  if (modal) modal.hidden = true;
+  mergeTarget = null;
+  mergeOther = null;
+}
+
+async function submitDutyMerge() {
+  if (!mergeTarget || !mergeOther) return;
+  const errorNode = document.getElementById("dutyMergeError");
+  errorNode.textContent = "";
+  const button = document.getElementById("confirmDutyMerge");
+  if (button) button.disabled = true;
+  try {
+    await api.post(`/api/my-roster/duties/${mergeTarget.id}/merge`, {
+      mergeWithId: mergeOther.id
+    });
+    closeDutyMerge();
+    rosterDirty = false;
+    toast("Trips merged into one.");
+    refreshRoster();
+  } catch (error) {
+    setFormError(errorNode, error);
+  } finally {
+    if (button) button.disabled = false;
   }
 }
 

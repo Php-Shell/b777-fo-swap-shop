@@ -275,6 +275,17 @@ test("calendar flights separated by a long gap do not merge", () => {
   assert.equal(grouped[0].endDate, "2026-12-26");
 });
 
+test("a rest day between two route cells splits them into separate trips", () => {
+  const grouped = groupCalendarTrips(
+    [tripDuty("2026-12-02", ["JED"]), tripDuty("2026-12-04", ["DPS"])],
+    ["2026-12-03"]
+  );
+  assert.equal(grouped.length, 2);
+  assert.deepEqual(grouped.map((duty) => duty.route), ["JED", "DPS"]);
+  assert.equal(grouped[0].startDate, "2026-12-02");
+  assert.equal(grouped[1].startDate, "2026-12-04");
+});
+
 test("calendar duties without a base terminator stay separate", () => {
   const grouped = groupCalendarTrips([
     tripDuty("2026-12-17", ["FRA"]),

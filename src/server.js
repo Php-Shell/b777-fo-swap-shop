@@ -48,6 +48,8 @@ import {
   saveRosterShareSettings
 } from "./rosterShare.js";
 import { log } from "./logger.js";
+import { notifyAdmins } from "./notifications.js";
+import { sendTelegramMessage } from "./telegram.js";
 import { publishEvent, sseHandler } from "./sse.js";
 import { createSource, registerPersonalRoster, requeueSource } from "./ingest.js";
 import {
@@ -215,6 +217,57 @@ app.post("/api/auth/reset-password", resetRateLimit, async (req, res, next) => {
       newPassword: req.body?.newPassword
     });
     publishEvent("password_reset_completed", "user", null, {});
+    res.json({ ok: true });
+  } catch (error) {
+    next(error);
+  }
+});
+app.post("/api/auth/request-reset", resetRateLimit, async (req, res, next) => {
+  try {
+    const staffNumber = String(req.body?.staffNumber || req.body?.username || "").trim();
+    if (!/^\d{6}$/.test(staffNumber)) {
+      return res.status(400).json({ error: "staff_id_must_be_exactly_six_digits" });
+    }
+    const db = getDb();
+    const user = db
+      .prepare(
+        `SELECT id, username, staff_number, active FROM users
+         WHERE (lower(username) = ? OR staff_number = ?) AND active = 1`
+      )
+      .get(staffNumber.toLowerCase(), staffNumber);
+    // Always respond the same way so the page cannot be used to probe accounts.
+    if (user) {
+      const reset = createPasswordReset({
+        userId: user.id,
+        createdBy: user.id,
+        expiresMinutes: 30
+      });
+      const to = `s${staffNumber}@emirates.com`;
+      let mailed = false;
+      try {
+        const mail = await sendPasswordResetEmail({ to, code: reset.code, username: user.username });
+        mailed = Boolean(mail?.sent);
+      } catch (error) {
+        log.warn("reset_request_email_failed", { code: error.code || error.name });
+      }
+      try {
+        const adminCount = notifyAdmins(db, {
+          kind: "security",
+          title: "Password reset requested",
+          body: `Staff ${staffNumber} requested a new password reset code. It was sent to ${to} and expires in 30 minutes.`,
+          mirror: false,
+          push: true
+        });
+        if (adminCount) {
+          void sendTelegramMessage(
+            `🔐 Password reset requested\nStaff ${staffNumber}\nSent to ${to}\nExpires in 30 minutes.`
+          ).catch(() => {});
+        }
+      } catch (error) {
+        log.warn("reset_request_admin_notify_failed", { code: error.code || error.name });
+      }
+      publishEvent("password_reset_requested", "user", user.id, { mailed });
+    }
     res.json({ ok: true });
   } catch (error) {
     next(error);
@@ -1181,6 +1234,140 @@ app.post("/api/my-roster/duties/:id/dismiss", requireAuth, (req, res) => {
   );
   publishEvent("roster_duty_dismissed", "duty", duty.id, { dismissed });
   res.json({ ok: true, dismissed });
+});
+
+app.post("/api/my-roster/duties/:id/split", requireAuth, (req, res, next) => {
+  try {
+    const db = getDb();
+    const duty = db
+      .prepare("SELECT * FROM duties WHERE id = ? AND kind = 'roster_duty'")
+      .get(Number(req.params.id));
+    if (!duty) return res.status(404).json({ error: "duty_not_found" });
+    if (duty.owner_user_id !== req.user.id) return res.status(403).json({ error: "owner_required" });
+    if (rejectArchivedRosterDuty(db, duty, req.user.id, res)) return;
+    const splitDate = String(req.body?.splitDate || "").trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(splitDate)) {
+      return res.status(400).json({ error: "split_date_invalid" });
+    }
+    const start = duty.start_date;
+    const end = duty.end_date || duty.start_date;
+    if (!start || !end) return res.status(400).json({ error: "duty_has_no_date" });
+    if (!(splitDate > start && splitDate <= end)) {
+      return res.status(400).json({ error: "split_date_out_of_range" });
+    }
+    const previous = new Date(`${splitDate}T00:00:00Z`);
+    previous.setUTCDate(previous.getUTCDate() - 1);
+    const previousIso = previous.toISOString().slice(0, 10);
+    const timestamp = nowIso();
+    db.transaction(() => {
+      db.prepare("UPDATE duties SET end_date = ?, uncertain = 1, updated_at = ? WHERE id = ?").run(
+        previousIso,
+        timestamp,
+        duty.id
+      );
+      db.prepare(
+        `INSERT INTO duties
+          (source_id, parse_id, offer_id, owner_user_id, group_key, stable_key, kind,
+           category, duty_code, flight_number, route, route_codes_json, start_date, end_date,
+           date_precision, year_inferred, weekday, times_json, confidence, uncertain, bbox_json,
+           evidence_json, selected, removed, created_at, updated_at, card_dismissed, augmenting)
+         VALUES (?, ?, ?, ?, ?, ?, 'roster_duty', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, NULL, ?, 0, 0, ?, ?, 0, ?)`
+      ).run(
+        duty.source_id,
+        duty.parse_id,
+        duty.offer_id,
+        duty.owner_user_id,
+        duty.group_key,
+        `split-${duty.id}-${splitDate}-${crypto.randomUUID().slice(0, 8)}`,
+        duty.category,
+        duty.duty_code,
+        duty.flight_number,
+        duty.route,
+        duty.route_codes_json,
+        splitDate,
+        end,
+        ["full", "month-day", "day-only", "none"].includes(duty.date_precision)
+          ? duty.date_precision
+          : "full",
+        duty.year_inferred || 0,
+        duty.weekday,
+        duty.times_json || "[]",
+        Math.min(Number(duty.confidence) || 0.5, 0.6),
+        JSON.stringify({ splitFrom: duty.id, splitDate }),
+        timestamp,
+        timestamp,
+        duty.augmenting || 0
+      );
+    })();
+    publishEvent("roster_duty_split", "duty", duty.id, { splitDate });
+    res.json({ ok: true });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/my-roster/duties/:id/merge", requireAuth, (req, res, next) => {
+  try {
+    const db = getDb();
+    const duty = db
+      .prepare("SELECT * FROM duties WHERE id = ? AND kind = 'roster_duty'")
+      .get(Number(req.params.id));
+    if (!duty) return res.status(404).json({ error: "duty_not_found" });
+    if (duty.owner_user_id !== req.user.id) return res.status(403).json({ error: "owner_required" });
+    if (rejectArchivedRosterDuty(db, duty, req.user.id, res)) return;
+    const other = db
+      .prepare("SELECT * FROM duties WHERE id = ? AND kind = 'roster_duty'")
+      .get(Number(req.body?.mergeWithId));
+    if (!other) return res.status(404).json({ error: "duty_not_found" });
+    if (other.owner_user_id !== req.user.id) return res.status(403).json({ error: "owner_required" });
+    if (other.source_id !== duty.source_id) {
+      return res.status(400).json({ error: "duties_from_different_rosters" });
+    }
+    if (rejectArchivedRosterDuty(db, other, req.user.id, res)) return;
+    const first = String(duty.start_date || "") <= String(other.start_date || "") ? duty : other;
+    const last = first.id === duty.id ? other : duty;
+    const combinedStart = first.start_date || last.start_date;
+    const combinedEnd =
+      String(first.end_date || first.start_date || "") >= String(last.end_date || last.start_date || "")
+        ? first.end_date || first.start_date
+        : last.end_date || last.start_date;
+    const parseTimes = (value) => {
+      try {
+        const parsed = JSON.parse(value || "[]");
+        return Array.isArray(parsed) ? parsed.filter(Boolean).map(String) : [];
+      } catch {
+        return [];
+      }
+    };
+    const times = [...new Set([...parseTimes(first.times_json), ...parseTimes(last.times_json)])];
+    const timestamp = nowIso();
+    db.transaction(() => {
+      db.prepare(
+        `UPDATE duties SET
+           start_date = ?, end_date = ?, times_json = ?, uncertain = 1,
+           route = COALESCE(route, ?), duty_code = COALESCE(duty_code, ?),
+           flight_number = COALESCE(flight_number, ?), updated_at = ?
+         WHERE id = ?`
+      ).run(
+        combinedStart,
+        combinedEnd,
+        JSON.stringify(times),
+        last.route,
+        last.duty_code,
+        last.flight_number,
+        timestamp,
+        first.id
+      );
+      db.prepare("UPDATE duties SET removed = 1, selected = 0, updated_at = ? WHERE id = ?").run(
+        timestamp,
+        last.id
+      );
+    })();
+    publishEvent("roster_duty_merged", "duty", first.id, { mergedWith: last.id });
+    res.json({ ok: true, id: first.id });
+  } catch (error) {
+    next(error);
+  }
 });
 
 app.delete("/api/my-roster/duties/:id", requireAuth, (req, res) => {

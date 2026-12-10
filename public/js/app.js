@@ -347,6 +347,50 @@ function applyResetLink({ code, username }) {
   });
 }
 
+function updatePasswordRequirements() {
+  const input = document.getElementById("resetPassword");
+  const list = document.getElementById("resetPasswordRequirements");
+  if (!input || !list) return;
+  const value = input.value || "";
+  const mark = (key, ok) => {
+    const item = list.querySelector(`[data-req="${key}"]`);
+    if (item) item.classList.toggle("ok", ok);
+  };
+  mark("length", value.length >= 8);
+  mark("letter", /[A-Za-z]/.test(value));
+  mark("number", /[0-9]/.test(value));
+}
+
+let resetSuccessBound = false;
+function showResetSuccess() {
+  const modal = document.getElementById("resetSuccessModal");
+  if (!modal) {
+    setAuthMode("login");
+    return;
+  }
+  modal.hidden = false;
+  for (const node of modal.querySelectorAll(
+    ".reset-success-mark, .reset-success-ring, .reset-success-tick"
+  )) {
+    node.style.animation = "none";
+    void node.getBoundingClientRect();
+    node.style.animation = "";
+  }
+  if (!resetSuccessBound) {
+    resetSuccessBound = true;
+    document.getElementById("resetSuccessContinue")?.addEventListener("click", () => {
+      modal.hidden = true;
+      setAuthMode("login");
+    });
+    modal.addEventListener("click", (event) => {
+      if (event.target === modal) {
+        modal.hidden = true;
+        setAuthMode("login");
+      }
+    });
+  }
+}
+
 function readInviteLink() {
   const url = new URL(location.href);
   const pathMatch = url.pathname.match(/^\/invite\/([^/]+)\/?$/i);
@@ -568,14 +612,43 @@ function bindLogin() {
         newPassword: password
       });
       form.reset();
-      setAuthMode("login");
-      toast("Password updated. Sign in with your new password.");
+      updatePasswordRequirements();
+      showResetSuccess();
     } catch (error) {
       setFormError(errorNode, error);
     } finally {
       setButtonBusy(button, false);
     }
   });
+  const requestReset = document.getElementById("requestResetCode");
+  if (requestReset) {
+    requestReset.addEventListener("click", async () => {
+      const status = document.getElementById("requestResetStatus");
+      const errorNode = document.getElementById("resetError");
+      setFormError(errorNode, null);
+      if (status) status.textContent = "";
+      const staffNumber = document.getElementById("resetUsername").value.trim();
+      if (!/^\d{6}$/.test(staffNumber)) {
+        errorNode.textContent = "Enter your six-digit staff number first.";
+        return;
+      }
+      setButtonBusy(requestReset, true, "Sending…");
+      try {
+        await api.post("/api/auth/request-reset", { staffNumber });
+        if (status) {
+          status.textContent =
+            "If this staff number is registered, a code is on its way to your Emirates email. It expires in 30 minutes.";
+        }
+        toast("Check your Emirates email for the code.");
+      } catch (error) {
+        setFormError(errorNode, error);
+      } finally {
+        setButtonBusy(requestReset, false);
+      }
+    });
+  }
+  document.getElementById("resetPassword")?.addEventListener("input", updatePasswordRequirements);
+  updatePasswordRequirements();
   document.getElementById("loginForm").addEventListener("submit", async (event) => {
     event.preventDefault();
     const errorNode = document.getElementById("loginError");

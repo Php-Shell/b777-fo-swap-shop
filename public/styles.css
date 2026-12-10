@@ -9366,3 +9366,229 @@ html[data-theme="dark"] .inferred-pill {
   color: inherit;
   opacity: 0.8;
 }
+
+/* Password requirements + reset success */
+.password-requirements {
+  list-style: none;
+  margin: -0.15rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0.3rem;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.password-requirements li {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.password-requirements li::before {
+  content: "";
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 0.95rem;
+  height: 0.95rem;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  color: #fff;
+  font-size: 0.6rem;
+  font-weight: 700;
+  flex: 0 0 auto;
+  transition: background 150ms ease, border-color 150ms ease;
+}
+
+.password-requirements li.ok {
+  color: var(--ink);
+}
+
+.password-requirements li.ok::before {
+  content: "✓";
+  background: var(--brand-2);
+  border-color: var(--brand-2);
+}
+
+.reset-success {
+  text-align: center;
+}
+
+.reset-success-mark {
+  width: 5rem;
+  height: 5rem;
+  margin: 0.2rem auto 0.5rem;
+  color: var(--brand-2);
+  animation: reset-pop 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.reset-success-mark svg {
+  width: 100%;
+  height: 100%;
+}
+
+.reset-success-ring {
+  stroke-dasharray: 176;
+  stroke-dashoffset: 176;
+  animation: reset-draw 0.6s ease forwards;
+}
+
+.reset-success-tick {
+  stroke-dasharray: 40;
+  stroke-dashoffset: 40;
+  animation: reset-draw 0.45s cubic-bezier(0.22, 1, 0.36, 1) 0.35s forwards;
+}
+
+.reset-success h2 {
+  margin: 0 0 0.45rem;
+}
+
+.reset-success .muted {
+  margin: 0 auto 1.15rem;
+  max-width: 32ch;
+}
+
+@keyframes reset-pop {
+  from { transform: scale(0.7); opacity: 0; }
+  to { transform: scale(1); opacity: 1; }
+}
+
+@keyframes reset-draw {
+  to { stroke-dashoffset: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reset-success-mark,
+  .reset-success-ring,
+  .reset-success-tick {
+    animation: none;
+    stroke-dashoffset: 0;
+  }
+}
+
+/* Roster upload callout + scroll anchor */
+.upload-callout {
+  display: flex;
+  gap: 0.85rem;
+  align-items: flex-start;
+  padding: 0.9rem 1rem;
+  border-radius: 14px;
+  border: 1px solid color-mix(in srgb, var(--brand-2) 26%, var(--line));
+  background: color-mix(in srgb, var(--brand-2) 8%, var(--surface));
+}
+
+.upload-callout-icon {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.4rem;
+  height: 2.4rem;
+  border-radius: 12px;
+  background: var(--brand-2);
+  color: #fff;
+}
+
+.upload-callout-icon svg {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.upload-callout-copy {
+  display: grid;
+  gap: 0.2rem;
+}
+
+.upload-callout-copy strong {
+  font-size: 0.92rem;
+  color: var(--ink);
+}
+
+.upload-callout-copy span {
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.duty-table,
+.roster-card {
+  scroll-margin-top: 4.5rem;
+}
+
+/* Split mode */
+.calendar-tools {
+  display: flex;
+  justify-content: flex-end;
+  margin: -0.3rem 0 0.6rem;
+}
+
+.calendar-split-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.calendar-split-toggle svg {
+  width: 1rem;
+  height: 1rem;
+  transform: rotate(90deg);
+}
+
+.calendar-split-toggle[aria-pressed="true"] {
+  border-color: var(--brand-2);
+  color: var(--brand-2);
+  background: color-mix(in srgb, var(--brand-2) 10%, var(--surface));
+}
+
+.roster-calendar.split-mode {
+  gap: 12px 16px;
+}
+
+.calendar-day {
+  position: relative;
+}
+
+.roster-calendar.split-mode .calendar-day {
+  padding: 0.45rem;
+  overflow: visible;
+}
+
+.calendar-split-hint {
+  margin: 0 0 0.65rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--brand-2);
+}
+
+.calendar-split {
+  position: absolute;
+  top: 50%;
+  right: -14px;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.55rem;
+  height: 1.55rem;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--brand-2);
+  background: var(--surface);
+  color: var(--brand-2);
+  cursor: pointer;
+  z-index: 3;
+  box-shadow: 0 2px 8px rgba(15, 51, 69, 0.18);
+}
+
+.calendar-split svg {
+  width: 0.85rem;
+  height: 0.85rem;
+  transform: rotate(90deg);
+}
+
+.calendar-split:hover,
+.calendar-split:focus-visible {
+  background: var(--brand-2);
+  color: #fff;
+  outline: none;
+}
