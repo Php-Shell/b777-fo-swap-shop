@@ -361,10 +361,13 @@ function syncPasswordRequirements(inputId, listId) {
   mark("number", /[0-9]/.test(value));
 }
 
-const resetRequirements = () =>
+function resetRequirements() {
   syncPasswordRequirements("resetPassword", "resetPasswordRequirements");
-const registerRequirements = () =>
+}
+
+function registerRequirements() {
   syncPasswordRequirements("registerPassword", "registerPasswordRequirements");
+}
 
 let resetSuccessBound = false;
 function showResetSuccess() {
