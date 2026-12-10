@@ -317,8 +317,12 @@ export async function webauthnLoginOptions(req, res, next) {
     let rows = [];
     if (username) {
       user = db
-        .prepare("SELECT * FROM users WHERE lower(username) = ? AND active = 1")
-        .get(username);
+        .prepare(
+          `SELECT * FROM users
+           WHERE active = 1 AND (lower(username) = ? OR (staff_number IS NOT NULL AND staff_number = ?))
+           LIMIT 1`
+        )
+        .get(username, username);
       if (!user) fail("biometric_not_registered", 404);
       const allRows = credentialRows(db, user.id);
       rows = rowsForRp(allRows, rpID);
@@ -369,7 +373,11 @@ export async function webauthnLoginVerify(req, res, next) {
       .prepare("SELECT * FROM users WHERE id = ? AND active = 1")
       .get(stored.user_id);
     if (!user) fail("biometric_not_registered", 404);
-    if (username && String(user.username || "").toLowerCase() !== username) {
+    if (
+      username &&
+      String(user.username || "").toLowerCase() !== username &&
+      String(user.staff_number || "") !== username
+    ) {
       fail("webauthn_verification_failed", 401);
     }
     const challenge = consumeChallenge(req);

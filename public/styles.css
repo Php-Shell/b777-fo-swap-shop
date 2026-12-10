@@ -2863,7 +2863,7 @@ body.modal-open {
 .calendar-duty {
   display: block;
   width: 100%;
-  border: 1px solid transparent;
+  border: 1px solid color-mix(in srgb, currentColor 22%, transparent);
   border-radius: 5px;
   padding: 0.14rem 0.28rem;
   background: #e0f1f3;
