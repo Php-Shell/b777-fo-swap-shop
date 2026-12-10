@@ -97,10 +97,10 @@ function bindOnce() {
 }
 
 function bindSettingsActions() {
-  const actions = byId("membershipActions");
-  if (!actions || actions.dataset.bound) return;
-  actions.dataset.bound = "1";
-  actions.addEventListener("click", (event) => {
+  const card = byId("membershipCard");
+  if (!card || card.dataset.billingBound) return;
+  card.dataset.billingBound = "1";
+  card.addEventListener("click", (event) => {
     const action = event.target.closest("[data-billing-action]")?.dataset.billingAction;
     if (action === "activate") openMembershipModal();
     if (action === "manage") openPortal();
@@ -357,24 +357,78 @@ function membershipDate(value) {
 
 function renderMembershipHero(
   hero,
-  { preview = false, state = "active", memberSince = null, activeUntil = null } = {}
+  {
+    preview = false,
+    variant = "active",
+    memberSince = null,
+    activeUntil = null,
+    trialEndsAt = null,
+    trialDaysLeft = null,
+    price = null,
+    action = null
+  } = {}
 ) {
   if (!hero) return;
   hero.hidden = false;
   hero.replaceChildren();
-  const isAdmin = state === "admin";
-  const isComped = state === "comped";
+  hero.className = `membership-hero${variant === "trial" ? " membership-hero--trial" : ""}`;
+  const isAdmin = variant === "admin";
+  const isComped = variant === "comped";
+  const isTrial = variant === "trial";
   const now = Date.now();
   const since = preview ? new Date(now - 95 * 86_400_000).toISOString() : memberSince;
   const until = preview ? new Date(now + 32 * 86_400_000).toISOString() : activeUntil;
   const title = preview
     ? "Membership active"
-    : isAdmin
-      ? "Admin access"
-      : isComped
-        ? "Complimentary membership"
-        : "You’re a member";
-  const kicker = preview ? "Preview" : isAdmin ? "Admin" : isComped ? "Complimentary" : "Member";
+    : isTrial
+      ? "Your trial is active"
+      : isAdmin
+        ? "Admin access"
+        : isComped
+          ? "Complimentary membership"
+          : "You’re a member";
+  const kicker = preview
+    ? "Preview"
+    : isTrial
+      ? "Trial"
+      : isAdmin
+        ? "Admin"
+        : isComped
+          ? "Complimentary"
+          : "Member";
+  const status = isTrial
+    ? trialDaysLeft != null
+      ? `${trialDaysLeft} day${trialDaysLeft === 1 ? "" : "s"} left`
+      : "Active"
+    : "Active";
+  const dateA = isTrial
+    ? { label: "Trial ends", value: membershipDate(trialEndsAt) }
+    : { label: "Member since", value: membershipDate(since) };
+  const dateB = isTrial
+    ? { label: "Then", value: price ? `${price.eur} / month` : "—" }
+    : { label: "Active until", value: isAdmin ? "No expiry" : membershipDate(until) };
+  const actions =
+    action === "manage"
+      ? el(
+          "div",
+          { class: "membership-hero-actions" },
+          el(
+            "button",
+            { class: "button secondary small", type: "button", dataset: { billingAction: "manage" } },
+            "Manage billing"
+          )
+        )
+      : action === "activate"
+        ? el(
+            "div",
+            { class: "membership-hero-actions" },
+            el(
+              "button",
+              { class: "button primary small", type: "button", dataset: { billingAction: "activate" } },
+              "Activate membership"
+            )
+          )
+        : null;
   hero.appendChild(
     el(
       "div",
@@ -383,7 +437,7 @@ function renderMembershipHero(
         "div",
         { class: "membership-hero-kicker" },
         el("span", { class: "membership-hero-badge", text: kicker }),
-        el("span", { class: "membership-hero-status", text: "Active" })
+        el("span", { class: "membership-hero-status", text: status })
       ),
       el("h4", { class: "membership-hero-title", text: title }),
       el(
@@ -392,16 +446,23 @@ function renderMembershipHero(
         el(
           "div",
           { class: "membership-hero-date" },
-          el("span", { text: "Member since" }),
-          el("strong", { text: membershipDate(since) })
+          el("span", { text: dateA.label }),
+          el("strong", { text: dateA.value })
         ),
         el(
           "div",
           { class: "membership-hero-date" },
-          el("span", { text: "Active until" }),
-          el("strong", { text: membershipDate(until) })
+          el("span", { text: dateB.label }),
+          el("strong", { text: dateB.value })
         )
-      )
+      ),
+      isTrial && price
+        ? el("p", {
+            class: "membership-hero-price",
+            text: `${price.eur} / month · or ${price.aed} / month`
+          })
+        : null,
+      actions
     )
   );
 }
@@ -413,6 +474,7 @@ export function renderSettingsCard() {
   const foot = byId("membershipFoot");
   const preview = byId("membershipPreviewLink");
   const hero = byId("membershipHero");
+  const card = byId("membershipCard");
   const priceRow = byId("membershipPrice")?.closest(".membership-price-row");
   const previewToggle = byId("membershipPreviewToggle");
   if (!status || !badge || !actions) return;
@@ -423,6 +485,7 @@ export function renderSettingsCard() {
     hero.replaceChildren();
   }
   if (priceRow) priceRow.hidden = false;
+  if (card) card.classList.remove("is-premium");
   if (previewToggle) {
     previewToggle.hidden = !canPreview();
     previewToggle.textContent = heroPreview ? "Hide active preview" : "Preview active membership";
@@ -448,9 +511,10 @@ export function renderSettingsCard() {
           : "";
     foot.textContent = "Your account keeps full access.";
     if (priceRow) priceRow.hidden = true;
+    if (card) card.classList.add("is-premium");
     renderMembershipHero(hero, {
       preview: heroPreview,
-      state: billing.state,
+      variant: heroPreview ? "active" : billing.state,
       memberSince: billing.memberSince,
       activeUntil: billing.activeUntil
     });
@@ -460,31 +524,32 @@ export function renderSettingsCard() {
     status.textContent = nextPaymentText();
     foot.textContent = "Manage your card, invoices, and cancellation in the Polar portal.";
     if (priceRow) priceRow.hidden = true;
+    if (card) card.classList.add("is-premium");
     renderMembershipHero(hero, {
       preview: false,
-      state: "active",
+      variant: "active",
       memberSince: billing.memberSince,
-      activeUntil: billing.activeUntil
+      activeUntil: billing.activeUntil,
+      action: "manage"
     });
-    actions.appendChild(
-      el(
-        "button",
-        { class: "button secondary small", type: "button", dataset: { billingAction: "manage" } },
-        "Manage billing"
-      )
-    );
     return;
   }
   if (billing.state === "trialing") {
     status.textContent = daysLeftText();
     foot.textContent = "Activate now to keep your seat after the trial.";
-    actions.appendChild(
-      el(
-        "button",
-        { class: "button primary small", type: "button", dataset: { billingAction: "activate" } },
-        "Activate membership"
-      )
-    );
+    if (priceRow) priceRow.hidden = true;
+    if (card) card.classList.add("is-premium");
+    const prices = {
+      eur: `€${Number(billing?.prices?.eur ?? 1.49).toFixed(2)}`,
+      aed: `AED ${Number(billing?.prices?.aed ?? 5.99).toFixed(2)}`
+    };
+    renderMembershipHero(hero, {
+      variant: "trial",
+      trialEndsAt: billing.trialEndsAt,
+      trialDaysLeft: billing.trialDaysLeft,
+      price: prices,
+      action: "activate"
+    });
     return;
   }
   if (billing.state === "past_due") {

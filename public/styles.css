@@ -9920,3 +9920,97 @@ html[data-theme="dark"] .inferred-pill {
     animation: none;
   }
 }
+
+/* Premium membership replaces the standard membership accordion */
+#membershipCard.is-premium {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+#membershipCard.is-premium .section-heading,
+#membershipCard.is-premium .membership-price-row,
+#membershipCard.is-premium #membershipActions,
+#membershipCard.is-premium #membershipFoot {
+  display: none !important;
+}
+
+#membershipCard.is-premium .membership-hero {
+  width: 100%;
+}
+
+.membership-hero--trial {
+  border-color: rgba(255, 200, 120, 0.55);
+  background:
+    radial-gradient(circle at 88% 12%, rgba(255, 255, 255, 0.22), transparent 24%),
+    radial-gradient(circle at 6% 92%, rgba(255, 176, 96, 0.22), transparent 36%),
+    linear-gradient(135deg, #3a1f0a 0%, #7a3f14 48%, #c06a22 100%);
+  box-shadow:
+    0 26px 64px -34px rgba(58, 31, 10, 0.8),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+
+.membership-hero--trial .membership-hero-badge {
+  border-color: rgba(255, 214, 150, 0.5);
+  color: #ffe9c4;
+}
+
+.membership-hero--trial .membership-hero-status {
+  background: rgba(60, 30, 8, 0.35);
+  border-color: rgba(255, 214, 150, 0.3);
+  color: #ffe0b0;
+}
+
+.membership-hero--trial .membership-hero-date span {
+  color: #ffd9a6;
+}
+
+.membership-hero-price {
+  margin: 0.1rem 0 0;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: #ffe6c2;
+}
+
+/* Extra ambient motion for the freeze card, in the same wintry vibe */
+.freeze-sheen {
+  position: absolute;
+  inset: -40%;
+  z-index: 0;
+  pointer-events: none;
+  background: conic-gradient(
+    from 0deg,
+    transparent 0deg,
+    rgba(190, 239, 255, 0.16) 55deg,
+    transparent 115deg
+  );
+  animation: freeze-sheen-spin 14s linear infinite;
+  opacity: 0.8;
+}
+
+@keyframes freeze-sheen-spin {
+  to { transform: rotate(360deg); }
+}
+
+.freeze-card::after {
+  animation: freeze-flake-drift 16s ease-in-out infinite;
+}
+
+@keyframes freeze-flake-drift {
+  0%, 100% {
+    transform: rotate(-12deg) translate3d(0, 0, 0);
+    opacity: 0.06;
+  }
+  50% {
+    transform: rotate(-3deg) translate3d(-0.7rem, -0.9rem, 0);
+    opacity: 0.12;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .freeze-sheen,
+  .freeze-card::after {
+    animation: none;
+  }
+}

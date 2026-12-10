@@ -113,7 +113,7 @@ export function initRoster() {
   document.getElementById("calendarNext").addEventListener("click", () => shiftCalendar(1));
   initRosterShare();
   initSectionAccordions(
-    "#view-roster > .upload-card, #view-roster > form.upload-card, #view-settings > .upload-card, #view-settings > form.upload-card"
+    "#view-roster > .upload-card, #view-roster > form.upload-card, #view-settings > .upload-card:not(#membershipCard), #view-settings > form.upload-card"
   );
   dutyEditCategoryDropdown = createDropdown({
     root: document.getElementById("dutyEditCategoryRoot"),

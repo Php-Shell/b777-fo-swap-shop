@@ -104,6 +104,7 @@ export function renderFreezeCard(container, status, { preview = false } = {}) {
         "aria-label": title
       }
     },
+    el("span", { class: "freeze-sheen", attrs: { "aria-hidden": "true" } }),
     el(
       "div",
       { class: "freeze-flakes", attrs: { "aria-hidden": "true" } },
