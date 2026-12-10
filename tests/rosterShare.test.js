@@ -89,6 +89,7 @@ test("children email uses dad/mom and includes the calendar and duties", () => {
   assert.match(result.subject, /Dad/);
   assert.match(result.subject, /December 2026/);
   assert.match(result.html, /A roster from Dad/);
+  assert.match(result.text, /Alain H's December 2026 schedule/);
   assert.match(result.html, /237 BOS/);
   assert.doesNotMatch(result.html, /5237 BOS/);
   assert.match(result.html, /SIM/);
@@ -155,6 +156,19 @@ test("non-children emails sign as Your favorite pilot", () => {
   assert.match(result.subject, /Your favorite pilot/);
   assert.match(result.html, /A roster from Your favorite pilot/);
   assert.match(result.text, /See you soon,\nYour favorite pilot/);
+});
+
+test("numeric usernames are not shown as a sender name", () => {
+  const result = buildRosterShareEmail({
+    userName: "607781",
+    role: "friend",
+    gender: "male",
+    monthKey: "2026-12",
+    monthLabel: "December 2026",
+    duties
+  });
+  assert.doesNotMatch(result.html, /607781/);
+  assert.match(result.text, /I'm sharing my December 2026 roster/);
 });
 
 test("share settings persist contacts and gender", () => {

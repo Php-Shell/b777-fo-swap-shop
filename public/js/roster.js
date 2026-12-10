@@ -13,7 +13,8 @@ import {
   formatDate,
   formatDateTime,
   setFormError,
-  toast
+  toast,
+  userChipLabel
 } from "./ui.js";
 import {
   addBiometric,
@@ -94,6 +95,7 @@ export function initRoster() {
   document.getElementById("personalUploadForm").addEventListener("submit", uploadRoster);
   document.getElementById("changePasswordForm").addEventListener("submit", changePassword);
   document.getElementById("staffNumberForm").addEventListener("submit", saveStaffNumber);
+  document.getElementById("displayNameForm").addEventListener("submit", saveDisplayName);
   document.getElementById("calendarPrev").addEventListener("click", () => shiftCalendar(-1));
   document.getElementById("calendarNext").addEventListener("click", () => shiftCalendar(1));
   initRosterShare();
@@ -135,6 +137,11 @@ export function initRoster() {
     const staffNumber = session.account?.staffNumber || session.user?.staffNumber;
     if (node && session.user) {
       node.textContent = /^\d{6}$/.test(staffNumber || "") ? staffNumber : "Staff number required";
+    }
+    const nameInput = document.getElementById("profileDisplayName");
+    if (nameInput && session.user && !nameInput.matches(":focus")) {
+      const name = String(session.user.displayName || "").trim();
+      nameInput.value = /^\d{6}$/.test(name) ? "" : name;
     }
   }).catch(() => {});
   refreshRoster();
@@ -312,6 +319,38 @@ async function saveStaffNumber(event) {
     refreshRoster();
   } catch (error) {
     setFormError(errorNode, error);
+  }
+}
+
+async function saveDisplayName(event) {
+  event.preventDefault();
+  const errorNode = document.getElementById("displayNameError");
+  setFormError(errorNode, null);
+  const input = document.getElementById("profileDisplayName");
+  const button = event.currentTarget.querySelector("button[type='submit']");
+  const value = input.value.trim().replace(/\s+/g, " ");
+  if (!value) {
+    errorNode.textContent = "Enter a name to save.";
+    return;
+  }
+  if (value.length > 80) {
+    errorNode.textContent = "Use 80 characters or fewer.";
+    return;
+  }
+  if (button) button.disabled = true;
+  try {
+    const result = await api.put("/api/auth/profile", { displayName: value });
+    input.value = result.displayName || value;
+    const session = await api.get("/api/session");
+    const chip = document.getElementById("userChip");
+    if (chip) chip.textContent = userChipLabel(session.user, session.account);
+    rosterDirty = false;
+    toast("Name saved.");
+    pulseSuccess("referralCard");
+  } catch (error) {
+    setFormError(errorNode, error);
+  } finally {
+    if (button) button.disabled = false;
   }
 }
 

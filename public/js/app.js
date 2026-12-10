@@ -19,7 +19,7 @@ import {
   initPushNotifications,
   refreshPushSettings
 } from "./push.js";
-import { setFormError, toast } from "./ui.js";
+import { setFormError, toast, userChipLabel } from "./ui.js";
 import { initMarket, refreshMarket } from "./market.js";
 import { initRoster, refreshRoster } from "./roster.js";
 import { initReview, refreshReview } from "./review.js";
@@ -632,7 +632,7 @@ function enterApp(session) {
   if (navBar && window.gsap) window.gsap.set(navBar, { clearProps: "transform,opacity" });
   window.__measureTabsFlow?.();
   setTimeout(() => window.__measureTabsFlow?.(), 250);
-  document.getElementById("userChip").textContent = `${session.user.displayName} · ${session.user.role}`;
+  document.getElementById("userChip").textContent = userChipLabel(session.user, session.account);
   for (const adminTab of document.querySelectorAll(".tab.admin-only")) {
     adminTab.hidden = session.user.role !== "admin";
   }

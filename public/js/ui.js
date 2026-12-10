@@ -38,6 +38,17 @@ export function clear(node) {
   while (node.firstChild) node.removeChild(node.firstChild);
 }
 
+export function userChipLabel(user, account) {
+  const staffNumber =
+    account?.staffNumber ||
+    user?.staffNumber ||
+    (user?.username && /^\d{6}$/.test(String(user.username)) ? String(user.username) : "");
+  const raw = String(user?.displayName || "").trim();
+  const hasName = Boolean(raw) && !/^\d{6}$/.test(raw);
+  const label = hasName ? raw : staffNumber || raw || "Crew";
+  return user?.role === "admin" ? `${label} · admin` : label;
+}
+
 export function toast(message, type = "info", timeout = 4200) {
   const stack = document.getElementById("toastStack");
   if (!stack) return;

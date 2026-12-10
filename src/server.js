@@ -834,17 +834,39 @@ app.post("/api/referrals/invite", requireAuth, async (req, res, next) => {
 
 app.put("/api/auth/profile", requireSession, (req, res, next) => {
   try {
-    const staffNumber = String(req.body?.staffNumber || "").trim();
-    if (!/^\d{6}$/.test(staffNumber)) {
-      return res.status(400).json({ error: "staff_id_must_be_exactly_six_digits" });
+    const body = req.body || {};
+    const hasStaff = Object.prototype.hasOwnProperty.call(body, "staffNumber");
+    const hasName = Object.prototype.hasOwnProperty.call(body, "displayName");
+    if (!hasStaff && !hasName) {
+      return res.status(400).json({ error: "nothing_to_update" });
     }
     const db = getDb();
-    const taken = db
-      .prepare("SELECT id FROM users WHERE staff_number = ? AND id <> ?")
-      .get(staffNumber, req.user.id);
-    if (taken) return res.status(409).json({ error: "staff_number_taken" });
-    db.prepare("UPDATE users SET staff_number = ? WHERE id = ?").run(staffNumber, req.user.id);
-    res.json({ ok: true, staffNumber });
+    if (hasStaff) {
+      const staffNumber = String(body.staffNumber || "").trim();
+      if (!/^\d{6}$/.test(staffNumber)) {
+        return res.status(400).json({ error: "staff_id_must_be_exactly_six_digits" });
+      }
+      const taken = db
+        .prepare("SELECT id FROM users WHERE staff_number = ? AND id <> ?")
+        .get(staffNumber, req.user.id);
+      if (taken) return res.status(409).json({ error: "staff_number_taken" });
+      db.prepare("UPDATE users SET staff_number = ? WHERE id = ?").run(staffNumber, req.user.id);
+    }
+    if (hasName) {
+      const displayName = String(body.displayName || "").trim().replace(/\s+/g, " ");
+      if (!displayName || displayName.length > 80) {
+        return res.status(400).json({ error: "invalid_display_name" });
+      }
+      db.prepare("UPDATE users SET display_name = ? WHERE id = ?").run(displayName, req.user.id);
+    }
+    const row = db
+      .prepare("SELECT staff_number, display_name FROM users WHERE id = ?")
+      .get(req.user.id);
+    res.json({
+      ok: true,
+      staffNumber: row?.staff_number || null,
+      displayName: row?.display_name || null
+    });
   } catch (error) {
     next(error);
   }

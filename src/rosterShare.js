@@ -272,17 +272,24 @@ function categoryName(category) {
   return "Duty";
 }
 
-function roleIntro(role, { firstName, relationship, monthLabel }) {
+function roleIntro(role, { name, relationship, monthLabel }) {
+  const who = name || "";
   if (role === "partner") {
-    return `Hi my love — here's my ${monthLabel} roster so you know when I'm home and when I'm flying.`;
+    return who
+      ? `Hi my love — ${who} here. Here's my ${monthLabel} roster so you know when I'm home and when I'm flying.`
+      : `Hi my love — here's my ${monthLabel} roster so you know when I'm home and when I'm flying.`;
   }
   if (role === "children") {
-    return `Hi! Here's ${relationship}'s ${monthLabel} schedule. The days with flights are the days I'll be away.`;
+    return `Hi! Here's ${who || relationship}'s ${monthLabel} schedule. The days with flights are the days I'll be away.`;
   }
   if (role === "friend") {
-    return `Hey! I'm sharing my ${monthLabel} roster so you know when I'm around.`;
+    return who
+      ? `Hey! I'm ${who} — sharing my ${monthLabel} roster so you know when I'm around.`
+      : `Hey! I'm sharing my ${monthLabel} roster so you know when I'm around.`;
   }
-  return `Hi! Here's my ${monthLabel} roster — I thought you'd like to see my month.`;
+  return who
+    ? `Hi! ${who} here — here's my ${monthLabel} roster, I thought you'd like to see my month.`
+    : `Hi! Here's my ${monthLabel} roster — I thought you'd like to see my month.`;
 }
 
 export function buildRosterShareEmail({
@@ -304,7 +311,9 @@ export function buildRosterShareEmail({
   const safeMonth = monthLabel || monthKey || "this month";
   const prepared = prepareDuties(duties);
   const cells = monthGrid(monthKey, prepared);
-  const intro = roleIntro(role, { relationship, monthLabel: safeMonth });
+  const personalName =
+    userName && !/^\d{6}$/.test(String(userName).trim()) ? String(userName).trim() : "";
+  const intro = roleIntro(role, { name: personalName, relationship, monthLabel: safeMonth });
   const closing =
     role === "friend"
       ? `See you soon,\n${fromLabel}`
