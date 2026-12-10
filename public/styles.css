@@ -9615,3 +9615,52 @@ html[data-theme="dark"] .inferred-pill {
 #personalUploadForm .help-panel {
   margin-top: -0.55rem;
 }
+
+/* Duty card: category + augmenting on one line, 2x2 actions */
+.category-field {
+  grid-column: 1 / -1;
+}
+
+.category-control {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+}
+
+.category-control > select {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.category-control .augmenting-line {
+  margin-top: 0;
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.duty-actions-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.45rem;
+}
+
+.duty-actions-grid .button {
+  width: 100%;
+  min-width: 0;
+  justify-content: center;
+}
+
+/* Settings gender selector */
+.settings-gender-field {
+  display: grid;
+  gap: 0.35rem;
+  margin-top: 0.15rem;
+}
+
+.settings-gender-field .roster-share-gender {
+  width: 100%;
+}
+
+.settings-gender-field .roster-share-gender .compact-dd-trigger {
+  width: 100%;
+}

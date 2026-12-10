@@ -621,14 +621,6 @@
                 <strong id="rosterShareMonth" class="fine-print roster-share-month"></strong>
               </div>
             </div>
-            <div class="roster-share-gender-field">
-              <span class="roster-share-field-label">I am</span>
-              <div class="compact-dd roster-share-gender" data-roster-gender>
-                <button class="market-compact-select compact-dd-trigger" id="rosterShareGender" type="button" aria-label="How the email is signed">
-                  <span class="compact-dd-text">Prefer not to say</span>
-                </button>
-              </div>
-            </div>
             <div id="rosterShareContacts" class="stack"></div>
             <button class="button secondary roster-share-add" id="rosterShareAdd" type="button">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
@@ -690,6 +682,15 @@
                 <input id="profileDisplayName" autocomplete="name" maxlength="80" placeholder="e.g. Alain H" />
               </label>
               <p class="fine-print">Shown to you and in your roster emails and invitations. Never shown in the Market.</p>
+              <div class="settings-gender-field">
+                <span class="roster-share-field-label">I am</span>
+                <div class="compact-dd roster-share-gender" data-roster-gender>
+                  <button class="market-compact-select compact-dd-trigger" type="button" aria-label="How the roster email is signed">
+                    <span class="compact-dd-text">Prefer not to say</span>
+                  </button>
+                </div>
+                <p class="fine-print">Used to sign your shared roster email (Dad / Mom / Your favorite pilot).</p>
+              </div>
               <button class="button secondary" type="submit">Save name</button>
               <p class="form-error" id="displayNameError" role="alert"></p>
             </form>

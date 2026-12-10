@@ -467,6 +467,7 @@ function renderRosters(data) {
   lastRosterData = data;
   renderCalendar(data);
   renderRosterShare(data);
+  renderGenderPicker(data);
   setRosterPresent((data.rosters || []).some((roster) => !roster.calendarRejected));
   const container = document.getElementById("rosterList");
   clear(container);
@@ -576,6 +577,33 @@ function rosterShareTarget(data) {
   return rosters[0] || null;
 }
 
+function renderGenderPicker(data) {
+  const root = document.querySelector("[data-roster-gender]");
+  if (!root) return;
+  const saved = data?.share?.gender || "";
+  if (!shareGenderDropdown) {
+    shareGender = saved;
+    shareGenderDropdown = createDropdown({
+      root,
+      items: ROSTER_SHARE_GENDER_ITEMS,
+      value: shareGender,
+      align: "left",
+      onChange: async (value) => {
+        shareGender = value;
+        try {
+          await api.post("/api/my-roster/share-settings", { gender: value || null });
+          toast("Email signature updated.");
+        } catch (error) {
+          toast(errorText(error), "error");
+        }
+      }
+    });
+  } else {
+    shareGenderDropdown.setValue(saved);
+    shareGender = saved;
+  }
+}
+
 function renderRosterShare(data) {
   const card = document.getElementById("rosterShareCard");
   if (!card) return;
@@ -596,19 +624,6 @@ function renderRosterShare(data) {
       .slice(0, ROSTER_SHARE_MAX)
       .map((contact) => ({ email: contact.email, role: contact.role || "family" }));
     if (!shareContacts.length) shareContacts = [{ email: "", role: "family" }];
-    shareGender = data.share?.gender || "";
-    const genderRoot = document.querySelector("[data-roster-gender]");
-    if (genderRoot) {
-      shareGenderDropdown = createDropdown({
-        root: genderRoot,
-        items: ROSTER_SHARE_GENDER_ITEMS,
-        value: shareGender,
-        align: "center",
-        onChange: (value) => {
-          shareGender = value;
-        }
-      });
-    }
     renderShareContacts();
   }
 }
@@ -1267,17 +1282,7 @@ function dutyRow(roster, duty) {
       el("option", { value: option.value, selected: option.value === duty.category }, option.label)
     )
   );
-  fields.append(
-    el("label", {}, "Start date", start),
-    el("label", {}, "End date", end),
-    el("label", {}, "Duty code", code),
-    el("label", {}, "Route", route),
-    el("label", {}, "Category", category)
-  );
-  enhanceDatePicker(start);
-  enhanceDatePicker(end);
-  applyRouteMask(route);
-  row.appendChild(fields);
+  let augmentingLine = null;
   if (duty.category === "flight") {
     const augmentingCheck = el("input", {
       type: "checkbox",
@@ -1287,15 +1292,12 @@ function dutyRow(roster, duty) {
       }
     });
     if (archived) augmentingCheck.disabled = true;
-    const augmentingLine = el(
+    augmentingLine = el(
       "label",
       { class: "checkline augmenting-line" },
       augmentingCheck,
       el("span", { text: "Augmenting trip" })
     );
-    const inferredNumbers = [
-      ...new Set((duty.inferredFlights || []).map((item) => item.flightNumber).filter(Boolean))
-    ];
     augmentingCheck.addEventListener("change", (event) => {
       if (archived) {
         event.target.checked = false;
@@ -1321,7 +1323,23 @@ function dutyRow(roster, duty) {
           : `Augmenting removed: ${code.value || "no code"}.`
       );
     });
-    row.appendChild(augmentingLine);
+  }
+  const categoryControl = el("div", { class: "category-control" }, category, augmentingLine);
+  fields.append(
+    el("label", {}, "Start date", start),
+    el("label", {}, "End date", end),
+    el("label", {}, "Duty code", code),
+    el("label", {}, "Route", route),
+    el("label", { class: "category-field" }, "Category", categoryControl)
+  );
+  enhanceDatePicker(start);
+  enhanceDatePicker(end);
+  applyRouteMask(route);
+  row.appendChild(fields);
+  if (duty.category === "flight") {
+    const inferredNumbers = [
+      ...new Set((duty.inferredFlights || []).map((item) => item.flightNumber).filter(Boolean))
+    ];
     if (!duty.dutyCode && inferredNumbers.length) {
       row.appendChild(
         el("p", {
@@ -1476,7 +1494,6 @@ function dutyRow(roster, duty) {
       saveHide.disabled = false;
     }
   });
-  actions.appendChild(saveHide);
 
   const spansDays = Boolean(duty.startDate) && (duty.endDate || duty.startDate) > duty.startDate;
   const splitButton = el(
@@ -1490,10 +1507,8 @@ function dutyRow(roster, duty) {
     "Split"
   );
   splitButton.addEventListener("click", () => openDutySplit(duty));
-  actions.appendChild(splitButton);
   const mergeButton = el("button", { class: "button ghost small", type: "button" }, "Merge");
   mergeButton.addEventListener("click", () => openDutyMerge(roster, duty));
-  actions.appendChild(mergeButton);
 
   const remove = el(
     "button",
@@ -1518,7 +1533,9 @@ function dutyRow(roster, duty) {
       remove.disabled = false;
     }
   });
-  actions.appendChild(remove);
+  const actionGrid = el("div", { class: "duty-actions-grid" });
+  actionGrid.append(saveHide, splitButton, remove, mergeButton);
+  row.appendChild(actionGrid);
   if (duty.dismissed) actions.appendChild(badge("Hidden from list", "neutral"));
   if (duty.uncertain) actions.appendChild(badge("Needs review", "possible"));
   if (duty.evidence?.manualSplit || duty.evidence?.splitFrom) {

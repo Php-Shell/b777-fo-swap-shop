@@ -87,6 +87,24 @@ export async function applyCalendarBarEnds(parsed, source, previewPath = null) {
   const cellsByDate = new Map(
     parsed.cells.filter((cell) => cell.date).map((cell) => [cell.date, cell])
   );
+  // Dates where a flight route starts. A bar must not extend into another strip
+  // that happens to share the same colour (e.g. LHE 14-15 followed by KWI 16).
+  const routeDutyByDate = new Map();
+  for (const duty of parsed.duties) {
+    if (duty.category !== "flight" || !Array.isArray(duty.routeCodes) || !duty.routeCodes.length) {
+      continue;
+    }
+    const parts = Array.isArray(duty.evidence?.tripGroup?.sourceParts)
+      ? duty.evidence.tripGroup.sourceParts.map((part) => part?.date)
+      : [];
+    const dates = new Set([duty.startDate, duty.evidence?.tripGroup?.lastRouteDate, ...parts]);
+    for (const date of dates) {
+      if (!date) continue;
+      const owners = routeDutyByDate.get(date) || [];
+      owners.push(duty);
+      routeDutyByDate.set(date, owners);
+    }
+  }
   for (const duty of parsed.duties) {
     if (duty.category !== "flight") continue;
     const lastRouteDate = duty.evidence?.tripGroup?.lastRouteDate;
@@ -100,6 +118,8 @@ export async function applyCalendarBarEnds(parsed, source, previewPath = null) {
       while (true) {
         const next = nextDateIso(cursor);
         if (!next) break;
+        const owners = routeDutyByDate.get(next);
+        if (owners && owners.some((owner) => owner !== duty)) break;
         const nextCell = cellsByDate.get(next);
         if (!nextCell) break;
         const color = sampleColor(pixels, nextCell, scaleX, scaleY);

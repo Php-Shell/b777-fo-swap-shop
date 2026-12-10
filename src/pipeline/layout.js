@@ -1956,7 +1956,20 @@ function syntheticRestDaysForGaps(allDuties, existingRestDates = new Set()) {
 export function pairFlightsWithRestDays(parsed) {
   const duties = Array.isArray(parsed?.duties) ? parsed.duties : [];
   const rests = Array.isArray(parsed?.restDays)
-    ? parsed.restDays.filter((rest) => rest?.startDate)
+    ? parsed.restDays.filter((rest) => {
+        if (!rest?.startDate) return false;
+        if (!rest.synthetic) return true;
+        // Drop a synthesized gap-rest that the previous strip's bar actually
+        // covers (e.g. the second day of a back-to-back trip, not a rest).
+        return !duties.some(
+          (duty) =>
+            duty.category === "flight" &&
+            duty.startDate &&
+            duty.endDate &&
+            duty.startDate <= rest.startDate &&
+            (rest.endDate || rest.startDate) <= duty.endDate
+        );
+      })
     : [];
   if (!rests.length) return parsed;
   const isFlight = (duty) =>

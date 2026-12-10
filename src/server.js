@@ -1079,6 +1079,21 @@ app.post("/api/onboarding/complete", requireAuth, (req, res) => {
   res.json({ ok: true });
 });
 
+app.post("/api/my-roster/share-settings", requireAuth, (req, res, next) => {
+  try {
+    const db = getDb();
+    const current = getRosterShareSettings(db, req.user.id);
+    const gender = ["male", "female"].includes(req.body?.gender) ? req.body.gender : null;
+    saveRosterShareSettings(db, req.user.id, {
+      contacts: current.contacts,
+      gender
+    });
+    res.json({ ok: true, gender });
+  } catch (error) {
+    next(error);
+  }
+});
+
 app.post("/api/my-roster/share", requireAuth, async (req, res, next) => {
   try {
     const db = getDb();
