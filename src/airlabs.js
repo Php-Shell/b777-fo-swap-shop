@@ -627,6 +627,52 @@ export function toIsoDate(value) {
   return "";
 }
 
+// Local scheduled departure/arrival (HH:MM) for a known flight number.
+// Prefers the exact-date cache, then falls back to the weekday schedule.
+export function flightTimesForDuty(db, { flightNumber, startDate, arrIata } = {}) {
+  const number = String(flightNumber || "").trim();
+  if (!/^\d{1,4}$/.test(number)) return null;
+  const iso = toIsoDate(startDate);
+  const arr = arrIata ? String(arrIata).toUpperCase() : null;
+  let row = null;
+  if (iso) {
+    row = arr
+      ? db
+          .prepare(
+            `SELECT dep_time, arr_time FROM airlabs_flight_dates
+             WHERE flight_number = ? AND flight_date = ? AND arr_iata = ?
+             ORDER BY dep_time LIMIT 1`
+          )
+          .get(number, iso, arr)
+      : db
+          .prepare(
+            `SELECT dep_time, arr_time FROM airlabs_flight_dates
+             WHERE flight_number = ? AND flight_date = ?
+             ORDER BY dep_time LIMIT 1`
+          )
+          .get(number, iso);
+  }
+  if (!row) {
+    row = arr
+      ? db
+          .prepare(
+            `SELECT dep_time, arr_time FROM airlabs_routes
+             WHERE flight_number = ? AND arr_iata = ?
+             ORDER BY dep_time LIMIT 1`
+          )
+          .get(number, arr)
+      : db
+          .prepare(
+            `SELECT dep_time, arr_time FROM airlabs_routes
+             WHERE flight_number = ?
+             ORDER BY dep_time LIMIT 1`
+          )
+          .get(number);
+  }
+  if (!row?.dep_time) return null;
+  return { depTime: row.dep_time, arrTime: row.arr_time || null };
+}
+
 export function weekdayFor(startDate) {
   const iso = toIsoDate(startDate);
   if (!iso) return null;

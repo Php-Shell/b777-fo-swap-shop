@@ -2036,9 +2036,21 @@ export function pairFlightsWithRestDays(parsed) {
       const next = segment[i + 1];
       if (token.type === "flight") {
         if (next && next.type === "rest" && previousDayIso(next.start) === token.end) {
-          groups.push({ flight: token, leads: [], trails: [next] });
-          consumed.add(next.rest);
-          i += 2;
+          const after = segment[i + 2];
+          const nextDepartsEarly =
+            after &&
+            after.type === "flight" &&
+            after.duty.departsBetweenMidnightAnd8 === true;
+          if (nextDepartsEarly) {
+            // The strip after the rest departs between midnight and 08:00, so
+            // the rest day belongs to it (lead-in) rather than this flight.
+            groups.push({ flight: token, leads: [], trails: [] });
+            i += 1;
+          } else {
+            groups.push({ flight: token, leads: [], trails: [next] });
+            consumed.add(next.rest);
+            i += 2;
+          }
         } else {
           groups.push({ flight: token, leads: [], trails: [] });
           i += 1;

@@ -20,7 +20,7 @@ import { extractStaffIds } from "./staffIds.js";
 import { classifyIntent, detectCompensation, extractWantedDetails, mentionsSingleDuty } from "./intent.js";
 import { decideDuplicate, linkOfferSource } from "./dedupe.js";
 import { dubaiDateKey, flightDateForDuty } from "../marketTime.js";
-import { findFlightCandidates, loadRouteIndex } from "../airlabs.js";
+import { findFlightCandidates, flightTimesForDuty, loadRouteIndex } from "../airlabs.js";
 import { eachIsoDate } from "./matching.js";
 import {
   attachStaffCandidates,
@@ -203,8 +203,11 @@ async function processImageSource(source, ocrRunner) {
   });
   applyYearInference(parsed, source.occurred_at, { enabled: config.inferYearFromMessageDate });
   if (parsed.layoutType === "calendar") {
-    // Bar ends first (visual strip extents), then rest pairing last so an
-    // attached rest is not trimmed back off by the bar end.
+    // Resolve flight numbers and local schedule times first so rest days can be
+    // attributed to the correct strip by departure time, then set bar ends,
+    // then pair rest days last so an attached rest is not trimmed back off.
+    enrichPersonalFlightNumbers(parsed.duties);
+    attachDutyFlightTimes(parsed.duties);
     await applyCalendarBarEnds(parsed, source, ocrResult.preview_path || null);
     pairFlightsWithRestDays(parsed);
   } else {
@@ -1242,6 +1245,54 @@ function enrichPersonalFlightNumbers(duties = []) {
       duty.dutyCode = String(candidates[0].flightNumber);
       duty.flightNumber = duty.dutyCode;
     }
+  }
+}
+
+function clockMinutes(value) {
+  const match = String(value || "").match(/^(\d{1,2}):(\d{2})/);
+  if (!match) return null;
+  return Number(match[1]) * 60 + Number(match[2]);
+}
+
+// Attach local scheduled times so rest days can be attributed by departure
+// time. Falls back to nothing when the flight has no resolvable schedule.
+function attachDutyFlightTimes(duties = []) {
+  const db = getDb();
+  for (const duty of duties) {
+    if (duty.category !== "flight") continue;
+    const number = String(duty.flightNumber || duty.dutyCode || "").trim();
+    if (!number) continue;
+    const arrIata =
+      Array.isArray(duty.routeCodes) && duty.routeCodes.length
+        ? duty.routeCodes[duty.routeCodes.length - 1]
+        : null;
+    const numbers = [number];
+    if (/^[58]\d{3,4}$/.test(number)) numbers.push(number.slice(1));
+    let times = null;
+    for (const candidate of numbers) {
+      times = flightTimesForDuty(db, {
+        flightNumber: candidate,
+        startDate: duty.startDate,
+        arrIata
+      });
+      if (times) break;
+    }
+    if (!times) continue;
+    const dep = clockMinutes(times.depTime);
+    if (dep == null) continue;
+    const arr = clockMinutes(times.arrTime);
+    duty.departureLocal = times.depTime;
+    duty.departureMinutes = dep;
+    duty.departsBetweenMidnightAnd8 = dep >= 0 && dep < 8 * 60;
+    if (arr != null) {
+      duty.arrivalLocal = times.arrTime;
+      duty.arrivalMinutes = arr;
+      duty.landsAfterMidnight = arr < dep;
+    }
+    duty.evidence = {
+      ...(duty.evidence || {}),
+      flightTimes: { departure: times.depTime, arrival: times.arrTime }
+    };
   }
 }
 

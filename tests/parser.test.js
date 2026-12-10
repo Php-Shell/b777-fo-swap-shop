@@ -322,6 +322,21 @@ test("rest-flight-rest stays a single duty", () => {
   assert.equal(parsed.duties[0].endDate, "2026-12-03");
 });
 
+test("an early-morning departure claims the rest before it (BOM/rest/ISB)", () => {
+  const isb = tripDuty("2026-12-24", ["ISB"]);
+  isb.departsBetweenMidnightAnd8 = true;
+  const parsed = {
+    duties: [tripDuty("2026-12-22", ["BOM"]), isb],
+    restDays: [rest("2026-12-23")]
+  };
+  pairFlightsWithRestDays(parsed);
+  const bom = parsed.duties.find((duty) => duty.route === "BOM");
+  const isbDuty = parsed.duties.find((duty) => duty.route === "ISB");
+  assert.equal(bom.endDate, "2026-12-22");
+  assert.equal(isbDuty.startDate, "2026-12-23");
+  assert.equal(isbDuty.endDate, "2026-12-24");
+});
+
 test("a merged flight spanning a rest is split then paired", () => {
   const merged = tripDuty("2026-12-02", ["JED"]);
   merged.endDate = "2026-12-04";
