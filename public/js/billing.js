@@ -1,4 +1,4 @@
-import { api } from "./api.js";
+import { api, setCsrfToken } from "./api.js";
 import { el, formatDate, formatDateRange, toast } from "./ui.js";
 
 let billing = null;
@@ -7,10 +7,7 @@ let previewMode = false;
 let lockedPayload = null;
 let lastOffers = [];
 let initialized = false;
-let polarScriptPromise = null;
 let checkoutPending = false;
-
-const POLAR_SCRIPT = "/vendor/polar/embed.global.js";
 
 function byId(id) {
   return document.getElementById(id);
@@ -32,7 +29,21 @@ export function initBilling(session) {
   bindOnce();
   bindSettingsActions();
   renderSettingsCard();
+  consumeCheckoutReturn();
   maybeOpenFromHash();
+}
+
+function consumeCheckoutReturn() {
+  const params = new URLSearchParams(location.search);
+  if (params.get("checkout") !== "success") return;
+  params.delete("checkout");
+  const query = params.toString();
+  history.replaceState(
+    null,
+    "",
+    `${location.pathname}${query ? `?${query}` : ""}${location.hash}`
+  );
+  if (user) void refreshAccess(true);
 }
 
 function bindOnce() {
@@ -531,15 +542,22 @@ async function startCheckout() {
   }
   if (error) error.textContent = "";
   try {
-    const result = await api.post("/api/billing/checkout", {});
+    const result = await requestCheckout();
     if (result?.mock) {
       const data = await api.post("/api/billing/mock-activate", {});
       billing = data.billing;
       await finishCheckout();
       return;
     }
-    if (!result?.url) throw new Error("checkout_creation_failed");
-    await openPolarCheckout(result.url);
+    if (!result?.url) {
+      throw Object.assign(new Error("checkout_creation_failed"), {
+        code: "checkout_creation_failed"
+      });
+    }
+    // Hosted checkout in the same tab: reliable in every browser and on every
+    // host (Polar's embed is blocked outside crewsouk.app and by popups).
+    // Polar redirects back to /?checkout=success#membership after payment.
+    window.location.assign(result.url);
   } catch (err) {
     showCheckoutError(err);
   } finally {
@@ -551,55 +569,21 @@ async function startCheckout() {
   }
 }
 
-async function loadPolarScript() {
-  if (window.Polar?.EmbedCheckout) return window.Polar.EmbedCheckout;
-  if (polarScriptPromise) return polarScriptPromise;
-  polarScriptPromise = new Promise((resolve, reject) => {
-    const script = document.createElement("script");
-    script.src = POLAR_SCRIPT;
-    script.async = true;
-    script.onload = () => {
-      if (window.Polar?.EmbedCheckout) resolve(window.Polar.EmbedCheckout);
-      else reject(new Error("polar_checkout_unavailable"));
-    };
-    script.onerror = () => reject(new Error("polar_checkout_unavailable"));
-    document.head.appendChild(script);
-  });
-  return polarScriptPromise;
-}
-
-async function openPolarCheckout(url) {
-  let EmbedCheckout;
+async function requestCheckout() {
   try {
-    EmbedCheckout = await loadPolarScript();
-  } catch {
-    window.open(url, "_blank", "noopener");
-    const error = byId("billingError");
-    if (error) {
-      error.textContent =
-        "Secure checkout opened in a new tab. Complete it, then tap Refresh access here.";
+    return await api.post("/api/billing/checkout", {});
+  } catch (error) {
+    // A stale CSRF token is recoverable: refresh it from the session and retry
+    // once instead of failing the whole checkout.
+    if (error?.code === "invalid_csrf_token") {
+      const session = await api.get("/api/session").catch(() => null);
+      if (session?.csrfToken) {
+        setCsrfToken(session.csrfToken);
+        return await api.post("/api/billing/checkout", {});
+      }
     }
-    const refresh = byId("billingRefresh");
-    if (refresh) refresh.hidden = false;
-    return;
+    throw error;
   }
-  const theme = document.documentElement.dataset.theme === "dark" ? "dark" : "light";
-  const checkout = await EmbedCheckout.create(url, { theme });
-  checkout.addEventListener("success", async (event) => {
-    event.preventDefault();
-    try {
-      checkout.close();
-    } catch {
-      // ignore close errors
-    }
-    await finishCheckout();
-  });
-  checkout.addEventListener("close", () => {
-    const button = byId("billingActivate");
-    if (button) button.disabled = false;
-    const refresh = byId("billingRefresh");
-    if (refresh) refresh.hidden = false;
-  });
 }
 
 function showCheckoutError(error) {
@@ -612,6 +596,14 @@ function showCheckoutError(error) {
     node.textContent = "Membership checkout is not enabled yet.";
   } else if (code === "network_error") {
     node.textContent = "Network unavailable. Check your connection and try again.";
+  } else if (code === "unauthorized" || code === "invalid_csrf_token") {
+    node.textContent = "Your session expired. Please sign in again, then retry.";
+  } else if (code === "rate_limited" || code === "too_many_requests") {
+    node.textContent = "Too many attempts. Please wait a moment and try again.";
+  } else if (code === "checkout_creation_failed") {
+    node.textContent = "Checkout could not be created. Please try again in a moment.";
+  } else if (code === "server_error" || /^http_5\d\d$/.test(code)) {
+    node.textContent = "Checkout is temporarily unavailable. Please try again in a moment.";
   } else {
     node.textContent = "Could not open checkout. Please try again.";
   }

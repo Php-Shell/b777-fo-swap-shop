@@ -292,7 +292,7 @@ export async function createCheckoutSession(db, user, req) {
   if (email) body.customer_email = email;
   if (customerIp) body.customer_ip_address = customerIp;
   body.embed_origin = appUrl.origin;
-  body.success_url = `${config.appPublicUrl.replace(/\/$/, "")}/#membership`;
+  body.success_url = `${config.appPublicUrl.replace(/\/$/, "")}/?checkout=success#membership`;
   const session = await polarRequest("/checkouts/", {
     method: "POST",
     body: JSON.stringify(body)
