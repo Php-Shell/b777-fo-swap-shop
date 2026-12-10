@@ -63,18 +63,46 @@ function dutyRouteParts(duty) {
   }
 }
 
+const BASE_AIRPORTS = new Set(["DXB", "DWC"]);
+
+// The ordered destinations a trip actually visits, without the home base and
+// without consecutive duplicates, so SYD/SYD/SYD stays "SYD" and GIG-EZE-GIG
+// stays "GIG, EZE, GIG".
+function dutyDestinationCodes(duty) {
+  let codes = parseJsonArray(duty.route_codes_json)
+    .filter(Boolean)
+    .map((code) => String(code).toUpperCase());
+  if (!codes.length) {
+    for (const part of dutyRouteParts(duty)) {
+      for (const code of part.routes || []) {
+        if (code) codes.push(String(code).toUpperCase());
+      }
+    }
+  }
+  const collapse = (list) => {
+    const out = [];
+    for (const code of list) {
+      if (out[out.length - 1] !== code) out.push(code);
+    }
+    return out;
+  };
+  const collapsed = collapse(codes);
+  const nonBase = collapse(collapsed.filter((code) => !BASE_AIRPORTS.has(code)));
+  return nonBase.length ? nonBase : collapsed;
+}
+
 function dutyCodesForDate(duty, iso, index, total) {
   if (!duty) return [];
-  const part = dutyRouteParts(duty).find((item) => item.date === iso);
-  if (part?.routes?.length) return part.routes.filter(Boolean);
-  const codes = parseJsonArray(duty.route_codes_json).filter(Boolean);
-  if (!codes.length) return duty.duty_code ? [String(duty.duty_code)] : [];
-  if (codes.length === 1) return [codes[0]];
-  if (index >= 0 && total > 0) {
-    const codeIndex = Math.min(codes.length - 1, Math.floor((index * codes.length) / total));
-    return [codes[codeIndex]];
-  }
-  return [codes[0]];
+  const sequence = dutyDestinationCodes(duty);
+  if (!sequence.length) return duty.duty_code ? [String(duty.duty_code)] : [];
+  if (sequence.length === 1) return [sequence[0]];
+  const dayCount = Math.max(total, 1);
+  const offset = index >= 0 ? index : 0;
+  const codeIndex = Math.min(
+    sequence.length - 1,
+    Math.floor((offset * sequence.length) / dayCount)
+  );
+  return [sequence[codeIndex]];
 }
 
 function rosterCellLabel(duty) {
@@ -89,7 +117,7 @@ function rosterCellLabel(duty) {
   return "Other";
 }
 
-function buildCalendarPreview(incoming, knownDuties, outgoing) {
+export function buildCalendarPreview(incoming, knownDuties, outgoing) {
   const from = isoShift(incoming.start_date, -1);
   const to = isoShift(incoming.end_date, 1);
   if (!from || !to) return null;
