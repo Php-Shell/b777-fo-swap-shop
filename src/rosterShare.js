@@ -104,9 +104,37 @@ export function saveRosterShareSettings(db, userId, { contacts, gender }) {
   ).run(userId, JSON.stringify(contacts || []), gender || null, nowIso());
 }
 
+function cleanFlightNumber(code) {
+  const value = String(code || "").trim();
+  if (/^[58]\d{3,4}$/.test(value)) return value.slice(1);
+  return value;
+}
+
+function routeCodes(route) {
+  return String(route || "")
+    .toUpperCase()
+    .split(/[^A-Z]+/)
+    .filter((token) => /^[A-Z]{3}$/.test(token));
+}
+
+function destinationCodes(route) {
+  const codes = routeCodes(route);
+  if (codes.length <= 1) return codes;
+  const body =
+    codes[0] === codes[codes.length - 1] ? codes.slice(1, -1) : codes.slice(1);
+  const seen = new Set();
+  const out = [];
+  for (const code of body) {
+    if (seen.has(code)) continue;
+    seen.add(code);
+    out.push(code);
+  }
+  return out.length ? out : [codes[codes.length - 1]];
+}
+
 function dutyLabel(duty) {
   if (duty.category === "flight") {
-    return [duty.code || "Flight", duty.route].filter(Boolean).join(" ");
+    return [cleanFlightNumber(duty.code) || "Flight", duty.route].filter(Boolean).join(" ");
   }
   if (duty.category === "sim") return "SIM";
   if (duty.category === "sby") return "SBY";
@@ -114,6 +142,19 @@ function dutyLabel(duty) {
   if (duty.category === "training") return "TRG";
   if (duty.category === "office") return "OFFICE";
   return "DUTY";
+}
+
+function cellLabelsFor(duty) {
+  if (duty.category === "flight") {
+    const codes = destinationCodes(duty.route);
+    return codes.length ? codes : ["Flight"];
+  }
+  if (duty.category === "sim") return ["SIM"];
+  if (duty.category === "sby") return ["SBY"];
+  if (duty.category === "off") return ["Off"];
+  if (duty.category === "training") return ["TRG"];
+  if (duty.category === "office") return ["Office"];
+  return ["Duty"];
 }
 
 function leadInMarkers(duty) {
@@ -139,19 +180,6 @@ function leadInMarkers(duty) {
     });
   }
   return markers;
-}
-
-function cellLabelFor(duty) {
-  if (duty.category === "flight") {
-    const code = duty.code ? String(duty.code) : "";
-    return code && code.length <= 5 ? code : "Flight";
-  }
-  if (duty.category === "sim") return "SIM";
-  if (duty.category === "sby") return "SBY";
-  if (duty.category === "off") return "Off";
-  if (duty.category === "training") return "TRG";
-  if (duty.category === "office") return "Office";
-  return "Duty";
 }
 
 function prepareDuties(rows) {
@@ -181,7 +209,7 @@ function prepareDuties(rows) {
         evidence
       };
       duty.label = dutyLabel(duty);
-      duty.cellLabel = cellLabelFor(duty);
+      duty.cellLabels = cellLabelsFor(duty);
       duty.markers = leadInMarkers(duty);
       return duty;
     })
@@ -202,10 +230,12 @@ function monthGrid(monthKey, duties) {
     const labels = new Map();
     for (const duty of duties) {
       if (iso >= duty.calendarStart && iso <= duty.end) {
-        labels.set(`${duty.category}:${duty.cellLabel}`, {
-          short: duty.cellLabel,
-          category: duty.category
-        });
+        for (const label of duty.cellLabels) {
+          labels.set(`${duty.category}:${label}`, {
+            short: label,
+            category: duty.category
+          });
+        }
       }
       for (const marker of duty.markers) {
         if (iso >= marker.start && iso <= marker.end) {

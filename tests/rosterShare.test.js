@@ -89,7 +89,8 @@ test("children email uses dad/mom and includes the calendar and duties", () => {
   assert.match(result.subject, /Dad/);
   assert.match(result.subject, /December 2026/);
   assert.match(result.html, /A roster from Dad/);
-  assert.match(result.html, /5237 BOS/);
+  assert.match(result.html, /237 BOS/);
+  assert.doesNotMatch(result.html, /5237 BOS/);
   assert.match(result.html, /SIM/);
   assert.match(result.html, /14:04–08:49/);
   assert.match(result.html, /Flight date: 05\/12\/2026/);
@@ -99,6 +100,46 @@ test("children email uses dad/mom and includes the calendar and duties", () => {
   assert.match(result.html, /height:74px/);
   assert.match(result.text, /December 2026 calendar/);
   assert.match(result.text, /Lots of love,\nDad/);
+});
+
+test("calendar shows destination codes (one per line) and strips 5/8 prefixes", () => {
+  const result = buildRosterShareEmail({
+    role: "family",
+    gender: "male",
+    monthKey: "2026-12",
+    monthLabel: "December 2026",
+    duties: [
+      {
+        id: 10,
+        category: "flight",
+        duty_code: "5237",
+        flight_number: "237",
+        route: "ATH-EWR-ATH",
+        start_date: "2026-12-10",
+        end_date: "2026-12-12",
+        times_json: "[]",
+        evidence_json: "{}"
+      },
+      {
+        id: 11,
+        category: "flight",
+        duty_code: "8238",
+        flight_number: "238",
+        route: "DXB-ATH-DWC",
+        start_date: "2026-12-15",
+        end_date: "2026-12-16",
+        times_json: "[]",
+        evidence_json: "{}"
+      }
+    ]
+  });
+  assert.match(result.html, /237 ATH-EWR-ATH/);
+  assert.match(result.html, /238 DXB-ATH-DWC/);
+  assert.doesNotMatch(result.html, />5237</);
+  assert.doesNotMatch(result.html, />8238</);
+  assert.match(result.html, />EWR</);
+  assert.match(result.html, />ATH</);
+  assert.match(result.html, />DWC</);
 });
 
 test("non-children emails sign as Your favorite pilot", () => {
