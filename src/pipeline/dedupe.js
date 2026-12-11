@@ -8,6 +8,30 @@ function normalizeConditions(value) {
     .trim();
 }
 
+function isoDay(value) {
+  const text = String(value || "");
+  return /^\d{4}-\d{2}-\d{2}$/.test(text) ? text : null;
+}
+
+// Whole-day difference between two ISO dates, or null when either is missing.
+function dayDelta(a, b) {
+  const left = isoDay(a);
+  const right = isoDay(b);
+  if (!left || !right) return null;
+  return Math.round(
+    (Date.parse(`${left}T00:00:00Z`) - Date.parse(`${right}T00:00:00Z`)) / 86_400_000
+  );
+}
+
+// The parser only sets these when it resolved the first flight's schedule, so
+// the rest-day attribution derived from them is authoritative.
+function dutyHasKnownFlightTime(duty) {
+  return (
+    Number.isFinite(duty?.departureMinutes) ||
+    Boolean(duty?.evidence?.flightTimes?.departure)
+  );
+}
+
 export function dutyFingerprint(duty) {
   return {
     startDate: duty.startDate || null,
@@ -90,12 +114,23 @@ export function decideDuplicate(db, {
       conditions: normalizeConditions(offer.conditions_text)
     };
     const coreTermsAgree =
-      fingerprint.startDate === existing.startDate &&
-      fingerprint.endDate === existing.endDate &&
       fingerprint.dutyCode === existing.dutyCode &&
       fingerprint.route === existing.route &&
-      fingerprint.category === existing.category;
+      fingerprint.category === existing.category &&
+      Boolean(fingerprint.route || fingerprint.dutyCode);
     if (!coreTermsAgree) continue;
+    const startDelta = dayDelta(fingerprint.startDate, existing.startDate);
+    const endDelta = dayDelta(fingerprint.endDate, existing.endDate);
+    const exactDates = startDelta === 0 && endDelta === 0;
+    // A one-day boundary shift with identical legs is the rest-day lead-in
+    // ambiguity: one parse pulled the blank/rest day into the trip, the other
+    // left it with the neighbouring trip. Treat it as the same offer instead of
+    // publishing a duplicate.
+    const restDayShift =
+      !exactDates &&
+      ((startDelta !== null && endDelta === 0 && Math.abs(startDelta) === 1) ||
+        (endDelta !== null && startDelta === 0 && Math.abs(endDelta) === 1));
+    if (!exactDates && !restDayShift) continue;
     const currentStaff = staffResult?.selected?.normalizedValue || null;
     const existingStaff = offer.staff_id_id
       ? db.prepare("SELECT normalized_value FROM staff_ids WHERE id = ?").get(offer.staff_id_id)?.normalized_value
@@ -108,6 +143,30 @@ export function decideDuplicate(db, {
         offer,
         reason: "same_sender_same_terms_but_staff_id_conflict",
         detection: "terms_and_sender"
+      };
+    }
+    if (restDayShift) {
+      if (fingerprint.conditions !== existing.conditions) {
+        return {
+          action: "revision",
+          offer,
+          relation: "correction",
+          reason: "same_sender_same_duty_changed_conditions",
+          detection: "same_duty_changed_conditions"
+        };
+      }
+      // When the new parse resolved the flight time, its date attribution
+      // already follows the 00:00–08:00 rule, so let it correct the stored
+      // offer. Otherwise keep the existing dates and just link the repost.
+      const adoptDates = dutyHasKnownFlightTime(duty)
+        ? { startDate: fingerprint.startDate, endDate: fingerprint.endDate }
+        : null;
+      return {
+        action: "merge",
+        offer,
+        relation: "repost",
+        detection: "same_sender_same_legs_rest_day_shift",
+        adoptDates
       };
     }
     if (!fingerprintsEqual(fingerprint, existing)) {

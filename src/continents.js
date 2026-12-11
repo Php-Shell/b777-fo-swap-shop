@@ -66,3 +66,17 @@ export function continentForRoute(routeCodes) {
   const destination = codes.find((code) => code && !BASE_AIRPORTS.has(code));
   return destination ? continentForAirport(destination) : null;
 }
+
+// Every continent a multi-leg trip touches, so a filter for a continent shows
+// the whole trip (e.g. BCN–MEX–BCN appears under both Europe and the Americas)
+// instead of hiding the trip and leaving a lone leg behind.
+export function continentsForRoute(routeCodes) {
+  const codes = Array.isArray(routeCodes) ? routeCodes.map((code) => String(code || "").toUpperCase()) : [];
+  const found = new Set();
+  for (const code of codes) {
+    if (!code || BASE_AIRPORTS.has(code)) continue;
+    const continent = continentForAirport(code);
+    if (continent) found.add(continent);
+  }
+  return [...found];
+}

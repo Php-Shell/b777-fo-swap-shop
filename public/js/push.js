@@ -120,6 +120,7 @@ export async function refreshPushSettings() {
 
 async function enablePush() {
   const { toggle, test, error } = nodes();
+  if (!toggle) return;
   busy = true;
   toggle.disabled = true;
   setFormError(error, null);
@@ -202,6 +203,29 @@ async function sendTestPush() {
     setFormError(error, err);
   } finally {
     if (test) setButtonBusy(test, false);
+  }
+}
+
+// Turn notifications on after a user action that makes alerts useful (a roster
+// is processed, a watchlist item is created). Best-effort: if the browser
+// blocks the permission prompt this resolves false and the settings toggle
+// keeps its real state.
+export async function autoEnableNotifications() {
+  if (!supported()) return false;
+  if (!initialized) initPushNotifications();
+  try {
+    if (Notification.permission === "denied") return false;
+    const existing = await currentSubscription();
+    if (existing) {
+      const { toggle, test } = nodes();
+      if (toggle) toggle.checked = true;
+      if (test) test.hidden = false;
+      return true;
+    }
+    await enablePush();
+    return Notification.permission === "granted" && Boolean(await currentSubscription());
+  } catch {
+    return false;
   }
 }
 

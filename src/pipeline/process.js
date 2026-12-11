@@ -436,6 +436,38 @@ function persistPersonalRoster(source, parsed, parseId, { monthCheck = null, req
           "UPDATE duties SET removed = 1, selected = 0, updated_at = ? WHERE source_id = ? AND kind = 'roster_duty'"
         ).run(timestamp, row.source_id);
       }
+      // A roster's duties can slide into the neighbouring month (a late trip
+      // that lands after midnight, for example). Retire any active roster_duty
+      // from another roster whose dates fall inside this month, otherwise the
+      // web calendar shows the same month twice. Duties outside this month are
+      // never touched, so previous months remain in the user's records.
+      const offenders = db
+        .prepare(
+          `SELECT DISTINCT pr.source_id AS source_id
+           FROM personal_rosters pr
+           JOIN duties d ON d.source_id = pr.source_id
+           WHERE pr.user_id = ? AND pr.source_id <> ? AND pr.status <> 'deleted'
+             AND d.kind = 'roster_duty' AND d.removed = 0
+             AND substr(d.start_date, 1, 7) = ?`
+        )
+        .all(source.owner_user_id, source.id, rosterMonth);
+      for (const row of offenders) {
+        db.prepare(
+          `UPDATE duties SET removed = 1, selected = 0, updated_at = ?
+           WHERE source_id = ? AND kind = 'roster_duty' AND removed = 0
+             AND substr(start_date, 1, 7) = ?`
+        ).run(timestamp, row.source_id, rosterMonth);
+        const remaining = db
+          .prepare(
+            "SELECT COUNT(*) AS c FROM duties WHERE source_id = ? AND kind = 'roster_duty' AND removed = 0"
+          )
+          .get(row.source_id).c;
+        if (!remaining) {
+          db.prepare(
+            "UPDATE personal_rosters SET image_hidden = 1, updated_at = ? WHERE source_id = ?"
+          ).run(timestamp, row.source_id);
+        }
+      }
     }
     db.prepare(
       `INSERT INTO personal_rosters
@@ -1064,6 +1096,26 @@ function createOfferCandidates({
     if (dedupe.action === "merge") {
       linkOfferSource(db, dedupe.offer.id, source.id, dedupe.relation || "repost", timestamp);
       db.prepare("UPDATE offers SET updated_at = ? WHERE id = ?").run(timestamp, dedupe.offer.id);
+      if (dedupe.adoptDates && dedupe.offer.duty_id) {
+        db.prepare(
+          `UPDATE duties
+             SET start_date = ?, end_date = ?, date_precision = ?, year_inferred = ?,
+                 weekday = ?, updated_at = ?
+           WHERE id = ?`
+        ).run(
+          duty.startDate,
+          duty.endDate || duty.startDate,
+          duty.datePrecision || "full",
+          duty.yearInferred ? 1 : 0,
+          duty.weekday || null,
+          timestamp,
+          dedupe.offer.duty_id
+        );
+        db.prepare("UPDATE offers SET offered_dates_json = ? WHERE id = ?").run(
+          json(offeredDates(duty)),
+          dedupe.offer.id
+        );
+      }
       if (staffResult.selected) {
         attachStaffCandidates(db, {
           source,

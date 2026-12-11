@@ -32,6 +32,8 @@ import {
   saveSavedSearch
 } from "./onboarding.js";
 import { haptic } from "./haptics.js";
+import { autoEnableNotifications } from "./push.js";
+import { createSplitFlapText } from "./splitFlapText.js";
 import {
   clearLockedMarket,
   isMarketLocked,
@@ -634,7 +636,13 @@ function matchesCriteria(offer, criteria, range) {
   if (destination && !offer.routeCodes?.includes(destination) && !offer.route?.includes(destination)) {
     return false;
   }
-  if (criteria.continent && (offer.continent || "Unknown") !== criteria.continent) return false;
+  if (
+    criteria.continent &&
+    !(offer.continents || []).includes(criteria.continent) &&
+    (offer.continent || "Unknown") !== criteria.continent
+  ) {
+    return false;
+  }
   if (criteria.tripType && (offer.tripKind || "unknown") !== criteria.tripType) return false;
   if (criteria.status === "expiring" && !startsWithin72Hours(offer)) return false;
   if (criteria.match && offer.match?.verdict !== criteria.match) return false;
@@ -1319,6 +1327,32 @@ function offerCard(offer) {
     offer.continent ? el("span", { class: "continent-chip", text: offer.continent }) : null
   );
   card.appendChild(top);
+  const departure = offer.departure;
+  if (departure?.time && departure.confidence === "exact") {
+    const departureRow = el("div", { class: "offer-departure" });
+    departureRow.appendChild(el("span", { class: "offer-departure-label", text: "Departs" }));
+    departureRow.appendChild(
+      createSplitFlapText({
+        text: departure.time,
+        fontSize: 20,
+        padTo: departure.time.length,
+        tileStyle: "board",
+        tileRadius: 6,
+        gap: 4,
+        depth: 0.5,
+        flipDuration: 0.12,
+        stagger: 0.03,
+        flipsPerChar: 4
+      })
+    );
+    departureRow.appendChild(el("span", { class: "offer-departure-local", text: "local" }));
+    if (departure.depIata) {
+      departureRow.appendChild(
+        el("span", { class: "offer-departure-iata", text: `from ${departure.depIata}` })
+      );
+    }
+    card.appendChild(departureRow);
+  }
   const flightPill = inferredFlightPill(offer);
   if (flightPill) {
     card.appendChild(el("div", { class: "inferred-pill-row" }, flightPill));
@@ -1678,6 +1712,7 @@ async function addWatchFromForm(event) {
     document.getElementById("watchAugmenting").checked = false;
     document.getElementById("watchDeadheading").checked = false;
     renderWatchlist();
+    void autoEnableNotifications();
     if (telegram?.configured && !telegram.linked) {
       toast("Watch saved. Connect Telegram to get alerts.");
       window.dispatchEvent(new CustomEvent("open-telegram-settings"));

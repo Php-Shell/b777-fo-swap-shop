@@ -420,6 +420,40 @@ test("a repost with a staff ID merges into a staff-less unclear offer and upgrad
   assert.ok(offers.some((offer) => offer.status !== "needs_review"));
 });
 
+test("a rest-day lead-in difference is the same offer, not a duplicate", async () => {
+  const sender = unique("rest-day-merge");
+  const withRest = ocrResult([
+    token("Sun 13 Dec - Tue 15 Dec", 50, 60, 430, 30),
+    token("772 - CPT", 50, 130, 300, 30)
+  ]);
+  const withoutRest = ocrResult([
+    token("Mon 14 Dec - Tue 15 Dec", 50, 60, 430, 30),
+    token("772 - CPT", 50, 130, 300, 30)
+  ]);
+  const first = createImageSource({
+    senderKey: sender,
+    caption: "Offering my 772 CPT swap.",
+    result: withRest
+  });
+  await processImage(first, withRest);
+  const before = offersForSource(first.sourceId);
+  assert.equal(before.length, 1);
+
+  const second = createImageSource({
+    senderKey: sender,
+    caption: "Offering my 772 CPT swap.",
+    result: withoutRest
+  });
+  await processImage(second, withoutRest);
+  // The second post links to the first offer instead of publishing a duplicate.
+  assert.equal(offersForSource(second.sourceId).length, 0);
+  const links = getDb()
+    .prepare("SELECT relation FROM offer_sources WHERE offer_id = ? AND source_id = ?")
+    .all(before[0].id, second.sourceId);
+  assert.equal(links.length, 1);
+  assert.equal(links[0].relation, "repost");
+});
+
 test("identical image bytes from different posters never auto-merge", async () => {
   const sharedSha = "a".repeat(64);
   const first = createImageSource({

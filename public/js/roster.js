@@ -1,6 +1,7 @@
 import { api } from "./api.js";
 import { applyBillingState, isMarketLocked } from "./billing.js";
 import { uploadRosterFiles } from "./rosterUpload.js";
+import { autoEnableNotifications } from "./push.js";
 import { passwordProblem } from "./passwords.js";
 import { enhanceDatePicker } from "./datepicker.js";
 import { createDropdown } from "./dropdown.js";
@@ -473,6 +474,13 @@ async function uploadRoster(event) {
       pendingRosterScrollSince = Date.now();
       notifyRosterUploaded(result || {});
       await refreshRoster();
+      const processed =
+        result &&
+        !result.failed &&
+        !result.timedOut &&
+        !result.calendarRejected &&
+        !result.needsReview;
+      if (processed) void autoEnableNotifications();
     },
     onError: (error) => setFormError(errorNode, error)
   });

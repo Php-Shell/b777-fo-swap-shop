@@ -112,7 +112,7 @@ import {
   minimumVisibleDutyDate,
   startOfDubaiDay
 } from "./marketTime.js";
-import { continentForRoute } from "./continents.js";
+import { continentForRoute, continentsForRoute } from "./continents.js";
 import { layoverCitiesForCodes } from "./layoverLinks.js";
 import { detectMutualMatches, mutualMatchesForOffer } from "./mutualMatches.js";
 import {
@@ -647,6 +647,18 @@ function serializeMarketOffer(
   let flightInferred = false;
   let flightCandidates = [];
   let flightNote = null;
+  let departure = null;
+  const exactDeparture = (candidate) =>
+    candidate && candidate.depTime
+      ? {
+          time: candidate.depTime,
+          depIata: candidate.depIata || null,
+          arrIata: candidate.arrIata || null,
+          flightNumber: candidate.flightNumber || null,
+          local: true,
+          confidence: "exact"
+        }
+      : null;
   if (tripKind.flightNumber) {
     if (tripKind.route) {
       flightCandidates = [
@@ -663,6 +675,9 @@ function serializeMarketOffer(
           aircraft: tripKind.route.aircraft_icao
         }
       ];
+      if (!tripKind.ambiguous && flightCandidates.length === 1) {
+        departure = exactDeparture(flightCandidates[0]);
+      }
     }
   } else {
     const inferred = findFlightCandidates(db, {
@@ -700,6 +715,13 @@ function serializeMarketOffer(
         : `No cached flight operates on ${(inferred.weekday || "that day").toUpperCase()}; showing all ${
             inferred.destination || "route"
           } flights with their operating days.`;
+      if (
+        inferred.dateMatched &&
+        candidates.length === 1 &&
+        (inferred.matchedBy === "flight-number" || inferred.matchedBy === "date")
+      ) {
+        departure = exactDeparture(candidates[0]);
+      }
     }
   }
   return {
@@ -714,6 +736,7 @@ function serializeMarketOffer(
     flightInferred,
     flightCandidates,
     flightNote,
+    departure,
     tripTiming: tripKind.route
       ? {
           depIata: tripKind.route.dep_iata,
@@ -733,6 +756,7 @@ function serializeMarketOffer(
     layoverDownloadUrl: "https://layoverloop.app/download",
     mutualMatches: mutualMatchesForOffer(db, row.offer_id),
     continent: continentForRoute(routeCodes),
+    continents: continentsForRoute(routeCodes),
     category: row.category,
     startDate: row.start_date,
     endDate: row.end_date,
