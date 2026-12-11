@@ -71,9 +71,12 @@ type Offer = {
   attributionStatus?: string | null;
   canEdit?: boolean;
   mutualMatches?: { offerId: number; label?: string; route?: string; dutyCode?: string }[];
+  layoverCities?: { name?: string; url?: string }[];
+  layoverDownloadUrl?: string | null;
   match?: Match;
 };
-type Market = { offers?: Offer[]; total?: number; locked?: boolean; lockedCount?: number; teaser?: Offer[]; billing?: Billing };
+type Freeze = { active?: boolean; inWindow?: boolean; month?: string; startAt?: string; endAt?: string; rule?: string } | null;
+type Market = { offers?: Offer[]; total?: number; locked?: boolean; lockedCount?: number; teaser?: Offer[]; billing?: Billing; freeze?: Freeze };
 type Watch = {
   id: string;
   route?: string | null;
@@ -119,6 +122,8 @@ const TABS: GlassTabOption<string>[] = [
 ];
 
 const CONTINENTS = ["Middle East", "Asia", "Europe", "Africa", "Americas", "Oceania"];
+const SAVED_SEARCH_KEY = "crewsouk_market_search_v2";
+type SavedSearch = { filters: Filters; seen: number[] };
 
 const DEMO_OFFERS: Offer[] = [
   {
@@ -568,6 +573,44 @@ function MutualMatches({ offer, onOpen }: { offer: Offer; onOpen: (id: number) =
   );
 }
 
+function FreezeBanner({ freeze }: { freeze: NonNullable<Freeze> }) {
+  return (
+    <GlassCard className="flex flex-col gap-1.5 border-amber-400/50 p-4">
+      <div className="flex flex-wrap items-center gap-2 text-[10px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-200">
+        <span className="rounded-full bg-amber-400/25 px-2 py-0.5">Freeze period</span>
+        <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-emerald-700 dark:text-emerald-200">Active now</span>
+      </div>
+      <div className="text-lg font-bold">Roster freeze is in effect</div>
+      <p className="text-sm opacity-80">
+        Only duties that are <strong>exactly identical in days</strong> can be swapped. Different dates or routes are on hold until the roster is published.
+      </p>
+      {freeze.startAt && <p className="text-xs opacity-60">Started {formatDateTime(freeze.startAt)}</p>}
+    </GlassCard>
+  );
+}
+
+function LayoverLine({ cities }: { cities: { name?: string; url?: string }[] }) {
+  if (!cities.length) return null;
+  return (
+    <p className="text-xs opacity-70">
+      Check out colleagues’ tips for{" "}
+      {cities.map((city, index) => (
+        <span key={city.url || city.name || index}>
+          {index > 0 ? (index === cities.length - 1 ? " or " : ", ") : ""}
+          {city.url ? (
+            <a href={city.url} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">
+              {city.name}
+            </a>
+          ) : (
+            city.name
+          )}
+        </span>
+      ))}{" "}
+      on LayoverLoop
+    </p>
+  );
+}
+
 function CardMeta({ offer }: { offer: Offer }) {
   const wanted = wantedDisplayText(offer);
   return (
@@ -600,6 +643,7 @@ function CardMeta({ offer }: { offer: Offer }) {
           <span>{offer.conditionsText}</span>
         </div>
       )}
+      {offer.layoverCities?.length ? <LayoverLine cities={offer.layoverCities} /> : null}
       <div>
         <strong className="text-neutral-900 dark:text-white">Staff ID: </strong>
         <span>{offer.staffIdMasked || "Not shown"}</span>
@@ -708,6 +752,7 @@ function OfferCard({ offer, onOpen }: { offer: Offer; onOpen: (id: number) => vo
 function OfferDetailModal({ offerId, demo, onClose, onOpen }: { offerId: number; demo: boolean; onClose: () => void; onOpen: (id: number) => void }) {
   const [offer, setOffer] = useState<Offer | null>(null);
   const [loading, setLoading] = useState(true);
+
   useEffect(() => {
     let alive = true;
     if (demo) {
@@ -736,59 +781,69 @@ function OfferDetailModal({ offerId, demo, onClose, onOpen }: { offerId: number;
     return () => window.removeEventListener("keydown", handler);
   }, [onClose]);
 
+  useEffect(() => {
+    const html = document.documentElement;
+    const previousHtml = html.style.overflow;
+    const previousBody = document.body.style.overflow;
+    html.style.overflow = "hidden";
+    document.body.style.overflow = "hidden";
+    return () => {
+      html.style.overflow = previousHtml;
+      document.body.style.overflow = previousBody;
+    };
+  }, []);
+
   const match = offer?.match || {};
   const times = (offer?.flightCandidates || []).filter((candidate) => candidate.depTime || candidate.arrTime);
   const sourceTimes = Array.isArray(offer?.times) ? offer!.times.filter(Boolean).join(", ") : "";
 
   return (
-    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/45 backdrop-blur-md sm:items-center sm:p-6" onClick={onClose}>
-      <div className="max-h-[92vh] w-full max-w-2xl overflow-y-auto" onClick={(event) => event.stopPropagation()}>
-        <GlassCard className="flex flex-col gap-4 p-6">
+    <div className="fixed inset-0 z-40 flex items-end justify-center overflow-x-hidden bg-black/45 backdrop-blur-md sm:items-center sm:p-6" onClick={onClose}>
+      <div className="max-h-[92vh] w-full max-w-2xl overflow-x-hidden overflow-y-auto" onClick={(event) => event.stopPropagation()}>
+        <GlassCard className="flex w-full flex-col gap-4 p-6">
           <div className="flex items-start justify-between gap-4">
-            <div>
-              <div className="text-[10px] font-bold uppercase tracking-[0.18em] text-neutral-500 dark:text-neutral-400">Market offer</div>
+            <div className="min-w-0">
+              <div className="text-[10px] font-bold uppercase tracking-[0.18em] opacity-60">Market offer</div>
               <div className="mt-1 flex flex-wrap items-baseline gap-2">
-                <span className="text-2xl font-bold tracking-tight text-neutral-900 dark:text-white">
-                  {offer ? offer.dutyCode || offer.route || "Duty" : "Offer details"}
-                </span>
-                {offer?.route && offer.dutyCode && <span className="text-sm font-semibold text-neutral-700 dark:text-neutral-200">{offer.route}</span>}
+                <span className="text-2xl font-bold tracking-tight">{offer ? offer.dutyCode || offer.route || "Duty" : "Offer details"}</span>
+                {offer?.route && offer.dutyCode && <span className="text-sm font-semibold opacity-80">{offer.route}</span>}
                 {offer?.continent && <Badge kind="neutral">{offer.continent}</Badge>}
               </div>
-              {offer && <div className="mt-1 text-sm font-semibold tabular-nums text-neutral-700 dark:text-neutral-200">{formatRange(offer.startDate, offer.endDate)}</div>}
+              {offer && <div className="mt-1 text-sm font-semibold tabular-nums opacity-90">{formatRange(offer.startDate, offer.endDate)}</div>}
             </div>
             <GlassButton size="sm" onClick={onClose}>
               Close
             </GlassButton>
           </div>
 
-          {loading && <div className="text-sm text-neutral-600 dark:text-neutral-300">Loading offer…</div>}
-          {!loading && !offer && <div className="text-sm text-neutral-600 dark:text-neutral-300">This offer is no longer available.</div>}
+          {loading && <div className="text-sm opacity-70">Loading offer…</div>}
+          {!loading && !offer && <div className="text-sm opacity-70">This offer is no longer available.</div>}
           {offer && (
             <>
               <div className="flex flex-wrap gap-2">
                 {expiryPill(offer)}
                 {matchBadge(offer.match)}
               </div>
-              <div className="grid grid-cols-2 gap-3 text-sm">
+              <div className="grid grid-cols-2 gap-3">
                 <DetailField label="Wanted" value={wantedDisplayText(offer) || "Not stated"} wide />
                 <div className="col-span-2 flex flex-col gap-1">
-                  <h5 className="text-[10px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">Times</h5>
+                  <h5 className="text-[10px] font-bold uppercase tracking-wider opacity-60">Times</h5>
                   {times.length ? (
                     <>
                       {times.map((candidate, index) => (
-                        <div key={index} className="text-neutral-800 dark:text-neutral-100">
+                        <div key={index} className="text-sm">
                           {candidate.flightNumber ? `EK${String(candidate.flightNumber).replace(/^EK/i, "")}` : "Flight"} · {candidate.depTime || "?"}–{candidate.arrTime || "?"}
                           {candidate.depIata ? ` · ${candidate.depIata}→${candidate.arrIata}` : ""}
                           {candidate.days?.length ? ` · ${candidate.days.join(", ")}` : ""}
                         </div>
                       ))}
-                      {sourceTimes && <p className="text-xs text-neutral-500 dark:text-neutral-400">Posted times: {sourceTimes}</p>}
-                      {offer.flightNote && <p className="text-xs text-neutral-500 dark:text-neutral-400">{offer.flightNote}</p>}
+                      {sourceTimes && <p className="text-xs opacity-70">Posted times: {sourceTimes}</p>}
+                      {offer.flightNote && <p className="text-xs opacity-70">{offer.flightNote}</p>}
                     </>
                   ) : sourceTimes ? (
-                    <div className="text-neutral-800 dark:text-neutral-100">{sourceTimes}</div>
+                    <div className="text-sm">{sourceTimes}</div>
                   ) : (
-                    <div className="text-neutral-800 dark:text-neutral-100">Not stated</div>
+                    <div className="text-sm">Not stated</div>
                   )}
                 </div>
                 <DetailField label="Compensation" value={offer.compensation ? "Offered" : "Not stated"} />
@@ -800,10 +855,11 @@ function OfferDetailModal({ offerId, demo, onClose, onOpen }: { offerId: number;
               </div>
               {offer.posterNote && (
                 <div className="flex flex-col gap-1">
-                  <h5 className="text-[10px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">Poster note</h5>
-                  <p className="text-sm text-neutral-800 dark:text-neutral-100">{offer.posterNote}</p>
+                  <h5 className="text-[10px] font-bold uppercase tracking-wider opacity-60">Poster note</h5>
+                  <p className="text-sm">{offer.posterNote}</p>
                 </div>
               )}
+              {offer.layoverCities?.length ? <LayoverLine cities={offer.layoverCities} /> : null}
               <div className="flex flex-col gap-2 rounded-xl border border-white/40 bg-white/20 p-3 dark:border-white/10 dark:bg-white/[0.04]">
                 <div className="flex flex-wrap gap-2">
                   {fitChip("Date fit", match.dateFit, match.dateFitStatus)}
@@ -811,10 +867,10 @@ function OfferDetailModal({ offerId, demo, onClose, onOpen }: { offerId: number;
                 </div>
                 <MatchFactors factors={match.factors} />
                 <ComparePreview preview={match.calendarPreview} />
-                {match.reason && !(match.factors && match.factors.length) && <div className="text-xs text-neutral-600 dark:text-neutral-300">{match.reason}</div>}
+                {match.reason && !(match.factors && match.factors.length) && <div className="text-xs opacity-80">{match.reason}</div>}
               </div>
               <MutualMatches offer={offer} onOpen={onOpen} />
-              <p className="text-[11px] leading-relaxed text-neutral-500 dark:text-neutral-400">
+              <p className="text-[11px] leading-relaxed opacity-70">
                 Informational only. Verify dates, duty codes and approvals with the operator and your airline. This tool never approves a swap.
               </p>
             </>
@@ -828,8 +884,8 @@ function OfferDetailModal({ offerId, demo, onClose, onOpen }: { offerId: number;
 function DetailField({ label, value, wide }: { label: string; value: string; wide?: boolean }) {
   return (
     <div className={wide ? "col-span-2 flex flex-col gap-0.5" : "flex flex-col gap-0.5"}>
-      <h5 className="text-[10px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">{label}</h5>
-      <p className="text-sm text-neutral-900 dark:text-neutral-50">{value}</p>
+      <h5 className="text-[10px] font-bold uppercase tracking-wider opacity-60">{label}</h5>
+      <p className="text-sm">{value}</p>
     </div>
   );
 }
@@ -877,7 +933,7 @@ function watchMatches(offer: Offer, watch: Watch) {
 /* --------------------------------------------------------- market view */
 
 const inputClass =
-  "w-full rounded-xl border border-white/60 bg-white/60 px-3 py-2 text-sm font-medium text-neutral-900 outline-none placeholder:text-neutral-500 focus:border-neutral-400 dark:border-white/10 dark:bg-white/10 dark:text-white dark:placeholder:text-neutral-400";
+  "w-full rounded-xl border border-black/10 bg-white/80 px-3 py-2 text-sm font-medium text-neutral-900 shadow-sm outline-none placeholder:text-neutral-500 focus:border-neutral-400 dark:border-white/10 dark:bg-white/10 dark:text-white dark:placeholder:text-neutral-400";
 
 function FieldLabel({ children, info }: { children: ReactNode; info?: string }) {
   return (
@@ -894,6 +950,17 @@ function MarketView({ demo }: { demo: boolean }) {
   const [loading, setLoading] = useState(!demo);
   const [filters, setFilters] = useState<Filters>(DEFAULT_FILTERS);
   const [renderedCount, setRenderedCount] = useState(0);
+  const [freeze, setFreeze] = useState<Freeze>(null);
+  const [locked, setLocked] = useState(false);
+  const [lockedCount, setLockedCount] = useState(0);
+  const [savedSearch, setSavedSearch] = useState<SavedSearch | null>(() => {
+    try {
+      const raw = localStorage.getItem(SAVED_SEARCH_KEY);
+      return raw ? (JSON.parse(raw) as SavedSearch) : null;
+    } catch {
+      return null;
+    }
+  });
   const [detailId, setDetailId] = useState<number | null>(() => {
     const id = Number(new URLSearchParams(location.search).get("offer"));
     return Number.isFinite(id) && id > 0 ? id : null;
@@ -913,7 +980,12 @@ function MarketView({ demo }: { demo: boolean }) {
     let alive = true;
     api<Market>("/api/market")
       .then((payload) => {
-        if (alive) setOffers(payload.offers || []);
+        if (alive) {
+          setOffers(payload.offers || []);
+          setFreeze(payload.freeze || null);
+          setLocked(Boolean(payload.locked));
+          setLockedCount(payload.lockedCount || 0);
+        }
       })
       .catch(() => {
         if (alive) setOffers([]);
@@ -935,6 +1007,11 @@ function MarketView({ demo }: { demo: boolean }) {
   useEffect(() => {
     loadWatches();
   }, [loadWatches]);
+
+  useEffect(() => {
+    if (savedSearch) setFilters(savedSearch.filters);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const range = useMemo(() => dateRange(filters), [filters]);
   const visible = useMemo(() => offers.filter((offer) => matchesCriteria(offer, filters, range)), [offers, filters, range]);
@@ -1031,8 +1108,53 @@ function MarketView({ demo }: { demo: boolean }) {
 
   const set = <K extends keyof Filters>(key: K, value: Filters[K]) => setFilters((prev) => ({ ...prev, [key]: value }));
 
+  const persistSaved = (next: SavedSearch | null) => {
+    setSavedSearch(next);
+    try {
+      if (next) localStorage.setItem(SAVED_SEARCH_KEY, JSON.stringify(next));
+      else localStorage.removeItem(SAVED_SEARCH_KEY);
+    } catch {
+      // ignore storage failures
+    }
+  };
+  const newSince = savedSearch ? offers.filter((offer) => !savedSearch.seen.includes(offer.offerId)).length : 0;
+  const rememberSearch = () => {
+    persistSaved({ filters, seen: offers.map((offer) => offer.offerId) });
+    notify("Search remembered.");
+  };
+  const markSeen = () => {
+    if (savedSearch) persistSaved({ ...savedSearch, seen: offers.map((offer) => offer.offerId) });
+  };
+
   return (
     <section className="flex flex-col gap-4">
+      {freeze?.active ? <FreezeBanner freeze={freeze} /> : null}
+      {locked && (
+        <GlassCard className="flex flex-wrap items-center justify-between gap-3 p-4">
+          <div>
+            <div className="text-sm font-semibold">Membership needed to see every swap</div>
+            <div className="text-sm opacity-70">{lockedCount} open swaps are waiting. Your trial has ended.</div>
+          </div>
+          <a href="/#settings">
+            <GlassButton>Activate membership</GlassButton>
+          </a>
+        </GlassCard>
+      )}
+      {savedSearch && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={markSeen}
+            className="flex min-w-0 items-center gap-2 rounded-full border border-black/10 bg-white/55 px-3 py-1.5 text-sm font-semibold shadow-sm dark:border-white/10 dark:bg-white/10"
+          >
+            <span className="truncate">My saved search</span>
+            {newSince > 0 && <span className="shrink-0 text-xs text-emerald-700 dark:text-emerald-300">{newSince} new since your last check</span>}
+          </button>
+          <button type="button" onClick={() => persistSaved(null)} className="text-sm font-semibold text-neutral-600 underline-offset-4 hover:underline dark:text-neutral-300">
+            Forget saved search
+          </button>
+        </div>
+      )}
       <GlassCard className="p-4">
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
           <label className="col-span-2 flex flex-col gap-1">
@@ -1044,18 +1166,18 @@ function MarketView({ demo }: { demo: boolean }) {
             </div>
             {range.error && <span className="text-xs font-medium text-red-600 dark:text-red-300">{range.error}</span>}
           </label>
-          <label className="flex flex-col gap-1">
+          <label className="flex flex-col gap-1.5 rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
             <FieldLabel info="Matches any airport code in the offer's ordered route. Use a 3-letter code such as FRA.">Destination</FieldLabel>
             <input className={inputClass} value={filters.destination} onChange={(event) => set("destination", event.target.value.toUpperCase().replace(/[^A-Z]/g, "").slice(0, 3))} placeholder="e.g. FRA" maxLength={3} />
           </label>
-          <label className="flex flex-col gap-1">
+          <label className="flex flex-col gap-1.5 rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
             <FieldLabel info="Open offers shows every active approved offer. Expiring soon keeps duties that start within the next 72 hours.">Status</FieldLabel>
             <select className={inputClass} value={filters.status} onChange={(event) => set("status", event.target.value)}>
               <option value="active">Open offers</option>
               <option value="expiring">Expiring soon (&lt;72h)</option>
             </select>
           </label>
-          <label className="flex flex-col gap-1">
+          <label className="flex flex-col gap-1.5 rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
             <FieldLabel info="Fits means both the date check and the poster's request check pass. Possible means information is missing. Conflict means a known clash.">Matches</FieldLabel>
             <select className={inputClass} value={filters.match} onChange={(event) => set("match", event.target.value)}>
               <option value="">All matches</option>
@@ -1064,7 +1186,7 @@ function MarketView({ demo }: { demo: boolean }) {
               <option value="conflict">Conflict</option>
             </select>
           </label>
-          <div className="flex flex-col gap-2">
+          <div className="flex flex-col gap-2 rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
             <label className="flex items-center gap-2 text-sm font-medium text-neutral-700 dark:text-neutral-300">
               <input type="checkbox" checked={filters.compensation} onChange={(event) => set("compensation", event.target.checked)} />
               Compensation offered
@@ -1074,7 +1196,7 @@ function MarketView({ demo }: { demo: boolean }) {
               Safety pilot
             </label>
           </div>
-          <label className="flex flex-col gap-1">
+          <label className="flex flex-col gap-1.5 rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
             <FieldLabel>Continent</FieldLabel>
             <select className={inputClass} value={filters.continent} onChange={(event) => set("continent", event.target.value)}>
               <option value="">All continents</option>
@@ -1083,7 +1205,7 @@ function MarketView({ demo }: { demo: boolean }) {
               ))}
             </select>
           </label>
-          <label className="flex flex-col gap-1">
+          <label className="flex flex-col gap-1.5 rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
             <FieldLabel>Trip type</FieldLabel>
             <select className={inputClass} value={filters.tripType} onChange={(event) => set("tripType", event.target.value)}>
               <option value="">All trip types</option>
@@ -1092,7 +1214,7 @@ function MarketView({ demo }: { demo: boolean }) {
               <option value="standard">Standard</option>
             </select>
           </label>
-          <label className="flex flex-col gap-1">
+          <label className="flex flex-col gap-1.5 rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
             <FieldLabel>Sort</FieldLabel>
             <select className={inputClass} value={filters.sort} onChange={(event) => set("sort", event.target.value)}>
               <option value="fresh">Newly posted</option>
@@ -1113,9 +1235,16 @@ function MarketView({ demo }: { demo: boolean }) {
         <span className="font-medium text-neutral-600 dark:text-neutral-300">
           {loading ? "Loading open offers…" : active ? `${active} · ${ordered.length} offer${ordered.length === 1 ? "" : "s"}` : `${ordered.length} offers`}
         </span>
-        <GlassButton size="sm" onClick={() => setWatchOpen((value) => !value)}>
-          {watchOpen ? "Hide watchlist" : `Watchlist (${watches.length})`}
-        </GlassButton>
+        <div className="flex items-center gap-3">
+          {active && (
+            <button type="button" onClick={rememberSearch} className="text-sm font-semibold text-neutral-600 underline-offset-4 hover:underline dark:text-neutral-300">
+              Remember this search
+            </button>
+          )}
+          <GlassButton size="sm" onClick={() => setWatchOpen((value) => !value)}>
+            {watchOpen ? "Hide watchlist" : `Watchlist (${watches.length})`}
+          </GlassButton>
+        </div>
       </div>
 
       {watchOpen && (
@@ -1127,22 +1256,22 @@ function MarketView({ demo }: { demo: boolean }) {
               addWatch();
             }}
           >
-            <label className="flex flex-col gap-1">
+            <label className="flex flex-col gap-1.5 rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
               <FieldLabel>Route</FieldLabel>
               <input className={inputClass} value={watchRoute} onChange={(event) => setWatchRoute(event.target.value.toUpperCase().replace(/[^A-Z -]/g, "").slice(0, 16))} placeholder="e.g. FRA" maxLength={16} autoComplete="off" />
             </label>
-            <label className="flex flex-col gap-1">
+            <label className="flex flex-col gap-1.5 rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
               <FieldLabel>From</FieldLabel>
               <input className={inputClass} value={watchFrom} onChange={(event) => setWatchFrom(event.target.value)} placeholder="DD/MM/YYYY" maxLength={10} inputMode="numeric" />
             </label>
-            <label className="flex flex-col gap-1">
+            <label className="flex flex-col gap-1.5 rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
               <FieldLabel>To</FieldLabel>
               <input className={inputClass} value={watchTo} onChange={(event) => setWatchTo(event.target.value)} placeholder="DD/MM/YYYY" maxLength={10} inputMode="numeric" />
             </label>
-            <div className="flex items-end">
+            <div className="flex items-end rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
               <GlassButton type="submit">Add watch</GlassButton>
             </div>
-            <div className="col-span-2 flex flex-wrap gap-3 md:col-span-4">
+            <div className="col-span-2 flex flex-wrap gap-3 rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05] md:col-span-4">
               {([
                 ["safetyPilot", "Safety pilot duties"],
                 ["compensation", "Compensation flights"],
@@ -1177,6 +1306,24 @@ function MarketView({ demo }: { demo: boolean }) {
           </div>
         </GlassCard>
       )}
+
+      <GlassCard className="p-4">
+        <details>
+          <summary className="cursor-pointer text-sm font-semibold">How the Market and matching labels work</summary>
+          <ul className="mt-3 list-disc space-y-1.5 pl-5 text-xs opacity-80">
+            <li><strong>Fits known dates and stated request:</strong> the incoming dates fit your remaining known roster, and your outgoing duty matches the poster's dates and route.</li>
+            <li><strong>Possible — upload or check your roster:</strong> we still need roster details, or the poster's request is incomplete.</li>
+            <li><strong>Conflict:</strong> a known duty overlaps the incoming date, or your outgoing duty does not match the request.</li>
+            <li><strong>Freshness:</strong> when the offer was last updated. Staff IDs are masked unless your account is referral-verified.</li>
+            <li><strong>Open offers:</strong> all active approved offers. <strong>Expiring soon (&lt;72h)</strong> keeps duties that start within the next 72 hours.</li>
+            <li><strong>Compensation offered:</strong> found from money emojis or the words compensate/compensation. Treat it as a signal, not an agreement.</li>
+            <li><strong>Expires in:</strong> the countdown shows when the offer leaves the Market — 24 hours before the duty starts, using Dubai time.</li>
+            <li><strong>Dates:</strong> typed as DD/MM/YYYY. Start date alone shows duties starting that day; end date alone shows duties finishing that day; both show duties that start and finish inside the window.</li>
+            <li><strong>Continent:</strong> derived from the first non-base airport in the route. Use it to narrow the Market by region.</li>
+            <li><strong>Sort:</strong> most recent on group, newly added, nearest duty first, or furthest duty first.</li>
+          </ul>
+        </details>
+      </GlassCard>
 
       {range.error ? null : shown.length === 0 && !loading ? (
         <GlassCard className="p-6 text-sm text-neutral-700 dark:text-neutral-300">{offers.length ? "No offers match these filters." : "No open offers right now."}</GlassCard>
