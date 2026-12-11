@@ -400,3 +400,50 @@ test("selecting a duty immediately notifies matching market offers", async () =>
   ).length;
   assert.equal(matchesNow, inbox.filter((item) => item.kind === "match").length);
 });
+
+test("the best-fitting selected outgoing duty is shown when several are selected", () => {
+  const db = getDb();
+  const owner = createUser();
+  const crew = createUser();
+  createRosterDuty(crew, {
+    route: "DXB–LHE–DXB",
+    codes: ["LHE"],
+    start: "2026-12-02",
+    end: "2026-12-02"
+  });
+  const khiId = createRosterDuty(crew, {
+    route: "DXB–KHI–DXB",
+    codes: ["KHI"],
+    start: "2026-12-19",
+    end: "2026-12-19"
+  });
+  // A parsed roster covering the month makes free days visible to the matcher.
+  const khiSource = db.prepare("SELECT source_id FROM duties WHERE id = ?").get(khiId).source_id;
+  db.prepare(
+    `INSERT INTO personal_rosters
+      (source_id, user_id, status, coverage_start, coverage_end, created_at, updated_at)
+     VALUES (?, ?, 'parsed', '2026-12-01', '2026-12-31', ?, ?)`
+  ).run(khiSource, crew, nowIso(), nowIso());
+  const offerId = createOffer({
+    owner,
+    route: "DXB–DAC–DXB",
+    codes: ["DAC"],
+    start: "2026-12-18",
+    end: "2026-12-19",
+    wantedDates: [wantedDate(12, 17)]
+  });
+  db.prepare("UPDATE offers SET wanted_text = ? WHERE id = ?").run(
+    "For something else on 17th",
+    offerId
+  );
+  const evaluation = evaluateOfferForUser(db, offerId, crew);
+  assert.match(evaluation.outgoing.route, /KHI/);
+  assert.equal(evaluation.dateFit, true);
+  assert.equal(
+    evaluation.factors.find((factor) => factor.key === "dates").status,
+    "fit"
+  );
+  const requested = evaluation.factors.find((factor) => factor.key === "requested");
+  assert.equal(requested.status, "conflict");
+  assert.match(requested.detail, /17\/12\/2026/);
+});
