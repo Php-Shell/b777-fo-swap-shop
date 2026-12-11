@@ -49,6 +49,9 @@ let pendingRosterScrollSince = 0;
 let splitMode = false;
 let creatingDuty = null;
 let dutyEditCategoryDropdown = null;
+let displayNameSaveTimer = 0;
+let lastSavedDisplayName = null;
+let displayNameSaving = false;
 const dutyCardDropdowns = [];
 
 const CATEGORY_OPTIONS = [
@@ -110,6 +113,8 @@ export function initRoster() {
   document.getElementById("changePasswordForm").addEventListener("submit", changePassword);
   document.getElementById("staffNumberForm").addEventListener("submit", saveStaffNumber);
   document.getElementById("displayNameForm").addEventListener("submit", saveDisplayName);
+  document.getElementById("profileDisplayName")?.addEventListener("input", scheduleDisplayNameSave);
+  document.getElementById("profileDisplayName")?.addEventListener("blur", flushDisplayNameSave);
   document.getElementById("calendarPrev").addEventListener("click", () => shiftCalendar(-1));
   document.getElementById("calendarNext").addEventListener("click", () => shiftCalendar(1));
   initRosterShare();
@@ -181,6 +186,7 @@ export function initRoster() {
     if (nameInput && session.user && !nameInput.matches(":focus")) {
       const name = String(session.user.displayName || "").trim();
       nameInput.value = /^\d{6}$/.test(name) ? "" : name;
+      lastSavedDisplayName = normalizeDisplayName(nameInput.value);
     }
   }).catch(() => {});
   refreshRoster();
@@ -361,8 +367,88 @@ async function saveStaffNumber(event) {
   }
 }
 
+function normalizeDisplayName(value) {
+  return String(value || "").trim().replace(/\s+/g, " ");
+}
+
+function setDisplayNameStatus(state) {
+  const status = document.getElementById("displayNameStatus");
+  if (!status) return;
+  if (state === "typing") {
+    status.className = "field-status is-typing";
+    status.innerHTML =
+      '<span class="field-dots" aria-hidden="true"><span></span><span></span><span></span></span>';
+    status.setAttribute("aria-label", "Saving");
+  } else if (state === "saved") {
+    status.className = "field-status is-saved";
+    status.innerHTML =
+      '<span class="field-check" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.3 4.3L19 7"/></svg></span>';
+    status.setAttribute("aria-label", "Saved");
+  } else {
+    status.className = "field-status";
+    status.innerHTML = "";
+    status.removeAttribute("aria-label");
+  }
+}
+
+async function autosaveDisplayName(value) {
+  if (displayNameSaving) return;
+  const input = document.getElementById("profileDisplayName");
+  if (!input) return;
+  // The field changed again while we were waiting; a newer save is queued.
+  if (normalizeDisplayName(input.value) !== value) return;
+  if (value === lastSavedDisplayName) {
+    setDisplayNameStatus(null);
+    return;
+  }
+  const errorNode = document.getElementById("displayNameError");
+  displayNameSaving = true;
+  setDisplayNameStatus("typing");
+  try {
+    const result = await api.put("/api/auth/profile", { displayName: value });
+    lastSavedDisplayName = normalizeDisplayName(result.displayName || value);
+    setFormError(errorNode, null);
+    const session = await api.get("/api/session");
+    const chip = document.getElementById("userChip");
+    if (chip) chip.textContent = userChipLabel(session.user, session.account);
+    rosterDirty = false;
+    setDisplayNameStatus("saved");
+  } catch (error) {
+    setDisplayNameStatus(null);
+    setFormError(errorNode, error);
+  } finally {
+    displayNameSaving = false;
+  }
+}
+
+function scheduleDisplayNameSave() {
+  const input = document.getElementById("profileDisplayName");
+  if (!input) return;
+  window.clearTimeout(displayNameSaveTimer);
+  const value = normalizeDisplayName(input.value);
+  const errorNode = document.getElementById("displayNameError");
+  if (value && value.length <= 80) setFormError(errorNode, null);
+  if (!value || value.length > 80 || value === lastSavedDisplayName) {
+    setDisplayNameStatus(null);
+    return;
+  }
+  setDisplayNameStatus("typing");
+  displayNameSaveTimer = window.setTimeout(() => autosaveDisplayName(value), 700);
+}
+
+function flushDisplayNameSave() {
+  window.clearTimeout(displayNameSaveTimer);
+  const input = document.getElementById("profileDisplayName");
+  if (!input) return;
+  const value = normalizeDisplayName(input.value);
+  if (value && value.length <= 80 && value !== lastSavedDisplayName) {
+    autosaveDisplayName(value);
+  }
+}
+
 async function saveDisplayName(event) {
   event.preventDefault();
+  window.clearTimeout(displayNameSaveTimer);
   const errorNode = document.getElementById("displayNameError");
   setFormError(errorNode, null);
   const input = document.getElementById("profileDisplayName");
@@ -376,17 +462,25 @@ async function saveDisplayName(event) {
     errorNode.textContent = "Use 80 characters or fewer.";
     return;
   }
+  if (value === lastSavedDisplayName) {
+    setDisplayNameStatus("saved");
+    return;
+  }
   if (button) button.disabled = true;
+  setDisplayNameStatus("typing");
   try {
     const result = await api.put("/api/auth/profile", { displayName: value });
     input.value = result.displayName || value;
+    lastSavedDisplayName = normalizeDisplayName(input.value);
     const session = await api.get("/api/session");
     const chip = document.getElementById("userChip");
     if (chip) chip.textContent = userChipLabel(session.user, session.account);
     rosterDirty = false;
     toast("Name saved.");
     pulseSuccess("referralCard");
+    setDisplayNameStatus("saved");
   } catch (error) {
+    setDisplayNameStatus(null);
     setFormError(errorNode, error);
   } finally {
     if (button) button.disabled = false;

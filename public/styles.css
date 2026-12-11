@@ -10043,3 +10043,86 @@ html[data-theme="dark"] .inferred-pill {
   line-height: 1;
   white-space: nowrap;
 }
+
+/* Auto-saved settings field: bouncing dots while typing, drawn check when saved */
+label.has-status {
+  position: relative;
+}
+label.has-status input {
+  padding-right: 2.7rem;
+}
+.field-status {
+  position: absolute;
+  right: 0.8rem;
+  bottom: 0.68rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.2rem;
+  height: 1.2rem;
+  pointer-events: none;
+}
+.field-status:empty {
+  display: none;
+}
+.field-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.field-dots span {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--brand);
+  opacity: 0.35;
+  animation: fieldDots 1s ease-in-out infinite;
+}
+.field-dots span:nth-child(2) {
+  animation-delay: 0.16s;
+}
+.field-dots span:nth-child(3) {
+  animation-delay: 0.32s;
+}
+@keyframes fieldDots {
+  0%, 100% { transform: translateY(0); opacity: 0.35; }
+  50% { transform: translateY(-4px); opacity: 1; }
+}
+.field-check {
+  display: inline-flex;
+}
+.field-check svg {
+  width: 1.15rem;
+  height: 1.15rem;
+  overflow: visible;
+}
+.field-check svg path {
+  fill: none;
+  stroke: var(--brand);
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 24;
+  stroke-dashoffset: 24;
+  animation: fieldCheckDraw 0.34s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.field-status.is-saved {
+  animation: fieldCheckPop 0.32s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@keyframes fieldCheckDraw {
+  to { stroke-dashoffset: 0; }
+}
+@keyframes fieldCheckPop {
+  0% { transform: scale(0.6); opacity: 0; }
+  100% { transform: scale(1); opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .field-dots span,
+  .field-check svg path,
+  .field-status.is-saved {
+    animation: none !important;
+  }
+  .field-check svg path {
+    stroke-dashoffset: 0;
+  }
+}
