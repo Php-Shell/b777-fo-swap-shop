@@ -1334,15 +1334,17 @@ function offerCard(offer) {
     departureRow.appendChild(
       createSplitFlapText({
         text: departure.time,
-        fontSize: 20,
+        fontSize: 12,
         padTo: departure.time.length,
-        tileStyle: "board",
-        tileRadius: 6,
-        gap: 4,
-        depth: 0.5,
-        flipDuration: 0.12,
-        stagger: 0.03,
-        flipsPerChar: 4
+        tileStyle: "minimal",
+        textColor: "currentColor",
+        tileRadius: 3,
+        gap: 1,
+        depth: 0.3,
+        glare: 0,
+        flipDuration: 0.1,
+        stagger: 0.02,
+        flipsPerChar: 3
       })
     );
     departureRow.appendChild(el("span", { class: "offer-departure-local", text: "local" }));

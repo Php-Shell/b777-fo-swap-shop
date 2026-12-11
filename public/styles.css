@@ -10197,25 +10197,32 @@ html[data-theme="dark"] .inferred-pill {
 
 /* Inferred departure time chip on swap cards */
 .offer-departure {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
-  margin: 4px 0 2px;
-  flex-wrap: wrap;
+  gap: 5px;
+  margin: 2px 0 0;
+  flex-wrap: nowrap;
+  line-height: 1.2;
+  font-size: 11px;
+  color: var(--muted, #8b8f98);
+}
+.offer-departure .split-flap-text {
+  font-weight: 600;
+  letter-spacing: 0.02em;
 }
 .offer-departure-label {
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 700;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--muted, #8b8f98);
 }
 .offer-departure-local {
-  font-size: 12px;
-  font-weight: 600;
+  font-size: 11px;
+  font-weight: 500;
   color: var(--muted, #8b8f98);
 }
 .offer-departure-iata {
-  font-size: 12px;
+  font-size: 11px;
   color: var(--muted, #8b8f98);
 }
