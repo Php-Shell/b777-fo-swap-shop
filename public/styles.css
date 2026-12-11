@@ -10044,20 +10044,23 @@ html[data-theme="dark"] .inferred-pill {
   white-space: nowrap;
 }
 
-/* Auto-saved settings field: bouncing dots while typing, drawn check when saved */
-label.has-status {
-  position: relative;
+
+/* Settings: name field with auto-save status sitting outside, to the right */
+.name-field-row {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
 }
-label.has-status input {
-  padding-right: 2.7rem;
+.name-field-row input {
+  flex: 0 1 16rem;
+  min-width: 0;
+  width: auto;
 }
 .field-status {
-  position: absolute;
-  right: 0.8rem;
-  bottom: 0.68rem;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex: 0 0 auto;
   width: 1.2rem;
   height: 1.2rem;
   pointer-events: none;
@@ -10116,6 +10119,26 @@ label.has-status input {
   0% { transform: scale(0.6); opacity: 0; }
   100% { transform: scale(1); opacity: 1; }
 }
+
+/* Center the Dad/Mom dropdown in Settings */
+.settings-gender-field .roster-share-gender {
+  width: auto;
+  min-width: 13rem;
+  justify-self: center;
+}
+.settings-gender-field .roster-share-gender .compact-dd-trigger {
+  width: 100%;
+}
+
+/* Remove the focus highlight on typing fields */
+input:focus,
+select:focus,
+textarea:focus {
+  outline: none;
+  box-shadow: none;
+  border-color: var(--line-strong);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .field-dots span,
   .field-check svg path,
@@ -10125,4 +10148,12 @@ label.has-status input {
   .field-check svg path {
     stroke-dashoffset: 0;
   }
+}
+
+html[data-theme="dark"] input:focus,
+html[data-theme="dark"] select:focus,
+html[data-theme="dark"] textarea:focus {
+  outline: none;
+  box-shadow: none;
+  border-color: var(--line-strong);
 }

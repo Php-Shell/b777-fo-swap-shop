@@ -31,8 +31,8 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="CrewSouk" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-    <script src="/js/theme-init.js?v=20261211i"></script>
-    <link rel="stylesheet" href="/styles.css?v=20261211i" />
+    <script src="/js/theme-init.js?v=20261211j"></script>
+    <link rel="stylesheet" href="/styles.css?v=20261211j" />
     <script src="/js/install-capture.js" defer></script>
   </head>
   <body>
@@ -702,10 +702,12 @@
               <p class="form-error" id="profileError" role="alert"></p>
             </form>
             <form class="stack" id="displayNameForm">
-              <label class="has-status">
-                Your name (optional)
-                <input id="profileDisplayName" autocomplete="name" maxlength="80" placeholder="e.g. John R" />
-                <span class="field-status" id="displayNameStatus" role="status" aria-live="polite"></span>
+              <label>
+                <span>Your name (optional)</span>
+                <div class="name-field-row">
+                  <input id="profileDisplayName" autocomplete="name" maxlength="80" placeholder="e.g. John R" />
+                  <span class="field-status" id="displayNameStatus" role="status" aria-live="polite"></span>
+                </div>
               </label>
               <p class="fine-print">Shown to you and in your roster emails and invitations. Never shown in the Market.</p>
               <div class="settings-gender-field">
@@ -717,7 +719,6 @@
                 </div>
                 <p class="fine-print">Used to sign your shared roster email (Dad / Mom / Your favorite pilot).</p>
               </div>
-              <button class="button secondary" type="submit">Save name</button>
               <p class="form-error" id="displayNameError" role="alert"></p>
             </form>
           </section>
@@ -1506,6 +1507,6 @@
       </section>
     </div>
     <script src="/vendor/gsap.min.js" defer></script>
-    <script type="module" src="/js/app.js?v=20261211i"></script>
+    <script type="module" src="/js/app.js?v=20261211j"></script>
   </body>
 </html>
