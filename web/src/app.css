@@ -1,0 +1,24 @@
+@import "tailwindcss";
+@source "../../glass/liquid-glass";
+@source "./main.tsx";
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+body {
+  margin: 0;
+}
+
+.app-bg {
+  min-height: 100vh;
+  background:
+    radial-gradient(60rem 36rem at 12% 0%, #b9e6ee 0%, transparent 60%),
+    radial-gradient(56rem 34rem at 90% 10%, #cfd8ff 0%, transparent 60%),
+    radial-gradient(60rem 40rem at 50% 100%, #c8efe3 0%, transparent 62%),
+    linear-gradient(180deg, #f6fbfc, #eef4f7);
+}
+html[data-theme="dark"] .app-bg {
+  background:
+    radial-gradient(60rem 36rem at 12% 0%, #16424b 0%, transparent 60%),
+    radial-gradient(56rem 34rem at 90% 10%, #252c58 0%, transparent 60%),
+    radial-gradient(60rem 40rem at 50% 100%, #123f36 0%, transparent 62%),
+    linear-gradient(180deg, #0a141e, #0d1a25);
+}

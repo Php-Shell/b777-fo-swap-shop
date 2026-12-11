@@ -15,7 +15,7 @@
     "generate-fixtures": "node scripts/generate-fixtures.js",
     "evaluate": "node scripts/evaluate.js",
     "build:webauthn": "node scripts/build-webauthn-vendor.mjs",
-    "build:glass": "node scripts/build-glass.mjs"
+    "build:web": "node scripts/build-web.mjs"
   },
   "dependencies": {
     "@simplewebauthn/server": "^14.1.0",
