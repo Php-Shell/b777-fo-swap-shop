@@ -1,4 +1,5 @@
 import { addDays, dayDiff, formatDate, isValidDate } from "./dates.js";
+import { continentForRoute } from "../continents.js";
 import { currentRosterMonth } from "../rosterMonth.js";
 
 const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -518,36 +519,116 @@ export function evaluateIncomingAgainstRoster({ incoming, knownDuties, outgoing,
   };
 }
 
-function evaluateReciprocal({ offer, outgoing }) {
-  let wantedDates = [];
-  let wantedRoutes = [];
-  try {
-    wantedDates = JSON.parse(offer.wanted_dates_json || "[]");
-  } catch {
-    wantedDates = [];
+function requestedDayLabel(value) {
+  if (value && typeof value === "object") {
+    const month = Number(value.month);
+    const day = Number(value.day);
+    if (!month || !day) return "";
+    const label = `${String(day).padStart(2, "0")}/${String(month).padStart(2, "0")}`;
+    return value.year ? `${label}/${value.year}` : label;
   }
-  try {
-    wantedRoutes = JSON.parse(offer.wanted_routes_json || "[]");
-  } catch {
-    wantedRoutes = [];
+  const text = String(value || "");
+  const iso = text.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (iso) return `${iso[3]}/${iso[2]}/${iso[1]}`;
+  const short = text.match(/^(\d{2})-(\d{2})$/);
+  return short ? `${short[2]}/${short[1]}` : text;
+}
+
+function wantedPreferencesFromText(text) {
+  const value = String(text || "").toLowerCase();
+  if (!value) return [];
+  const prefs = new Set();
+  if (/\b(anything|whatever)\b|\bsomething else\b|\bany duty\b|\bany trip\b|\bany offer\b/.test(value)) {
+    prefs.add("any");
   }
-  const wantedTypes = parseWantedTypes(offer);
-  const hasWanted = Boolean(
-    offer.wanted_text ||
-      wantedDates.length ||
-      wantedRoutes.length ||
-      wantedTypes.length
+  if (/(?:^|[^a-z])(?:eu|europe|european)(?:[^a-z]|$)/.test(value)) prefs.add("europe");
+  if (/\bfreight(?:er)?\b/.test(value)) prefs.add("freighter");
+  if (/\bearlier\b|\bbefore\b/.test(value)) prefs.add("earlier");
+  if (/\bshorter\b|\bfewer\b/.test(value)) prefs.add("shorter");
+  if (/\bextend\b[^.]{0,24}\bleave\b|\bleave\b[^.]{0,24}\bextend\b/.test(value)) {
+    prefs.add("extend_leave");
+  }
+  return [...prefs];
+}
+
+function wantedSummary(offer) {
+  const parts = [];
+  const raw = String(offer?.wanted_text || "").replace(/\s+/g, " ").trim();
+  if (raw) {
+    const quote = raw.length > 120 ? `${raw.slice(0, 117)}…` : raw;
+    parts.push(`Poster wrote “${quote}”`);
+  }
+  const dates = parseJsonArray(offer?.wanted_dates_json).filter(Boolean);
+  const labels = dates
+    .map((entry) => {
+      const start = requestedDayLabel(entry.start || entry.startDate);
+      const end = requestedDayLabel(entry.end || entry.endDate || entry.start || entry.startDate);
+      return start && end && start !== end ? `${start}–${end}` : start || end;
+    })
+    .filter(Boolean);
+  if (labels.length) parts.push(`dates ${labels.join(", ")}`);
+  const routes = parseJsonArray(offer?.wanted_routes_json).filter(Boolean).map(String);
+  if (routes.length) parts.push(`routes ${routes.join("/")}`);
+  const types = parseWantedTypes(offer);
+  if (types.length) parts.push(`type ${types.join("/")}`);
+  const prefs = wantedPreferencesFromText(raw);
+  if (prefs.includes("europe") && !routes.length) parts.push("Europe");
+  if (prefs.includes("freighter")) parts.push("freighter");
+  if (prefs.includes("earlier")) parts.push("earlier");
+  if (prefs.includes("shorter")) parts.push("shorter");
+  if (prefs.includes("extend_leave")) parts.push("extend leave");
+  return parts.join(" · ");
+}
+
+function hasWantedRequest(offer) {
+  return Boolean(
+    String(offer?.wanted_text || "").trim() ||
+      parseJsonArray(offer?.wanted_dates_json).length ||
+      parseJsonArray(offer?.wanted_routes_json).length ||
+      parseWantedTypes(offer).length
   );
+}
+
+function outgoingLabel(outgoing) {
+  if (!outgoing) return "your outgoing duty";
+  const route = outgoing.route ? ` ${outgoing.route}` : "";
+  const start = requestedDayLabel(outgoing.start_date);
+  const end = requestedDayLabel(outgoing.end_date || outgoing.start_date);
+  const range = start && end && start !== end ? `${start}–${end}` : start || end;
+  return `your outgoing duty${route}${range ? ` (${range})` : ""}`;
+}
+
+export function evaluateReciprocal({ offer, outgoing }) {
+  const wantedDates = parseJsonArray(offer.wanted_dates_json).filter(Boolean);
+  const wantedRoutes = parseJsonArray(offer.wanted_routes_json).filter(Boolean).map(String);
+  const wantedTypes = parseWantedTypes(offer);
+  const rawText = String(offer.wanted_text || "").trim();
+  const prefs = wantedPreferencesFromText(rawText);
+  const hasWanted = Boolean(rawText || wantedDates.length || wantedRoutes.length || wantedTypes.length);
   if (!hasWanted) {
-    return {
-      status: "missing",
-      reason: "The poster did not state a compatible date or route request."
-    };
+    return { status: "missing", reason: "The poster did not state a specific request." };
   }
   if (!outgoing.start_date || !outgoing.end_date) {
     return { status: "missing", reason: "Your outgoing duty date is incomplete." };
   }
+  const landsOnly = /\blands?\b|\blanding\b/i.test(rawText);
   if (wantedDates.length) {
+    if (landsOnly) {
+      const endsOn = wantedDates.some((wanted) => {
+        const start = wanted.start;
+        const end = wanted.end || wanted.start;
+        return outgoing.end_date === start || outgoing.end_date === end;
+      });
+      return endsOn
+        ? {
+            status: "fit",
+            reason: `The poster wants a trip that lands on the requested date, and ${outgoingLabel(outgoing)} does.`
+          }
+        : {
+            status: "conflict",
+            reason: `The poster wants a trip that lands on the requested date, but ${outgoingLabel(outgoing)} does not.`
+          };
+    }
     let anyMissingYear = false;
     let matched = false;
     let conflict = false;
@@ -581,11 +662,11 @@ function evaluateReciprocal({ offer, outgoing }) {
     if (!matched && conflict) {
       return {
         status: "conflict",
-        reason: "Your outgoing duty does not fall in the poster's requested dates."
+        reason: `${outgoingLabel(outgoing)} does not fall on the requested date.`
       };
     }
     if (!matched) {
-      return { status: "missing", reason: "The poster's requested dates could not be interpreted." };
+      return { status: "missing", reason: "The requested dates could not be interpreted." };
     }
   }
   if (wantedRoutes.length) {
@@ -596,7 +677,7 @@ function evaluateReciprocal({ offer, outgoing }) {
     if (!routeMatch) {
       return {
         status: "conflict",
-        reason: `Your outgoing route does not match the requested ${wantedRoutes.join(" or ")}.`
+        reason: `${outgoingLabel(outgoing)} is not the requested ${wantedRoutes.join(" or ")}.`
       };
     }
   }
@@ -619,8 +700,56 @@ function evaluateReciprocal({ offer, outgoing }) {
       wantedTypes
     };
   }
-  if (offer.wanted_text && !wantedDates.length && !wantedRoutes.length && !wantedTypes.length) {
-    return { status: "missing", reason: "" };
+  if (!wantedDates.length && !wantedRoutes.length && !wantedTypes.length && prefs.length) {
+    if (prefs.includes("any") || prefs.includes("extend_leave")) {
+      return {
+        status: "fit",
+        reason: prefs.includes("extend_leave")
+          ? "The poster is open to anything that extends their leave."
+          : "The poster is open to any duty."
+      };
+    }
+    const matched = [];
+    const unmatched = [];
+    const routeCodes = parseJsonArray(outgoing.route_codes_json).map((code) =>
+      String(code).toUpperCase()
+    );
+    if (prefs.includes("europe")) {
+      (continentForRoute(routeCodes) === "Europe" ? matched : unmatched).push("a Europe flight");
+    }
+    if (prefs.includes("freighter")) {
+      (routeCodes.includes("DWC") ? matched : unmatched).push("a freighter (DWC)");
+    }
+    if (prefs.includes("earlier")) {
+      (offer.start_date && outgoing.start_date < offer.start_date ? matched : unmatched).push(
+        "something earlier"
+      );
+    }
+    if (prefs.includes("shorter")) {
+      const outgoingDays = eachIsoDate(outgoing.start_date, outgoing.end_date).length;
+      const wantedDays = eachIsoDate(offer.start_date, offer.end_date).length;
+      (outgoingDays && wantedDays && outgoingDays < wantedDays ? matched : unmatched).push(
+        "a shorter trip"
+      );
+    }
+    if (matched.length) {
+      return {
+        status: "fit",
+        reason: `The poster asked for ${matched.join(" or ")}, and ${outgoingLabel(outgoing)} matches.`
+      };
+    }
+    if (unmatched.length) {
+      return {
+        status: "conflict",
+        reason: `The poster asked for ${unmatched.join(" or ")}, but ${outgoingLabel(outgoing)} does not match.`
+      };
+    }
+  }
+  if (!wantedDates.length && !wantedRoutes.length && !wantedTypes.length && rawText) {
+    return {
+      status: "missing",
+      reason: `The poster wrote “${rawText.slice(0, 140)}”; we could not map it to specific dates, routes, or a flight type.`
+    };
   }
   return {
     status: "fit",
@@ -628,7 +757,9 @@ function evaluateReciprocal({ offer, outgoing }) {
       ? wantedDates.length || wantedRoutes.length
         ? "Your outgoing duty fits the poster's stated dates, route, and flight type request."
         : "Your outgoing duty matches the poster's requested flight type."
-      : "Your outgoing duty fits the poster's stated dates and route request.",
+      : wantedDates.length || wantedRoutes.length
+        ? "Your outgoing duty fits the poster's stated dates and route request."
+        : "Your outgoing duty matches the poster's request.",
     typeStatus: typeResult?.status || null,
     typeReason: typeResult?.reason || null,
     wantedTypes
@@ -667,12 +798,17 @@ function buildSwapFactors({ offer, outgoing, incoming, reciprocal, knownDuties }
       key: "requested",
       label: "Requested duty",
       status: factorStatus(reciprocal.status),
-      detail:
-        reciprocal.status === "fit"
-          ? reciprocal.wantedTypes?.length
-            ? "Your outgoing duty matches the poster's request."
-            : "Your outgoing duty matches the poster's stated dates and route."
-          : reciprocal.reason || "The poster did not state a structured request."
+      detail: (() => {
+        if (!hasWantedRequest(offer)) {
+          return "No specific request was stated, so any outgoing duty is possible.";
+        }
+        const summary = wantedSummary(offer);
+        const conclusion =
+          reciprocal.status === "fit"
+            ? reciprocal.reason || "your outgoing duty matches."
+            : reciprocal.reason || "no specific match could be confirmed.";
+        return summary ? `${summary} — ${conclusion}` : conclusion;
+      })()
     }
   ];
   if (reciprocal.wantedTypes?.length) {
@@ -823,7 +959,15 @@ export function evaluateOfferForUser(db, offerId, userId) {
     });
   }
   const rank = { fit: 3, possible: 2, conflict: 1 };
-  evaluations.sort((a, b) => rank[b.verdict] - rank[a.verdict] || a.outgoingDutyId - b.outgoingDutyId);
+  // When several selected outgoing duties tie on verdict, show the one whose
+  // dates actually fit (and whose request matches) instead of the oldest duty.
+  evaluations.sort(
+    (a, b) =>
+      rank[b.verdict] - rank[a.verdict] ||
+      Number(b.dateFit) - Number(a.dateFit) ||
+      Number(b.reciprocalFit) - Number(a.reciprocalFit) ||
+      a.outgoingDutyId - b.outgoingDutyId
+  );
   return evaluations[0];
 }
 

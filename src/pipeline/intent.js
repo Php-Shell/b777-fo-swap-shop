@@ -70,7 +70,7 @@ export function extractWantedDetails(caption, { context = {} } = {}) {
   const text = String(caption || "").replace(/\s+/g, " ").trim();
   if (!text) return { text: "", dates: [], routes: [], types: [], conditions: "" };
   const marker = text.match(
-    /(?:looking for|wanted|want(?:ed)?|need|prefer|iso|in search of|seeking|any(?:one|body) (?:have|has|got)|anything to (?:have|get)|to have|for)\b/i
+    /(?:looking for|wanted|want(?:ed)?|need|prefer|iso|in search of|seeking|any(?:one|body) (?:have|has|got)|anything|something(?: else)?|whatever|to have|for|after|europe|\beu\b|freighter|earlier|shorter|extend (?:my )?leave|lands?|landing)\b/i
   );
   let wantedText = "";
   if (marker) {
