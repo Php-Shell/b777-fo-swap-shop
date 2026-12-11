@@ -1,42 +1,76 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 
 import { GlassButton } from "../../glass/liquid-glass/glass-button";
 import { GlassCard } from "../../glass/liquid-glass/glass-card";
 import { GlassTabs, type GlassTabOption } from "../../glass/liquid-glass/glass-tabs";
 
+/* ------------------------------------------------------------------ types */
+
 type User = { displayName?: string | null; username?: string | null; role?: string | null } | null;
 type Billing = { marketLocked?: boolean; [key: string]: unknown } | null;
 type Session = { user: User; account?: { displayName?: string | null } | null; csrfToken?: string | null; billing?: Billing };
-type Departure = { time: string; confidence: string } | null;
+
+type CalendarDay = {
+  date: string;
+  incoming?: boolean;
+  incomingCodes?: string[];
+  roster?: { category?: string; label?: string; codes?: string[] };
+};
+type CalendarPreview = { days?: CalendarDay[]; startDate?: string; endDate?: string } | null;
 type Match = {
   dateFit?: boolean;
   dateFitStatus?: string;
   reciprocalFit?: boolean;
   reciprocalFitStatus?: string;
   verdict?: string;
+  hasRoster?: boolean;
+  reason?: string;
+  factors?: { status?: string; label: string; detail?: string }[];
+  calendarPreview?: CalendarPreview;
 } | null;
+
 type Offer = {
-  offerId?: number;
+  offerId: number;
   dutyCode?: string | null;
   route?: string | null;
   routeCodes?: string[];
   startDate?: string | null;
   endDate?: string | null;
+  flightStartDate?: string | null;
   continent?: string | null;
   continents?: string[];
   category?: string | null;
   tripKind?: string | null;
   compensation?: boolean;
-  departure?: Departure;
+  safetyPilot?: boolean;
+  departure?: { time: string; confidence: string } | null;
   times?: string[];
   wantedText?: string | null;
+  wantedRoutes?: string[];
+  wantedTypes?: string[];
+  wantedDates?: unknown[];
   conditionsText?: string | null;
   posterNote?: string | null;
   staffIdMasked?: string | null;
-  flightDisplay?: string | null;
+  staffIdVisible?: boolean;
+  staffIdKnown?: boolean;
+  flightInferred?: boolean;
+  flightNote?: string | null;
+  flightCandidates?: {
+    flightNumber?: string | number;
+    depTime?: string;
+    arrTime?: string;
+    depIata?: string;
+    arrIata?: string;
+    days?: string[];
+  }[];
   postedAt?: string | null;
   freshness?: string | null;
+  expiresAt?: string | null;
+  attributionStatus?: string | null;
+  canEdit?: boolean;
+  mutualMatches?: { offerId: number; label?: string; route?: string; dutyCode?: string }[];
   match?: Match;
 };
 type Market = { offers?: Offer[]; total?: number; locked?: boolean; lockedCount?: number; teaser?: Offer[]; billing?: Billing };
@@ -45,8 +79,37 @@ type Watch = {
   route?: string | null;
   startDate?: string | null;
   endDate?: string | null;
+  safetyPilot?: boolean;
   compensation?: boolean;
+  augmenting?: boolean;
+  deadheading?: boolean;
   createdAt?: string;
+};
+
+type Filters = {
+  dateFrom: string;
+  dateTo: string;
+  destination: string;
+  status: string;
+  match: string;
+  compensation: boolean;
+  safetyPilot: boolean;
+  continent: string;
+  tripType: string;
+  sort: string;
+};
+
+const DEFAULT_FILTERS: Filters = {
+  dateFrom: "",
+  dateTo: "",
+  destination: "",
+  status: "active",
+  match: "",
+  compensation: false,
+  safetyPilot: false,
+  continent: "",
+  tripType: "",
+  sort: "fresh"
 };
 
 const TABS: GlassTabOption<string>[] = [
@@ -55,7 +118,61 @@ const TABS: GlassTabOption<string>[] = [
   { value: "settings", label: "Settings" }
 ];
 
-const CONTINENTS = ["Europe", "Americas", "Asia", "Africa", "Oceania"];
+const CONTINENTS = ["Middle East", "Asia", "Europe", "Africa", "Americas", "Oceania"];
+
+const DEMO_OFFERS: Offer[] = [
+  {
+    offerId: 1,
+    dutyCode: "772",
+    route: "DXB–CPT",
+    routeCodes: ["DXB", "CPT"],
+    startDate: "2026-12-15",
+    endDate: "2026-12-18",
+    continent: "Africa",
+    continents: ["Africa"],
+    departure: { time: "09:10", confidence: "exact" },
+    compensation: true,
+    staffIdMasked: "••••••",
+    staffIdKnown: true,
+    wantedText: "Looking for a Europe turnaround.",
+    conditionsText: "Same fleet preferred.",
+    postedAt: "2026-12-10T08:00:00.000Z",
+    freshness: "2026-12-10T08:00:00.000Z"
+  },
+  {
+    offerId: 2,
+    dutyCode: "516",
+    route: "DXB–DEL",
+    routeCodes: ["DXB", "DEL"],
+    startDate: "2026-12-20",
+    endDate: "2026-12-21",
+    continent: "Asia",
+    continents: ["Asia"],
+    departure: { time: "02:40", confidence: "exact" },
+    staffIdMasked: "••••••",
+    staffIdKnown: true,
+    postedAt: "2026-12-09T08:00:00.000Z",
+    freshness: "2026-12-09T08:00:00.000Z"
+  },
+  {
+    offerId: 3,
+    dutyCode: "204",
+    route: "BCN–MEX–BCN",
+    routeCodes: ["BCN", "MEX", "BCN"],
+    startDate: "2026-12-24",
+    endDate: "2026-12-27",
+    continent: "Europe",
+    continents: ["Europe", "Americas"],
+    compensation: true,
+    staffIdMasked: "••••••",
+    staffIdKnown: true,
+    wantedText: "Anything to South America in January.",
+    postedAt: "2026-12-08T08:00:00.000Z",
+    freshness: "2026-12-08T08:00:00.000Z"
+  }
+];
+
+/* -------------------------------------------------------------------- api */
 
 let csrfToken: string | null = null;
 
@@ -89,6 +206,10 @@ async function api<T>(path: string, options: { method?: string; body?: unknown }
   return payload as T;
 }
 
+/* ------------------------------------------------------------------ dates */
+
+const pad = (value: number) => String(value).padStart(2, "0");
+
 function shortDate(iso?: string | null) {
   if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso || "";
   return new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", {
@@ -106,53 +227,981 @@ function formatRange(start?: string | null, end?: string | null) {
   return `${a} – ${b}`;
 }
 
-function isoToday() {
-  return new Date().toISOString().slice(0, 10);
+function parseDmy(value: string): { iso: string | null; error: string | null } {
+  const trimmed = String(value || "").trim();
+  if (!trimmed) return { iso: null, error: null };
+  const match = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(trimmed);
+  if (!match) return { iso: null, error: "Use DD/MM/YYYY for the dates." };
+  const day = Number(match[1]);
+  const month = Number(match[2]);
+  const year = Number(match[3]);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) {
+    return { iso: null, error: "Use a valid DD/MM/YYYY date." };
+  }
+  return { iso: `${year}-${pad(month)}-${pad(day)}`, error: null };
 }
 
-const DEMO_SESSION: Session = { user: { displayName: "Demo crew" }, account: null };
-const DEMO_OFFERS: Offer[] = [
-  {
-    offerId: 1,
-    dutyCode: "772",
-    route: "DXB–CPT",
-    routeCodes: ["DXB", "CPT"],
-    startDate: "2026-12-15",
-    endDate: "2026-12-18",
-    continent: "Africa",
-    continents: ["Africa"],
-    departure: { time: "09:10", confidence: "exact" },
-    compensation: true,
-    wantedText: "Looking for a Europe turnaround.",
-    conditionsText: "Same fleet preferred."
-  },
-  {
-    offerId: 2,
-    dutyCode: "516",
-    route: "DXB–DEL",
-    routeCodes: ["DXB", "DEL"],
-    startDate: "2026-12-20",
-    endDate: "2026-12-21",
-    continent: "Asia",
-    continents: ["Asia"],
-    departure: { time: "02:40", confidence: "exact" }
-  },
-  {
-    offerId: 3,
-    dutyCode: "204",
-    route: "BCN–MEX–BCN",
-    routeCodes: ["BCN", "MEX", "BCN"],
-    startDate: "2026-12-24",
-    endDate: "2026-12-27",
-    continent: "Europe",
-    continents: ["Europe", "Americas"],
-    compensation: true,
-    wantedText: "Anything to South America in January."
+function dateRange(filters: Filters) {
+  const from = parseDmy(filters.dateFrom);
+  const to = parseDmy(filters.dateTo);
+  let error = from.error || to.error || null;
+  if (!error && from.iso && to.iso && from.iso > to.iso) error = "The start date is after the end date.";
+  if (error) return { from: null as string | null, to: null as string | null, error };
+  return { from: from.iso, to: to.iso, error: null as string | null };
+}
+
+function startsWithin72Hours(offer: Offer) {
+  if (!offer.startDate) return false;
+  const start = Date.parse(`${offer.startDate}T00:00:00+04:00`);
+  if (!Number.isFinite(start)) return false;
+  const delta = start - Date.now();
+  return delta >= 0 && delta <= 72 * 60 * 60 * 1000;
+}
+
+function relativeTime(iso?: string | null) {
+  if (!iso) return "";
+  const then = Date.parse(iso);
+  if (!Number.isFinite(then)) return "";
+  const seconds = Math.max(1, Math.round((Date.now() - then) / 1000));
+  if (seconds < 60) return "just now";
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  return `${Math.round(hours / 24)}d ago`;
+}
+
+function formatDateTime(iso?: string | null) {
+  if (!iso) return "—";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleString("en-GB", {
+    day: "2-digit",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "Asia/Dubai"
+  });
+}
+
+function expiryCountdown(iso?: string | null) {
+  if (!iso) return "";
+  const at = Date.parse(iso);
+  if (!Number.isFinite(at)) return "";
+  const delta = at - Date.now();
+  if (delta <= 0) return "Expires now";
+  const hours = delta / 3_600_000;
+  if (hours < 1) return "Expires in <1h";
+  if (hours < 24) return `Expires in ${Math.ceil(hours)}h`;
+  return `Expires in ${Math.ceil(hours / 24)}d`;
+}
+
+function formatPostedAt(iso?: string | null) {
+  if (!iso) return "Not stated";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "Not stated";
+  return date.toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+}
+
+function formatWantedDates(list: unknown[]) {
+  if (!Array.isArray(list)) return "";
+  return list
+    .map((item) => {
+      if (typeof item === "string") return shortDate(item);
+      if (item && typeof item === "object") {
+        const value = item as { startDate?: string; endDate?: string };
+        if (value.startDate) return formatRange(value.startDate, value.endDate || value.startDate);
+      }
+      return "";
+    })
+    .filter(Boolean)
+    .join(" or ");
+}
+
+function wantedDisplayText(offer: Offer) {
+  const routes = Array.isArray(offer.wantedRoutes)
+    ? offer.wantedRoutes.map((route) => String(route || "").trim()).filter(Boolean)
+    : [];
+  const types = Array.isArray(offer.wantedTypes)
+    ? [...new Set(offer.wantedTypes.map((type) => String(type || "").toUpperCase()).filter(Boolean))]
+    : [];
+  const text = String(offer.wantedText || "")
+    .replace(/\b\d{6}\b/g, " ")
+    .replace(/[•*]{6}/g, " ")
+    .replace(/\s+([,.;:!?])/g, "$1")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+  const routeLabel = routes.join(" or ");
+  const typeLabel = types.join("/");
+  const codes = new Set<string>();
+  for (const route of routes) {
+    for (const code of route.toUpperCase().split(/[^A-Z]+/)) {
+      if (code.length === 3) codes.add(code);
+    }
   }
-];
-const DEMO_MARKET: Market = { total: DEMO_OFFERS.length, offers: DEMO_OFFERS };
+  let leftover = text
+    .replace(/\b(?:looking|for|want|wanted|need|needed|prefer|iso|in|search|of|seeking|any|anyone|anybody|have|has|got|anything|to|get|or|and)\b/gi, " ")
+    .replace(/\b\d{6}\b/g, " ")
+    .replace(/\b[A-Z]{3}\b/gi, (code) => (codes.has(code.toUpperCase()) ? " " : code));
+  for (const type of types) leftover = leftover.replace(new RegExp(`\\b${type}\\b`, "gi"), " ");
+  leftover = leftover.replace(/[^A-Za-z0-9]+/g, " ").replace(/\s+/g, " ").trim();
+  const structured = [routeLabel, typeLabel].filter(Boolean);
+  const onlyStructured = structured.length > 0 && !leftover;
+  const bits: string[] = [];
+  if (onlyStructured) bits.push(structured.join(" · "));
+  else if (text) bits.push(text);
+  const wantedDates = formatWantedDates(offer.wantedDates || []);
+  if (wantedDates) bits.push(wantedDates);
+  if (!onlyStructured && text) {
+    const upper = text.toUpperCase();
+    if (routeLabel && !upper.includes(routeLabel.toUpperCase())) bits.push(routeLabel);
+    if (typeLabel && !upper.includes(typeLabel.toUpperCase())) bits.push(typeLabel);
+  }
+  return bits.filter(Boolean).join(" · ");
+}
+
+/* -------------------------------------------------------------- filtering */
+
+function matchesCriteria(offer: Offer, criteria: Filters, range: { from: string | null; to: string | null; error: string | null }) {
+  if (range.error) return false;
+  if (range.from && range.to) {
+    if (!offer.startDate || !offer.endDate) return false;
+    if (offer.startDate < range.from || offer.endDate > range.to) return false;
+  } else if (range.from) {
+    if (offer.startDate !== range.from) return false;
+  } else if (range.to) {
+    if (offer.endDate !== range.to) return false;
+  }
+  const destination = criteria.destination.trim().toUpperCase();
+  if (destination && !offer.routeCodes?.includes(destination) && !offer.route?.includes(destination)) return false;
+  if (
+    criteria.continent &&
+    !(offer.continents || []).includes(criteria.continent) &&
+    (offer.continent || "Unknown") !== criteria.continent
+  ) {
+    return false;
+  }
+  if (criteria.tripType && (offer.tripKind || "unknown") !== criteria.tripType) return false;
+  if (criteria.status === "expiring" && !startsWithin72Hours(offer)) return false;
+  if (criteria.match && offer.match?.verdict !== criteria.match) return false;
+  if (criteria.compensation && !offer.compensation) return false;
+  if (criteria.safetyPilot && !offer.safetyPilot) return false;
+  return true;
+}
+
+function sortOffers(list: Offer[], sort: string) {
+  const ordered = [...list];
+  if (sort === "added") {
+    ordered.sort((a, b) => String(b.freshness || "").localeCompare(String(a.freshness || "")) || b.offerId - a.offerId);
+  } else if (sort === "fresh") {
+    ordered.sort((a, b) => String(b.postedAt || "").localeCompare(String(a.postedAt || "")) || b.offerId - a.offerId);
+  } else if (sort === "date-asc") {
+    ordered.sort(
+      (a, b) =>
+        String(a.startDate || "9999-12-31").localeCompare(String(b.startDate || "9999-12-31")) ||
+        a.offerId - b.offerId
+    );
+  } else if (sort === "date-desc") {
+    ordered.sort(
+      (a, b) =>
+        String(b.startDate || "0000-01-01").localeCompare(String(a.startDate || "0000-01-01")) ||
+        a.offerId - b.offerId
+    );
+  }
+  return ordered;
+}
+
+/* ------------------------------------------------------------------- ui */
 
 const ToastContext = createContext<(message: string) => void>(() => {});
+
+function Badge({ kind = "neutral", children }: { kind?: string; children: ReactNode }) {
+  const tone =
+    kind === "fit"
+      ? "bg-emerald-500/15 text-emerald-800 dark:text-emerald-200"
+      : kind === "conflict"
+        ? "bg-red-500/15 text-red-800 dark:text-red-200"
+        : kind === "possible" || kind === "expiring"
+          ? "bg-amber-400/20 text-amber-900 dark:text-amber-100"
+          : kind === "compensation"
+            ? "bg-amber-400/25 text-amber-900 dark:text-amber-100"
+            : "bg-black/[0.06] text-neutral-800 dark:bg-white/10 dark:text-neutral-100";
+  const dot = ["fit", "possible", "conflict", "expiring"].includes(kind);
+  return (
+    <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold ${tone}`}>
+      {dot && <span className="size-1.5 rounded-full bg-current" />}
+      {children}
+    </span>
+  );
+}
+
+function matchBadge(match?: Match) {
+  if (!match) return null;
+  if (match.verdict === "fit") return <Badge kind="fit">Perfect day-for-day match</Badge>;
+  if (match.verdict === "conflict") return <Badge kind="conflict">Conflict</Badge>;
+  if (match.hasRoster) return null;
+  return <Badge kind="possible">Possible — upload or check your roster</Badge>;
+}
+
+function expiryPill(offer: Offer) {
+  if (!offer.expiresAt) return null;
+  const at = Date.parse(offer.expiresAt);
+  if (!Number.isFinite(at)) return null;
+  const delta = at - Date.now();
+  if (delta <= 0 || delta > 72 * 3600 * 1000) return null;
+  return (
+    <span title={`This offer leaves the Market at ${formatDateTime(offer.expiresAt)} (24 hours before the duty, Dubai time).`}>
+      <Badge kind="expiring">{expiryCountdown(offer.expiresAt)}</Badge>
+    </span>
+  );
+}
+
+function fitChip(label: string, fit?: boolean, status?: string) {
+  if (fit) return <Badge kind="fit">{label}: fit</Badge>;
+  if (status === "conflict") return <Badge kind="conflict">{label}: conflict</Badge>;
+  if (label === "Date fit") {
+    return <Badge kind="possible">{status === "possible" ? "Date fit: possible" : "Date fit: check roster"}</Badge>;
+  }
+  return <Badge kind="possible">Requested duty: check details</Badge>;
+}
+
+function MatchFactors({ factors }: { factors: NonNullable<Match>["factors"] }) {
+  if (!factors?.length) return null;
+  return (
+    <ul className="flex flex-col gap-1 text-xs">
+      {factors.map((factor, index) => (
+        <li key={index} className="flex items-start gap-2">
+          <span
+            className={`mt-1 size-1.5 shrink-0 rounded-full ${
+              factor.status === "fit" ? "bg-emerald-500" : factor.status === "conflict" ? "bg-red-500" : "bg-amber-500"
+            }`}
+          />
+          <span>
+            <span className="font-semibold">{factor.label}: </span>
+            <span>{factor.detail || ""}</span>
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function ComparePreview({ preview, compact = false }: { preview: CalendarPreview; compact?: boolean }) {
+  if (!preview?.days?.length) return null;
+  return (
+    <div className={`overflow-hidden rounded-xl border border-white/40 bg-white/20 dark:border-white/10 dark:bg-white/[0.04] ${compact ? "p-2" : "p-3"}`}>
+      <div className="mb-2 flex items-baseline justify-between gap-2">
+        <strong className="text-xs font-bold text-neutral-800 dark:text-neutral-100">Compare</strong>
+        {!compact && <span className="text-[10px] text-neutral-500 dark:text-neutral-400">One day either side</span>}
+      </div>
+      <div className="grid gap-1" style={{ gridTemplateColumns: `minmax(3.2rem,auto) repeat(${preview.days.length}, minmax(0,1fr))` }}>
+        <div />
+        {preview.days.map((day) => (
+          <div
+            key={`head-${day.date}`}
+            className={`flex flex-col items-center rounded-md px-1 py-1 text-[10px] ${
+              day.incoming ? "bg-emerald-500/15 text-emerald-800 dark:text-emerald-200" : "bg-black/[0.04] text-neutral-600 dark:bg-white/5 dark:text-neutral-300"
+            }`}
+          >
+            <span className="font-bold uppercase">{new Date(`${day.date}T00:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", timeZone: "UTC" })}</span>
+            <strong className="tabular-nums">{day.date.slice(8, 10)}</strong>
+            <span>{day.date.slice(5, 7)}</span>
+          </div>
+        ))}
+        <div className="flex items-center pr-1 text-[9px] font-bold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">Duty</div>
+        {preview.days.map((day) => (
+          <div
+            key={`offer-${day.date}`}
+            className={`flex min-h-8 items-center justify-center rounded-md border px-1 text-[10px] font-bold ${
+              day.incoming
+                ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-800 dark:text-emerald-200"
+                : "border-dashed border-black/10 text-transparent dark:border-white/10"
+            }`}
+          >
+            {(day.incomingCodes || []).join(" ") || (day.incoming ? "Duty" : "")}
+          </div>
+        ))}
+        <div className="flex items-center pr-1 text-[9px] font-bold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">Roster</div>
+        {preview.days.map((day) => {
+          const category = day.roster?.category || "free";
+          const tone =
+            category === "flight"
+              ? "bg-cyan-500/15 text-cyan-900 dark:text-cyan-100"
+              : category === "off"
+                ? "bg-neutral-500/10 text-neutral-700 dark:text-neutral-300"
+                : category === "sim"
+                  ? "bg-amber-400/20 text-amber-900 dark:text-amber-100"
+                  : "border-dashed border-black/10 bg-black/[0.02] text-neutral-500 dark:border-white/10 dark:bg-white/[0.02] dark:text-neutral-400";
+          return (
+            <div key={`roster-${day.date}`} className={`flex min-h-8 items-center justify-center rounded-md border border-transparent px-1 text-[10px] font-semibold ${tone}`}>
+              {((day.roster?.codes || []).join(" ") || day.roster?.label || "Free").slice(0, 10)}
+            </div>
+          );
+        })}
+      </div>
+      {!compact && <p className="mt-2 text-[10px] text-neutral-500 dark:text-neutral-400">This is how we read your roster. Days we can't read are never treated as free.</p>}
+    </div>
+  );
+}
+
+function MutualMatches({ offer, onOpen }: { offer: Offer; onOpen: (id: number) => void }) {
+  const matches = Array.isArray(offer.mutualMatches) ? offer.mutualMatches : [];
+  if (!matches.length) return null;
+  return (
+    <div className="flex flex-col gap-2 rounded-xl border border-white/40 bg-white/20 p-3 text-sm dark:border-white/10 dark:bg-white/[0.04]">
+      <strong>Possible mutual swap</strong>
+      <span className="text-xs text-neutral-500 dark:text-neutral-400">Both offers match what the other is asking for. Open the other offer to compare.</span>
+      <div className="flex flex-wrap gap-2">
+        {matches.map((match) => (
+          <button
+            key={match.offerId}
+            type="button"
+            className="rounded-full bg-white/50 px-3 py-1 text-xs font-semibold hover:bg-white/70 dark:bg-white/10 dark:hover:bg-white/15"
+            onClick={() => onOpen(match.offerId)}
+          >
+            Offer #{match.offerId} · {match.label || match.route || match.dutyCode || "duty"}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function CardMeta({ offer }: { offer: Offer }) {
+  const wanted = wantedDisplayText(offer);
+  return (
+    <div className="grid gap-1.5 text-sm text-neutral-700 dark:text-neutral-300">
+      {offer.compensation && (
+        <div>
+          <Badge kind="compensation">💰 Compensation offered</Badge>
+        </div>
+      )}
+      {offer.safetyPilot && (
+        <div>
+          <Badge kind="possible">Safety pilot</Badge>
+        </div>
+      )}
+      {offer.posterNote && (
+        <div>
+          <strong className="text-neutral-900 dark:text-white">Poster note: </strong>
+          <span>{offer.posterNote}</span>
+        </div>
+      )}
+      {wanted && (
+        <div>
+          <strong className="text-neutral-900 dark:text-white">Wanted: </strong>
+          <span>{wanted}</span>
+        </div>
+      )}
+      {offer.conditionsText && (
+        <div>
+          <strong className="text-neutral-900 dark:text-white">Conditions: </strong>
+          <span>{offer.conditionsText}</span>
+        </div>
+      )}
+      <div>
+        <strong className="text-neutral-900 dark:text-white">Staff ID: </strong>
+        <span>{offer.staffIdMasked || "Not shown"}</span>
+        {!offer.staffIdVisible && (
+          <span className="text-xs text-neutral-500 dark:text-neutral-400">
+            {offer.staffIdKnown ? " · Masked. Referral verification required." : " · Not included in this post."}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function OfferCard({ offer, onOpen }: { offer: Offer; onOpen: (id: number) => void }) {
+  const date = formatRange(offer.startDate, offer.endDate);
+  const departure = offer.departure?.confidence === "exact" ? offer.departure.time : null;
+  const inferredNumbers = offer.dutyCode ? [] : (offer.flightCandidates || []).map((candidate) => candidate.flightNumber).filter(Boolean);
+  const match = offer.match || {};
+  const dateColor = match.dateFit ? "green" : match.dateFitStatus === "conflict" ? "red" : "yellow";
+  const hasWanted = Boolean(offer.wantedText || offer.wantedRoutes?.length || offer.wantedTypes?.length);
+  const reciprocalColor = hasWanted ? (match.reciprocalFit ? "green" : match.reciprocalFitStatus === "conflict" ? "red" : "yellow") : null;
+  const anyRed = dateColor === "red" || reciprocalColor === "red";
+  const anyGreen = dateColor === "green" || reciprocalColor === "green";
+  const bothYellow = dateColor === "yellow" && (reciprocalColor === null || reciprocalColor === "yellow");
+  const showCompare = Boolean(match.calendarPreview?.days?.length) && !anyRed && (anyGreen || bothYellow);
+  const title = offer.dutyCode ? (
+    <span className="text-2xl font-bold tracking-tight text-neutral-900 dark:text-white">{offer.dutyCode}</span>
+  ) : offer.category === "off" ? (
+    <span className="text-2xl font-bold tracking-tight text-neutral-900 dark:text-white">OFF</span>
+  ) : offer.category === "training" ? (
+    <span className="text-2xl font-bold tracking-tight text-neutral-900 dark:text-white">TRAINING</span>
+  ) : (
+    <span className="text-2xl font-bold tracking-tight text-neutral-900 dark:text-white">{offer.route || "Duty needs review"}</span>
+  );
+
+  return (
+    <GlassCard className="flex w-full flex-col gap-3 p-5">
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex min-w-0 flex-wrap items-baseline gap-2">
+          {title}
+          {offer.route && offer.dutyCode && (
+            <span className="text-sm font-semibold tracking-wide text-neutral-700 dark:text-neutral-200">{offer.route}</span>
+          )}
+        </div>
+        {offer.continent && (
+          <span className="shrink-0 rounded-full bg-black/[0.05] px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-neutral-700 dark:bg-white/10 dark:text-neutral-200">
+            {offer.continent}
+          </span>
+        )}
+      </div>
+
+      {offer.flightInferred && inferredNumbers.length >= 2 && (
+        <div>
+          <Badge kind="neutral">Flight not specified</Badge>
+        </div>
+      )}
+
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-black/10 pb-2 dark:border-white/10">
+        <div className="flex flex-wrap items-baseline gap-2">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">Dates</span>
+          <span className="text-sm font-semibold tabular-nums">{date}</span>
+          {departure && (
+            <span className="border-l border-black/10 pl-2 text-base font-bold tabular-nums dark:border-white/10" title="Local departure time">
+              STD: {departure} L
+            </span>
+          )}
+        </div>
+        <div className="flex items-center gap-2">
+          {expiryPill(offer)}
+          {matchBadge(offer.match)}
+        </div>
+      </div>
+
+      <CardMeta offer={offer} />
+
+      <div className="flex flex-col gap-2 border-t border-black/10 pt-2 dark:border-white/10">
+        <div className="flex flex-wrap gap-2">
+          {fitChip("Date fit", match.dateFit, match.dateFitStatus)}
+          {hasWanted && fitChip("Requested duty", match.reciprocalFit, match.reciprocalFitStatus)}
+        </div>
+        <MatchFactors factors={match.factors} />
+        {showCompare && <ComparePreview preview={match.calendarPreview} compact />}
+        {match.reason && !(match.factors && match.factors.length) && (
+          <div className="text-xs text-neutral-600 dark:text-neutral-300">{match.reason}</div>
+        )}
+      </div>
+
+      <MutualMatches offer={offer} onOpen={onOpen} />
+
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-black/10 pt-3 text-xs text-neutral-500 dark:border-white/10 dark:text-neutral-400">
+        <div className="flex flex-wrap gap-x-3 gap-y-1">
+          {relativeTime(offer.freshness) && <span>Updated {relativeTime(offer.freshness)}</span>}
+          <span>Offer #{offer.offerId}</span>
+          {offer.attributionStatus === "provisional" && <span className="text-amber-700 dark:text-amber-300">Poster's staff ID not yet confirmed</span>}
+        </div>
+        <GlassButton size="sm" onClick={() => onOpen(offer.offerId)}>
+          Details
+        </GlassButton>
+      </div>
+    </GlassCard>
+  );
+}
+
+/* ------------------------------------------------------------- detail */
+
+function OfferDetailModal({ offerId, demo, onClose, onOpen }: { offerId: number; demo: boolean; onClose: () => void; onOpen: (id: number) => void }) {
+  const [offer, setOffer] = useState<Offer | null>(null);
+  const [loading, setLoading] = useState(true);
+  useEffect(() => {
+    let alive = true;
+    if (demo) {
+      setOffer(DEMO_OFFERS.find((item) => item.offerId === offerId) || null);
+      setLoading(false);
+      return;
+    }
+    api<{ offer: Offer }>(`/api/offers/${offerId}`)
+      .then((payload) => {
+        if (alive) setOffer(payload.offer);
+      })
+      .catch(() => {
+        if (alive) setOffer(null);
+      })
+      .finally(() => {
+        if (alive) setLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [offerId, demo]);
+
+  useEffect(() => {
+    const handler = (event: KeyboardEvent) => event.key === "Escape" && onClose();
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [onClose]);
+
+  const match = offer?.match || {};
+  const times = (offer?.flightCandidates || []).filter((candidate) => candidate.depTime || candidate.arrTime);
+  const sourceTimes = Array.isArray(offer?.times) ? offer!.times.filter(Boolean).join(", ") : "";
+
+  return (
+    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/45 backdrop-blur-md sm:items-center sm:p-6" onClick={onClose}>
+      <div className="max-h-[92vh] w-full max-w-2xl overflow-y-auto" onClick={(event) => event.stopPropagation()}>
+        <GlassCard className="flex flex-col gap-4 p-6">
+          <div className="flex items-start justify-between gap-4">
+            <div>
+              <div className="text-[10px] font-bold uppercase tracking-[0.18em] text-neutral-500 dark:text-neutral-400">Market offer</div>
+              <div className="mt-1 flex flex-wrap items-baseline gap-2">
+                <span className="text-2xl font-bold tracking-tight text-neutral-900 dark:text-white">
+                  {offer ? offer.dutyCode || offer.route || "Duty" : "Offer details"}
+                </span>
+                {offer?.route && offer.dutyCode && <span className="text-sm font-semibold text-neutral-700 dark:text-neutral-200">{offer.route}</span>}
+                {offer?.continent && <Badge kind="neutral">{offer.continent}</Badge>}
+              </div>
+              {offer && <div className="mt-1 text-sm font-semibold tabular-nums text-neutral-700 dark:text-neutral-200">{formatRange(offer.startDate, offer.endDate)}</div>}
+            </div>
+            <GlassButton size="sm" onClick={onClose}>
+              Close
+            </GlassButton>
+          </div>
+
+          {loading && <div className="text-sm text-neutral-600 dark:text-neutral-300">Loading offer…</div>}
+          {!loading && !offer && <div className="text-sm text-neutral-600 dark:text-neutral-300">This offer is no longer available.</div>}
+          {offer && (
+            <>
+              <div className="flex flex-wrap gap-2">
+                {expiryPill(offer)}
+                {matchBadge(offer.match)}
+              </div>
+              <div className="grid grid-cols-2 gap-3 text-sm">
+                <DetailField label="Wanted" value={wantedDisplayText(offer) || "Not stated"} wide />
+                <div className="col-span-2 flex flex-col gap-1">
+                  <h5 className="text-[10px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">Times</h5>
+                  {times.length ? (
+                    <>
+                      {times.map((candidate, index) => (
+                        <div key={index} className="text-neutral-800 dark:text-neutral-100">
+                          {candidate.flightNumber ? `EK${String(candidate.flightNumber).replace(/^EK/i, "")}` : "Flight"} · {candidate.depTime || "?"}–{candidate.arrTime || "?"}
+                          {candidate.depIata ? ` · ${candidate.depIata}→${candidate.arrIata}` : ""}
+                          {candidate.days?.length ? ` · ${candidate.days.join(", ")}` : ""}
+                        </div>
+                      ))}
+                      {sourceTimes && <p className="text-xs text-neutral-500 dark:text-neutral-400">Posted times: {sourceTimes}</p>}
+                      {offer.flightNote && <p className="text-xs text-neutral-500 dark:text-neutral-400">{offer.flightNote}</p>}
+                    </>
+                  ) : sourceTimes ? (
+                    <div className="text-neutral-800 dark:text-neutral-100">{sourceTimes}</div>
+                  ) : (
+                    <div className="text-neutral-800 dark:text-neutral-100">Not stated</div>
+                  )}
+                </div>
+                <DetailField label="Compensation" value={offer.compensation ? "Offered" : "Not stated"} />
+                <DetailField label="Safety pilot" value={offer.safetyPilot ? "Yes (-A)" : "No"} />
+                <DetailField label="Staff ID" value={offer.staffIdMasked || "Not shown"} />
+                <DetailField label="Posted in group" value={formatPostedAt(offer.postedAt)} wide />
+                <DetailField label="Expires" value={`${expiryCountdown(offer.expiresAt) || "—"} · ${formatDateTime(offer.expiresAt)}`} />
+                <DetailField label="Conditions" value={offer.conditionsText || "None stated"} wide />
+              </div>
+              {offer.posterNote && (
+                <div className="flex flex-col gap-1">
+                  <h5 className="text-[10px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">Poster note</h5>
+                  <p className="text-sm text-neutral-800 dark:text-neutral-100">{offer.posterNote}</p>
+                </div>
+              )}
+              <div className="flex flex-col gap-2 rounded-xl border border-white/40 bg-white/20 p-3 dark:border-white/10 dark:bg-white/[0.04]">
+                <div className="flex flex-wrap gap-2">
+                  {fitChip("Date fit", match.dateFit, match.dateFitStatus)}
+                  {(offer.wantedText || offer.wantedRoutes?.length || offer.wantedTypes?.length) && fitChip("Requested duty", match.reciprocalFit, match.reciprocalFitStatus)}
+                </div>
+                <MatchFactors factors={match.factors} />
+                <ComparePreview preview={match.calendarPreview} />
+                {match.reason && !(match.factors && match.factors.length) && <div className="text-xs text-neutral-600 dark:text-neutral-300">{match.reason}</div>}
+              </div>
+              <MutualMatches offer={offer} onOpen={onOpen} />
+              <p className="text-[11px] leading-relaxed text-neutral-500 dark:text-neutral-400">
+                Informational only. Verify dates, duty codes and approvals with the operator and your airline. This tool never approves a swap.
+              </p>
+            </>
+          )}
+        </GlassCard>
+      </div>
+    </div>
+  );
+}
+
+function DetailField({ label, value, wide }: { label: string; value: string; wide?: boolean }) {
+  return (
+    <div className={wide ? "col-span-2 flex flex-col gap-0.5" : "flex flex-col gap-0.5"}>
+      <h5 className="text-[10px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">{label}</h5>
+      <p className="text-sm text-neutral-900 dark:text-neutral-50">{value}</p>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------ watchlist */
+
+function watchLabel(watch: Watch) {
+  const bits: string[] = [];
+  if (watch.route) bits.push(String(watch.route).toUpperCase());
+  if (watch.startDate && watch.endDate) bits.push(formatRange(watch.startDate, watch.endDate));
+  else if (watch.startDate) bits.push(`from ${formatRange(watch.startDate, watch.startDate)}`);
+  else if (watch.endDate) bits.push(`until ${formatRange(watch.endDate, watch.endDate)}`);
+  if (watch.safetyPilot) bits.push("Safety pilot");
+  if (watch.compensation) bits.push("Compensation");
+  if (watch.augmenting && watch.deadheading) bits.push("Augmenting or deadheading");
+  else if (watch.augmenting) bits.push("Augmenting");
+  else if (watch.deadheading) bits.push("Deadheading");
+  return bits.join(" · ") || "Watch";
+}
+
+function watchMatches(offer: Offer, watch: Watch) {
+  if (watch.route) {
+    const route = String(watch.route).toUpperCase();
+    const inCodes = (offer.routeCodes || []).some((code) => String(code).toUpperCase() === route);
+    const inRoute = String(offer.route || "").toUpperCase().includes(route);
+    if (!inCodes && !inRoute) return false;
+  }
+  const start = watch.startDate || watch.endDate;
+  const end = watch.endDate || watch.startDate;
+  if (start || end) {
+    if (!offer.startDate || !offer.endDate) return false;
+    if (offer.startDate > end! || offer.endDate < start!) return false;
+  }
+  if (watch.safetyPilot && !offer.safetyPilot) return false;
+  if (watch.compensation && !offer.compensation) return false;
+  const wantAug = Boolean(watch.augmenting);
+  const wantDead = Boolean(watch.deadheading);
+  if (wantAug || wantDead) {
+    const kind = offer.tripKind;
+    if (!((wantAug && kind === "augmenting") || (wantDead && kind === "deadheading"))) return false;
+  }
+  return Boolean(watch.route || watch.startDate || watch.endDate || watch.safetyPilot || watch.compensation || wantAug || wantDead);
+}
+
+/* --------------------------------------------------------- market view */
+
+const inputClass =
+  "w-full rounded-xl border border-white/60 bg-white/60 px-3 py-2 text-sm font-medium text-neutral-900 outline-none placeholder:text-neutral-500 focus:border-neutral-400 dark:border-white/10 dark:bg-white/10 dark:text-white dark:placeholder:text-neutral-400";
+
+function FieldLabel({ children, info }: { children: ReactNode; info?: string }) {
+  return (
+    <span className="flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400" title={info}>
+      {children}
+      {info && <span className="grid size-3.5 place-items-center rounded-full border border-current text-[8px] font-bold">i</span>}
+    </span>
+  );
+}
+
+function MarketView({ demo }: { demo: boolean }) {
+  const notify = useContext(ToastContext);
+  const [offers, setOffers] = useState<Offer[]>(() => (demo ? DEMO_OFFERS : []));
+  const [loading, setLoading] = useState(!demo);
+  const [filters, setFilters] = useState<Filters>(DEFAULT_FILTERS);
+  const [renderedCount, setRenderedCount] = useState(0);
+  const [detailId, setDetailId] = useState<number | null>(() => {
+    const id = Number(new URLSearchParams(location.search).get("offer"));
+    return Number.isFinite(id) && id > 0 ? id : null;
+  });
+  const [watches, setWatches] = useState<Watch[]>([]);
+  const [watchOpen, setWatchOpen] = useState(false);
+  const [watchRoute, setWatchRoute] = useState("");
+  const [watchFrom, setWatchFrom] = useState("");
+  const [watchTo, setWatchTo] = useState("");
+  const [watchFlags, setWatchFlags] = useState({ safetyPilot: false, compensation: false, augmenting: false, deadheading: false });
+  const [watchError, setWatchError] = useState("");
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const pageSize = useMemo(() => (window.matchMedia("(max-width: 640px)").matches ? 8 : 16), []);
+
+  useEffect(() => {
+    if (demo) return;
+    let alive = true;
+    api<Market>("/api/market")
+      .then((payload) => {
+        if (alive) setOffers(payload.offers || []);
+      })
+      .catch(() => {
+        if (alive) setOffers([]);
+      })
+      .finally(() => {
+        if (alive) setLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [demo]);
+
+  const loadWatches = useCallback(() => {
+    if (demo) return;
+    api<{ watches: Watch[] }>("/api/watchlist")
+      .then((payload) => setWatches(payload.watches || []))
+      .catch(() => setWatches([]));
+  }, [demo]);
+  useEffect(() => {
+    loadWatches();
+  }, [loadWatches]);
+
+  const range = useMemo(() => dateRange(filters), [filters]);
+  const visible = useMemo(() => offers.filter((offer) => matchesCriteria(offer, filters, range)), [offers, filters, range]);
+  const ordered = useMemo(() => sortOffers(visible, filters.sort), [visible, filters.sort]);
+  const signature = JSON.stringify(filters);
+  useEffect(() => {
+    setRenderedCount(pageSize);
+  }, [signature, pageSize]);
+
+  useEffect(() => {
+    const node = sentinelRef.current;
+    if (!node) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          setRenderedCount((count) => Math.min(ordered.length, Math.max(count, pageSize) + pageSize));
+        }
+      },
+      { rootMargin: "900px 0px" }
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [ordered.length, pageSize]);
+
+  const shown = ordered.slice(0, Math.max(renderedCount, pageSize));
+  const active = useMemo(() => {
+    const bits: string[] = [];
+    if (filters.destination) bits.push(filters.destination.toUpperCase());
+    if (range.from && range.to) bits.push(formatRange(range.from, range.to));
+    else if (range.from) bits.push(`from ${formatRange(range.from, range.from)}`);
+    else if (range.to) bits.push(`until ${formatRange(range.to, range.to)}`);
+    if (filters.continent) bits.push(filters.continent);
+    if (filters.tripType) bits.push(filters.tripType === "standard" ? "Standard trip" : filters.tripType.charAt(0).toUpperCase() + filters.tripType.slice(1));
+    if (filters.match) bits.push(filters.match === "fit" ? "Fits" : filters.match === "possible" ? "Possible" : "Conflict");
+    if (filters.compensation) bits.push("Compensation");
+    if (filters.safetyPilot) bits.push("Safety pilot");
+    if (filters.status === "expiring") bits.push("Expiring <72h");
+    return bits.join(" · ");
+  }, [filters, range]);
+
+  const addWatch = async () => {
+    setWatchError("");
+    const start = parseDmy(watchFrom);
+    const end = parseDmy(watchTo);
+    if (start.error || end.error) {
+      setWatchError(start.error || end.error || "");
+      return;
+    }
+    const route = watchRoute.trim().toUpperCase();
+    const body = {
+      route: route || null,
+      startDate: start.iso,
+      endDate: end.iso,
+      safetyPilot: watchFlags.safetyPilot,
+      compensation: watchFlags.compensation,
+      augmenting: watchFlags.augmenting,
+      deadheading: watchFlags.deadheading
+    };
+    if (!body.route && !body.startDate && !body.endDate && !body.safetyPilot && !body.compensation && !body.augmenting && !body.deadheading) {
+      setWatchError("Add a route, a date, or a trip type.");
+      return;
+    }
+    if (start.iso && end.iso && start.iso > end.iso) {
+      setWatchError("The start date is after the end date.");
+      return;
+    }
+    try {
+      if (demo) {
+        setWatches((prev) => [{ id: `demo-${Date.now()}`, ...body }, ...prev]);
+      } else {
+        const payload = await api<{ watch: Watch }>("/api/watchlist", { method: "POST", body });
+        setWatches((prev) => [payload.watch, ...prev]);
+      }
+      setWatchRoute("");
+      setWatchFrom("");
+      setWatchTo("");
+      setWatchFlags({ safetyPilot: false, compensation: false, augmenting: false, deadheading: false });
+      notify("Watch added.");
+    } catch (error) {
+      const code = (error as Error).message;
+      setWatchError(code === "membership_required" ? "A membership is needed for alerts." : "Could not add the watch.");
+    }
+  };
+
+  const removeWatch = async (id: string) => {
+    try {
+      if (!demo) await api(`/api/watchlist/${encodeURIComponent(id)}`, { method: "DELETE" });
+      setWatches((prev) => prev.filter((watch) => watch.id !== id));
+      notify("Watch removed.");
+    } catch {
+      notify("Could not remove the watch.");
+    }
+  };
+
+  const set = <K extends keyof Filters>(key: K, value: Filters[K]) => setFilters((prev) => ({ ...prev, [key]: value }));
+
+  return (
+    <section className="flex flex-col gap-4">
+      <GlassCard className="p-4">
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+          <label className="col-span-2 flex flex-col gap-1">
+            <FieldLabel info="Use DD/MM/YYYY. Start date alone shows duties starting that day. End date alone shows duties finishing that day. Both dates show duties that start and finish inside the window.">Dates</FieldLabel>
+            <div className="flex items-center gap-2">
+              <input className={inputClass} value={filters.dateFrom} onChange={(event) => set("dateFrom", event.target.value)} placeholder="DD/MM/YYYY" maxLength={10} inputMode="numeric" aria-label="Start date in DD/MM/YYYY format" />
+              <span className="text-neutral-400">→</span>
+              <input className={inputClass} value={filters.dateTo} onChange={(event) => set("dateTo", event.target.value)} placeholder="DD/MM/YYYY" maxLength={10} inputMode="numeric" aria-label="End date in DD/MM/YYYY format" />
+            </div>
+            {range.error && <span className="text-xs font-medium text-red-600 dark:text-red-300">{range.error}</span>}
+          </label>
+          <label className="flex flex-col gap-1">
+            <FieldLabel info="Matches any airport code in the offer's ordered route. Use a 3-letter code such as FRA.">Destination</FieldLabel>
+            <input className={inputClass} value={filters.destination} onChange={(event) => set("destination", event.target.value.toUpperCase().replace(/[^A-Z]/g, "").slice(0, 3))} placeholder="e.g. FRA" maxLength={3} />
+          </label>
+          <label className="flex flex-col gap-1">
+            <FieldLabel info="Open offers shows every active approved offer. Expiring soon keeps duties that start within the next 72 hours.">Status</FieldLabel>
+            <select className={inputClass} value={filters.status} onChange={(event) => set("status", event.target.value)}>
+              <option value="active">Open offers</option>
+              <option value="expiring">Expiring soon (&lt;72h)</option>
+            </select>
+          </label>
+          <label className="flex flex-col gap-1">
+            <FieldLabel info="Fits means both the date check and the poster's request check pass. Possible means information is missing. Conflict means a known clash.">Matches</FieldLabel>
+            <select className={inputClass} value={filters.match} onChange={(event) => set("match", event.target.value)}>
+              <option value="">All matches</option>
+              <option value="fit">Fits known dates and request</option>
+              <option value="possible">Possible — upload or check your roster</option>
+              <option value="conflict">Conflict</option>
+            </select>
+          </label>
+          <div className="flex flex-col gap-2">
+            <label className="flex items-center gap-2 text-sm font-medium text-neutral-700 dark:text-neutral-300">
+              <input type="checkbox" checked={filters.compensation} onChange={(event) => set("compensation", event.target.checked)} />
+              Compensation offered
+            </label>
+            <label className="flex items-center gap-2 text-sm font-medium text-neutral-700 dark:text-neutral-300">
+              <input type="checkbox" checked={filters.safetyPilot} onChange={(event) => set("safetyPilot", event.target.checked)} />
+              Safety pilot
+            </label>
+          </div>
+          <label className="flex flex-col gap-1">
+            <FieldLabel>Continent</FieldLabel>
+            <select className={inputClass} value={filters.continent} onChange={(event) => set("continent", event.target.value)}>
+              <option value="">All continents</option>
+              {CONTINENTS.map((name) => (
+                <option key={name} value={name}>{name}</option>
+              ))}
+            </select>
+          </label>
+          <label className="flex flex-col gap-1">
+            <FieldLabel>Trip type</FieldLabel>
+            <select className={inputClass} value={filters.tripType} onChange={(event) => set("tripType", event.target.value)}>
+              <option value="">All trip types</option>
+              <option value="augmenting">Augmenting</option>
+              <option value="deadheading">Deadheading</option>
+              <option value="standard">Standard</option>
+            </select>
+          </label>
+          <label className="flex flex-col gap-1">
+            <FieldLabel>Sort</FieldLabel>
+            <select className={inputClass} value={filters.sort} onChange={(event) => set("sort", event.target.value)}>
+              <option value="fresh">Newly posted</option>
+              <option value="added">Newly added</option>
+              <option value="date-asc">Nearest duty first</option>
+              <option value="date-desc">Furthest duty first</option>
+            </select>
+          </label>
+          <div className="col-span-2 flex items-end justify-end md:col-span-4">
+            <button type="button" className="text-sm font-semibold text-neutral-600 underline-offset-4 hover:underline dark:text-neutral-300" onClick={() => setFilters(DEFAULT_FILTERS)}>
+              Reset filters
+            </button>
+          </div>
+        </div>
+      </GlassCard>
+
+      <div className="flex min-h-6 flex-wrap items-center justify-between gap-2 text-sm">
+        <span className="font-medium text-neutral-600 dark:text-neutral-300">
+          {loading ? "Loading open offers…" : active ? `${active} · ${ordered.length} offer${ordered.length === 1 ? "" : "s"}` : `${ordered.length} offers`}
+        </span>
+        <GlassButton size="sm" onClick={() => setWatchOpen((value) => !value)}>
+          {watchOpen ? "Hide watchlist" : `Watchlist (${watches.length})`}
+        </GlassButton>
+      </div>
+
+      {watchOpen && (
+        <GlassCard className="flex flex-col gap-3 p-4">
+          <form
+            className="grid grid-cols-2 gap-3 md:grid-cols-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              addWatch();
+            }}
+          >
+            <label className="flex flex-col gap-1">
+              <FieldLabel>Route</FieldLabel>
+              <input className={inputClass} value={watchRoute} onChange={(event) => setWatchRoute(event.target.value.toUpperCase().replace(/[^A-Z -]/g, "").slice(0, 16))} placeholder="e.g. FRA" maxLength={16} autoComplete="off" />
+            </label>
+            <label className="flex flex-col gap-1">
+              <FieldLabel>From</FieldLabel>
+              <input className={inputClass} value={watchFrom} onChange={(event) => setWatchFrom(event.target.value)} placeholder="DD/MM/YYYY" maxLength={10} inputMode="numeric" />
+            </label>
+            <label className="flex flex-col gap-1">
+              <FieldLabel>To</FieldLabel>
+              <input className={inputClass} value={watchTo} onChange={(event) => setWatchTo(event.target.value)} placeholder="DD/MM/YYYY" maxLength={10} inputMode="numeric" />
+            </label>
+            <div className="flex items-end">
+              <GlassButton type="submit">Add watch</GlassButton>
+            </div>
+            <div className="col-span-2 flex flex-wrap gap-3 md:col-span-4">
+              {([
+                ["safetyPilot", "Safety pilot duties"],
+                ["compensation", "Compensation flights"],
+                ["augmenting", "Augmenting trips"],
+                ["deadheading", "Deadheading trips"]
+              ] as const).map(([key, label]) => (
+                <label key={key} className="flex items-center gap-2 text-sm font-medium text-neutral-700 dark:text-neutral-300">
+                  <input type="checkbox" checked={watchFlags[key]} onChange={(event) => setWatchFlags((prev) => ({ ...prev, [key]: event.target.checked }))} />
+                  {label}
+                </label>
+              ))}
+            </div>
+            {watchError && <p className="col-span-2 text-xs font-medium text-red-600 dark:text-red-300 md:col-span-4">{watchError}</p>}
+          </form>
+          <p className="text-xs text-neutral-500 dark:text-neutral-400">
+            Alerts go to your linked Telegram chat and follow your digest and quiet-hour settings. <a href="#settings" className="underline underline-offset-4">Open Settings</a> to connect Telegram.
+          </p>
+          <div className="flex flex-col gap-2">
+            {watches.length === 0 && <p className="text-xs text-neutral-500 dark:text-neutral-400">No alerts yet. Add a route, dates, or trip type to get notified when a match appears.</p>}
+            {watches.map((watch) => {
+              const matches = offers.filter((offer) => watchMatches(offer, watch)).length;
+              return (
+                <div key={watch.id} className="flex items-center justify-between gap-3 border-t border-black/10 pt-2 first:border-0 first:pt-0 dark:border-white/10">
+                  <div className="min-w-0">
+                    <strong className="block truncate text-sm text-neutral-900 dark:text-white">{watchLabel(watch)}</strong>
+                    <span className="text-xs text-neutral-500 dark:text-neutral-400">{matches ? `${matches} open offer${matches === 1 ? "" : "s"} match now` : "No open matches right now"}</span>
+                  </div>
+                  <GlassButton size="sm" onClick={() => removeWatch(watch.id)}>Remove</GlassButton>
+                </div>
+              );
+            })}
+          </div>
+        </GlassCard>
+      )}
+
+      {range.error ? null : shown.length === 0 && !loading ? (
+        <GlassCard className="p-6 text-sm text-neutral-700 dark:text-neutral-300">{offers.length ? "No offers match these filters." : "No open offers right now."}</GlassCard>
+      ) : (
+        <>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {shown.map((offer) => (
+              <OfferCard key={offer.offerId} offer={offer} onOpen={(id) => setDetailId(id)} />
+            ))}
+          </div>
+          <div ref={sentinelRef} />
+          {!loading && ordered.length > 0 && (
+            <div className="pt-2 text-center text-[11px] font-semibold uppercase tracking-[0.18em] text-neutral-500 dark:text-neutral-400">
+              {shown.length >= ordered.length ? `All ${ordered.length} offer${ordered.length === 1 ? "" : "s"} shown` : `Showing ${shown.length} of ${ordered.length} · scroll for more`}
+            </div>
+          )}
+        </>
+      )}
+
+      {detailId && <OfferDetailModal offerId={detailId} demo={demo} onClose={() => setDetailId(null)} onOpen={(id) => setDetailId(id)} />}
+    </section>
+  );
+}
+
+/* ---------------------------------------------------------------- shell */
 
 function Toasts({ items, onDone }: { items: { id: number; message: string }[]; onDone: (id: number) => void }) {
   return (
@@ -169,17 +1218,38 @@ function ToastItem({ item, onDone }: { item: { id: number; message: string }; on
     const timer = window.setTimeout(() => onDone(item.id), 3200);
     return () => window.clearTimeout(timer);
   }, [item.id, onDone]);
+  return <GlassCard className="pointer-events-auto w-full max-w-sm px-4 py-3 text-sm font-medium text-neutral-900 dark:text-white">{item.message}</GlassCard>;
+}
+
+function SignedOut() {
   return (
-    <GlassCard className="pointer-events-auto w-full max-w-sm px-4 py-3 text-sm font-medium text-neutral-900 dark:text-white">
-      {item.message}
+    <GlassCard className="mx-auto w-full max-w-md p-8 text-center">
+      <div className="text-xl font-semibold text-neutral-900 dark:text-white">Sign in to CrewSouk</div>
+      <p className="mt-2 text-sm text-neutral-600 dark:text-neutral-300">Sign in from the main app, then come back here.</p>
+      <div className="mt-5 flex justify-center">
+        <a href="/">
+          <GlassButton>Open the main app</GlassButton>
+        </a>
+      </div>
     </GlassCard>
   );
 }
 
-function useSession() {
+function App() {
+  const demo = new URLSearchParams(location.search).has("demo");
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
+  const [tab, setTab] = useState<string>(() => {
+    const hash = location.hash.replace("#", "");
+    return hash === "roster" || hash === "settings" ? hash : "market";
+  });
+  const [toasts, setToasts] = useState<{ id: number; message: string }[]>([]);
+  const notify = useCallback((message: string) => {
+    setToasts((prev) => [...prev.slice(-2), { id: Date.now() + Math.random(), message }]);
+  }, []);
+  const removeToast = useCallback((id: number) => setToasts((prev) => prev.filter((item) => item.id !== id)), []);
+
   useEffect(() => {
     let alive = true;
     api<Session>("/api/session")
@@ -198,480 +1268,8 @@ function useSession() {
       alive = false;
     };
   }, []);
-  return { session, loading, error };
-}
 
-function useMarket(enabled: boolean, demo: boolean) {
-  const [data, setData] = useState<Market | null>(demo ? DEMO_MARKET : null);
-  const [loading, setLoading] = useState(false);
-  const load = useCallback(() => {
-    if (!enabled || demo) return;
-    setLoading(true);
-    api<Market>("/api/market")
-      .then((payload) => setData(payload))
-      .catch(() => setData({ offers: [] }))
-      .finally(() => setLoading(false));
-  }, [enabled, demo]);
-  useEffect(() => {
-    load();
-  }, [load]);
-  return { data, loading, reload: load };
-}
-
-function useWatchlist(enabled: boolean, demo: boolean) {
-  const [watches, setWatches] = useState<Watch[]>([]);
-  const load = useCallback(() => {
-    if (!enabled || demo) return;
-    api<{ watches: Watch[] }>("/api/watchlist")
-      .then((payload) => setWatches(payload.watches || []))
-      .catch(() => setWatches([]));
-  }, [enabled, demo]);
-  useEffect(() => {
-    load();
-  }, [load]);
-
-  const add = useCallback(
-    async (input: Partial<Watch>) => {
-      if (demo) {
-        setWatches((prev) => [...prev, { id: `demo-${Date.now()}`, ...input }]);
-        return;
-      }
-      await api<{ watch: Watch }>("/api/watchlist", { method: "POST", body: input });
-      load();
-    },
-    [demo, load]
-  );
-
-  const remove = useCallback(
-    async (id: string) => {
-      if (demo) {
-        setWatches((prev) => prev.filter((watch) => watch.id !== id));
-        return;
-      }
-      await api(`/api/watchlist/${encodeURIComponent(id)}`, { method: "DELETE" });
-      load();
-    },
-    [demo, load]
-  );
-
-  return { watches, add, remove, reload: load };
-}
-
-function StatPill({ children, tone }: { children: ReactNode; tone?: "paid" | "fit" | "soft" }) {
-  const toneClass =
-    tone === "paid"
-      ? "bg-amber-400/25 text-amber-900 dark:text-amber-100"
-      : tone === "fit"
-        ? "bg-emerald-400/20 text-emerald-900 dark:text-emerald-100"
-        : "bg-black/[0.05] text-neutral-800 dark:bg-white/10 dark:text-neutral-100";
-  return <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${toneClass}`}>{children}</span>;
-}
-
-function watchCode(offer: Offer): string | null {
-  const codes = (offer.routeCodes || []).filter((code) => /^[A-Z]{3}$/.test(code));
-  if (!codes.length) return null;
-  const first = codes[0];
-  const destination = [...codes].reverse().find((code) => code !== first);
-  return destination || first;
-}
-
-function OfferCard({ offer, onOpen, onWatch }: { offer: Offer; onOpen?: () => void; onWatch?: () => void }) {
-  const title = offer.dutyCode || offer.route || "Swap";
-  const date = formatRange(offer.startDate, offer.endDate);
-  const departure = offer.departure?.confidence === "exact" ? offer.departure.time : null;
-  return (
-    <GlassCard className="flex w-full flex-col gap-4 p-5">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <div className="truncate text-2xl font-bold tracking-tight text-neutral-900 dark:text-white">{title}</div>
-          {offer.route && (
-            <div className="mt-0.5 truncate text-sm font-medium text-neutral-600 dark:text-neutral-300">{offer.route}</div>
-          )}
-        </div>
-        <div className="flex shrink-0 gap-2">
-          {onWatch && (
-            <GlassButton size="sm" onClick={onWatch}>
-              Watch
-            </GlassButton>
-          )}
-          {onOpen && (
-            <GlassButton size="sm" onClick={onOpen}>
-              View
-            </GlassButton>
-          )}
-        </div>
-      </div>
-      <div className="flex flex-wrap items-center gap-2 text-sm text-neutral-700 dark:text-neutral-300">
-        {date && <span className="font-semibold">{date}</span>}
-        {departure && <StatPill tone="soft">STD {departure} L</StatPill>}
-        {offer.compensation && <StatPill tone="paid">Paid</StatPill>}
-        {offer.continent && <StatPill>{offer.continent}</StatPill>}
-        {offer.tripKind && <StatPill>{offer.tripKind.replace(/_/g, " ")}</StatPill>}
-      </div>
-    </GlassCard>
-  );
-}
-
-function Field({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <label className="flex min-w-0 flex-col gap-1 text-xs font-semibold text-neutral-600 dark:text-neutral-300">
-      <span>{label}</span>
-      {children}
-    </label>
-  );
-}
-
-const inputClass =
-  "w-full rounded-xl border border-white/60 bg-white/60 px-3 py-2 text-sm font-medium text-neutral-900 shadow-sm outline-none backdrop-blur placeholder:text-neutral-500 focus:border-neutral-400 dark:border-white/10 dark:bg-white/10 dark:text-white dark:placeholder:text-neutral-400";
-
-function MarketView({ demo }: { demo: boolean }) {
-  const notify = useContext(ToastContext);
-  const { data, loading, reload } = useMarket(true, demo);
-  const { watches, add, remove } = useWatchlist(true, demo);
-  const [destination, setDestination] = useState("");
-  const [date, setDate] = useState("");
-  const [continent, setContinent] = useState("");
-  const [sort, setSort] = useState("newest");
-  const [paidOnly, setPaidOnly] = useState(false);
-  const [showWatchForm, setShowWatchForm] = useState(false);
-  const [watchRoute, setWatchRoute] = useState("");
-  const [watchStart, setWatchStart] = useState("");
-  const [watchEnd, setWatchEnd] = useState("");
-  const [detailId, setDetailId] = useState<number | null>(() => {
-    const id = Number(new URLSearchParams(location.search).get("offer"));
-    return Number.isFinite(id) && id > 0 ? id : null;
-  });
-
-  const offers = useMemo(() => {
-    const list = [...(data?.offers || [])];
-    const query = destination.trim().toUpperCase();
-    const filtered = list.filter((offer) => {
-      if (query) {
-        const codes = offer.routeCodes || [];
-        const inCodes = codes.some((code) => code.toUpperCase().includes(query));
-        const inRoute = String(offer.route || "").toUpperCase().includes(query);
-        if (!inCodes && !inRoute) return false;
-      }
-      if (date && offer.startDate && offer.endDate) {
-        if (date < offer.startDate || date > offer.endDate) return false;
-      }
-      if (continent) {
-        const continents = offer.continents || (offer.continent ? [offer.continent] : []);
-        if (!continents.includes(continent)) return false;
-      }
-      if (paidOnly && !offer.compensation) return false;
-      return true;
-    });
-    filtered.sort((a, b) => {
-      if (sort === "soonest") return String(a.startDate || "").localeCompare(String(b.startDate || ""));
-      if (sort === "route") return String(a.route || "").localeCompare(String(b.route || ""));
-      return String(b.freshness || b.postedAt || "").localeCompare(String(a.freshness || a.postedAt || ""));
-    });
-    return filtered;
-  }, [data, destination, date, continent, paidOnly, sort]);
-
-  const total = data?.total ?? offers.length;
-
-  const addWatch = async () => {
-    try {
-      await add({
-        route: watchRoute.trim().toUpperCase() || null,
-        startDate: watchStart || null,
-        endDate: watchEnd || null,
-        compensation: paidOnly
-      });
-      setWatchRoute("");
-      setWatchStart("");
-      setWatchEnd("");
-      setShowWatchForm(false);
-      notify("Watch saved.");
-    } catch (error) {
-      const code = (error as Error).message;
-      notify(code === "membership_required" ? "A membership is needed for alerts." : "Could not save the watch.");
-    }
-  };
-
-  return (
-    <section className="flex flex-col gap-4">
-      <GlassCard className="p-4">
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-          <Field label="Route / airport">
-            <input className={inputClass} value={destination} onChange={(event) => setDestination(event.target.value)} placeholder="CPT, DXB…" />
-          </Field>
-          <Field label="On date">
-            <input className={inputClass} type="date" value={date} onChange={(event) => setDate(event.target.value)} />
-          </Field>
-          <Field label="Continent">
-            <select className={inputClass} value={continent} onChange={(event) => setContinent(event.target.value)}>
-              <option value="">All</option>
-              {CONTINENTS.map((name) => (
-                <option key={name} value={name}>
-                  {name}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field label="Sort">
-            <select className={inputClass} value={sort} onChange={(event) => setSort(event.target.value)}>
-              <option value="newest">Newest</option>
-              <option value="soonest">Soonest</option>
-              <option value="route">Route</option>
-            </select>
-          </Field>
-          <Field label="Compensation">
-            <button
-              type="button"
-              onClick={() => setPaidOnly((value) => !value)}
-              className={`h-[38px] rounded-xl border px-3 text-sm font-semibold ${
-                paidOnly
-                  ? "border-amber-400/60 bg-amber-400/25 text-amber-900 dark:text-amber-100"
-                  : inputClass
-              }`}
-            >
-              {paidOnly ? "Paid only" : "Any"}
-            </button>
-          </Field>
-          <Field label=" ">
-            <button
-              type="button"
-              onClick={() => {
-                setDestination("");
-                setDate("");
-                setContinent("");
-                setSort("newest");
-                setPaidOnly(false);
-              }}
-              className={`h-[38px] ${inputClass}`}
-            >
-              Reset
-            </button>
-          </Field>
-        </div>
-      </GlassCard>
-
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="text-sm font-medium text-neutral-600 dark:text-neutral-300">
-          {loading ? "Loading current swaps…" : `${total} current swap${total === 1 ? "" : "s"}`}
-        </div>
-        <div className="flex gap-2">
-          <GlassButton size="sm" onClick={() => setShowWatchForm((value) => !value)}>
-            {showWatchForm ? "Close watch" : "New watch"}
-          </GlassButton>
-          <GlassButton size="sm" onClick={reload}>
-            Refresh
-          </GlassButton>
-        </div>
-      </div>
-
-      {data?.locked && (
-        <GlassCard className="p-4 text-sm text-neutral-700 dark:text-neutral-300">
-          Membership needed to see every swap. Showing a preview.
-        </GlassCard>
-      )}
-
-      {(showWatchForm || watches.length > 0) && (
-        <GlassCard className="flex flex-col gap-3 p-4">
-          <div className="flex items-center justify-between">
-            <div className="text-sm font-semibold text-neutral-800 dark:text-white">Watchlist</div>
-            <span className="text-xs text-neutral-500 dark:text-neutral-400">{watches.length} saved</span>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {watches.map((watch) => (
-              <span
-                key={watch.id}
-                className="flex items-center gap-2 rounded-full bg-black/[0.05] px-3 py-1 text-xs font-semibold text-neutral-800 dark:bg-white/10 dark:text-neutral-100"
-              >
-                {watch.route || "Any route"}
-                {watch.startDate ? ` · ${shortDate(watch.startDate)}` : ""}
-                {watch.compensation ? " · Paid" : ""}
-                <button type="button" className="text-neutral-500 hover:text-red-600" onClick={() => remove(watch.id)}>
-                  ×
-                </button>
-              </span>
-            ))}
-            {watches.length === 0 && <span className="text-xs text-neutral-500 dark:text-neutral-400">No watches yet.</span>}
-          </div>
-          {showWatchForm && (
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              <Field label="Route">
-                <input className={inputClass} value={watchRoute} onChange={(event) => setWatchRoute(event.target.value)} placeholder="CPT" />
-              </Field>
-              <Field label="From">
-                <input className={inputClass} type="date" value={watchStart} onChange={(event) => setWatchStart(event.target.value)} />
-              </Field>
-              <Field label="To">
-                <input className={inputClass} type="date" value={watchEnd} onChange={(event) => setWatchEnd(event.target.value)} />
-              </Field>
-              <Field label=" ">
-                <GlassButton size="sm" onClick={addWatch}>
-                  Add watch
-                </GlassButton>
-              </Field>
-            </div>
-          )}
-        </GlassCard>
-      )}
-
-      <div className="grid gap-4 sm:grid-cols-2">
-        {offers.slice(0, 40).map((offer, index) => (
-          <OfferCard
-            key={offer.offerId ?? `offer-${index}`}
-            offer={offer}
-            onOpen={offer.offerId ? () => setDetailId(offer.offerId as number) : undefined}
-            onWatch={() => {
-              add({ route: watchCode(offer), startDate: offer.startDate, endDate: offer.endDate, compensation: offer.compensation })
-                .then(() => notify("Watch saved."))
-                .catch(() => notify("Could not save the watch."));
-            }}
-          />
-        ))}
-      </div>
-      {!loading && offers.length === 0 && (
-        <GlassCard className="p-6 text-sm text-neutral-700 dark:text-neutral-300">No swaps match these filters.</GlassCard>
-      )}
-
-      {detailId && <OfferDetailModal offerId={detailId} demo={demo} onClose={() => setDetailId(null)} />}
-    </section>
-  );
-}
-
-function OfferDetailModal({ offerId, demo, onClose }: { offerId: number; demo: boolean; onClose: () => void }) {
-  const notify = useContext(ToastContext);
-  const [offer, setOffer] = useState<Offer | null>(null);
-  const [loading, setLoading] = useState(true);
-  useEffect(() => {
-    let alive = true;
-    const done = (value: Offer | null) => {
-      if (alive) {
-        setOffer(value);
-        setLoading(false);
-      }
-    };
-    if (demo) {
-      done(DEMO_OFFERS.find((item) => item.offerId === offerId) || null);
-    } else {
-      api<{ offer: Offer }>(`/api/offers/${offerId}`)
-        .then((payload) => done(payload.offer))
-        .catch(() => done(null));
-    }
-    return () => {
-      alive = false;
-    };
-  }, [offerId, demo]);
-
-  useEffect(() => {
-    const handler = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", handler);
-    return () => window.removeEventListener("keydown", handler);
-  }, [onClose]);
-
-  return (
-    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/40 p-0 backdrop-blur-sm sm:items-center sm:p-6" onClick={onClose}>
-      <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto" onClick={(event) => event.stopPropagation()}>
-        <GlassCard className="flex flex-col gap-4 p-6">
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <div className="text-2xl font-bold tracking-tight text-neutral-900 dark:text-white">
-                {offer ? offer.dutyCode || offer.route || "Swap" : "Loading…"}
-              </div>
-              {offer?.route && <div className="mt-0.5 text-sm font-medium text-neutral-600 dark:text-neutral-300">{offer.route}</div>}
-            </div>
-            <GlassButton size="sm" onClick={onClose}>
-              Close
-            </GlassButton>
-          </div>
-          {loading && <div className="text-sm text-neutral-600 dark:text-neutral-300">Loading details…</div>}
-          {!loading && !offer && <div className="text-sm text-neutral-600 dark:text-neutral-300">This swap is no longer available.</div>}
-          {offer && (
-            <div className="flex flex-col gap-3 text-sm text-neutral-700 dark:text-neutral-300">
-              <div className="flex flex-wrap gap-2">
-                <StatPill tone="soft">{formatRange(offer.startDate, offer.endDate) || "Dates unknown"}</StatPill>
-                {offer.departure?.confidence === "exact" && <StatPill tone="soft">STD {offer.departure.time} L</StatPill>}
-                {offer.compensation && <StatPill tone="paid">Paid</StatPill>}
-                {(offer.continents || (offer.continent ? [offer.continent] : [])).map((name) => (
-                  <StatPill key={name}>{name}</StatPill>
-                ))}
-              </div>
-              {offer.wantedText && (
-                <div>
-                  <div className="text-xs font-semibold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">Wanted</div>
-                  <p className="mt-1">{offer.wantedText}</p>
-                </div>
-              )}
-              {offer.conditionsText && (
-                <div>
-                  <div className="text-xs font-semibold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">Conditions</div>
-                  <p className="mt-1">{offer.conditionsText}</p>
-                </div>
-              )}
-              {offer.posterNote && (
-                <div>
-                  <div className="text-xs font-semibold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">Note</div>
-                  <p className="mt-1">{offer.posterNote}</p>
-                </div>
-              )}
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-xs text-neutral-500 dark:text-neutral-400">Poster {offer.staffIdMasked || "hidden"}</span>
-              </div>
-              <p className="text-[11px] leading-relaxed text-neutral-500 dark:text-neutral-400">
-                Informational only. Verify dates, duty codes and approvals with the operator and your airline. This tool never approves a swap.
-              </p>
-              <div className="flex justify-end">
-                <GlassButton
-                  onClick={() => {
-                    api("/api/watchlist", {
-                      method: "POST",
-                      body: { route: watchCode(offer), startDate: offer.startDate, endDate: offer.endDate, compensation: offer.compensation }
-                    })
-                      .then(() => notify("Watch saved."))
-                      .catch(() => notify("Could not save the watch."));
-                  }}
-                >
-                  Watch this route
-                </GlassButton>
-              </div>
-            </div>
-          )}
-        </GlassCard>
-      </div>
-    </div>
-  );
-}
-
-function SignedOut() {
-  return (
-    <GlassCard className="mx-auto w-full max-w-md p-8 text-center">
-      <div className="text-xl font-semibold text-neutral-900 dark:text-white">Sign in to CrewSouk</div>
-      <p className="mt-2 text-sm text-neutral-600 dark:text-neutral-300">
-        This is the new glass interface. Sign in from the main app, then come back here.
-      </p>
-      <div className="mt-5 flex justify-center">
-        <a href="/">
-          <GlassButton>Open the main app</GlassButton>
-        </a>
-      </div>
-    </GlassCard>
-  );
-}
-
-function App() {
-  const demo = new URLSearchParams(location.search).has("demo");
-  const { session, loading, error } = useSession();
-  const [tab, setTab] = useState<string>(() => {
-    const hash = location.hash.replace("#", "");
-    return hash === "roster" || hash === "settings" ? hash : "market";
-  });
-  const [toasts, setToasts] = useState<{ id: number; message: string }[]>([]);
-  const notify = useCallback((message: string) => {
-    setToasts((prev) => [...prev.slice(-2), { id: Date.now() + Math.random(), message }]);
-  }, []);
-  const removeToast = useCallback((id: number) => {
-    setToasts((prev) => prev.filter((item) => item.id !== id));
-  }, []);
-  const effective = demo ? DEMO_SESSION : session;
-  const user = effective?.user || null;
+  const user = demo ? { displayName: "Demo crew" } : session?.user || null;
 
   return (
     <ToastContext.Provider value={notify}>
@@ -705,9 +1303,7 @@ function App() {
             />
           </div>
 
-          {demo && (
-            <div className="text-center text-xs font-medium text-neutral-500 dark:text-neutral-400">Design preview — sample data</div>
-          )}
+          {demo && <div className="text-center text-xs font-medium text-neutral-500 dark:text-neutral-400">Design preview — sample data</div>}
 
           {loading && !demo ? (
             <GlassCard className="p-6 text-sm text-neutral-700 dark:text-neutral-300">Loading…</GlassCard>
