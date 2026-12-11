@@ -1328,18 +1328,19 @@ function offerCard(offer) {
   );
   card.appendChild(top);
   const departure = offer.departure;
+  const departureLabel = departure?.time ? `${departure.time}L` : "";
   const departureNode =
     departure?.time && departure.confidence === "exact"
       ? el(
           "span",
           { class: "offer-departure", attrs: { title: "Local departure time" } },
           createSplitFlapText({
-            text: departure.time,
-            fontSize: 10,
-            padTo: departure.time.length,
+            text: departureLabel,
+            fontSize: 12,
+            padTo: departureLabel.length,
             tileStyle: "board",
-            tileColor: "#0f172a",
-            textColor: "#f8fafc",
+            tileColor: "#0b1220",
+            textColor: "#ffffff",
             tileRadius: 2,
             gap: 2,
             depth: 0.45,
@@ -1347,8 +1348,7 @@ function offerCard(offer) {
             flipDuration: 0.1,
             stagger: 0.025,
             flipsPerChar: 4
-          }),
-          el("span", { class: "offer-departure-local", text: "local" })
+          })
         )
       : null;
   const flightPill = inferredFlightPill(offer);

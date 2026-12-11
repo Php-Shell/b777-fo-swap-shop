@@ -10210,11 +10210,3 @@ html[data-theme="dark"] .inferred-pill {
   font-weight: 700;
   letter-spacing: 0.02em;
 }
-.offer-departure-local {
-  font-size: 0.56rem;
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--muted);
-  line-height: 1;
-}
