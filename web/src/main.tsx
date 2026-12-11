@@ -573,18 +573,114 @@ function MutualMatches({ offer, onOpen }: { offer: Offer; onOpen: (id: number) =
   );
 }
 
+function LayoverPromo() {
+  const key = "crewsouk_layover_promo_dismissed_until";
+  const [dismissed, setDismissed] = useState(() => {
+    try {
+      return Number(localStorage.getItem(key) || 0) > Date.now();
+    } catch {
+      return false;
+    }
+  });
+  if (dismissed) return null;
+  const dismiss = () => {
+    setDismissed(true);
+    try {
+      localStorage.setItem(key, String(Date.now() + 7 * 24 * 3600 * 1000));
+    } catch {
+      // ignore
+    }
+  };
+  return (
+    <div className="relative overflow-hidden rounded-[24px] border border-amber-300/60 bg-[linear-gradient(135deg,#fffdf7,#fbf0cf)] p-5 shadow-[0_22px_50px_-30px_rgba(138,107,8,0.6)] dark:border-amber-300/20 dark:bg-[linear-gradient(135deg,#241f14,#1a1812)]">
+      <span aria-hidden className="pointer-events-none absolute -right-10 -top-12 size-44 rounded-full bg-amber-300/40 blur-3xl dark:bg-amber-300/10" />
+      <button
+        type="button"
+        onClick={dismiss}
+        aria-label="Dismiss LayoverLoop promotion"
+        className="absolute right-3 top-3 grid size-7 place-items-center rounded-full border border-amber-500/20 bg-white/70 text-amber-900 dark:bg-white/10 dark:text-amber-100"
+      >
+        ×
+      </button>
+      <div className="relative flex flex-wrap items-center justify-between gap-4">
+        <div className="min-w-0">
+          <div className="text-[10px] font-bold uppercase tracking-[0.18em] text-amber-800/80 dark:text-amber-200/80">From the crew behind this market</div>
+          <div className="mt-1 font-serif text-2xl font-semibold tracking-tight text-neutral-900 dark:text-white">
+            Layover<span className="text-amber-600 dark:text-amber-300">Loop</span>
+          </div>
+          <div className="mt-1 text-sm font-semibold text-neutral-800 dark:text-neutral-200">Your next favorite layover app.</div>
+          <p className="mt-1 max-w-xl text-sm text-neutral-700 dark:text-neutral-300">Just tips from colleagues who have been to your next layover before you.</p>
+          <p className="mt-2 text-[11px] font-medium uppercase tracking-wider text-amber-800/70 dark:text-amber-200/60">Free forever · No subscription · Anonymous · No AI</p>
+        </div>
+        <a
+          href="https://layoverloop.app/download"
+          target="_blank"
+          rel="noopener"
+          className="rounded-full bg-[linear-gradient(180deg,#f7cf6b,#d8b45a)] px-4 py-2.5 text-sm font-bold text-[#3d2c00] shadow-[0_12px_24px_-14px_rgba(138,107,8,0.9)]"
+        >
+          Download for free
+        </a>
+      </div>
+    </div>
+  );
+}
+
+function MarketIntro() {
+  const key = "crewsouk_market_intro_dismissed";
+  const [dismissed, setDismissed] = useState(() => {
+    try {
+      return localStorage.getItem(key) === "1";
+    } catch {
+      return false;
+    }
+  });
+  if (dismissed) return null;
+  const dismiss = () => {
+    setDismissed(true);
+    try {
+      localStorage.setItem(key, "1");
+    } catch {
+      // ignore
+    }
+  };
+  return (
+    <GlassCard className="flex flex-wrap items-center justify-between gap-3 p-4">
+      <div>
+        <div className="text-[10px] font-bold uppercase tracking-[0.18em] text-neutral-500 dark:text-neutral-400">First visit</div>
+        <div className="mt-0.5 text-lg font-bold">What duty are you looking for?</div>
+        <p className="text-sm opacity-70">Narrow the swap offers by date or destination. No roster needed.</p>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <GlassButton size="sm" onClick={() => document.getElementById("market-filters")?.scrollIntoView({ behavior: "smooth" })}>
+          Choose dates
+        </GlassButton>
+        <GlassButton size="sm" onClick={() => document.getElementById("market-filters")?.scrollIntoView({ behavior: "smooth" })}>
+          Choose destination
+        </GlassButton>
+        <button type="button" onClick={dismiss} className="text-sm font-semibold underline-offset-4 hover:underline">
+          Dismiss
+        </button>
+      </div>
+    </GlassCard>
+  );
+}
+
 function FreezeBanner({ freeze }: { freeze: NonNullable<Freeze> }) {
   return (
-    <GlassCard className="flex flex-col gap-1.5 border-amber-400/50 p-4">
-      <div className="flex flex-wrap items-center gap-2 text-[10px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-200">
-        <span className="rounded-full bg-amber-400/25 px-2 py-0.5">Freeze period</span>
-        <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-emerald-700 dark:text-emerald-200">Active now</span>
+    <GlassCard tint={0.46} className="relative overflow-hidden border-amber-300/60 p-5 dark:border-amber-300/20">
+      <span aria-hidden className="pointer-events-none absolute inset-0 bg-[radial-gradient(120%_90%_at_100%_0%,rgba(216,180,90,0.35),transparent_55%)]" />
+      <span aria-hidden className="pointer-events-none absolute -right-8 -top-10 size-32 rounded-full bg-amber-300/40 blur-3xl dark:bg-amber-300/10" />
+      <div className="relative flex flex-col gap-2">
+        <div className="flex flex-wrap items-center gap-2 text-[10px] font-bold uppercase tracking-[0.18em] text-amber-900 dark:text-amber-200">
+          <span className="rounded-full bg-amber-400/35 px-2.5 py-1">Freeze period</span>
+          <span className="rounded-full bg-emerald-500/15 px-2.5 py-1 text-emerald-800 dark:text-emerald-200">Active now</span>
+        </div>
+        <h3 className="text-xl font-bold tracking-tight text-neutral-900 dark:text-white">Roster freeze is in effect</h3>
+        <p className="max-w-2xl text-sm text-neutral-800 dark:text-neutral-200">
+          Only duties that are <strong>exactly identical in days</strong> can be swapped. Different dates or routes are on hold until the roster is published.
+        </p>
+        {freeze.startAt && <p className="text-xs text-neutral-600 dark:text-neutral-300">Started {formatDateTime(freeze.startAt)}</p>}
       </div>
-      <div className="text-lg font-bold">Roster freeze is in effect</div>
-      <p className="text-sm opacity-80">
-        Only duties that are <strong>exactly identical in days</strong> can be swapped. Different dates or routes are on hold until the roster is published.
-      </p>
-      {freeze.startAt && <p className="text-xs opacity-60">Started {formatDateTime(freeze.startAt)}</p>}
     </GlassCard>
   );
 }
@@ -680,7 +776,9 @@ function OfferCard({ offer, onOpen }: { offer: Offer; onOpen: (id: number) => vo
   );
 
   return (
-    <GlassCard className="flex w-full flex-col gap-3 p-5">
+    <GlassCard tint={0.56} className="group relative flex w-full flex-col gap-3 overflow-hidden p-5">
+      <span aria-hidden className="pointer-events-none absolute inset-y-0 left-0 w-[3px] bg-[linear-gradient(180deg,#f5b73c,#2f8fa1_55%,#123c50)]" />
+      <span aria-hidden className="pointer-events-none absolute inset-0 rounded-[inherit] bg-[radial-gradient(120%_80%_at_100%_0%,rgba(165,121,26,0.14),transparent_46%)] opacity-0 transition-opacity duration-300 group-hover:opacity-100" />
       <div className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 flex-wrap items-baseline gap-2">
           {title}
@@ -749,7 +847,59 @@ function OfferCard({ offer, onOpen }: { offer: Offer; onOpen: (id: number) => vo
 
 /* ------------------------------------------------------------- detail */
 
+async function buildShareCard(offer: Offer): Promise<Blob | null> {
+  try {
+    const canvas = document.createElement("canvas");
+    canvas.width = 1200;
+    canvas.height = 630;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+    const gradient = ctx.createLinearGradient(0, 0, 1200, 630);
+    gradient.addColorStop(0, "#0b2230");
+    gradient.addColorStop(0.55, "#123c50");
+    gradient.addColorStop(1, "#0d5a52");
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, 1200, 630);
+    const glow = ctx.createRadialGradient(980, 70, 20, 980, 70, 520);
+    glow.addColorStop(0, "rgba(230,190,90,0.55)");
+    glow.addColorStop(1, "rgba(230,190,90,0)");
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, 1200, 630);
+    ctx.fillStyle = "rgba(230,190,90,0.95)";
+    ctx.font = "700 22px ui-sans-serif, system-ui, sans-serif";
+    ctx.fillText("CREWSOUK · DUTY SWAP", 80, 110);
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "800 96px ui-sans-serif, system-ui, sans-serif";
+    ctx.fillText(offer.dutyCode || offer.route || "Duty", 80, 240);
+    if (offer.route) {
+      ctx.font = "600 40px ui-sans-serif, system-ui, sans-serif";
+      ctx.fillStyle = "rgba(255,255,255,0.85)";
+      ctx.fillText(offer.route, 80, 300);
+    }
+    ctx.font = "700 44px ui-sans-serif, system-ui, sans-serif";
+    ctx.fillStyle = "#ffffff";
+    ctx.fillText(formatRange(offer.startDate, offer.endDate), 80, 400);
+    if (offer.departure?.confidence === "exact") {
+      ctx.font = "700 36px ui-sans-serif, system-ui, sans-serif";
+      ctx.fillText(`STD ${offer.departure.time} L`, 80, 456);
+    }
+    const wanted = wantedDisplayText(offer);
+    if (wanted) {
+      ctx.font = "500 30px ui-sans-serif, system-ui, sans-serif";
+      ctx.fillStyle = "rgba(255,255,255,0.82)";
+      ctx.fillText(`Wanted: ${wanted.slice(0, 64)}`, 80, 520);
+    }
+    ctx.font = "500 24px ui-sans-serif, system-ui, sans-serif";
+    ctx.fillStyle = "rgba(255,255,255,0.55)";
+    ctx.fillText("Informational only · never an airline approval · crewsouk.app", 80, 580);
+    return await new Promise<Blob | null>((resolve) => canvas.toBlob((blob) => resolve(blob), "image/png"));
+  } catch {
+    return null;
+  }
+}
+
 function OfferDetailModal({ offerId, demo, onClose, onOpen }: { offerId: number; demo: boolean; onClose: () => void; onOpen: (id: number) => void }) {
+  const notify = useContext(ToastContext);
   const [offer, setOffer] = useState<Offer | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -797,27 +947,57 @@ function OfferDetailModal({ offerId, demo, onClose, onOpen }: { offerId: number;
   const times = (offer?.flightCandidates || []).filter((candidate) => candidate.depTime || candidate.arrTime);
   const sourceTimes = Array.isArray(offer?.times) ? offer!.times.filter(Boolean).join(", ") : "";
 
+  const shareImage = async () => {
+    if (!offer) return;
+    const blob = await buildShareCard(offer);
+    if (!blob) {
+      notify("Could not create the share card.");
+      return;
+    }
+    const file = new File([blob], `crewsouk-${offer.offerId}.png`, { type: "image/png" });
+    const nav = navigator as Navigator & { canShare?: (data: { files: File[] }) => boolean };
+    if (nav.canShare?.({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file], title: "CrewSouk swap", text: `${offer.dutyCode || ""} ${offer.route || ""}`.trim() });
+        return;
+      } catch {
+        // fall through to download
+      }
+    }
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = file.name;
+    anchor.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
   return (
     <div className="fixed inset-0 z-40 flex items-end justify-center overflow-x-hidden bg-black/45 backdrop-blur-md sm:items-center sm:p-6" onClick={onClose}>
       <div className="max-h-[92vh] w-full max-w-2xl overflow-x-hidden overflow-y-auto" onClick={(event) => event.stopPropagation()}>
-        <GlassCard className="flex w-full flex-col gap-4 p-6">
-          <div className="flex items-start justify-between gap-4">
+        <GlassCard
+          material="tinted"
+          className="relative flex w-full flex-col gap-4 overflow-hidden bg-white/95 p-6 text-neutral-900 shadow-[0_40px_90px_-40px_rgba(10,40,54,0.7)] dark:bg-neutral-900/95 dark:text-white"
+        >
+          <span aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-[linear-gradient(90deg,#f5b73c,#2f8fa1,#123c50)]" />
+          <span aria-hidden className="pointer-events-none absolute -right-16 -top-20 size-56 rounded-full bg-amber-300/25 blur-3xl dark:bg-amber-300/10" />
+          <div className="relative flex items-start justify-between gap-4">
             <div className="min-w-0">
-              <div className="text-[10px] font-bold uppercase tracking-[0.18em] opacity-60">Market offer</div>
+              <div className="text-[10px] font-bold uppercase tracking-[0.18em] text-amber-700 dark:text-amber-300">Market offer</div>
               <div className="mt-1 flex flex-wrap items-baseline gap-2">
-                <span className="text-2xl font-bold tracking-tight">{offer ? offer.dutyCode || offer.route || "Duty" : "Offer details"}</span>
-                {offer?.route && offer.dutyCode && <span className="text-sm font-semibold opacity-80">{offer.route}</span>}
+                <span className="text-3xl font-bold tracking-tight text-neutral-900 dark:text-white">{offer ? offer.dutyCode || offer.route || "Duty" : "Offer details"}</span>
+                {offer?.route && offer.dutyCode && <span className="text-sm font-semibold text-neutral-600 dark:text-neutral-300">{offer.route}</span>}
                 {offer?.continent && <Badge kind="neutral">{offer.continent}</Badge>}
               </div>
-              {offer && <div className="mt-1 text-sm font-semibold tabular-nums opacity-90">{formatRange(offer.startDate, offer.endDate)}</div>}
+              {offer && <div className="mt-1 text-sm font-semibold tabular-nums text-neutral-700 dark:text-neutral-200">{formatRange(offer.startDate, offer.endDate)}</div>}
             </div>
             <GlassButton size="sm" onClick={onClose}>
               Close
             </GlassButton>
           </div>
 
-          {loading && <div className="text-sm opacity-70">Loading offer…</div>}
-          {!loading && !offer && <div className="text-sm opacity-70">This offer is no longer available.</div>}
+          {loading && <div className="text-sm text-neutral-600 dark:text-neutral-300">Loading offer…</div>}
+          {!loading && !offer && <div className="text-sm text-neutral-600 dark:text-neutral-300">This offer is no longer available.</div>}
           {offer && (
             <>
               <div className="flex flex-wrap gap-2">
@@ -827,23 +1007,23 @@ function OfferDetailModal({ offerId, demo, onClose, onOpen }: { offerId: number;
               <div className="grid grid-cols-2 gap-3">
                 <DetailField label="Wanted" value={wantedDisplayText(offer) || "Not stated"} wide />
                 <div className="col-span-2 flex flex-col gap-1">
-                  <h5 className="text-[10px] font-bold uppercase tracking-wider opacity-60">Times</h5>
+                  <h5 className="text-[10px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">Times</h5>
                   {times.length ? (
                     <>
                       {times.map((candidate, index) => (
-                        <div key={index} className="text-sm">
+                        <div key={index} className="text-sm text-neutral-800 dark:text-neutral-100">
                           {candidate.flightNumber ? `EK${String(candidate.flightNumber).replace(/^EK/i, "")}` : "Flight"} · {candidate.depTime || "?"}–{candidate.arrTime || "?"}
                           {candidate.depIata ? ` · ${candidate.depIata}→${candidate.arrIata}` : ""}
                           {candidate.days?.length ? ` · ${candidate.days.join(", ")}` : ""}
                         </div>
                       ))}
-                      {sourceTimes && <p className="text-xs opacity-70">Posted times: {sourceTimes}</p>}
-                      {offer.flightNote && <p className="text-xs opacity-70">{offer.flightNote}</p>}
+                      {sourceTimes && <p className="text-xs text-neutral-500 dark:text-neutral-400">Posted times: {sourceTimes}</p>}
+                      {offer.flightNote && <p className="text-xs text-neutral-500 dark:text-neutral-400">{offer.flightNote}</p>}
                     </>
                   ) : sourceTimes ? (
-                    <div className="text-sm">{sourceTimes}</div>
+                    <div className="text-sm text-neutral-800 dark:text-neutral-100">{sourceTimes}</div>
                   ) : (
-                    <div className="text-sm">Not stated</div>
+                    <div className="text-sm text-neutral-800 dark:text-neutral-100">Not stated</div>
                   )}
                 </div>
                 <DetailField label="Compensation" value={offer.compensation ? "Offered" : "Not stated"} />
@@ -855,22 +1035,46 @@ function OfferDetailModal({ offerId, demo, onClose, onOpen }: { offerId: number;
               </div>
               {offer.posterNote && (
                 <div className="flex flex-col gap-1">
-                  <h5 className="text-[10px] font-bold uppercase tracking-wider opacity-60">Poster note</h5>
-                  <p className="text-sm">{offer.posterNote}</p>
+                  <h5 className="text-[10px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">Poster note</h5>
+                  <p className="text-sm text-neutral-800 dark:text-neutral-100">{offer.posterNote}</p>
                 </div>
               )}
               {offer.layoverCities?.length ? <LayoverLine cities={offer.layoverCities} /> : null}
-              <div className="flex flex-col gap-2 rounded-xl border border-white/40 bg-white/20 p-3 dark:border-white/10 dark:bg-white/[0.04]">
+              <div className="flex flex-col gap-2 rounded-2xl border border-black/10 bg-black/[0.03] p-3 dark:border-white/10 dark:bg-white/[0.04]">
                 <div className="flex flex-wrap gap-2">
                   {fitChip("Date fit", match.dateFit, match.dateFitStatus)}
                   {(offer.wantedText || offer.wantedRoutes?.length || offer.wantedTypes?.length) && fitChip("Requested duty", match.reciprocalFit, match.reciprocalFitStatus)}
                 </div>
                 <MatchFactors factors={match.factors} />
                 <ComparePreview preview={match.calendarPreview} />
-                {match.reason && !(match.factors && match.factors.length) && <div className="text-xs opacity-80">{match.reason}</div>}
+                {match.reason && !(match.factors && match.factors.length) && <div className="text-xs text-neutral-600 dark:text-neutral-300">{match.reason}</div>}
               </div>
               <MutualMatches offer={offer} onOpen={onOpen} />
-              <p className="text-[11px] leading-relaxed opacity-70">
+              <div className="flex flex-wrap justify-end gap-2 border-t border-black/10 pt-3 dark:border-white/10">
+                <GlassButton material="tinted" className="bg-white/80 text-neutral-900 dark:bg-white/10 dark:text-white" size="sm" onClick={shareImage}>
+                  Share image
+                </GlassButton>
+                <GlassButton
+                  size="sm"
+                  onClick={async () => {
+                    const blob = await buildShareCard(offer);
+                    if (!blob) {
+                      notify("Could not create the share card.");
+                      return;
+                    }
+                    const url = URL.createObjectURL(blob);
+                    const anchor = document.createElement("a");
+                    anchor.href = url;
+                    anchor.download = `crewsouk-${offer.offerId}.png`;
+                    anchor.click();
+                    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+                    notify("Share card downloaded.");
+                  }}
+                >
+                  Download PNG
+                </GlassButton>
+              </div>
+              <p className="text-[11px] leading-relaxed text-neutral-500 dark:text-neutral-400">
                 Informational only. Verify dates, duty codes and approvals with the operator and your airline. This tool never approves a swap.
               </p>
             </>
@@ -884,8 +1088,8 @@ function OfferDetailModal({ offerId, demo, onClose, onOpen }: { offerId: number;
 function DetailField({ label, value, wide }: { label: string; value: string; wide?: boolean }) {
   return (
     <div className={wide ? "col-span-2 flex flex-col gap-0.5" : "flex flex-col gap-0.5"}>
-      <h5 className="text-[10px] font-bold uppercase tracking-wider opacity-60">{label}</h5>
-      <p className="text-sm">{value}</p>
+      <h5 className="text-[10px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">{label}</h5>
+      <p className="text-sm text-neutral-900 dark:text-neutral-50">{value}</p>
     </div>
   );
 }
@@ -944,6 +1148,128 @@ function FieldLabel({ children, info }: { children: ReactNode; info?: string }) 
   );
 }
 
+const isoToday = () => new Date().toISOString().slice(0, 10);
+
+function CalendarPopover({ value, onSelect, onClose }: { value: string; onSelect: (iso: string) => void; onClose: () => void }) {
+  const parsed = parseDmy(value).iso;
+  const initial = parsed ? new Date(`${parsed}T00:00:00Z`) : new Date();
+  const [month, setMonth] = useState(new Date(Date.UTC(initial.getUTCFullYear(), initial.getUTCMonth(), 1)));
+  const year = month.getUTCFullYear();
+  const monthIndex = month.getUTCMonth();
+  const firstDay = (new Date(Date.UTC(year, monthIndex, 1)).getUTCDay() + 6) % 7;
+  const daysInMonth = new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate();
+  const cells: (number | null)[] = [...Array(firstDay).fill(null), ...Array.from({ length: daysInMonth }, (_, index) => index + 1)];
+  while (cells.length % 7) cells.push(null);
+  const iso = (day: number) => `${year}-${pad(monthIndex + 1)}-${pad(day)}`;
+  return (
+    <div className="absolute right-0 top-full z-50 mt-1 w-64 rounded-2xl border border-black/10 bg-white p-3 text-neutral-900 shadow-2xl dark:border-white/10 dark:bg-neutral-900 dark:text-white">
+      <div className="mb-2 flex items-center justify-between">
+        <button type="button" className="rounded-full px-2 py-1 hover:bg-black/5 dark:hover:bg-white/10" onClick={() => setMonth(new Date(Date.UTC(year, monthIndex - 1, 1)))}>‹</button>
+        <span className="text-sm font-semibold">{month.toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" })}</span>
+        <button type="button" className="rounded-full px-2 py-1 hover:bg-black/5 dark:hover:bg-white/10" onClick={() => setMonth(new Date(Date.UTC(year, monthIndex + 1, 1)))}>›</button>
+      </div>
+      <div className="grid grid-cols-7 gap-1 text-center text-[10px] font-bold uppercase text-neutral-500 dark:text-neutral-400">
+        {["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"].map((day) => <span key={day}>{day}</span>)}
+      </div>
+      <div className="mt-1 grid grid-cols-7 gap-1">
+        {cells.map((day, index) =>
+          day ? (
+            <button
+              key={index}
+              type="button"
+              onClick={() => onSelect(iso(day))}
+              className={`rounded-md py-1 text-sm ${parsed === iso(day) ? "bg-emerald-500 text-white" : "hover:bg-black/5 dark:hover:bg-white/10"}`}
+            >
+              {day}
+            </button>
+          ) : (
+            <span key={index} />
+          )
+        )}
+      </div>
+      <div className="mt-2 flex justify-between">
+        <button type="button" className="text-xs font-semibold underline underline-offset-2" onClick={() => onSelect(isoToday())}>Today</button>
+        <button type="button" className="text-xs font-semibold underline underline-offset-2" onClick={onClose}>Close</button>
+      </div>
+    </div>
+  );
+}
+
+function DateInput({ value, onChange, label }: { value: string; onChange: (value: string) => void; label: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="relative min-w-0 flex-1">
+      <input
+        className={`${inputClass} pr-9`}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        placeholder="DD/MM/YYYY"
+        maxLength={10}
+        inputMode="numeric"
+        aria-label={label}
+      />
+      <button type="button" onClick={() => setOpen((v) => !v)} aria-label={`Open calendar for ${label}`} className="absolute right-2 top-1/2 -translate-y-1/2 text-neutral-500 hover:text-neutral-800 dark:text-neutral-400">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" /><path d="M16 2v4M8 2v4M3 10h18" /></svg>
+      </button>
+      {open && (
+        <CalendarPopover
+          value={value}
+          onSelect={(iso) => {
+            onChange(`${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`);
+            setOpen(false);
+          }}
+          onClose={() => setOpen(false)}
+        />
+      )}
+    </div>
+  );
+}
+
+const smallInput = "w-full rounded-xl border border-black/10 bg-white/80 px-2 py-1.5 text-xs font-semibold text-neutral-900 shadow-sm outline-none dark:border-white/10 dark:bg-white/10 dark:text-white";
+
+function CompactFilters({ filters, set, onMore }: { filters: Filters; set: <K extends keyof Filters>(key: K, value: Filters[K]) => void; onMore: () => void }) {
+  const [datesOpen, setDatesOpen] = useState(false);
+  return (
+    <div className="sticky top-2 z-30 rounded-2xl border border-black/10 bg-white/80 p-2 shadow-[0_18px_40px_-24px_rgba(10,40,54,0.5)] backdrop-blur-xl dark:border-white/10 dark:bg-neutral-900/70">
+      <div className="grid grid-cols-2 gap-2 md:grid-cols-6">
+        <input className={smallInput} value={filters.destination} onChange={(event) => set("destination", event.target.value.toUpperCase().replace(/[^A-Z]/g, "").slice(0, 3))} placeholder="DEST" maxLength={3} />
+        <div className="relative">
+          <button type="button" className={smallInput} onClick={() => setDatesOpen((v) => !v)}>
+            {filters.dateFrom || filters.dateTo ? "Dates ✓" : "Dates"}
+          </button>
+          {datesOpen && (
+            <div className="absolute left-0 top-full z-50 mt-1 grid w-64 gap-2 rounded-2xl border border-black/10 bg-white p-3 shadow-2xl dark:border-white/10 dark:bg-neutral-900">
+              <DateInput value={filters.dateFrom} onChange={(value) => set("dateFrom", value)} label="Start date" />
+              <DateInput value={filters.dateTo} onChange={(value) => set("dateTo", value)} label="End date" />
+              <div className="flex justify-between">
+                <button type="button" className="text-xs font-semibold underline underline-offset-2" onClick={() => { set("dateFrom", ""); set("dateTo", ""); }}>Clear</button>
+                <button type="button" className="text-xs font-semibold underline underline-offset-2" onClick={() => setDatesOpen(false)}>Done</button>
+              </div>
+            </div>
+          )}
+        </div>
+        <select className={smallInput} value={filters.match} onChange={(event) => set("match", event.target.value)}>
+          <option value="">Any match</option>
+          <option value="fit">Perfect match</option>
+          <option value="possible">Possible match</option>
+          <option value="conflict">Conflict</option>
+        </select>
+        <select className={smallInput} value={filters.continent} onChange={(event) => set("continent", event.target.value)}>
+          <option value="">All continents</option>
+          {CONTINENTS.map((name) => <option key={name} value={name}>{name}</option>)}
+        </select>
+        <select className={smallInput} value={filters.sort} onChange={(event) => set("sort", event.target.value)}>
+          <option value="fresh">Newly posted</option>
+          <option value="added">Newly added</option>
+          <option value="date-asc">Nearest duties</option>
+          <option value="date-desc">Furthest duties</option>
+        </select>
+        <button type="button" className={smallInput} onClick={onMore}>More</button>
+      </div>
+    </div>
+  );
+}
+
 function MarketView({ demo }: { demo: boolean }) {
   const notify = useContext(ToastContext);
   const [offers, setOffers] = useState<Offer[]>(() => (demo ? DEMO_OFFERS : []));
@@ -973,6 +1299,8 @@ function MarketView({ demo }: { demo: boolean }) {
   const [watchFlags, setWatchFlags] = useState({ safetyPilot: false, compensation: false, augmenting: false, deadheading: false });
   const [watchError, setWatchError] = useState("");
   const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const filtersRef = useRef<HTMLDivElement | null>(null);
+  const [compactVisible, setCompactVisible] = useState(false);
   const pageSize = useMemo(() => (window.matchMedia("(max-width: 640px)").matches ? 8 : 16), []);
 
   useEffect(() => {
@@ -1016,6 +1344,17 @@ function MarketView({ demo }: { demo: boolean }) {
   const range = useMemo(() => dateRange(filters), [filters]);
   const visible = useMemo(() => offers.filter((offer) => matchesCriteria(offer, filters, range)), [offers, filters, range]);
   const ordered = useMemo(() => sortOffers(visible, filters.sort), [visible, filters.sort]);
+  useEffect(() => {
+    const node = filtersRef.current;
+    if (!node) return;
+    const observer = new IntersectionObserver(
+      (entries) => setCompactVisible(!entries[0]?.isIntersecting && window.scrollY > 80),
+      { rootMargin: "-64px 0px 0px 0px" }
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
   const signature = JSON.stringify(filters);
   useEffect(() => {
     setRenderedCount(pageSize);
@@ -1128,6 +1467,17 @@ function MarketView({ demo }: { demo: boolean }) {
 
   return (
     <section className="flex flex-col gap-4">
+      <div className="flex items-end justify-between gap-4">
+        <div>
+          <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-neutral-500 dark:text-neutral-400">Duty swaps</p>
+          <h2 className="text-3xl font-bold tracking-tight text-neutral-900 dark:text-white">Market</h2>
+        </div>
+        <span className="flex items-center gap-2 rounded-full bg-emerald-500/10 px-3 py-1 text-xs font-bold text-emerald-700 dark:text-emerald-300">
+          <span className="size-2 rounded-full bg-emerald-500" /> Live
+        </span>
+      </div>
+      <LayoverPromo />
+      <MarketIntro />
       {freeze?.active ? <FreezeBanner freeze={freeze} /> : null}
       {locked && (
         <GlassCard className="flex flex-wrap items-center justify-between gap-3 p-4">
@@ -1155,14 +1505,16 @@ function MarketView({ demo }: { demo: boolean }) {
           </button>
         </div>
       )}
-      <GlassCard className="p-4">
+      {compactVisible && <CompactFilters filters={filters} set={set} onMore={() => filtersRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })} />}
+      <div ref={filtersRef}>
+      <GlassCard id="market-filters" className="p-4">
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
           <label className="col-span-2 flex flex-col gap-1">
             <FieldLabel info="Use DD/MM/YYYY. Start date alone shows duties starting that day. End date alone shows duties finishing that day. Both dates show duties that start and finish inside the window.">Dates</FieldLabel>
             <div className="flex items-center gap-2">
-              <input className={inputClass} value={filters.dateFrom} onChange={(event) => set("dateFrom", event.target.value)} placeholder="DD/MM/YYYY" maxLength={10} inputMode="numeric" aria-label="Start date in DD/MM/YYYY format" />
+              <DateInput value={filters.dateFrom} onChange={(value) => set("dateFrom", value)} label="Start date in DD/MM/YYYY format" />
               <span className="text-neutral-400">→</span>
-              <input className={inputClass} value={filters.dateTo} onChange={(event) => set("dateTo", event.target.value)} placeholder="DD/MM/YYYY" maxLength={10} inputMode="numeric" aria-label="End date in DD/MM/YYYY format" />
+              <DateInput value={filters.dateTo} onChange={(value) => set("dateTo", value)} label="End date in DD/MM/YYYY format" />
             </div>
             {range.error && <span className="text-xs font-medium text-red-600 dark:text-red-300">{range.error}</span>}
           </label>
@@ -1230,6 +1582,7 @@ function MarketView({ demo }: { demo: boolean }) {
           </div>
         </div>
       </GlassCard>
+      </div>
 
       <div className="flex min-h-6 flex-wrap items-center justify-between gap-2 text-sm">
         <span className="font-medium text-neutral-600 dark:text-neutral-300">
@@ -1262,11 +1615,11 @@ function MarketView({ demo }: { demo: boolean }) {
             </label>
             <label className="flex flex-col gap-1.5 rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
               <FieldLabel>From</FieldLabel>
-              <input className={inputClass} value={watchFrom} onChange={(event) => setWatchFrom(event.target.value)} placeholder="DD/MM/YYYY" maxLength={10} inputMode="numeric" />
+              <DateInput value={watchFrom} onChange={setWatchFrom} label="Watch start date" />
             </label>
             <label className="flex flex-col gap-1.5 rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
               <FieldLabel>To</FieldLabel>
-              <input className={inputClass} value={watchTo} onChange={(event) => setWatchTo(event.target.value)} placeholder="DD/MM/YYYY" maxLength={10} inputMode="numeric" />
+              <DateInput value={watchTo} onChange={setWatchTo} label="Watch end date" />
             </label>
             <div className="flex items-end rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
               <GlassButton type="submit">Add watch</GlassButton>

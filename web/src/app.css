@@ -8,19 +8,39 @@ body {
 }
 
 .app-bg {
+  position: relative;
   min-height: 100vh;
   background:
-    radial-gradient(60rem 36rem at 12% 0%, #b9e6ee 0%, transparent 60%),
-    radial-gradient(56rem 34rem at 90% 10%, #cfd8ff 0%, transparent 60%),
-    radial-gradient(60rem 40rem at 50% 100%, #c8efe3 0%, transparent 62%),
-    linear-gradient(180deg, #f6fbfc, #eef4f7);
+    radial-gradient(58rem 34rem at 8% 0%, #bfe9ef 0%, transparent 58%),
+    radial-gradient(50rem 30rem at 96% 6%, #d9e0ff 0%, transparent 58%),
+    radial-gradient(52rem 28rem at 78% 64%, rgba(216, 180, 90, 0.14) 0%, transparent 60%),
+    radial-gradient(60rem 40rem at 50% 104%, #cdeee2 0%, transparent 62%),
+    linear-gradient(180deg, #fbfdfd, #eef4f6);
+}
+.app-bg::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(rgba(18, 60, 80, 0.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(18, 60, 80, 0.035) 1px, transparent 1px);
+  background-size: 52px 52px;
+  -webkit-mask-image: radial-gradient(ellipse 90% 70% at 50% 0%, #000 30%, transparent 78%);
+  mask-image: radial-gradient(ellipse 90% 70% at 50% 0%, #000 30%, transparent 78%);
 }
 html[data-theme="dark"] .app-bg {
   background:
-    radial-gradient(60rem 36rem at 12% 0%, #16424b 0%, transparent 60%),
-    radial-gradient(56rem 34rem at 90% 10%, #252c58 0%, transparent 60%),
-    radial-gradient(60rem 40rem at 50% 100%, #123f36 0%, transparent 62%),
+    radial-gradient(58rem 34rem at 8% 0%, #17454e 0%, transparent 58%),
+    radial-gradient(50rem 30rem at 96% 6%, #232a52 0%, transparent 58%),
+    radial-gradient(52rem 28rem at 78% 64%, rgba(216, 180, 90, 0.08) 0%, transparent 60%),
+    radial-gradient(60rem 40rem at 50% 104%, #134236 0%, transparent 62%),
     linear-gradient(180deg, #0a141e, #0d1a25);
+}
+html[data-theme="dark"] .app-bg::before {
+  background-image:
+    linear-gradient(rgba(143, 220, 230, 0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(143, 220, 230, 0.03) 1px, transparent 1px);
 }
 
 html, body { overflow-x: hidden; }
