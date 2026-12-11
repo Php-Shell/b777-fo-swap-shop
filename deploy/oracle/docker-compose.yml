@@ -10,6 +10,7 @@ services:
       - ../../.env
     environment:
       NODE_ENV: production
+      SERVER_BUILD: ${SERVER_BUILD:-dev}
       DATA_DIR: /data
       PYTHON_BIN: /opt/venv/bin/python
       WHATSAPP_SESSION_DIR: /data/whatsapp-session

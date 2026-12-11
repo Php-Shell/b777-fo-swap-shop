@@ -183,7 +183,7 @@ app.use(loadUser);
 app.get("/api/health", (req, res) => {
   try {
     getDb().prepare("SELECT 1").get();
-    res.json({ ok: true, service: "crewsouk" });
+    res.json({ ok: true, service: "crewsouk", build: process.env.SERVER_BUILD || "dev" });
   } catch {
     res.status(503).json({ ok: false });
   }
