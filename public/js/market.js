@@ -1328,33 +1328,29 @@ function offerCard(offer) {
   );
   card.appendChild(top);
   const departure = offer.departure;
-  if (departure?.time && departure.confidence === "exact") {
-    const departureRow = el("div", { class: "offer-departure" });
-    departureRow.appendChild(el("span", { class: "offer-departure-label", text: "Departs" }));
-    departureRow.appendChild(
-      createSplitFlapText({
-        text: departure.time,
-        fontSize: 12,
-        padTo: departure.time.length,
-        tileStyle: "minimal",
-        textColor: "currentColor",
-        tileRadius: 3,
-        gap: 1,
-        depth: 0.3,
-        glare: 0,
-        flipDuration: 0.1,
-        stagger: 0.02,
-        flipsPerChar: 3
-      })
-    );
-    departureRow.appendChild(el("span", { class: "offer-departure-local", text: "local" }));
-    if (departure.depIata) {
-      departureRow.appendChild(
-        el("span", { class: "offer-departure-iata", text: `from ${departure.depIata}` })
-      );
-    }
-    card.appendChild(departureRow);
-  }
+  const departureNode =
+    departure?.time && departure.confidence === "exact"
+      ? el(
+          "span",
+          { class: "offer-departure", attrs: { title: "Local departure time" } },
+          createSplitFlapText({
+            text: departure.time,
+            fontSize: 10,
+            padTo: departure.time.length,
+            tileStyle: "board",
+            tileColor: "#0f172a",
+            textColor: "#f8fafc",
+            tileRadius: 2,
+            gap: 2,
+            depth: 0.45,
+            glare: 0.18,
+            flipDuration: 0.1,
+            stagger: 0.025,
+            flipsPerChar: 4
+          }),
+          el("span", { class: "offer-departure-local", text: "local" })
+        )
+      : null;
   const flightPill = inferredFlightPill(offer);
   if (flightPill) {
     card.appendChild(el("div", { class: "inferred-pill-row" }, flightPill));
@@ -1366,7 +1362,8 @@ function offerCard(offer) {
       el(
         "div",
         { class: "offer-date" },
-        el("span", { text: formatDateRange(offer.startDate, offer.endDate) })
+        el("span", { text: formatDateRange(offer.startDate, offer.endDate) }),
+        departureNode
       ),
       el(
         "div",
