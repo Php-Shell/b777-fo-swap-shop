@@ -52,6 +52,9 @@ let dutyEditCategoryDropdown = null;
 let displayNameSaveTimer = 0;
 let lastSavedDisplayName = null;
 let displayNameSaving = false;
+let staffNumberSaveTimer = 0;
+let lastSavedStaffNumber = null;
+let staffNumberSaving = false;
 const dutyCardDropdowns = [];
 
 const CATEGORY_OPTIONS = [
@@ -112,6 +115,8 @@ export function initRoster() {
   document.getElementById("personalUploadForm").addEventListener("submit", uploadRoster);
   document.getElementById("changePasswordForm").addEventListener("submit", changePassword);
   document.getElementById("staffNumberForm").addEventListener("submit", saveStaffNumber);
+  document.getElementById("profileStaffNumber")?.addEventListener("input", scheduleStaffNumberSave);
+  document.getElementById("profileStaffNumber")?.addEventListener("blur", flushStaffNumberSave);
   document.getElementById("displayNameForm").addEventListener("submit", saveDisplayName);
   document.getElementById("profileDisplayName")?.addEventListener("input", scheduleDisplayNameSave);
   document.getElementById("profileDisplayName")?.addEventListener("blur", flushDisplayNameSave);
@@ -346,19 +351,98 @@ function renderAccount(account) {
     )
   );
   const input = document.getElementById("profileStaffNumber");
-  if (input && !input.matches(":focus")) input.value = account.staffNumber || "";
+  if (input && !input.matches(":focus")) {
+    input.value = account.staffNumber || "";
+    lastSavedStaffNumber = normalizeStaffNumber(input.value);
+  }
+}
+
+function normalizeStaffNumber(value) {
+  return String(value || "").replace(/\D/g, "").slice(0, 6);
+}
+
+async function autosaveStaffNumber(value) {
+  if (staffNumberSaving) return;
+  if (!/^\d{6}$/.test(value)) return;
+  const input = document.getElementById("profileStaffNumber");
+  if (!input) return;
+  if (normalizeStaffNumber(input.value) !== value) return;
+  if (value === lastSavedStaffNumber) {
+    setStaffNumberStatus(null);
+    return;
+  }
+  const errorNode = document.getElementById("profileError");
+  staffNumberSaving = true;
+  setStaffNumberStatus("typing");
+  try {
+    const result = await api.put("/api/auth/profile", { staffNumber: value });
+    lastSavedStaffNumber = normalizeStaffNumber(result.staffNumber || value);
+    const accountNode = document.getElementById("accountUsername");
+    if (accountNode && result.staffNumber) accountNode.textContent = result.staffNumber;
+    setFormError(errorNode, null);
+    rosterDirty = false;
+    setStaffNumberStatus("saved");
+    refreshRoster();
+  } catch (error) {
+    setStaffNumberStatus(null);
+    setFormError(errorNode, error);
+  } finally {
+    staffNumberSaving = false;
+  }
+}
+
+function scheduleStaffNumberSave() {
+  const input = document.getElementById("profileStaffNumber");
+  if (!input) return;
+  window.clearTimeout(staffNumberSaveTimer);
+  const value = normalizeStaffNumber(input.value);
+  const valid = /^\d{6}$/.test(value);
+  if (valid) {
+    const errorNode = document.getElementById("profileError");
+    setFormError(errorNode, null);
+  }
+  if (!valid || value === lastSavedStaffNumber) {
+    setStaffNumberStatus(null);
+    return;
+  }
+  setStaffNumberStatus("typing");
+  staffNumberSaveTimer = window.setTimeout(() => autosaveStaffNumber(value), 300);
+}
+
+function flushStaffNumberSave() {
+  window.clearTimeout(staffNumberSaveTimer);
+  const input = document.getElementById("profileStaffNumber");
+  if (!input) return;
+  const value = normalizeStaffNumber(input.value);
+  if (/^\d{6}$/.test(value) && value !== lastSavedStaffNumber) {
+    autosaveStaffNumber(value);
+  }
 }
 
 async function saveStaffNumber(event) {
   event.preventDefault();
+  window.clearTimeout(staffNumberSaveTimer);
   const errorNode = document.getElementById("profileError");
   setFormError(errorNode, null);
   const input = document.getElementById("profileStaffNumber");
+  const value = normalizeStaffNumber(input.value);
+  if (!/^\d{6}$/.test(value)) {
+    setStaffNumberStatus(null);
+    if (errorNode) errorNode.textContent = "Enter a six-digit staff number.";
+    return;
+  }
+  if (value === lastSavedStaffNumber) {
+    setStaffNumberStatus("saved");
+    return;
+  }
+  setStaffNumberStatus("typing");
   try {
-    const result = await api.put("/api/auth/profile", { staffNumber: input.value.trim() });
+    const result = await api.put("/api/auth/profile", { staffNumber: value });
+    lastSavedStaffNumber = normalizeStaffNumber(result.staffNumber || value);
     const accountNode = document.getElementById("accountUsername");
     if (accountNode && result.staffNumber) accountNode.textContent = result.staffNumber;
     rosterDirty = false;
+    setStaffNumberStatus("saved");
     toast("Staff number saved.");
     pulseSuccess("referralCard");
     refreshRoster();
@@ -371,8 +455,7 @@ function normalizeDisplayName(value) {
   return String(value || "").trim().replace(/\s+/g, " ");
 }
 
-function setDisplayNameStatus(state) {
-  const status = document.getElementById("displayNameStatus");
+function renderFieldStatus(status, state) {
   if (!status) return;
   if (state === "typing") {
     status.className = "field-status is-typing";
@@ -389,6 +472,14 @@ function setDisplayNameStatus(state) {
     status.innerHTML = "";
     status.removeAttribute("aria-label");
   }
+}
+
+function setDisplayNameStatus(state) {
+  renderFieldStatus(document.getElementById("displayNameStatus"), state);
+}
+
+function setStaffNumberStatus(state) {
+  renderFieldStatus(document.getElementById("staffNumberStatus"), state);
 }
 
 async function autosaveDisplayName(value) {
@@ -433,7 +524,7 @@ function scheduleDisplayNameSave() {
     return;
   }
   setDisplayNameStatus("typing");
-  displayNameSaveTimer = window.setTimeout(() => autosaveDisplayName(value), 700);
+  displayNameSaveTimer = window.setTimeout(() => autosaveDisplayName(value), 300);
 }
 
 function flushDisplayNameSave() {

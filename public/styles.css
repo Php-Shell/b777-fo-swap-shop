@@ -10120,14 +10120,20 @@ html[data-theme="dark"] .inferred-pill {
   100% { transform: scale(1); opacity: 1; }
 }
 
-/* Center the Dad/Mom dropdown in Settings */
+/* Dad/Mom dropdown: left-aligned, same width as the name/staff fields */
 .settings-gender-field .roster-share-gender {
-  width: auto;
-  min-width: 13rem;
-  justify-self: center;
+  width: 16rem;
+  max-width: 100%;
+  justify-self: start;
 }
 .settings-gender-field .roster-share-gender .compact-dd-trigger {
   width: 100%;
+  justify-content: flex-start;
+  text-align: left;
+  padding: 0 1.6rem 0 0.7rem;
+}
+.settings-gender-field .roster-share-gender .compact-dd-text {
+  text-align: left;
 }
 
 /* Remove the focus highlight on typing fields */
