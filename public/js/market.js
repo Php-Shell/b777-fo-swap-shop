@@ -1336,7 +1336,7 @@ function offerCard(offer) {
           { class: "offer-departure", attrs: { title: "Local departure time" } },
           createSplitFlapText({
             text: departureLabel,
-            fontSize: 12,
+            fontSize: 14,
             padTo: departureLabel.length,
             tileStyle: "board",
             tileColor: "#0b1220",
@@ -1416,6 +1416,19 @@ function offerCard(offer) {
   if (layover) card.appendChild(layover);
 
   const match = offer.match || {};
+  // Compare card: show when the dates and/or requested duty actually fit
+  // (green), or when both are merely possible (yellow). Any red side hides it.
+  const dateColor = fitColor(match.dateFit, match.dateFitStatus);
+  const wantReciprocal = hasWanted(offer);
+  const reciprocalColor = wantReciprocal
+    ? fitColor(match.reciprocalFit, match.reciprocalFitStatus)
+    : null;
+  const anyRed = dateColor === "red" || reciprocalColor === "red";
+  const anyGreen = dateColor === "green" || reciprocalColor === "green";
+  const bothYellow =
+    dateColor === "yellow" && (reciprocalColor === null || reciprocalColor === "yellow");
+  const showCompare =
+    Boolean(match.calendarPreview?.days?.length) && !anyRed && (anyGreen || bothYellow);
   const matchBox = el("div", { class: "match-box" });
   matchBox.appendChild(
     el(
@@ -1430,7 +1443,7 @@ function offerCard(offer) {
   if (Array.isArray(match.factors) && match.factors.length) {
     matchBox.appendChild(renderMatchFactors(match.factors));
   }
-  if (match.dateFit) {
+  if (showCompare) {
     matchBox.appendChild(renderDateFitPreview(match.calendarPreview, { compact: true }));
   }
   if (match.reason && !(Array.isArray(match.factors) && match.factors.length)) {
@@ -1558,6 +1571,13 @@ function fitChip(label, fit, status) {
       : badge("Date fit: check roster", "possible");
   }
   return badge("Requested duty: check details", "possible");
+}
+
+// green = fit, yellow = possible/unknown, red = conflict.
+function fitColor(fit, status) {
+  if (fit || status === "fit") return "green";
+  if (status === "conflict") return "red";
+  return "yellow";
 }
 
 function watchDateText(watch) {
