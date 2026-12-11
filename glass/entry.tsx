@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { Component, useEffect, useMemo, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 
 import { GlassTabs, type GlassTabOption } from "./liquid-glass/glass-tabs";
@@ -28,7 +28,7 @@ function currentView(): string | null {
   return active?.dataset.view || null;
 }
 
-function TabsIsland() {
+function TabsIsland({ onEmpty }: { onEmpty: () => void }) {
   const [tabs, setTabs] = useState<NativeTab[]>(() => readNativeTabs());
   const [active, setActive] = useState<string | null>(() => currentView());
 
@@ -63,7 +63,11 @@ function TabsIsland() {
     [tabs]
   );
 
-  if (options.length < 2) return null;
+  useEffect(() => {
+    if (options.length === 0) onEmpty();
+  }, [options.length, onEmpty]);
+
+  if (options.length === 0) return null;
   const value = options.some((option) => option.value === active) ? active : null;
 
   return (
@@ -80,16 +84,43 @@ function TabsIsland() {
   );
 }
 
+class GlassBoundary extends Component<{ onError: () => void; children?: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  componentDidCatch() {
+    this.props.onError();
+  }
+  render() {
+    return this.state.failed ? null : this.props.children;
+  }
+}
+
 function mountTabs() {
   const nav = document.querySelector<HTMLElement>(".tabs");
   if (!nav || nav.dataset.glassMounted === "true") return;
   nav.dataset.glassMounted = "true";
-  nav.classList.add("glass-tabs-native");
 
   const overlay = document.createElement("div");
   overlay.className = "glass-tabs-overlay";
   nav.appendChild(overlay);
-  createRoot(overlay).render(<TabsIsland />);
+
+  const restore = () => {
+    nav.classList.remove("glass-tabs-native");
+    overlay.remove();
+  };
+
+  nav.classList.add("glass-tabs-native");
+  try {
+    createRoot(overlay).render(
+      <GlassBoundary onError={restore}>
+        <TabsIsland onEmpty={restore} />
+      </GlassBoundary>
+    );
+  } catch {
+    restore();
+  }
 }
 
 function injectStyles() {

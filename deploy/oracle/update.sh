@@ -33,7 +33,7 @@ fi
 # push as "frontend only" and leave the old backend image running.
 if [ -z "$PREV" ]; then
   NEEDS_BUILD=1
-elif git diff --name-only "$PREV" "$NEW" | grep -qvE '^public/'; then
+elif git diff --name-only "$PREV" "$NEW" | grep -qvE '^(public/|glass/|scripts/build-glass\.mjs)'; then
   NEEDS_BUILD=1
 else
   NEEDS_BUILD=0
