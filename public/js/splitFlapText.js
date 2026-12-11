@@ -146,7 +146,7 @@ export function createSplitFlapText(options = {}) {
     .filter(Boolean)
     .join(" ");
   const glyphs = resolveCharset(opts.charset);
-  Object.assign(root.style, {
+  const componentStyle = {
     "--split-flap-tile-color": opts.tileColor,
     "--split-flap-text-color": opts.textColor,
     "--split-flap-radius": toCssUnit(opts.tileRadius),
@@ -165,7 +165,14 @@ export function createSplitFlapText(options = {}) {
     "--split-flap-split": `${round(0.015 + level * 0.06)}em`,
     "--split-flap-glare": round(sheen * 0.55),
     ...opts.style
-  });
+  };
+  // CSS custom properties cannot be set through direct style assignment
+  // (Object.assign silently drops "--x"); they must go through setProperty,
+  // otherwise every size/colour falls back to the stylesheet defaults.
+  for (const [property, value] of Object.entries(componentStyle)) {
+    if (property.startsWith("--")) root.style.setProperty(property, String(value));
+    else root.style[property] = value;
+  }
 
   const sr = span("split-flap-text__sr", rawPhrase.trim());
   root.appendChild(sr);
