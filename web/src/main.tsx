@@ -7,6 +7,7 @@ import { GlassTabs, type GlassTabOption } from "../../glass/liquid-glass/glass-t
 import { GlassDropdownMenu, GlassDropdownMenuTrigger, GlassDropdownMenuContent, GlassDropdownMenuItem } from "../../glass/liquid-glass/glass-dropdown-menu";
 import { GlassActionButton } from "../../glass/liquid-glass/glass-action-button";
 import GlassDateReel from "../../glass/liquid-glass/glass-date-reel";
+import { GlassSlideToConfirm } from "../../glass/liquid-glass/glass-slide-to-confirm";
 import { GlassDialog, GlassDialogContent, GlassDialogTitle, GlassDialogFooter, GlassDialogClose } from "../../glass/liquid-glass/glass-dialog";
 
 /* ------------------------------------------------------------------ types */
@@ -96,6 +97,9 @@ type RosterDuty = {
   times?: string[];
   selected?: boolean;
   archived?: boolean;
+  dismissed?: boolean;
+  uncertain?: boolean;
+  flightDate?: string | null;
   inferredFlights?: { flightNumber?: string; depTime?: string; arrTime?: string; days?: string[] }[];
 };
 type Roster = {
@@ -110,7 +114,10 @@ type Roster = {
   calendarRejected?: boolean;
   warnings?: string[];
   duties?: RosterDuty[];
+  queueState?: string | null;
+  sourceStatus?: string;
 };
+type RosterShareSettings = { contacts?: { email: string; role: string }[]; gender?: string | null } | null;
 
 type Watch = {
   id: string;
@@ -850,7 +857,7 @@ function OfferCard({ offer, onOpen }: { offer: Offer; onOpen: (id: number) => vo
   );
 
   return (
-    <GlassCard tint={0.56} className="group relative flex w-full flex-col gap-3 overflow-hidden p-5 shadow-[0_22px_44px_-34px_rgba(10,40,54,0.6)]">
+    <GlassCard tint={0.56} className="group relative flex w-full flex-col gap-3 overflow-hidden p-5 drop-shadow-[0_18px_22px_rgba(10,40,54,0.22)]">
       <span aria-hidden className="pointer-events-none absolute inset-y-0 left-0 w-[3px] bg-[linear-gradient(180deg,#f5b73c,#2f8fa1_55%,#123c50)]" />
       <span aria-hidden className="pointer-events-none absolute inset-0 rounded-[inherit] bg-[radial-gradient(120%_80%_at_100%_0%,rgba(165,121,26,0.14),transparent_46%)] opacity-0 transition-opacity duration-300 group-hover:opacity-100" />
       <div className="flex items-start justify-between gap-3">
@@ -2008,9 +2015,9 @@ const DEMO_ROSTER: Roster = {
   rosterMonth: "2026-12",
   uploadedAt: new Date().toISOString(),
   duties: [
-    { id: 1, category: "flight", startDate: "2026-12-15", endDate: "2026-12-18", dutyCode: "772", route: "DXB–CPT", times: ["09:10", "16:45"] },
+    { id: 1, category: "flight", startDate: "2026-12-15", endDate: "2026-12-18", flightDate: "2026-12-15", dutyCode: "772", route: "DXB–CPT", times: ["09:10", "16:45"] },
     { id: 2, category: "off", startDate: "2026-12-19", endDate: "2026-12-19" },
-    { id: 3, category: "flight", startDate: "2026-12-20", endDate: "2026-12-21", dutyCode: "516", route: "DXB–DEL", times: ["02:40", "11:05"] }
+    { id: 3, category: "flight", startDate: "2026-12-20", endDate: "2026-12-21", flightDate: "2026-12-20", dutyCode: "516", route: "DXB–DEL", times: ["02:40", "11:05"] }
   ]
 };
 
@@ -2024,6 +2031,12 @@ function statusTone(status: string) {
   if (status === "parsed") return "bg-emerald-500/15 text-emerald-800 dark:text-emerald-200";
   if (status === "error") return "bg-red-500/15 text-red-800 dark:text-red-200";
   return "bg-amber-400/20 text-amber-900 dark:text-amber-100";
+}
+
+function formatBytes(bytes: number) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1_048_576) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / 1_048_576).toFixed(1)} MB`;
 }
 
 function uploadRosterImage(file: File, rosterMonth: string, onProgress: (value: number) => void) {
@@ -2053,45 +2066,414 @@ function uploadRosterImage(file: File, rosterMonth: string, onProgress: (value: 
   });
 }
 
+type CalendarDuty = RosterDuty & { sourceId?: string; rosterMonth?: string | null; archived?: boolean };
+
+function aggregateRosterDuties(rosters: Roster[]) {
+  const seen = new Set<string>();
+  const list: CalendarDuty[] = [];
+  for (const roster of rosters) {
+    for (const duty of roster.duties || []) {
+      if (!duty.startDate) continue;
+      const key = [duty.startDate, duty.endDate || duty.startDate, duty.category || "", duty.dutyCode || "", duty.route || ""].join("|");
+      if (seen.has(key)) continue;
+      seen.add(key);
+      list.push({ ...duty, sourceId: roster.sourceId, rosterMonth: roster.rosterMonth, archived: Boolean(roster.archived || duty.archived) });
+    }
+  }
+  return list;
+}
+
+function sourceForDate(rosters: Roster[], iso: string) {
+  const month = iso.slice(0, 7);
+  const active = rosters.filter((roster) => !roster.archived && roster.status !== "error");
+  return (active.find((roster) => roster.rosterMonth === month) || active[0] || null)?.sourceId || null;
+}
+
+function dutyChipLabel(duty: CalendarDuty) {
+  switch (duty.category) {
+    case "off": return "OFF";
+    case "training": return "TRG";
+    case "sim": return "SIM";
+    case "office": return "OFFICE";
+    case "sby": return "SBY";
+    case "rsv": return "RSV";
+    case "avbl": return "AVBL";
+    case "rest": return "REST";
+    default: return [duty.dutyCode, duty.route].filter(Boolean).join(" ") || duty.category || "Duty";
+  }
+}
+
+function dutyChipTone(category?: string) {
+  switch (category) {
+    case "flight": return "bg-cyan-500/15 text-cyan-900 dark:text-cyan-100";
+    case "sim": return "bg-amber-400/20 text-amber-900 dark:text-amber-100";
+    case "sby":
+    case "rsv": return "bg-violet-500/15 text-violet-900 dark:text-violet-100";
+    case "avbl": return "bg-emerald-500/15 text-emerald-900 dark:text-emerald-100";
+    case "rest":
+    case "off": return "bg-neutral-500/10 text-neutral-700 dark:text-neutral-300";
+    default: return "bg-black/[0.06] text-neutral-800 dark:bg-white/10 dark:text-neutral-100";
+  }
+}
+
+function RosterCalendar({ monthKey, duties, splitMode, onEdit, onCreate, onSplit }: { monthKey: string; duties: CalendarDuty[]; splitMode: boolean; onEdit: (duty: CalendarDuty) => void; onCreate: (iso: string) => void; onSplit: (duty: CalendarDuty, splitDate: string) => void }) {
+  const [year, month] = monthKey.split("-").map(Number);
+  const first = new Date(Date.UTC(year, month - 1, 1));
+  const offset = (first.getUTCDay() + 6) % 7;
+  const start = new Date(first.getTime() - offset * 86_400_000);
+  return (
+    <div className="mt-3 grid grid-cols-7 gap-1">
+      {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((day) => (
+        <div key={day} className="py-1 text-center text-[10px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">{day}</div>
+      ))}
+      {Array.from({ length: 42 }, (_, index) => {
+        const date = new Date(start.getTime() + index * 86_400_000);
+        const iso = date.toISOString().slice(0, 10);
+        const inMonth = date.getUTCMonth() === month - 1;
+        const nextIso = new Date(date.getTime() + 86_400_000).toISOString().slice(0, 10);
+        const dayDuties = duties.filter((duty) => {
+          const end = duty.endDate || duty.startDate;
+          const displayStart = duty.category === "flight" && duty.flightDate ? duty.flightDate : duty.startDate;
+          return displayStart && iso >= displayStart && iso <= end!;
+        });
+        const spanning = splitMode && index % 7 !== 6 ? duties.find((duty) => {
+          if (duty.archived) return false;
+          const end = duty.endDate || duty.startDate;
+          const displayStart = duty.category === "flight" && duty.flightDate ? duty.flightDate : duty.startDate;
+          return displayStart && displayStart <= iso && end! >= nextIso;
+        }) : null;
+        const addable = inMonth && !dayDuties.length;
+        return (
+          <div
+            key={iso}
+            className={`relative min-h-20 rounded-xl border p-1.5 transition ${inMonth ? "border-black/[0.06] bg-white/45 dark:border-white/10 dark:bg-white/[0.04]" : "border-transparent bg-transparent opacity-40"} ${addable ? "cursor-pointer hover:border-amber-400/50 hover:bg-amber-400/10" : ""}`}
+            onClick={addable ? () => onCreate(iso) : undefined}
+            title={addable ? "Add a duty on this day" : undefined}
+          >
+            <div className="text-[11px] font-semibold tabular-nums text-neutral-600 dark:text-neutral-300">{date.getUTCDate()}</div>
+            <div className="mt-1 flex flex-col gap-1">
+              {dayDuties.map((duty) => (
+                <button
+                  key={duty.id}
+                  type="button"
+                  disabled={duty.archived}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    if (!duty.archived) onEdit(duty);
+                  }}
+                  title={duty.archived ? "Past month — view only" : "Click to edit"}
+                  className={`w-full truncate rounded-md px-1.5 py-1 text-left text-[10px] font-bold ${dutyChipTone(duty.category)} ${duty.selected ? "ring-1 ring-emerald-500/50" : ""} ${duty.archived ? "cursor-default opacity-60" : "cursor-pointer"}`}
+                >
+                  {dutyChipLabel(duty)}
+                </button>
+              ))}
+            </div>
+            {spanning && (
+              <button
+                type="button"
+                aria-label="Split trip between these two days"
+                title="Split here"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onSplit(spanning, nextIso);
+                }}
+                className="absolute -right-1.5 top-1/2 z-10 grid size-5 -translate-y-1/2 place-items-center rounded-full border border-[#b8960c]/40 bg-white/90 text-[#8a6900] shadow-sm dark:bg-neutral-900"
+              >
+                <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="6" cy="6" r="3" /><circle cx="6" cy="18" r="3" /><path d="M20 4 8.12 15.88M14.47 14.48 20 20M8.12 8.12 12 12" /></svg>
+              </button>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+const DUTY_CATEGORIES = [
+  { value: "flight", label: "Flight" },
+  { value: "off", label: "Day off" },
+  { value: "rest", label: "Rest" },
+  { value: "sim", label: "SIM" },
+  { value: "training", label: "Training" },
+  { value: "sby", label: "Standby" },
+  { value: "rsv", label: "Reserve" },
+  { value: "avbl", label: "Available" },
+  { value: "office", label: "Office" },
+  { value: "unknown", label: "Other" }
+];
+
+function isoToDmy(iso?: string | null) {
+  return iso && /^\d{4}-\d{2}-\d{2}$/.test(iso) ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : "";
+}
+
+function DutyDialog({ initial, create, roster, nextDuty, onClose, onSaved, notify }: { initial: CalendarDuty | null; create: { sourceId: string; iso: string } | null; roster: Roster | null; nextDuty: CalendarDuty | null; onClose: () => void; onSaved: () => void; notify: (message: string) => void }) {
+  const [start, setStart] = useState(isoToDmy(initial?.startDate || create?.iso));
+  const [end, setEnd] = useState(isoToDmy(initial?.endDate || create?.iso));
+  const [code, setCode] = useState(initial?.dutyCode || "");
+  const [route, setRoute] = useState(initial?.route || "");
+  const [category, setCategory] = useState(initial?.category || (create ? "rest" : "unknown"));
+  const [splitDate, setSplitDate] = useState(isoToDmy(initial?.endDate || initial?.startDate));
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const save = async () => {
+    setError("");
+    const startParsed = parseDmy(start);
+    const endParsed = parseDmy(end);
+    if (startParsed.error || endParsed.error) { setError(startParsed.error || endParsed.error || ""); return; }
+    if (!startParsed.iso) { setError("A start date is required."); return; }
+    if (startParsed.iso && endParsed.iso && endParsed.iso < startParsed.iso) { setError("End date must be on or after the start date."); return; }
+    const body = { start_date: startParsed.iso, end_date: endParsed.iso, duty_code: code.trim(), route: route.trim(), category };
+    setBusy(true);
+    try {
+      if (initial) await api(`/api/my-roster/duties/${initial.id}`, { method: "PUT", body });
+      else if (create) await api("/api/my-roster/duties", { method: "POST", body: { sourceId: create.sourceId, ...body } });
+      notify(initial ? "Trip updated." : "Duty added.");
+      onSaved();
+      onClose();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async () => {
+    if (!initial) return;
+    setBusy(true);
+    try {
+      await api(`/api/my-roster/duties/${initial.id}`, { method: "DELETE" });
+      notify("Trip deleted.");
+      onSaved();
+      onClose();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const toggleSelect = async () => {
+    if (!initial) return;
+    try {
+      await api(`/api/my-roster/duties/${initial.id}/select`, { method: "POST", body: { selected: !initial.selected } });
+      notify(initial.selected ? "Trip removed from outgoing." : "Trip set as outgoing.");
+      onSaved();
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  };
+
+  const split = async () => {
+    if (!initial) return;
+    const parsed = parseDmy(splitDate);
+    if (parsed.error || !parsed.iso) { setError(parsed.error || "Choose a split date."); return; }
+    setBusy(true);
+    try {
+      await api(`/api/my-roster/duties/${initial.id}/split`, { method: "POST", body: { splitDate: parsed.iso } });
+      notify("Trip split.");
+      onSaved();
+      onClose();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const merge = async () => {
+    if (!initial || !nextDuty) return;
+    setBusy(true);
+    try {
+      await api(`/api/my-roster/duties/${initial.id}/merge`, { method: "POST", body: { mergeWithId: nextDuty.id } });
+      notify("Trips merged.");
+      onSaved();
+      onClose();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-40 flex items-end justify-center overflow-x-hidden bg-black/45 backdrop-blur-md sm:items-center sm:p-6" onClick={onClose}>
+      <div className="max-h-[92vh] w-full max-w-2xl overflow-x-hidden overflow-y-auto" onClick={(event) => event.stopPropagation()}>
+        <GlassCard className="flex w-full flex-col gap-4 p-6">
+          <div className="flex items-start justify-between gap-4">
+            <div>
+              <div className="text-[10px] font-bold uppercase tracking-[0.18em] opacity-60">Calendar trip</div>
+              <div className="text-2xl font-bold tracking-tight">{initial ? "Edit trip" : "Add duty"}</div>
+            </div>
+            <GlassButton size="sm" onClick={onClose}>Close</GlassButton>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="flex flex-col gap-1.5 rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
+              <FieldLabel>Start date</FieldLabel>
+              <DateInput value={start} onChange={setStart} label="Duty start date" />
+            </label>
+            <label className="flex flex-col gap-1.5 rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
+              <FieldLabel>End date</FieldLabel>
+              <DateInput value={end} onChange={setEnd} label="Duty end date" />
+            </label>
+            <label className="flex flex-col gap-1.5 rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
+              <FieldLabel>Duty code</FieldLabel>
+              <input className={inputClass} value={code} onChange={(event) => setCode(event.target.value.toUpperCase().slice(0, 4))} placeholder="045" maxLength={4} />
+            </label>
+            <FilterDropdown label="Category" value={category} options={DUTY_CATEGORIES} onChange={setCategory} />
+            <label className="flex flex-col gap-1.5 rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm sm:col-span-2 dark:border-white/10 dark:bg-white/[0.05]">
+              <FieldLabel>Route</FieldLabel>
+              <input className={inputClass} value={route} onChange={(event) => setRoute(event.target.value.toUpperCase())} placeholder="GIG-EZE-GIG" />
+            </label>
+          </div>
+          {error && <p className="text-xs font-medium text-red-600 dark:text-red-300">{error}</p>}
+          <div className="flex flex-wrap gap-2">
+            <GlassButton size="sm" onClick={save} disabled={busy}>{busy ? "Saving…" : "Save trip"}</GlassButton>
+            {initial && (
+              <>
+                <GlassButton size="sm" onClick={toggleSelect}>{initial.selected ? "Unselect outgoing" : "Select as outgoing"}</GlassButton>
+                <GlassButton size="sm" onClick={remove} disabled={busy}>Delete trip</GlassButton>
+              </>
+            )}
+          </div>
+          {initial && (
+            <div className="flex flex-wrap items-end gap-2 border-t border-black/10 pt-3 dark:border-white/10">
+              <label className="flex min-w-40 flex-1 flex-col gap-1.5">
+                <FieldLabel>Split from</FieldLabel>
+                <DateInput value={splitDate} onChange={setSplitDate} label="Split date" />
+              </label>
+              <GlassButton size="sm" onClick={split} disabled={busy}>Split trip</GlassButton>
+              {nextDuty && <GlassButton size="sm" onClick={merge} disabled={busy}>Merge with next</GlassButton>}
+            </div>
+          )}
+        </GlassCard>
+      </div>
+    </div>
+  );
+}
+
+function ShareDialog({ sourceId, initial, onClose, notify }: { sourceId: string | null; initial: RosterShareSettings; onClose: () => void; notify: (message: string) => void }) {
+  const [contacts, setContacts] = useState<{ email: string; role: string }[]>(
+    initial?.contacts?.length ? initial.contacts : [{ email: "", role: "partner" }]
+  );
+  const [gender, setGender] = useState(initial?.gender || "");
+  const [status, setStatus] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const share = async () => {
+    setStatus("");
+    const normalized = contacts
+      .map((contact) => ({ email: contact.email.trim().toLowerCase(), role: contact.role }))
+      .filter((contact) => contact.email);
+    if (!normalized.length) { setStatus("Add at least one email."); return; }
+    setBusy(true);
+    try {
+      await api("/api/my-roster/share", { method: "POST", body: { contacts: normalized, gender: gender || null, sourceId: sourceId ? Number(sourceId) : null } });
+      notify("Roster shared by email.");
+      onClose();
+    } catch (error) {
+      const code = (error as Error).message;
+      setStatus(code === "membership_required" ? "Sharing is a membership feature." : code === "email_not_configured" ? "Email is not configured yet." : code === "invalid_role" ? "Choose a valid relationship." : "Could not share the roster.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-40 flex items-end justify-center overflow-x-hidden bg-black/45 backdrop-blur-md sm:items-center sm:p-6" onClick={onClose}>
+      <div className="max-h-[92vh] w-full max-w-xl overflow-x-hidden overflow-y-auto" onClick={(event) => event.stopPropagation()}>
+        <GlassCard className="flex w-full flex-col gap-4 p-6">
+          <div className="flex items-start justify-between gap-4">
+            <div>
+              <div className="text-[10px] font-bold uppercase tracking-[0.18em] opacity-60">Share</div>
+              <div className="text-2xl font-bold tracking-tight">Share your roster</div>
+            </div>
+            <GlassButton size="sm" onClick={onClose}>Close</GlassButton>
+          </div>
+          <div className="flex flex-col gap-2">
+            {contacts.map((contact, index) => (
+              <div key={index} className="flex flex-wrap items-center gap-2 rounded-2xl border border-black/10 bg-white/55 p-2.5 dark:border-white/10 dark:bg-white/[0.05]">
+                <input
+                  className={`${inputClass} min-w-40 flex-1`}
+                  value={contact.email}
+                  onChange={(event) => setContacts((prev) => prev.map((entry, entryIndex) => entryIndex === index ? { ...entry, email: event.target.value } : entry))}
+                  placeholder="email@example.com"
+                  type="email"
+                />
+                <select
+                  className="rounded-xl border border-black/10 bg-white/80 px-2 py-2 text-xs font-semibold dark:border-white/10 dark:bg-white/10 dark:text-white"
+                  value={contact.role}
+                  onChange={(event) => setContacts((prev) => prev.map((entry, entryIndex) => entryIndex === index ? { ...entry, role: event.target.value } : entry))}
+                >
+                  <option value="partner">Partner</option>
+                  <option value="children">Children</option>
+                  <option value="friend">Friend</option>
+                  <option value="family">Family</option>
+                </select>
+                {contacts.length > 1 && (
+                  <button type="button" className="text-sm font-bold text-neutral-500 hover:text-red-600" onClick={() => setContacts((prev) => prev.filter((_, entryIndex) => entryIndex !== index))}>×</button>
+                )}
+              </div>
+            ))}
+            {contacts.length < 5 && (
+              <button type="button" className="self-start text-xs font-semibold underline underline-offset-2" onClick={() => setContacts((prev) => [...prev, { email: "", role: "partner" }])}>Add contact</button>
+            )}
+          </div>
+          <label className="flex flex-col gap-1.5">
+            <FieldLabel>How the email is signed</FieldLabel>
+            <select className="rounded-xl border border-black/10 bg-white/80 px-3 py-2 text-sm font-semibold dark:border-white/10 dark:bg-white/10 dark:text-white" value={gender} onChange={(event) => setGender(event.target.value)}>
+              <option value="">Prefer not to say</option>
+              <option value="male">Dad / he</option>
+              <option value="female">Mom / she</option>
+            </select>
+          </label>
+          {status && <p className="text-xs font-medium text-red-600 dark:text-red-300">{status}</p>}
+          <div className="flex justify-end">
+            <GlassButton size="sm" onClick={share} disabled={busy}>{busy ? "Sharing…" : "Share roster by email"}</GlassButton>
+          </div>
+        </GlassCard>
+      </div>
+    </div>
+  );
+}
+
 function RosterView({ demo }: { demo: boolean }) {
   const notify = useContext(ToastContext);
   const [rosters, setRosters] = useState<Roster[]>(demo ? [DEMO_ROSTER] : []);
+  const [shareSettings, setShareSettings] = useState<RosterShareSettings>(null);
   const [loading, setLoading] = useState(!demo);
   const [file, setFile] = useState<File | null>(null);
-  const [month, setMonth] = useState("auto");
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [dragOver, setDragOver] = useState(false);
   const [uploading, setUploading] = useState(false);
-  const [progress, setProgress] = useState(0);
   const [uploadStatus, setUploadStatus] = useState("");
+  const [calendarMonth, setCalendarMonth] = useState<string | null>(null);
+  const [splitMode, setSplitMode] = useState(false);
+  const [editing, setEditing] = useState<{ duty: CalendarDuty; roster: Roster | null } | null>(null);
+  const [creating, setCreating] = useState<{ sourceId: string; iso: string } | null>(null);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [imageOpen, setImageOpen] = useState(false);
   const fileInput = useRef<HTMLInputElement | null>(null);
-
-  const monthOptions = useMemo(() => {
-    const now = new Date(Date.now() + 4 * 3600 * 1000);
-    const current = `${now.getUTCFullYear()}-${pad(now.getUTCMonth() + 1)}`;
-    const nextDate = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
-    const next = `${nextDate.getUTCFullYear()}-${pad(nextDate.getUTCMonth() + 1)}`;
-    return [
-      { value: "auto", label: "Auto-detect" },
-      { value: current, label: rosterMonthLabel(current) },
-      { value: next, label: rosterMonthLabel(next) }
-    ];
-  }, []);
 
   const refresh = useCallback(async () => {
     if (demo) return;
     try {
-      const payload = await api<{ rosters: Roster[] }>("/api/my-roster");
+      const payload = await api<{ rosters: Roster[]; share?: RosterShareSettings }>("/api/my-roster");
       setRosters(payload.rosters || []);
+      setShareSettings(payload.share || null);
     } catch {
       // ignore
     }
   }, [demo]);
 
   useEffect(() => {
-    let alive = true;
     if (demo) return;
-    api<{ rosters: Roster[] }>("/api/my-roster")
+    let alive = true;
+    api<{ rosters: Roster[]; share?: RosterShareSettings }>("/api/my-roster")
       .then((payload) => {
-        if (alive) setRosters(payload.rosters || []);
+        if (!alive) return;
+        setRosters(payload.rosters || []);
+        setShareSettings(payload.share || null);
       })
       .catch(() => {})
       .finally(() => {
@@ -2102,57 +2484,111 @@ function RosterView({ demo }: { demo: boolean }) {
     };
   }, [demo]);
 
+  const duties = useMemo(() => aggregateRosterDuties(rosters), [rosters]);
+  const months = useMemo(() => {
+    const set = new Set<string>();
+    for (const duty of duties) {
+      if (duty.startDate) set.add(duty.startDate.slice(0, 7));
+      if (duty.endDate) set.add(duty.endDate.slice(0, 7));
+      if (duty.flightDate) set.add(duty.flightDate.slice(0, 7));
+    }
+    return [...set].sort();
+  }, [duties]);
+  const latest = useMemo(() => rosters.filter((roster) => !roster.archived)[0] || rosters[0] || null, [rosters]);
+
+  useEffect(() => {
+    if (!months.length) {
+      setCalendarMonth(null);
+      return;
+    }
+    setCalendarMonth((current) => (current && months.includes(current) ? current : latest?.rosterMonth && months.includes(latest.rosterMonth) ? latest.rosterMonth : months[months.length - 1]));
+  }, [months, latest]);
+
+  const chooseFile = (nextFile: File) => {
+    const accepted = /^image\/(jpeg|png|webp)$/.test(nextFile.type) || /\.(jpe?g|png|webp)$/i.test(nextFile.name);
+    if (!accepted) { notify("Choose a PNG, JPG or WEBP image."); return; }
+    if (nextFile.size > 15 * 1024 * 1024) { notify("Roster images must be up to 15 MB."); return; }
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    setFile(nextFile);
+    setPreviewUrl(URL.createObjectURL(nextFile));
+  };
+
+  const clearFile = () => {
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    setFile(null);
+    setPreviewUrl(null);
+    if (fileInput.current) fileInput.current.value = "";
+  };
+
   const upload = async () => {
-    if (!file) {
-      notify("Choose a roster image first.");
-      return;
-    }
-    if (demo) {
-      notify("Upload is disabled in the design preview.");
-      return;
-    }
+    if (!file) { notify("Choose a roster image first."); throw new Error("image_required"); }
+    if (demo) { notify("Upload is disabled in the design preview."); return; }
     setUploading(true);
-    setProgress(0);
     setUploadStatus("Uploading…");
     try {
-      const data = await uploadRosterImage(file, month, setProgress);
-      setProgress(100);
-      setUploadStatus("Processing roster — reading duties…");
+      const data = await uploadRosterImage(file, "auto", () => {});
+      setUploadStatus("Reading your roster — finding flights, rest days and SIM sessions…");
       const startedAt = Date.now();
-      let finalStatus = "";
+      let finalRoster: Roster | null = null;
       while (Date.now() - startedAt < 180000) {
-        await new Promise((resolve) => setTimeout(resolve, 2000));
-        const payload = await api<{ rosters: Roster[] }>("/api/my-roster");
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+        const payload = await api<{ rosters: Roster[]; share?: RosterShareSettings }>("/api/my-roster");
         setRosters(payload.rosters || []);
-        const roster = (payload.rosters || []).find((row) => row.sourceId === data.sourceId);
-        if (roster && !["queued", "processing"].includes(roster.status)) {
-          finalStatus = roster.status;
+        setShareSettings(payload.share || null);
+        const match = (payload.rosters || []).find((roster) => roster.sourceId === data.sourceId);
+        if (match && !["queued", "processing"].includes(match.status)) {
+          finalRoster = match;
           break;
         }
       }
-      if (finalStatus === "parsed") {
-        setUploadStatus("Roster ready.");
-        notify("Roster processed successfully.");
-      } else if (finalStatus === "error") {
-        setUploadStatus("Roster could not be read.");
-        notify("Roster failed — try a clearer image.");
-      } else if (finalStatus) {
-        setUploadStatus("Roster needs a quick review.");
-        notify("Roster processed — check the review.");
+      if (finalRoster) {
+        setUploadStatus(finalRoster.status === "parsed" ? "Roster ready." : finalRoster.status === "error" ? "Roster could not be read." : "Roster needs a quick review.");
+        if (finalRoster.status === "parsed") notify("Roster processed successfully.");
+        else if (finalRoster.status === "error") notify("Roster failed — try a clearer image.");
+        else notify("Roster processed — check the calendar.");
       } else {
         setUploadStatus("Still processing — check back soon.");
       }
-      setFile(null);
-      if (fileInput.current) fileInput.current.value = "";
+      clearFile();
     } catch (error) {
       setUploadStatus("Upload failed.");
-      notify((error as Error).message === "membership_required" ? "A membership is needed." : "Could not upload the roster.");
+      notify("Could not upload the roster.");
+      throw error;
     } finally {
       setUploading(false);
     }
   };
 
-  const sorted = useMemo(() => [...rosters].sort((a, b) => Number(Boolean(a.archived)) - Number(Boolean(b.archived)) || String(b.rosterMonth || "").localeCompare(String(a.rosterMonth || ""))), [rosters]);
+  const splitDate = (duty: CalendarDuty, nextIso: string) => {
+    void (async () => {
+      try {
+        await api(`/api/my-roster/duties/${duty.id}/split`, { method: "POST", body: { splitDate: nextIso } });
+        notify("Trip split.");
+        await refresh();
+      } catch {
+        notify("Could not split the trip.");
+      }
+    })();
+  };
+
+  const nextDutyFor = (duty: CalendarDuty) => {
+    if (!duty.sourceId || !duty.startDate) return null;
+    const roster = rosters.find((entry) => entry.sourceId === duty.sourceId);
+    return (roster?.duties || [])
+      .filter((entry) => entry.id !== duty.id && entry.startDate && entry.startDate > (duty.startDate as string))
+      .sort((a, b) => String(a.startDate).localeCompare(String(b.startDate)))[0] as CalendarDuty | undefined || null;
+  };
+
+  const shiftMonth = (amount: number) => {
+    if (!calendarMonth || !months.length) return;
+    const index = months.indexOf(calendarMonth);
+    const next = months[Math.max(0, Math.min(months.length - 1, index + amount))];
+    setCalendarMonth(next);
+  };
+
+  const shareSourceId = latest?.sourceId || null;
+  const rosterImage = latest?.imageUrl || null;
+  const needsReview = Boolean(latest && (latest.status === "needs_review" || latest.calendarRejected));
 
   return (
     <section className="flex flex-col gap-4">
@@ -2165,89 +2601,156 @@ function RosterView({ demo }: { demo: boolean }) {
       </div>
 
       <GlassCard className="flex flex-col gap-4 p-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <div className="text-sm font-bold text-neutral-900 dark:text-white">Upload a roster</div>
-            <p className="text-xs text-neutral-600 dark:text-neutral-300">A photo or screenshot of your roster. We read the duties locally.</p>
-          </div>
-          <span className="rounded-full bg-black/[0.05] px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-neutral-600 dark:bg-white/10 dark:text-neutral-300">
-            {file ? file.name.slice(0, 24) : "No file selected"}
+        <div className="flex items-start gap-3 rounded-2xl border border-amber-300/50 bg-amber-400/10 p-3">
+          <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-amber-400/25 text-[#8a6900] dark:text-amber-200">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" /><path d="M16 2v4M8 2v4M3 10h18" /></svg>
           </span>
-        </div>
-        <div className="grid gap-3 md:grid-cols-[1fr_minmax(0,14rem)_auto]">
-          <div className="flex items-center gap-2">
-            <input ref={fileInput} type="file" accept="image/*" className="sr-only" onChange={(event) => setFile(event.target.files?.[0] || null)} />
-            <GlassButton size="sm" onClick={() => fileInput.current?.click()}>Choose image</GlassButton>
-            <span className="truncate text-xs text-neutral-500 dark:text-neutral-400">{file ? file.name : "PNG, JPG or a screenshot"}</span>
-          </div>
-          <FilterDropdown label="Roster month" value={month} options={monthOptions} onChange={setMonth} />
-          <div className="flex items-end">
-            <GlassButton size="sm" onClick={upload} disabled={uploading || !file}>
-              {uploading ? "Uploading…" : "Upload roster"}
-            </GlassButton>
+          <div>
+            <div className="text-sm font-bold text-neutral-900 dark:text-white">Use the calendar view, not the list</div>
+            <div className="text-xs text-neutral-700 dark:text-neutral-300">Switch your roster app to its monthly calendar, then screenshot that. List view can't be read reliably.</div>
           </div>
         </div>
-        {(uploading || progress > 0) && (
-          <div className="flex flex-col gap-1">
-            <div className="h-1.5 w-full overflow-hidden rounded-full bg-black/10 dark:bg-white/10">
-              <div className="h-full rounded-full bg-[linear-gradient(90deg,#2f8fa1,#e6b23c)] transition-[width] duration-300" style={{ width: `${progress}%` }} />
+
+        <div
+          className={`relative flex min-h-40 cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed p-6 text-center transition ${dragOver ? "border-[#b8960c] bg-amber-400/10" : "border-black/15 bg-white/40 dark:border-white/15 dark:bg-white/[0.04]"}`}
+          onDragEnter={(event) => { event.preventDefault(); setDragOver(true); }}
+          onDragOver={(event) => { event.preventDefault(); setDragOver(true); }}
+          onDragLeave={() => setDragOver(false)}
+          onDrop={(event) => { event.preventDefault(); setDragOver(false); const dropped = event.dataTransfer.files?.[0]; if (dropped) chooseFile(dropped); }}
+          onClick={() => fileInput.current?.click()}
+        >
+          <input ref={fileInput} type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={(event) => { const selected = event.target.files?.[0]; if (selected) chooseFile(selected); }} />
+          {file ? (
+            <div className="flex w-full items-center gap-3 text-left">
+              {previewUrl && <img src={previewUrl} alt="" className="h-20 w-16 rounded-lg object-cover ring-1 ring-black/10 dark:ring-white/10" />}
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-sm font-semibold text-neutral-900 dark:text-white">{file.name}</div>
+                <div className="text-xs text-neutral-500 dark:text-neutral-400">{formatBytes(file.size)} · ready</div>
+              </div>
+              <button type="button" className="text-sm font-bold text-neutral-500 hover:text-red-600" onClick={(event) => { event.stopPropagation(); clearFile(); }}>Remove</button>
             </div>
-            <span className="text-xs text-neutral-500 dark:text-neutral-400">{uploadStatus}</span>
+          ) : (
+            <>
+              <span className="grid size-12 place-items-center rounded-2xl bg-white/70 text-neutral-600 shadow-sm dark:bg-white/10 dark:text-neutral-200">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M12 16V4M8 8l4-4 4 4" /><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" /></svg>
+              </span>
+              <div className="text-sm font-bold text-neutral-900 dark:text-white">Drop your roster here</div>
+              <div className="text-xs text-neutral-500 dark:text-neutral-400">or click to choose a screenshot · PNG, JPG or WEBP · up to 15 MB</div>
+            </>
+          )}
+        </div>
+
+        {file && (
+          <div className="flex flex-col items-center gap-2">
+            <div className="w-full max-w-md">
+              <GlassSlideToConfirm
+                size="md"
+                pendingLabel="Uploading"
+                successLabel="Uploaded"
+                onConfirm={upload}
+                fillClassName="bg-[#2f8fa1] text-white"
+              >
+                Slide to upload roster
+              </GlassSlideToConfirm>
+            </div>
+          </div>
+        )}
+
+        {(uploading || uploadStatus) && (
+          <div className="flex flex-col items-center gap-2">
+            <div className="progress-track relative h-1.5 w-full max-w-md overflow-hidden rounded-full bg-black/10 dark:bg-white/10">
+              {uploading && <span className="progress-indeterminate" />}
+            </div>
+            <span className="text-center text-xs text-neutral-500 dark:text-neutral-400">{uploadStatus}</span>
           </div>
         )}
       </GlassCard>
 
-      {loading ? (
-        <GlassCard className="p-6 text-sm text-neutral-600 dark:text-neutral-300">Loading your roster…</GlassCard>
-      ) : sorted.length === 0 ? (
-        <GlassCard className="p-6 text-sm text-neutral-600 dark:text-neutral-300">
-          No roster yet. Upload a photo above to see your duties and compare them with the Market.
+      {needsReview && (
+        <GlassCard className="flex flex-wrap items-center justify-between gap-3 border-amber-300/50 p-4">
+          <div>
+            <div className="text-sm font-bold text-neutral-900 dark:text-white">Review this roster</div>
+            <div className="text-xs text-neutral-600 dark:text-neutral-300">Some duties need a quick check. Tap a trip in the calendar to fix it, or view the screenshot.</div>
+          </div>
+          {rosterImage && <GlassButton size="sm" onClick={() => setImageOpen(true)}>View image</GlassButton>}
         </GlassCard>
-      ) : (
-        sorted.map((roster) => (
-          <GlassCard key={roster.sourceId} className="relative flex flex-col gap-3 overflow-hidden p-5 shadow-[0_22px_44px_-34px_rgba(10,40,54,0.6)]">
-            <span aria-hidden className="pointer-events-none absolute inset-y-0 left-0 w-[3px] bg-[linear-gradient(180deg,#f5b73c,#2f8fa1_55%,#123c50)]" />
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="min-w-0">
-                <div className="text-lg font-bold tracking-tight text-neutral-900 dark:text-white">{rosterMonthLabel(roster.rosterMonth)}</div>
-                <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-neutral-500 dark:text-neutral-400">
-                  <span className={`rounded-full px-2 py-0.5 font-bold uppercase tracking-wider ${statusTone(roster.status)}`}>{roster.status.replace(/_/g, " ")}</span>
-                  {roster.archived && <span className="rounded-full bg-black/[0.05] px-2 py-0.5 font-bold uppercase tracking-wider dark:bg-white/10">Archived</span>}
-                  <span>{roster.duties?.length || 0} dut{(roster.duties?.length || 0) === 1 ? "y" : "ies"}</span>
-                  {roster.uploadedAt && <span>· uploaded {relativeTime(roster.uploadedAt)}</span>}
-                </div>
-              </div>
-              {roster.imageUrl && (
-                <img src={roster.imageUrl} alt="" className="h-16 w-12 rounded-lg object-cover ring-1 ring-black/10 dark:ring-white/10" />
-              )}
+      )}
+
+      <GlassCard className="flex flex-col gap-3 p-5 shadow-[0_22px_44px_-34px_rgba(10,40,54,0.6)]">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div className="text-lg font-bold tracking-tight text-neutral-900 dark:text-white">Monthly calendar</div>
+            <div className="text-xs text-neutral-500 dark:text-neutral-400">Tap a trip to edit; changes save instantly.</div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {rosterImage && (
+              <button type="button" onClick={() => setImageOpen(true)} className="overflow-hidden rounded-xl ring-1 ring-black/10 dark:ring-white/10" aria-label="View roster image">
+                <img src={rosterImage} alt="" className="h-10 w-8 object-cover" />
+              </button>
+            )}
+            <GlassButton size="sm" onClick={() => shiftMonth(-1)} disabled={!calendarMonth || months.indexOf(calendarMonth) <= 0} aria-label="Previous month">←</GlassButton>
+            <span className="min-w-32 text-center text-sm font-semibold tabular-nums text-neutral-800 dark:text-neutral-100">{calendarMonth ? rosterMonthLabel(calendarMonth) : "No dated duties"}</span>
+            <GlassButton size="sm" onClick={() => shiftMonth(1)} disabled={!calendarMonth || months.indexOf(calendarMonth) >= months.length - 1} aria-label="Next month">→</GlassButton>
+            <GlassButton size="sm" onClick={() => setSplitMode((value) => !value)}>{splitMode ? "Done splitting" : "Split trips"}</GlassButton>
+            <GlassButton size="sm" onClick={() => setShareOpen(true)} disabled={!shareSourceId}>Share roster</GlassButton>
+          </div>
+        </div>
+        {splitMode && <p className="rounded-xl bg-amber-400/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-100">Tap the scissors between two days to split a merged trip there.</p>}
+        {calendarMonth ? (
+          <RosterCalendar
+            monthKey={calendarMonth}
+            duties={duties}
+            splitMode={splitMode}
+            onEdit={(duty) => setEditing({ duty, roster: rosters.find((entry) => entry.sourceId === duty.sourceId) || null })}
+            onCreate={(iso) => {
+              const sourceId = sourceForDate(rosters, iso);
+              if (!sourceId) { notify("Upload a roster first."); return; }
+              setCreating({ sourceId, iso });
+            }}
+            onSplit={splitDate}
+          />
+        ) : (
+          <div className="rounded-xl border border-dashed border-black/10 p-6 text-center text-xs text-neutral-500 dark:border-white/10 dark:text-neutral-400">
+            {loading ? "Loading your roster…" : "Upload a roster with visible dates to build the monthly calendar."}
+          </div>
+        )}
+      </GlassCard>
+
+      {editing && (
+        <DutyDialog
+          initial={editing.duty}
+          create={null}
+          roster={editing.roster}
+          nextDuty={nextDutyFor(editing.duty)}
+          onClose={() => setEditing(null)}
+          onSaved={refresh}
+          notify={notify}
+        />
+      )}
+      {creating && (
+        <DutyDialog
+          initial={null}
+          create={creating}
+          roster={rosters.find((entry) => entry.sourceId === creating.sourceId) || null}
+          nextDuty={null}
+          onClose={() => setCreating(null)}
+          onSaved={refresh}
+          notify={notify}
+        />
+      )}
+      {shareOpen && <ShareDialog sourceId={shareSourceId} initial={shareSettings} onClose={() => setShareOpen(false)} notify={notify} />}
+      {imageOpen && rosterImage && (
+        <GlassDialog open={imageOpen} onOpenChange={setImageOpen}>
+          <GlassDialogContent className="max-w-3xl!">
+            <GlassDialogTitle>Roster image</GlassDialogTitle>
+            <div className="max-h-[70vh] overflow-auto">
+              <img src={rosterImage} alt="Uploaded roster" className="w-full rounded-xl" />
             </div>
-            <div className="flex flex-col">
-              {(roster.duties || []).length === 0 && (
-                <div className="rounded-xl border border-dashed border-black/10 p-4 text-center text-xs text-neutral-500 dark:border-white/10 dark:text-neutral-400">
-                  {["queued", "processing"].includes(roster.status) ? "Reading your roster…" : "No duties read from this roster."}
-                </div>
-              )}
-              {(roster.duties || []).map((duty) => (
-                <div key={duty.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-black/[0.06] py-2 first:border-0 dark:border-white/[0.06]">
-                  <div className="flex min-w-0 items-center gap-2">
-                    <span className="size-1.5 shrink-0 rounded-full bg-amber-500" />
-                    <span className="text-xs font-semibold tabular-nums text-neutral-800 dark:text-neutral-100">{formatRange(duty.startDate, duty.endDate) || "Date unknown"}</span>
-                    {duty.category && (
-                      <span className="rounded-full bg-black/[0.05] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-neutral-600 dark:bg-white/10 dark:text-neutral-300">
-                        {duty.category}
-                      </span>
-                    )}
-                    <span className="truncate text-xs font-medium text-neutral-700 dark:text-neutral-200">{duty.dutyCode || duty.route || duty.flightNumber || "Duty"}</span>
-                  </div>
-                  <span className="shrink-0 text-[10px] tabular-nums text-neutral-500 dark:text-neutral-400">
-                    {(duty.times || []).filter(Boolean).join(" · ")}
-                  </span>
-                </div>
-              ))}
-            </div>
-            {roster.archived && <p className="text-[11px] text-neutral-500 dark:text-neutral-400">Kept for your records. Archived rosters are not compared with the Market.</p>}
-          </GlassCard>
-        ))
+            <GlassDialogFooter>
+              <GlassDialogClose variant="solid" className="bg-[#0b0b0d]! text-amber-200! focus-visible:ring-0! focus-visible:ring-offset-0!">Close</GlassDialogClose>
+            </GlassDialogFooter>
+          </GlassDialogContent>
+        </GlassDialog>
       )}
     </section>
   );

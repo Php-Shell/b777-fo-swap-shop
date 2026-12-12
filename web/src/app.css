@@ -146,3 +146,17 @@ html[data-theme-reveal]::view-transition-new(root) {
 .freeze-snow { z-index: 1; }
 .freeze-sheen { z-index: 0; }
 .freeze-pro > .relative { z-index: 20; }
+
+/* Indeterminate upload progress */
+.progress-indeterminate {
+  position: absolute;
+  inset: 0;
+  width: 40%;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, transparent, #2f8fa1, #e6b23c, transparent);
+  animation: progress-indeterminate 1.4s ease-in-out infinite;
+}
+@keyframes progress-indeterminate {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(300%); }
+}
