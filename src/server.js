@@ -119,6 +119,7 @@ import { continentForRoute, continentsForRoute } from "./continents.js";
 import { layoverCitiesForCodes } from "./layoverLinks.js";
 import { detectMutualMatches, mutualMatchesForOffer } from "./mutualMatches.js";
 import {
+  createNotification,
   listNotifications,
   markAllNotificationsRead,
   markNotificationRead
@@ -155,11 +156,14 @@ const upload = multer({
 
 app.disable("x-powered-by");
 app.set("trust proxy", false);
+const CONTENT_SECURITY_POLICY =
+  "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-src 'self' https://polar.sh https://sandbox.polar.sh; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
+const ADMIN_EMBED_CSP = CONTENT_SECURITY_POLICY.replace(
+  "frame-ancestors 'none'",
+  "frame-ancestors 'self'"
+);
 app.use((req, res, next) => {
-  res.setHeader(
-    "Content-Security-Policy",
-    "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-src https://polar.sh https://sandbox.polar.sh; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
-  );
+  res.setHeader("Content-Security-Policy", CONTENT_SECURITY_POLICY);
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("X-Frame-Options", "DENY");
   res.setHeader("Referrer-Policy", "no-referrer");
@@ -208,6 +212,33 @@ app.post("/api/auth/register", registerRateLimit, async (req, res, next) => {
       termsAcceptedAt: nowIso()
     });
     publishEvent("account_created", "user", user.id, { role: user.role });
+    try {
+      const db = getDb();
+      if (user.referred_by_user_id) {
+        createNotification(db, {
+          userId: user.referred_by_user_id,
+          kind: "referral",
+          title: "Your friend joined CrewSouk",
+          body: `${user.display_name || user.username} created an account with your invitation.`,
+          link: null,
+          dedupeKey: `referral-joined:${user.id}`,
+          mirror: false,
+          push: false
+        });
+      }
+      createNotification(db, {
+        userId: user.id,
+        kind: "info",
+        title: "Welcome to CrewSouk",
+        body: "Upload your roster to see which swaps fit your duties.",
+        link: "/#roster",
+        dedupeKey: `welcome:${user.id}`,
+        mirror: false,
+        push: false
+      });
+    } catch {
+      // notifications are best-effort
+    }
     res.status(201).json(createSessionForUser(res, user, meta));
   } catch (error) {
     next(error);
@@ -919,6 +950,21 @@ app.post("/api/referrals/invite", requireAuth, async (req, res, next) => {
     publishEvent("referral_invitation_created", "invite", created.invite.id, {
       delivered: mail.sent
     });
+    try {
+      createNotification(getDb(), {
+        userId: req.user.id,
+        kind: "referral",
+        title: mail.sent ? "Invitation sent" : "Invitation created",
+        body: mail.sent
+          ? `Your invitation to ${target} was sent.`
+          : `Your invitation to ${target} is ready. Share the invitation link privately.`,
+        link: null,
+        mirror: false,
+        push: false
+      });
+    } catch {
+      // notifications are best-effort
+    }
     res.status(201).json({
       ok: true,
       code: created.code,
@@ -3643,6 +3689,14 @@ app.get("/reset/:code", (req, res) => {
   res.setHeader("Cache-Control", "no-store");
   res.sendFile(path.join(publicDir, "index.html"));
 });
+// Styled classic admin tools, embedded by the React app in a same-origin iframe.
+app.get("/admin-embed", (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  res.setHeader("Content-Security-Policy", ADMIN_EMBED_CSP);
+  res.setHeader("X-Frame-Options", "SAMEORIGIN");
+  res.sendFile(path.join(publicDir, "admin.html"));
+});
+
 // Classic app, kept as a backup at "/app/". Its assets stay at the root paths.
 app.get(["/app", "/app/"], (req, res) => {
   res.setHeader("Cache-Control", "no-store");

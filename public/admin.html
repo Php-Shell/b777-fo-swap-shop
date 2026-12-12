@@ -1,10 +1,20 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8" />
-<title>CrewSouk admin views</title>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>CrewSouk admin</title>
+  <script src="/js/theme-init.js?v=20261212b"></script>
+  <link rel="stylesheet" href="/styles.css?v=20261212b">
+  <style>
+    body { margin: 0; }
+    .admin-embed-shell { width: min(1140px, calc(100% - 2rem)); margin: 0 auto; padding: 1rem 0 2.5rem; }
+    .view[hidden] { display: none !important; }
+  </style>
 </head>
 <body>
+  <main class="admin-embed-shell">
 <section class="view" id="view-review" aria-labelledby="reviewTitle" hidden>
           <div class="section-heading">
             <div>
@@ -437,5 +447,8 @@
             <p class="form-error" id="airlabsLookupError" role="alert"></p>
           </section>
         </section>
+  </main>
+  <div id="toastStack" class="toast-stack"></div>
+  <script type="module" src="/js/admin-embed.js"></script>
 </body>
 </html>

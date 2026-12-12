@@ -2440,7 +2440,7 @@ function AuthView({ onAuthenticated, initialError }: { onAuthenticated: () => Pr
     <div className="app-bg flex min-h-screen flex-col items-center justify-center px-4 py-10">
       <div className="w-full max-w-[28.5rem]">
         <GlassCard className="relative flex w-full flex-col gap-3 p-7">
-          <span aria-hidden className="pointer-events-none absolute left-7 right-7 top-0 h-1 rounded-full bg-[linear-gradient(90deg,#0f3345,#2f8fa1,#7fc7cf)]" />
+          <span aria-hidden className="pointer-events-none absolute left-7 right-7 top-0 h-1 rounded-full bg-[linear-gradient(90deg,transparent,#0f3345_18%,#2f8fa1_50%,#7fc7cf_82%,transparent)]" />
           <button type="button" onClick={toggleTheme} aria-label="Switch theme" title="Switch theme" className={`${TOP_ICON_BUTTON} absolute right-4 top-4`}>
             {theme === "dark" ? SUN_ICON : MOON_ICON}
           </button>
@@ -2471,7 +2471,7 @@ function AuthView({ onAuthenticated, initialError }: { onAuthenticated: () => Pr
                     onConfirm={biometricLogin}
                     onConfirmError={() => {}}
                     disabled={loginBusy}
-                    fillClassName="bg-[#2f8fa1] text-white"
+                    fillClassName="bg-[#f3d488] text-[#3d2c00]"
                     className="w-full"
                   >
                     {`Slide to use ${bioLabel}`}
@@ -3226,7 +3226,7 @@ function ShareDialog({ sourceId, initial, onClose, notify, onSaved }: { sourceId
   );
 }
 
-function InviteDialog({ referralId, demo, onClose, notify }: { referralId: string; demo: boolean; onClose: () => void; notify: (message: string) => void }) {
+function InviteDialog({ referralId, demo, onClose, notify, onInvited }: { referralId: string; demo: boolean; onClose: () => void; notify: (message: string) => void; onInvited?: () => void }) {
   useLockBodyScroll(true);
   const [target, setTarget] = useState("");
   const [error, setError] = useState("");
@@ -3262,6 +3262,7 @@ function InviteDialog({ referralId, demo, onClose, notify }: { referralId: strin
       const inviteUrl = response.inviteUrl || new URL(`/invite/${encodeURIComponent(response.code)}`, location.origin).toString();
       setResult({ ...response, inviteUrl });
       notify(response.emailSent ? "Invitation email sent." : "Invitation created. Share the link privately.");
+      onInvited?.();
     } catch (err) {
       setError(authErrorText(err));
     } finally {
@@ -3783,77 +3784,24 @@ const ADMIN_TABS: GlassTabOption<string>[] = [
   { value: "airlabs", label: "Airlabs" }
 ];
 
-let adminViewsPromise: Promise<Document> | null = null;
-function loadAdminViews() {
-  if (!adminViewsPromise) {
-    adminViewsPromise = fetch("/admin-views.html")
-      .then((response) => {
-        if (!response.ok) throw new Error("admin_views_failed");
-        return response.text();
-      })
-      .then((html) => new DOMParser().parseFromString(html, "text/html"));
-  }
-  return adminViewsPromise;
-}
-
-let adminBridgePromise: Promise<void> | null = null;
-function loadAdminBridge() {
-  if ((window as unknown as { CrewSoukAdmin?: unknown }).CrewSoukAdmin) return Promise.resolve();
-  if (!adminBridgePromise) {
-    adminBridgePromise = new Promise((resolve, reject) => {
-      const script = document.createElement("script");
-      script.type = "module";
-      script.src = "/js/admin-bridge.js";
-      script.onload = () => resolve();
-      script.onerror = () => reject(new Error("admin_bridge_failed"));
-      document.head.appendChild(script);
-    });
-  }
-  return adminBridgePromise;
-}
-
-function AdminClassicView({ view, active, csrfToken, user }: { view: "review" | "airlabs"; active: boolean; csrfToken: string | null; user: User | null }) {
-  const hostRef = useRef<HTMLDivElement | null>(null);
-  const sectionRef = useRef<HTMLElement | null>(null);
-  const activeRef = useRef(active);
-  activeRef.current = active;
-  const [error, setError] = useState("");
+function AdminEmbed({ view }: { view: "review" | "airlabs" }) {
   useEffect(() => {
-    let alive = true;
-    (async () => {
-      try {
-        const [doc] = await Promise.all([loadAdminViews(), loadAdminBridge()]);
-        if (!alive || !hostRef.current) return;
-        const template = doc.getElementById(`view-${view}`);
-        if (!template) throw new Error("admin_view_missing");
-        const section = template.cloneNode(true) as HTMLElement;
-        section.hidden = !activeRef.current;
-        hostRef.current.appendChild(section);
-        sectionRef.current = section;
-        if (!document.getElementById("toastStack")) {
-          const stack = document.createElement("div");
-          stack.id = "toastStack";
-          stack.className = "toast-stack";
-          document.body.appendChild(stack);
-        }
-        (window as unknown as { CrewSoukAdmin?: { init: (view: string, token: string | null, user: User | null) => void } }).CrewSoukAdmin?.init(view, csrfToken, user);
-      } catch {
-        if (alive) setError("Could not load the admin tools.");
+    const onMessage = (event: MessageEvent) => {
+      if (event.origin !== location.origin) return;
+      if (event.data?.type === "cs-admin-session-expired") {
+        window.dispatchEvent(new Event("session-expired"));
       }
-    })();
-    return () => {
-      alive = false;
     };
-  }, [view]);
-  useEffect(() => {
-    (window as unknown as { CrewSoukAdmin?: { setToken: (token: string | null) => void } }).CrewSoukAdmin?.setToken(csrfToken || null);
-  }, [csrfToken]);
-  useEffect(() => {
-    if (sectionRef.current) sectionRef.current.hidden = !active;
-  }, [active]);
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, []);
   return (
-    <div ref={hostRef} data-admin-view={view} className={active ? "" : "hidden"}>
-      {error && <p className="text-sm text-red-600 dark:text-red-300">{error}</p>}
+    <div className="overflow-hidden rounded-2xl border border-black/10 bg-white shadow-sm dark:border-white/10 dark:bg-neutral-900">
+      <iframe
+        src={`/admin-embed?view=${view}`}
+        title={view === "review" ? "Admin review and connection" : "Airlabs"}
+        className="h-[78vh] min-h-[560px] w-full border-0"
+      />
     </div>
   );
 }
@@ -3874,6 +3822,7 @@ function HeaderControls({ user, account, demo }: { user: User; account: Settings
     }
   });
   const bellRef = useRef<HTMLDivElement | null>(null);
+  const visibleNotifications = notifications.filter((item) => !dismissedNotifications.has(item.id));
 
   useEffect(() => {
     if (!open) return;
@@ -3942,10 +3891,9 @@ function HeaderControls({ user, account, demo }: { user: User; account: Settings
     } catch {
       // ignore
     }
-    const visible = notifications.filter((item) => !dismissedNotifications.has(item.id));
+    const visible = visibleNotifications;
     if (!visible.length) {
       setUnread(0);
-      setOpen(false);
       return;
     }
     const step = Math.max(20, Math.min(140, 420 / visible.length));
@@ -3991,6 +3939,7 @@ function HeaderControls({ user, account, demo }: { user: User; account: Settings
         // ignore
       }
     }
+    const remaining = visibleNotifications.filter((entry) => entry.id !== item.id).length;
     beginExit(item.id);
     if (!item.read_at) setUnread((value) => Math.max(0, value - 1));
     window.setTimeout(() => {
@@ -4001,6 +3950,7 @@ function HeaderControls({ user, account, demo }: { user: User; account: Settings
         return next;
       });
       persistDismissed([item.id]);
+      if (remaining === 0) setOpen(false);
     }, 260);
   };
 
@@ -4023,7 +3973,12 @@ function HeaderControls({ user, account, demo }: { user: User; account: Settings
         {theme === "dark" ? SUN_ICON : MOON_ICON}
       </button>
       <div className="relative" ref={bellRef}>
-        <button type="button" onClick={() => setOpen((value) => !value)} aria-label="Notifications" className={TOP_ICON_BUTTON}>
+        <button
+          type="button"
+          onClick={() => setOpen((value) => !value)}
+          aria-label="Notifications"
+          className={TOP_ICON_BUTTON}
+        >
           {BELL_ICON}
           {unread > 0 && (
             <span className="absolute -right-1 -top-1 grid size-4 place-items-center rounded-full bg-red-500 text-[9px] font-bold text-white">
@@ -4036,13 +3991,21 @@ function HeaderControls({ user, account, demo }: { user: User; account: Settings
             <GlassCard tint={0.32} className="flex flex-col gap-2 p-3">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-600 dark:text-neutral-300">Notifications</span>
-                <button type="button" onClick={markAll} className="text-[11px] font-semibold underline underline-offset-2">Mark all read</button>
+                {visibleNotifications.length > 0 && (
+                  <button type="button" onClick={markAll} className="text-[11px] font-semibold underline underline-offset-2">Mark all read</button>
+                )}
               </div>
-              {notifications.length === 0 && <p className="text-xs text-neutral-500 dark:text-neutral-400">Nothing yet.</p>}
+              {visibleNotifications.length === 0 && (
+                <div className="flex flex-col items-center gap-1.5 rounded-xl border border-white/60 bg-white/70 px-4 py-6 text-center shadow-sm dark:border-white/10 dark:bg-white/[0.04]">
+                  <span className="grid size-9 place-items-center rounded-full bg-black/[0.04] text-neutral-400 dark:bg-white/10 dark:text-neutral-300">
+                    {BELL_ICON}
+                  </span>
+                  <span className="text-sm font-semibold text-neutral-800 dark:text-white">No new notifications</span>
+                  <span className="text-[11px] text-neutral-500 dark:text-neutral-400">New swap matches and membership updates will appear here.</span>
+                </div>
+              )}
               <div className="no-scrollbar flex max-h-80 flex-col gap-1 overflow-y-auto">
-                {notifications
-                  .filter((item) => !dismissedNotifications.has(item.id))
-                  .map((item) => (
+                {visibleNotifications.map((item) => (
                     <div
                       key={item.id}
                       role="button"
@@ -4107,7 +4070,7 @@ function HeaderControls({ user, account, demo }: { user: User; account: Settings
         </button>
       )}
       {inviteOpen && (
-        <InviteDialog referralId={account?.referralId || ""} demo={demo} onClose={() => setInviteOpen(false)} notify={notify} />
+        <InviteDialog referralId={account?.referralId || ""} demo={demo} onClose={() => setInviteOpen(false)} notify={notify} onInvited={loadNotifications} />
       )}
     </div>
   );
@@ -5201,12 +5164,8 @@ function App() {
             <SettingsView demo={demo} session={session} />
           ) : null}
 
-          {isAdmin && (
-            <>
-              <AdminClassicView view="review" active={activeTab === "review"} csrfToken={session?.csrfToken || null} user={session?.user || null} />
-              <AdminClassicView view="airlabs" active={activeTab === "airlabs"} csrfToken={session?.csrfToken || null} user={session?.user || null} />
-            </>
-          )}
+          {isAdmin && activeTab === "review" && <AdminEmbed view="review" />}
+          {isAdmin && activeTab === "airlabs" && <AdminEmbed view="airlabs" />}
 
           <footer className="pt-4 text-center text-[11px] leading-relaxed text-neutral-500 dark:text-neutral-500">
             Matches are informational only. CrewSouk never approves a swap or assesses legality, rest, qualification, or airline approval.
