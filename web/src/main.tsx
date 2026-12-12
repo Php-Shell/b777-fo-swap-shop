@@ -3241,7 +3241,6 @@ function InviteDialog({ referralId, demo, onClose, notify, onInvited }: { referr
   useLockBodyScroll(true);
   const [target, setTarget] = useState("");
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ code: string; emailSent?: boolean; inviteUrl: string; staffNumber?: string | null; delivery?: string } | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
@@ -3267,7 +3266,6 @@ function InviteDialog({ referralId, demo, onClose, notify, onInvited }: { referr
       return;
     }
     setError("");
-    setBusy(true);
     try {
       const response = await api<{ code: string; emailSent?: boolean; inviteUrl?: string; staffNumber?: string | null; delivery?: string }>("/api/referrals/invite", { method: "POST", body: { target: target.trim() } });
       const inviteUrl = response.inviteUrl || new URL(`/invite/${encodeURIComponent(response.code)}`, location.origin).toString();
@@ -3276,8 +3274,7 @@ function InviteDialog({ referralId, demo, onClose, notify, onInvited }: { referr
       onInvited?.();
     } catch (err) {
       setError(authErrorText(err));
-    } finally {
-      setBusy(false);
+      throw err;
     }
   };
 
@@ -3304,12 +3301,23 @@ function InviteDialog({ referralId, demo, onClose, notify, onInvited }: { referr
           <p className="rounded-xl border border-black/10 bg-white/60 px-3 py-2 text-xs font-medium text-neutral-700 dark:border-white/10 dark:bg-white/[0.05] dark:text-neutral-200">
             Your referral ID: <code className="font-bold tracking-wide text-neutral-900 dark:text-white">{referralId || "Not assigned"}</code>
           </p>
-          <form className="flex flex-col gap-3" onSubmit={(event) => { event.preventDefault(); void send(); }}>
+          <form className="flex flex-col gap-3" onSubmit={(event) => { event.preventDefault(); void send().catch(() => {}); }}>
             <label className="flex flex-col gap-1.5 text-sm font-medium text-neutral-700 dark:text-neutral-200">
               Staff number (6 digits) or email address
               <input ref={inputRef} className={`${inputClass} h-11`} value={target} onChange={(event) => setTarget(event.target.value)} placeholder="123456 or name@example.com" autoComplete="off" />
             </label>
-            <button type="submit" disabled={busy} className={AUTH_PRIMARY}>{busy ? "Sending…" : "Send invitation"}</button>
+            <GlassSlideToConfirm
+              size="md"
+              pendingLabel="Sending…"
+              successLabel="Sent"
+              errorLabel="Try again"
+              resetAfter={2500}
+              onConfirm={send}
+              fillClassName="bg-[#f3d488] text-[#3d2c00]"
+              className="w-full"
+            >
+              Slide to send invitation
+            </GlassSlideToConfirm>
             {error && <p className="text-xs font-medium text-red-600 dark:text-red-300" role="alert">{error}</p>}
           </form>
           {result && (
@@ -4381,7 +4389,6 @@ const BILLING_FAQS = [
 
 function BillingModal({ billing, demo, onClose, onBilling, onManage, notify }: { billing: BillingInfo | null; demo: boolean; onClose: () => void; onBilling: (next: BillingInfo) => void; onManage: () => void; notify: (message: string) => void }) {
   useLockBodyScroll(true);
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState(false);
 
@@ -4460,8 +4467,6 @@ function BillingModal({ billing, demo, onClose, onBilling, onManage, notify }: {
       return;
     }
     setError("");
-    setBusy(true);
-    const safety = window.setTimeout(() => setBusy(false), 15000);
     try {
       const result = await requestCheckout();
       if (result?.mock) {
@@ -4474,10 +4479,12 @@ function BillingModal({ billing, demo, onClose, onBilling, onManage, notify }: {
       if (!result?.url) throw new Error("checkout_creation_failed");
       const theme = document.documentElement.dataset.theme === "dark" ? "dark" : "light";
       try {
-        const embed = await PolarEmbedCheckout.create(result.url, { theme });
-        window.clearTimeout(safety);
-        setBusy(false);
-        embed.addEventListener("close", () => setBusy(false));
+        const embed = await Promise.race([
+          PolarEmbedCheckout.create(result.url, { theme }),
+          new Promise<never>((_, reject) => {
+            window.setTimeout(() => reject(new Error("embed_timeout")), 12000);
+          })
+        ]);
         embed.addEventListener("success", async (event: Event) => {
           event.preventDefault();
           embed.close();
@@ -4490,9 +4497,7 @@ function BillingModal({ billing, demo, onClose, onBilling, onManage, notify }: {
       }
     } catch (err) {
       setError(checkoutErrorMessage(err));
-    } finally {
-      window.clearTimeout(safety);
-      setBusy(false);
+      throw err;
     }
   };
 
@@ -4562,7 +4567,18 @@ function BillingModal({ billing, demo, onClose, onBilling, onManage, notify }: {
                 <p className="text-3xl font-bold tracking-tight text-neutral-900 dark:text-white">{localPrice}<span className="ml-1 text-sm font-semibold text-neutral-500 dark:text-neutral-400">/ month</span></p>
                 <p className="-mt-2 text-xs text-neutral-500 dark:text-neutral-400">Cancel anytime.</p>
                 {canActivate && (
-                  <DialogButton tone="gold" className="h-11 w-full justify-center text-sm" onClick={activate} disabled={busy}>{busy ? "Opening secure checkout…" : state === "past_due" ? "Try checkout" : "Activate membership"}</DialogButton>
+                  <GlassSlideToConfirm
+                    size="md"
+                    pendingLabel="Opening checkout…"
+                    successLabel="Checkout open"
+                    errorLabel="Try again"
+                    resetAfter={2500}
+                    onConfirm={activate}
+                    fillClassName="bg-[#f3d488] text-[#3d2c00]"
+                    className="w-full"
+                  >
+                    {state === "past_due" ? "Slide to try checkout" : "Slide to activate membership"}
+                  </GlassSlideToConfirm>
                 )}
                 {showManage && <DialogButton className="h-11 w-full justify-center text-sm" onClick={onManage}>Manage billing</DialogButton>}
                 {showRefresh && <button type="button" onClick={refresh} className={`${AUTH_LINK} text-center`}>Already paid? Refresh access</button>}
