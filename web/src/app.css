@@ -332,3 +332,12 @@ html[data-theme="dark"] .fine-print { color: #9aa6ad; }
   .membership-hero::after,
   .membership-hero-inner::after { animation: none; }
 }
+
+/* Auth consent nudge when the terms box is auto-ticked */
+@keyframes consent-shake {
+  10%, 90% { transform: translateX(-1px); }
+  20%, 80% { transform: translateX(2px); }
+  30%, 50%, 70% { transform: translateX(-4px); }
+  40%, 60% { transform: translateX(4px); }
+}
+.consent-nudge { animation: consent-shake 700ms ease-in-out; }

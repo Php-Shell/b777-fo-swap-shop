@@ -11,7 +11,7 @@ import GlassDateReel from "../../glass/liquid-glass/glass-date-reel";
 import { GlassSlideToConfirm } from "../../glass/liquid-glass/glass-slide-to-confirm";
 import { Checkbox } from "../../glass/liquid-glass/controls/Checkbox";
 import { Switch } from "../../glass/liquid-glass/controls/Switch";
-import { startAuthentication, startRegistration } from "@simplewebauthn/browser";
+import { browserSupportsWebAuthn, platformAuthenticatorIsAvailable, startAuthentication, startRegistration } from "@simplewebauthn/browser";
 import { GlassDialog, GlassDialogContent, GlassDialogTitle, GlassDialogFooter, GlassDialogClose } from "../../glass/liquid-glass/glass-dialog";
 
 /* ------------------------------------------------------------------ types */
@@ -260,6 +260,144 @@ async function api<T>(path: string, options: { method?: string; body?: unknown }
     throw error;
   }
   return payload as T;
+}
+
+/* ------------------------------------------------------------- auth shared */
+
+const CLIENT_DEVICE_KEY = "swap_device_id";
+
+function clientMetadata() {
+  const nav = window.navigator;
+  let deviceId = "";
+  try {
+    deviceId = localStorage.getItem(CLIENT_DEVICE_KEY) || "";
+    if (!deviceId) {
+      deviceId = typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("");
+      localStorage.setItem(CLIENT_DEVICE_KEY, deviceId);
+    }
+  } catch {
+    deviceId = "";
+  }
+  return {
+    deviceId,
+    screen: `${window.screen.width}x${window.screen.height}`,
+    viewport: `${window.innerWidth}x${window.innerHeight}`,
+    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "",
+    language: nav.language || "",
+    platform: (nav as Navigator & { userAgentData?: { platform?: string } }).userAgentData?.platform || nav.platform || "",
+    touch: nav.maxTouchPoints > 0
+  };
+}
+
+const AUTH_ERROR_MESSAGES: Record<string, string> = {
+  too_many_attempts: "Too many attempts. Wait a minute and try again.",
+  too_many_login_attempts: "Too many attempts. Wait a minute and try again.",
+  http_502: "The server is restarting. Please retry in a moment.",
+  http_503: "The server is temporarily unavailable. Please retry in a moment.",
+  http_504: "The server took too long to respond. Please retry.",
+  missing_credentials: "Enter your username and password.",
+  invalid_invite_code: "That invitation code is not valid.",
+  invite_expired: "That invitation code has expired.",
+  invite_exhausted: "That invitation code has already been used up.",
+  invite_revoked: "That invitation code was revoked.",
+  username_taken: "That username is already taken.",
+  invalid_username: "Usernames must be exactly six digits (your staff number).",
+  staff_number_taken: "That staff number is already linked to another account.",
+  staff_number_required: "Add a six-digit staff number to continue.",
+  invalid_staff_number: "Staff numbers must be exactly six digits.",
+  invite_staff_number_mismatch: "This invitation is for a different staff number.",
+  staff_number_or_email_required: "Enter a six-digit staff number or a valid email address.",
+  duplicate_account_detected: "An account already exists for this device or network. Contact an admin if this is a mistake.",
+  terms_required: "Please accept the Terms of Use and Privacy Policy to continue.",
+  password_too_short: "Use a password with at least 8 characters.",
+  password_needs_letter_and_number: "Use at least one letter and one number in your password.",
+  password_too_long: "That password is too long.",
+  invalid_current_password: "Your current password is incorrect.",
+  invalid_reset_code: "That reset code is invalid or expired.",
+  reset_email_unavailable: "This account has no six-digit staff number for an Emirates email.",
+  reset_email_failed: "The reset email could not be sent. Try again or share the code privately.",
+  invalid_credentials: "Incorrect username or password.",
+  user_not_found: "Account not found.",
+  user_inactive: "That account is inactive.",
+  network_error: "Couldn’t reach the server. Check your connection and try again.",
+  network_timeout: "The server took too long to respond. Please retry.",
+  biometric_not_registered: "No biometric sign-in is saved for this staff number on this device. Sign in with your password, then add biometrics in Settings on this device.",
+  biometric_wrong_origin: "Your biometric was saved for a different site address. Sign in with your password, remove it, and add it again on this address.",
+  biometric_no_passkey: "No passkey was offered for this device. Enter your staff number and try again, or sign in with your password.",
+  biometric_cancelled: "Biometric sign-in was cancelled. Try again or use your password.",
+  biometric_failed: "Biometric sign-in failed. Try again or use your password.",
+  biometric_no_user_verification: "Set up a screen lock, fingerprint, or face unlock on this device before using biometric sign-in.",
+  webauthn_not_supported: "This browser does not support biometric sign-in. Use your password.",
+  webauthn_challenge_expired: "The sign-in request expired. Try again.",
+  webauthn_verification_failed: "Biometric verification failed. Try again or use your password.",
+  webauthn_credential_exists: "This device is already registered for biometric sign-in.",
+  webauthn_origin_not_allowed: "Biometric sign-in is saved for a different site address. Open https://crewsouk.app and try again.",
+  credential_not_found: "That biometric credential no longer exists. Refresh and try again."
+};
+
+function authErrorText(error: unknown) {
+  const code = (error as { message?: string })?.message || "network_error";
+  return AUTH_ERROR_MESSAGES[code] || (error as Error)?.message || "Something went wrong.";
+}
+
+function biometricsSupported() {
+  return typeof window !== "undefined" && browserSupportsWebAuthn();
+}
+
+function biometricLabel() {
+  const ua = String(navigator.userAgent || "");
+  if (/iPhone|iPad|iPod/i.test(ua)) return "Face ID / Touch ID";
+  if (/Android/i.test(ua)) return "fingerprint / face unlock";
+  return "passkey";
+}
+
+function passwordProblem(value: string) {
+  if (!value || value.length < 8) return "Use a password with at least 8 characters.";
+  if (!/[A-Za-z]/.test(value) || !/[0-9]/.test(value)) return "Use at least one letter and one number in your password.";
+  if (value.length > 200) return "That password is too long.";
+  return "";
+}
+
+function readInviteLink() {
+  const url = new URL(location.href);
+  const pathMatch = url.pathname.match(/\/invite\/([^/]+)\/?$/i);
+  let rawCode = pathMatch ? pathMatch[1] : url.searchParams.get("invite") || "";
+  try {
+    rawCode = decodeURIComponent(rawCode);
+  } catch {
+    return null;
+  }
+  const code = rawCode.trim().toUpperCase();
+  if (!/^[A-Z0-9][A-Z0-9-]{3,63}$/.test(code)) return null;
+  const staff = (url.searchParams.get("staff") || "").trim();
+  return { code, staff: /^\d{6}$/.test(staff) ? staff : "" };
+}
+
+function readResetLink() {
+  const url = new URL(location.href);
+  const pathMatch = url.pathname.match(/\/reset\/([^/]+)\/?$/i);
+  let rawCode = pathMatch ? pathMatch[1] : url.searchParams.get("reset") || "";
+  try {
+    rawCode = decodeURIComponent(rawCode);
+  } catch {
+    return null;
+  }
+  const code = rawCode.trim().toUpperCase();
+  if (!/^RST-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(code)) return null;
+  const username = (url.searchParams.get("u") || url.searchParams.get("username") || "").trim().slice(0, 64);
+  return { code, username };
+}
+
+function cleanAuthUrl(prefix: string, params: string[]) {
+  const current = new URL(location.href);
+  const clean = new URL(location.href);
+  if (clean.pathname.startsWith(prefix)) clean.pathname = "/";
+  params.forEach((param) => clean.searchParams.delete(param));
+  clean.hash = "";
+  const next = `${clean.pathname}${clean.search}${clean.hash}`;
+  if (next !== `${current.pathname}${current.search}${current.hash}`) history.replaceState(null, "", next);
 }
 
 /* ------------------------------------------------------------------ dates */
@@ -1150,7 +1288,7 @@ function OfferDetailModal({ offerId, demo, onClose, onOpen }: { offerId: number;
       <div className="max-h-[92vh] w-full max-w-2xl overflow-x-hidden overflow-y-auto" onClick={(event) => event.stopPropagation()}>
         <GlassCard
           material="tinted"
-          className="relative flex w-full flex-col gap-4 overflow-hidden bg-white/95 p-6 text-neutral-900 shadow-[0_40px_90px_-40px_rgba(10,40,54,0.7)] dark:bg-neutral-900/95 dark:text-white"
+          className="relative flex w-full flex-col gap-4 overflow-hidden bg-white p-6 text-neutral-900 shadow-[0_40px_90px_-40px_rgba(10,40,54,0.7)] dark:bg-neutral-900 dark:text-white"
         >
           <span aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-[linear-gradient(90deg,#f5b73c,#2f8fa1,#123c50)]" />
           <span aria-hidden className="pointer-events-none absolute -right-16 -top-20 size-56 rounded-full bg-amber-300/25 blur-3xl dark:bg-amber-300/10" />
@@ -1877,16 +2015,16 @@ function MarketView({ demo, onOpenRoster, initialFreeze }: { demo: boolean; onOp
             <div className="flex items-center justify-center rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
               <GlassButton type="submit">Add watch</GlassButton>
             </div>
-            <div className="col-span-2 flex flex-wrap gap-3 rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05] md:col-span-4">
+            <div className="col-span-2 grid grid-cols-2 gap-x-6 gap-y-2 rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05] md:col-span-4">
               {([
                 ["safetyPilot", "Safety pilot duties"],
                 ["compensation", "Compensation flights"],
                 ["augmenting", "Augmenting trips"],
                 ["deadheading", "Deadheading trips"]
               ] as const).map(([key, label]) => (
-                <div key={key} className="flex items-center gap-2">
+                <div key={key} className="flex min-w-0 items-center gap-2">
                   <Checkbox size="sm" label="" theme="light" checked={watchFlags[key]} onChange={(checked) => setWatchFlags((prev) => ({ ...prev, [key]: checked }))} color="#2f8fa1" />
-                  <span className="text-sm font-medium text-neutral-700 dark:text-neutral-300">{label}</span>
+                  <span className="min-w-0 text-sm font-medium text-neutral-700 dark:text-neutral-300">{label}</span>
                 </div>
               ))}
             </div>
@@ -1982,23 +2120,467 @@ function ToastItem({ item, onDone }: { item: { id: number; message: string }; on
   return <div className="pointer-events-auto w-full max-w-sm rounded-2xl border border-white/15 bg-neutral-900/95 px-4 py-3 text-sm font-medium text-white shadow-xl backdrop-blur">{item.message}</div>;
 }
 
-function SignedOut() {
+const AUTH_PRIMARY = "inline-flex h-11 w-full items-center justify-center rounded-full border border-[#b8960c]/40 bg-[#f3d488] px-4 text-sm font-semibold text-[#3d2c00] shadow-sm transition hover:bg-[#f7dfa3] disabled:cursor-not-allowed disabled:opacity-60";
+const AUTH_SECONDARY = "inline-flex h-11 w-full items-center justify-center rounded-full border border-black/10 bg-white/85 px-4 text-sm font-semibold text-neutral-900 shadow-sm transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-60 dark:border-white/15 dark:bg-white/10 dark:text-white dark:hover:bg-white/15";
+const AUTH_LINK = "text-left text-xs font-semibold text-neutral-600 underline underline-offset-4 transition hover:text-neutral-900 dark:text-neutral-300 dark:hover:text-white";
+
+function PasswordChecklist({ value }: { value: string }) {
+  const checks = [
+    ["length", "At least 8 characters", value.length >= 8],
+    ["letter", "At least one letter", /[A-Za-z]/.test(value)],
+    ["number", "At least one number", /[0-9]/.test(value)]
+  ] as const;
   return (
-    <GlassCard className="mx-auto w-full max-w-md p-8 text-center">
-      <div className="text-xl font-semibold text-neutral-900 dark:text-white">Sign in to CrewSouk</div>
-      <p className="mt-2 text-sm text-neutral-600 dark:text-neutral-300">Sign in from the main app, then come back here.</p>
-      <div className="mt-5 flex justify-center">
-        <a href="/">
-          <GlassButton>Open the main app</GlassButton>
-        </a>
+    <ul className="password-requirements flex flex-wrap gap-x-4 gap-y-1 text-xs">
+      {checks.map(([key, label, met]) => (
+        <li key={key} className={`flex items-center gap-1.5 ${met ? "text-emerald-700 dark:text-emerald-300" : "text-neutral-500 dark:text-neutral-400"}`}>
+          <span className={`grid size-3.5 place-items-center rounded-full border ${met ? "border-emerald-500 bg-emerald-500 text-white" : "border-neutral-400"}`}>
+            {met && <svg viewBox="0 0 24 24" width="9" height="9" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6 9 17l-5-5" /></svg>}
+          </span>
+          {label}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function BiometricSignupModal({ label, onDone }: { label: string; onDone: (added: boolean) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [added, setAdded] = useState(false);
+  useLockBodyScroll(true);
+
+  const add = async () => {
+    setError("");
+    setBusy(true);
+    try {
+      const options = await api("/api/auth/webauthn/register/options", { method: "POST", body: {} });
+      const response = await startRegistration({ optionsJSON: options as never });
+      const discoverable = Boolean((response as { clientExtensionResults?: { credProps?: { rk?: boolean } } }).clientExtensionResults?.credProps?.rk);
+      await api("/api/auth/webauthn/register/verify", { method: "POST", body: { response, discoverable } });
+      setAdded(true);
+      window.setTimeout(() => onDone(true), 800);
+    } catch {
+      setError("Could not add biometric sign-in. Try again or skip for now.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/45 p-4 backdrop-blur-md">
+      <GlassCard material="tinted" className="flex w-full max-w-sm flex-col items-center gap-3 bg-white p-6 text-center text-neutral-900 dark:bg-neutral-900 dark:text-white">
+        <div className={`grid size-14 place-items-center rounded-full ${added ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-300" : "bg-[#2f8fa1]/12 text-[#2f8fa1] dark:bg-white/10 dark:text-[#8fd4de]"}`}>
+          {added
+            ? <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="m5 12 5 5L20 7" /></svg>
+            : <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4" /><path d="M14 13.12c0 2.38 0 6.38-1 8.88" /><path d="M17.29 21.02c.12-.6.43-2.3.5-3.02" /><path d="M2 12a10 10 0 0 1 18-6" /><path d="M2 16h.01" /><path d="M21.8 16c.2-2 .131-5.354 0-6" /><path d="M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2" /><path d="M8.65 22c.21-.66.45-1.32.57-2" /><path d="M9 6.8a6 6 0 0 1 9 5.2v2" /></svg>}
+        </div>
+        <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-neutral-500 dark:text-neutral-400">{added ? "Ready" : "One more step"}</p>
+        <h2 className="text-2xl font-bold tracking-tight">{added ? "Biometric sign-in added" : "Protect your account"}</h2>
+        <p className="text-sm text-neutral-600 dark:text-neutral-300">
+          {added ? "Enter your staff number at sign-in, then use the passkey saved here." : `Add ${label} now so you can sign in with your staff number and one tap next time.`}
+        </p>
+        {!added && <p className="text-[11px] text-neutral-500 dark:text-neutral-400">You can add or remove it later in Settings.</p>}
+        {error && <p className="text-xs font-medium text-red-600 dark:text-red-300">{error}</p>}
+        {!added && (
+          <div className="mt-1 flex w-full flex-col gap-2">
+            <button type="button" onClick={add} disabled={busy} className={AUTH_PRIMARY}>{busy ? "Waiting for biometrics…" : `Add ${label}`}</button>
+            <button type="button" onClick={() => onDone(false)} className={AUTH_LINK + " text-center"} disabled={busy}>Skip for now</button>
+          </div>
+        )}
+      </GlassCard>
+    </div>
+  );
+}
+
+function ResetSuccessModal({ onContinue }: { onContinue: () => void }) {
+  return (
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/45 p-4 backdrop-blur-md" onClick={onContinue}>
+      <GlassCard material="tinted" className="flex w-full max-w-sm flex-col items-center gap-3 bg-white p-6 text-center text-neutral-900 dark:bg-neutral-900 dark:text-white" >
+        <div className="grid size-16 place-items-center rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-300">
+          <svg viewBox="0 0 64 64" width="52" height="52" fill="none"><circle cx="32" cy="32" r="28" stroke="currentColor" strokeWidth="3" opacity="0.18" /><path d="M19 33.5 28.5 43 46 22" stroke="currentColor" strokeWidth="4.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
+        </div>
+        <h2 className="text-2xl font-bold tracking-tight">Password updated</h2>
+        <p className="text-sm text-neutral-600 dark:text-neutral-300">Sign in again with your new password. Tip: add biometric sign-in in Settings so next time is just one tap.</p>
+        <button type="button" onClick={onContinue} className={AUTH_PRIMARY}>Back to sign in</button>
+      </GlassCard>
+    </div>
+  );
+}
+
+function AuthView({ onAuthenticated, initialError }: { onAuthenticated: () => Promise<void>; initialError?: string }) {
+  const notify = useContext(ToastContext);
+  const invite = useMemo(() => readInviteLink(), []);
+  const reset = useMemo(() => readResetLink(), []);
+  const focusTelegram = useMemo(() => new URLSearchParams(location.search).get("focus") === "telegram", []);
+  const [mode, setMode] = useState<"login" | "register" | "reset">(() => (reset ? "reset" : invite ? "register" : "login"));
+  const [introOverride, setIntroOverride] = useState<string | null>(() => {
+    if (reset) return reset.username ? `Reset link ready for ${reset.username}. Choose a new password — the reset code from the email is already filled in.` : "Reset link ready. Choose a new password — the reset code from the email is already filled in.";
+    if (invite) return invite.staff ? "You're invited. Choose a password to set up your account — your invitation code and staff number from the email are already filled in." : "You're invited. Choose a password to set up your account — your invitation code from the email is already filled in.";
+    return null;
+  });
+  const [theme, setTheme] = useState(() => (document.documentElement.dataset.theme === "dark" ? "dark" : "light"));
+
+  const [loginUsername, setLoginUsername] = useState(() => {
+    try {
+      const remembered = localStorage.getItem("lastUsername") || "";
+      return /^\d{6}$/.test(remembered) ? remembered : "";
+    } catch {
+      return "";
+    }
+  });
+  const [loginPassword, setLoginPassword] = useState("");
+  const [loginError, setLoginError] = useState(initialError || "");
+  const [loginBusy, setLoginBusy] = useState(false);
+
+  const [inviteApplied] = useState(Boolean(invite));
+  const [inviteCode, setInviteCode] = useState(invite?.code || "");
+  const [registerStaff, setRegisterStaff] = useState(invite?.staff || "");
+  const [registerPassword, setRegisterPassword] = useState("");
+  const [registerConfirm, setRegisterConfirm] = useState("");
+  const [acceptTerms, setAcceptTerms] = useState(false);
+  const [consentNudge, setConsentNudge] = useState(false);
+  const [registerError, setRegisterError] = useState("");
+  const [registerBusy, setRegisterBusy] = useState(false);
+
+  const [resetStaff, setResetStaff] = useState(reset?.username || "");
+  const [resetCode, setResetCode] = useState(reset?.code || "");
+  const [newPassword, setNewPassword] = useState("");
+  const [resetConfirm, setResetConfirm] = useState("");
+  const [resetError, setResetError] = useState("");
+  const [resetStatus, setResetStatus] = useState("");
+  const [resetBusy, setResetBusy] = useState(false);
+  const [requestBusy, setRequestBusy] = useState(false);
+  const [resetDone, setResetDone] = useState(false);
+
+  const [bioLabel, setBioLabel] = useState("");
+  const [bioAvailable, setBioAvailable] = useState(false);
+  const [bioSignup, setBioSignup] = useState(false);
+  const bioResolve = useRef<((added: boolean) => void) | null>(null);
+
+  const intro = introOverride || (mode === "login"
+    ? "Invitation-only market for B777 first officers. Sign in, or redeem an invitation to join. We’re between us."
+    : mode === "register"
+      ? "Registration is invitation-only. Enter your invitation code and six-digit staff number to create your account."
+      : "Use the one-time reset code from your admin to set a new password. Reset codes expire after 30 minutes.");
+  const title = mode === "login" ? "Sign in" : mode === "register" ? "Create crew account" : "Reset password";
+
+  useEffect(() => {
+    if (reset) cleanAuthUrl("/reset/", ["reset", "u", "username"]);
+    else if (invite) cleanAuthUrl("/invite/", ["invite", "staff"]);
+  }, [invite, reset]);
+
+  useEffect(() => {
+    if (!biometricsSupported()) return;
+    setBioLabel(biometricLabel());
+    let alive = true;
+    platformAuthenticatorIsAvailable()
+      .then((available) => {
+        if (alive && available) setBioAvailable(true);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const switchMode = (next: "login" | "register" | "reset") => {
+    setMode(next);
+    setIntroOverride(null);
+    setLoginError("");
+    setRegisterError("");
+    setResetError("");
+  };
+
+  const toggleTheme = () => {
+    const next = theme === "dark" ? "light" : "dark";
+    document.documentElement.dataset.theme = next;
+    document.documentElement.style.colorScheme = next;
+    try {
+      localStorage.setItem("swap_theme", next);
+    } catch {
+      // ignore
+    }
+    setTheme(next);
+  };
+
+  const finish = async (session?: { csrfToken?: string | null }) => {
+    if (session?.csrfToken) csrfToken = session.csrfToken;
+    await onAuthenticated();
+  };
+
+  const submitLogin = async () => {
+    setLoginError("");
+    const username = loginUsername.trim();
+    setLoginBusy(true);
+    try {
+      const session = await api<{ csrfToken?: string; user: User }>("/api/auth/login", { method: "POST", body: { username, password: loginPassword, client: clientMetadata() } });
+      try {
+        localStorage.setItem("lastUsername", username);
+      } catch {
+        // ignore
+      }
+      await finish(session);
+    } catch (error) {
+      setLoginError(authErrorText(error));
+    } finally {
+      setLoginBusy(false);
+    }
+  };
+
+  const biometricLogin = async () => {
+    const username = loginUsername.trim();
+    if (!username) {
+      setLoginError("Enter your staff number first.");
+      return;
+    }
+    setLoginError("");
+    setLoginBusy(true);
+    try {
+      const options = await api("/api/auth/webauthn/login/options", { method: "POST", body: { username } });
+      const response = await startAuthentication({ optionsJSON: options as never });
+      const session = await api<{ csrfToken?: string; user: User }>("/api/auth/webauthn/login/verify", { method: "POST", body: { username, response, client: clientMetadata() } });
+      try {
+        localStorage.setItem("lastUsername", username);
+      } catch {
+        // ignore
+      }
+      await finish(session);
+    } catch (error) {
+      setLoginError(authErrorText(error));
+    } finally {
+      setLoginBusy(false);
+    }
+  };
+
+  const askBiometric = () => {
+    if (!biometricsSupported()) return Promise.resolve(false);
+    return new Promise<boolean>((resolve) => {
+      bioResolve.current = resolve;
+      setBioSignup(true);
+    });
+  };
+
+  const submitRegister = async () => {
+    setRegisterError("");
+    if (registerPassword !== registerConfirm) {
+      setRegisterError("Passwords do not match.");
+      return;
+    }
+    const problem = passwordProblem(registerPassword);
+    if (problem) {
+      setRegisterError(problem);
+      return;
+    }
+    setRegisterBusy(true);
+    try {
+      const session = await api<{ csrfToken?: string; user: User }>("/api/auth/register", { method: "POST", body: { inviteCode, username: registerStaff, password: registerPassword, acceptTerms: true, client: clientMetadata() } });
+      if (session.csrfToken) csrfToken = session.csrfToken;
+      try {
+        localStorage.setItem("lastUsername", registerStaff.trim());
+      } catch {
+        // ignore
+      }
+      const added = await askBiometric();
+      await finish(session);
+      notify(added ? "Crew account created with biometric sign-in." : "Crew account created.");
+    } catch (error) {
+      setRegisterError(authErrorText(error));
+    } finally {
+      setRegisterBusy(false);
+    }
+  };
+
+  const requestReset = async () => {
+    setResetError("");
+    setResetStatus("");
+    if (!/^\d{6}$/.test(resetStaff.trim())) {
+      setResetError("Enter your six-digit staff number first.");
+      return;
+    }
+    setRequestBusy(true);
+    try {
+      await api("/api/auth/request-reset", { method: "POST", body: { staffNumber: resetStaff.trim() } });
+      setResetStatus("If this staff number is registered, a code is on its way to your Emirates email. It expires in 30 minutes.");
+      notify("Check your Emirates email for the code.");
+    } catch (error) {
+      setResetError(authErrorText(error));
+    } finally {
+      setRequestBusy(false);
+    }
+  };
+
+  const submitReset = async () => {
+    setResetError("");
+    if (newPassword !== resetConfirm) {
+      setResetError("Passwords do not match.");
+      return;
+    }
+    const problem = passwordProblem(newPassword);
+    if (problem) {
+      setResetError(problem);
+      return;
+    }
+    setResetBusy(true);
+    try {
+      await api("/api/auth/reset-password", { method: "POST", body: { username: resetStaff, resetCode, newPassword } });
+      setNewPassword("");
+      setResetConfirm("");
+      setResetDone(true);
+    } catch (error) {
+      setResetError(authErrorText(error));
+    } finally {
+      setResetBusy(false);
+    }
+  };
+
+  return (
+    <div className="app-bg flex min-h-screen flex-col items-center justify-center px-4 py-10">
+      <div className="w-full max-w-[28.5rem]">
+        <GlassCard className="relative flex w-full flex-col gap-3 p-7">
+          <span aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-[linear-gradient(90deg,#0f3345,#2f8fa1,#7fc7cf)]" />
+          <button type="button" onClick={toggleTheme} aria-label="Switch theme" title="Switch theme" className={`${TOP_ICON_BUTTON} absolute right-4 top-4`}>
+            {theme === "dark" ? SUN_ICON : MOON_ICON}
+          </button>
+          <img src="/brand/crewsouk-logo-transparent.png" alt="CrewSouk" className="size-[4.6rem] object-contain drop-shadow" />
+          <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-neutral-500 dark:text-neutral-400">Authorised crew only</p>
+          {focusTelegram && <p className="rounded-xl border border-amber-300/40 bg-amber-100/50 px-3 py-2 text-xs font-medium text-amber-900 dark:border-amber-300/20 dark:bg-amber-300/10 dark:text-amber-200">Sign in to connect Telegram and open your alert settings.</p>}
+          <h2 className="text-3xl font-bold tracking-tight text-neutral-900 dark:text-white">{title}</h2>
+          <p className="text-sm leading-relaxed text-neutral-600 dark:text-neutral-300">{intro}</p>
+
+          {mode === "login" && (
+            <form className="mt-2 flex flex-col gap-3" onSubmit={(event) => { event.preventDefault(); void submitLogin(); }}>
+              <label className="flex flex-col gap-1.5 text-sm font-medium text-neutral-700 dark:text-neutral-200">
+                Staff number (6 digits)
+                <input className={`${inputClass} h-11`} value={loginUsername} onChange={(event) => setLoginUsername(event.target.value.replace(/\D/g, "").slice(0, 6))} inputMode="numeric" maxLength={6} placeholder="123456" autoComplete="username webauthn" />
+              </label>
+              <label className="flex flex-col gap-1.5 text-sm font-medium text-neutral-700 dark:text-neutral-200">
+                Password
+                <input className={`${inputClass} h-11`} type="password" value={loginPassword} onChange={(event) => setLoginPassword(event.target.value)} autoComplete="current-password" />
+              </label>
+              <button type="submit" disabled={loginBusy} className={AUTH_PRIMARY}>{loginBusy ? "Signing in…" : "Sign in"}</button>
+              {bioAvailable && (
+                <>
+                  <button type="button" onClick={() => void biometricLogin()} disabled={loginBusy} className={AUTH_SECONDARY}>{`Use ${bioLabel}`}</button>
+                  <p className="text-[11px] text-neutral-500 dark:text-neutral-400">Enter your staff number, then use your device biometric. Password sign-in stays available.</p>
+                </>
+              )}
+              {loginError && <p className="text-xs font-medium text-red-600 dark:text-red-300" role="alert">{loginError}</p>}
+            </form>
+          )}
+
+          {mode === "login" && (
+            <div className="mt-1 flex flex-wrap gap-x-4 gap-y-2 border-t border-black/10 pt-3 dark:border-white/10">
+              <button type="button" className={AUTH_LINK} onClick={() => switchMode("register")}>Have an invitation code?</button>
+              <button type="button" className={AUTH_LINK} onClick={() => switchMode("reset")}>Redeem a password reset code</button>
+            </div>
+          )}
+
+          {mode === "register" && (
+            <form className="mt-2 flex flex-col gap-3" onSubmit={(event) => {
+              event.preventDefault();
+              if (!acceptTerms) {
+                setAcceptTerms(true);
+                setConsentNudge(true);
+                try {
+                  navigator.vibrate?.(10);
+                } catch {
+                  // haptics are optional
+                }
+                window.setTimeout(() => {
+                  setConsentNudge(false);
+                  void submitRegister();
+                }, 560);
+                return;
+              }
+              void submitRegister();
+            }}>
+              {inviteApplied && (
+                <p className="flex items-center gap-1.5 rounded-xl border border-emerald-300/40 bg-emerald-100/50 px-3 py-2 text-xs font-semibold text-emerald-800 dark:border-emerald-300/20 dark:bg-emerald-300/10 dark:text-emerald-200">
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="m5 12 5 5L20 7" /></svg>
+                  Invitation ready — your code from the email is filled in.
+                </p>
+              )}
+              <label className="flex flex-col gap-1.5 text-sm font-medium text-neutral-700 dark:text-neutral-200">
+                Invitation code
+                <input className={`${inputClass} h-11 uppercase`} value={inviteCode} onChange={(event) => setInviteCode(event.target.value.toUpperCase())} autoComplete="one-time-code" autoCapitalize="characters" spellCheck={false} placeholder="CS-XXXX-XXXX" />
+              </label>
+              <label className="flex flex-col gap-1.5 text-sm font-medium text-neutral-700 dark:text-neutral-200">
+                Staff number (6 digits)
+                <input className={`${inputClass} h-11`} value={registerStaff} onChange={(event) => setRegisterStaff(event.target.value.replace(/\D/g, "").slice(0, 6))} inputMode="numeric" maxLength={6} placeholder="123456" autoComplete="username" />
+              </label>
+              <label className="flex flex-col gap-1.5 text-sm font-medium text-neutral-700 dark:text-neutral-200">
+                Password
+                <input className={`${inputClass} h-11`} type="password" value={registerPassword} onChange={(event) => setRegisterPassword(event.target.value)} autoComplete="new-password" />
+              </label>
+              <PasswordChecklist value={registerPassword} />
+              <label className="flex flex-col gap-1.5 text-sm font-medium text-neutral-700 dark:text-neutral-200">
+                Confirm password
+                <input className={`${inputClass} h-11`} type="password" value={registerConfirm} onChange={(event) => setRegisterConfirm(event.target.value)} autoComplete="new-password" />
+              </label>
+              <button type="submit" disabled={registerBusy} className={AUTH_PRIMARY}>{registerBusy ? "Creating account…" : "Create crew account"}</button>
+              <div className={`flex items-start gap-2.5 rounded-xl border border-black/10 bg-white/50 p-2.5 dark:border-white/10 dark:bg-white/[0.05] ${consentNudge ? "consent-nudge" : ""}`}>
+                <Checkbox size="sm" label="" theme="light" checked={acceptTerms} onChange={setAcceptTerms} color="#2f8fa1" />
+                <p className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-300">
+                  I agree to the <a href="/terms.html" target="_blank" rel="noopener" className="underline underline-offset-2">Terms of Use</a> and <a href="/privacy.html" target="_blank" rel="noopener" className="underline underline-offset-2">Privacy Policy</a>.
+                </p>
+              </div>
+              {registerError && <p className="text-xs font-medium text-red-600 dark:text-red-300" role="alert">{registerError}</p>}
+              <button type="button" className={AUTH_LINK} onClick={() => switchMode("login")}>Back to sign in</button>
+            </form>
+          )}
+
+          {mode === "reset" && (
+            <form className="mt-2 flex flex-col gap-3" onSubmit={(event) => { event.preventDefault(); void submitReset(); }}>
+              <p className="text-sm leading-relaxed text-neutral-600 dark:text-neutral-300">Enter your six-digit staff number and we'll email a one-time code to your Emirates address. It expires in 30 minutes.</p>
+              <label className="flex flex-col gap-1.5 text-sm font-medium text-neutral-700 dark:text-neutral-200">
+                Staff number (6 digits)
+                <input className={`${inputClass} h-11`} value={resetStaff} onChange={(event) => setResetStaff(event.target.value.replace(/\D/g, "").slice(0, 6))} inputMode="numeric" maxLength={6} placeholder="123456" autoComplete="username" />
+              </label>
+              <button type="button" onClick={() => void requestReset()} disabled={requestBusy} className={AUTH_SECONDARY}>{requestBusy ? "Sending…" : "Email me a reset code"}</button>
+              {resetStatus && <p className="text-[11px] text-neutral-500 dark:text-neutral-400" role="status">{resetStatus}</p>}
+              <label className="flex flex-col gap-1.5 text-sm font-medium text-neutral-700 dark:text-neutral-200">
+                Reset code
+                <input className={`${inputClass} h-11 uppercase`} value={resetCode} onChange={(event) => setResetCode(event.target.value.toUpperCase())} autoComplete="off" placeholder="RST-XXXX-XXXX-XXXX" />
+              </label>
+              <label className="flex flex-col gap-1.5 text-sm font-medium text-neutral-700 dark:text-neutral-200">
+                New password
+                <input className={`${inputClass} h-11`} type="password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} autoComplete="new-password" />
+              </label>
+              <PasswordChecklist value={newPassword} />
+              <label className="flex flex-col gap-1.5 text-sm font-medium text-neutral-700 dark:text-neutral-200">
+                Confirm new password
+                <input className={`${inputClass} h-11`} type="password" value={resetConfirm} onChange={(event) => setResetConfirm(event.target.value)} autoComplete="new-password" />
+              </label>
+              <button type="submit" disabled={resetBusy} className={AUTH_PRIMARY}>{resetBusy ? "Updating…" : "Set new password"}</button>
+              {resetError && <p className="text-xs font-medium text-red-600 dark:text-red-300" role="alert">{resetError}</p>}
+              <button type="button" className={AUTH_LINK} onClick={() => switchMode("login")}>Back to sign in</button>
+            </form>
+          )}
+        </GlassCard>
+        <p className="mt-4 text-center text-[11px] leading-relaxed text-neutral-500 dark:text-neutral-400">
+          Questions? Email us — we’re here: <a href="mailto:hello@crewsouk.app" className="underline underline-offset-2">hello@crewsouk.app</a>
+        </p>
       </div>
-    </GlassCard>
+      {bioSignup && (
+        <BiometricSignupModal
+          label={bioLabel || "passkey"}
+          onDone={(added) => {
+            setBioSignup(false);
+            bioResolve.current?.(added);
+            bioResolve.current = null;
+          }}
+        />
+      )}
+      {resetDone && <ResetSuccessModal onContinue={() => { setResetDone(false); switchMode("login"); }} />}
+    </div>
   );
 }
 
 type NotificationItem = { id: number; kind: string; title: string; body: string; link?: string | null; read_at?: string | null; created_at?: string };
 
 const TOP_ICON_BUTTON = "grid size-10 place-items-center rounded-xl border border-black/10 bg-white/80 text-neutral-600 shadow-sm transition hover:bg-white dark:border-white/15 dark:bg-white/10 dark:text-neutral-200 dark:hover:bg-white/15";
+const INVITE_BUTTON = "inline-flex h-10 items-center gap-2 rounded-xl border border-black/10 bg-white/80 px-2.5 text-neutral-700 shadow-sm transition hover:bg-white dark:border-white/15 dark:bg-white/10 dark:text-neutral-100 dark:hover:bg-white/15";
 
 const SUN_ICON = (<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></svg>);
 const MOON_ICON = (<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z" /></svg>);
@@ -2624,6 +3206,99 @@ function ShareDialog({ sourceId, initial, onClose, notify, onSaved }: { sourceId
   );
 }
 
+function InviteDialog({ referralId, demo, onClose, notify }: { referralId: string; demo: boolean; onClose: () => void; notify: (message: string) => void }) {
+  useLockBodyScroll(true);
+  const [target, setTarget] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<{ code: string; emailSent?: boolean; inviteUrl: string; staffNumber?: string | null; delivery?: string } | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    const handler = (event: KeyboardEvent) => event.key === "Escape" && onClose();
+    window.addEventListener("keydown", handler);
+    window.setTimeout(() => inputRef.current?.focus(), 60);
+    return () => window.removeEventListener("keydown", handler);
+  }, [onClose]);
+
+  const copy = async (text: string, message: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      notify(message);
+    } catch {
+      notify("Could not copy. Select it manually.");
+    }
+  };
+
+  const send = async () => {
+    if (demo) {
+      notify("Design preview — invitations are disabled.");
+      return;
+    }
+    setError("");
+    setBusy(true);
+    try {
+      const response = await api<{ code: string; emailSent?: boolean; inviteUrl?: string; staffNumber?: string | null; delivery?: string }>("/api/referrals/invite", { method: "POST", body: { target: target.trim() } });
+      const inviteUrl = response.inviteUrl || new URL(`/invite/${encodeURIComponent(response.code)}`, location.origin).toString();
+      setResult({ ...response, inviteUrl });
+      notify(response.emailSent ? "Invitation email sent." : "Invitation created. Share the link privately.");
+    } catch (err) {
+      setError(authErrorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const binding = result?.staffNumber ? ` This invitation is bound to staff number ${result.staffNumber}.` : "";
+  const delivery = result
+    ? (result.emailSent
+      ? "The invitation email was sent. The link and code are also shown once here."
+      : result.delivery === "not_configured"
+        ? "Email delivery is not configured. Copy the invitation link and share it privately."
+        : "Email delivery failed. Copy the invitation link and share it privately.") + binding
+    : "";
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 p-4 backdrop-blur-md sm:items-center" onClick={onClose}>
+      <div className="w-full max-w-md" onClick={(event) => event.stopPropagation()}>
+        <GlassCard material="tinted" className="flex w-full flex-col gap-3 bg-white p-6 text-neutral-900 dark:bg-neutral-900 dark:text-white">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-neutral-500 dark:text-neutral-400">Referral invitation</p>
+              <h2 className="text-2xl font-bold tracking-tight">Invite a friend</h2>
+            </div>
+            <DialogButton onClick={onClose}>Close</DialogButton>
+          </div>
+          <p className="rounded-xl border border-black/10 bg-white/60 px-3 py-2 text-xs font-medium text-neutral-700 dark:border-white/10 dark:bg-white/[0.05] dark:text-neutral-200">
+            Your referral ID: <code className="font-bold tracking-wide text-neutral-900 dark:text-white">{referralId || "Not assigned"}</code>
+          </p>
+          <form className="flex flex-col gap-3" onSubmit={(event) => { event.preventDefault(); void send(); }}>
+            <label className="flex flex-col gap-1.5 text-sm font-medium text-neutral-700 dark:text-neutral-200">
+              Staff number (6 digits) or email address
+              <input ref={inputRef} className={`${inputClass} h-11`} value={target} onChange={(event) => setTarget(event.target.value)} placeholder="123456 or name@example.com" autoComplete="off" />
+            </label>
+            <button type="submit" disabled={busy} className={AUTH_PRIMARY}>{busy ? "Sending…" : "Send invitation"}</button>
+            {error && <p className="text-xs font-medium text-red-600 dark:text-red-300" role="alert">{error}</p>}
+          </form>
+          {result && (
+            <div className="flex flex-col gap-2 rounded-2xl border border-amber-400/50 bg-amber-50 p-3 text-amber-950 dark:border-amber-300/25 dark:bg-amber-300/10 dark:text-amber-100">
+              <p className="text-sm font-bold">{result.emailSent ? "Invitation sent" : "Invitation created"}</p>
+              <a href={result.inviteUrl} target="_blank" rel="noopener" className="truncate text-xs underline underline-offset-2">{result.inviteUrl}</a>
+              <code className="rounded-lg bg-white/70 px-2 py-1 text-xs font-bold tracking-wider text-neutral-900 dark:bg-black/20 dark:text-white">{result.code}</code>
+              <div className="flex flex-wrap gap-2">
+                <DialogButton onClick={() => void copy(result.inviteUrl, "Invitation link copied.")}>Copy invitation link</DialogButton>
+                <DialogButton onClick={() => void copy(result.code, "Invite code copied.")}>Copy code</DialogButton>
+              </div>
+              <p className="text-[11px] leading-relaxed opacity-80">{delivery}</p>
+            </div>
+          )}
+          <p className="text-[11px] leading-relaxed text-neutral-500 dark:text-neutral-400">The invitation link and code are shown once. If email delivery is not configured or fails, copy the link and share it privately.</p>
+        </GlassCard>
+      </div>
+    </div>
+  );
+}
+
 function ZoomableImage({ src }: { src: string }) {
   const [scale, setScale] = useState(1);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
@@ -3083,7 +3758,9 @@ function RosterView({ demo }: { demo: boolean }) {
   );
 }
 
-function HeaderControls({ user, demo }: { user: User; demo: boolean }) {
+function HeaderControls({ user, account, demo }: { user: User; account: SettingsAccount | null; demo: boolean }) {
+  const notify = useContext(ToastContext);
+  const [inviteOpen, setInviteOpen] = useState(false);
   const [theme, setTheme] = useState<string>(() => (document.documentElement.dataset.theme === "dark" ? "dark" : "light"));
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [unread, setUnread] = useState(0);
@@ -3241,7 +3918,7 @@ function HeaderControls({ user, demo }: { user: User; demo: boolean }) {
   };
 
   return (
-    <div className="flex items-center gap-2">
+    <div className="ml-auto flex items-center gap-2">
       <button type="button" onClick={toggleTheme} aria-label="Toggle day or night" className={TOP_ICON_BUTTON}>
         {theme === "dark" ? SUN_ICON : MOON_ICON}
       </button>
@@ -3300,8 +3977,15 @@ function HeaderControls({ user, demo }: { user: User; demo: boolean }) {
           </div>
         )}
       </div>
+      {account?.referralId && (
+        <button type="button" onClick={() => setInviteOpen(true)} className={INVITE_BUTTON} aria-label="Invite a friend">
+          <span className="rounded-full bg-[#c8a45c]/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#8a6a1f] dark:text-[#e7c77c]">{account.referralId}</span>
+          <span className="hidden text-xs font-semibold sm:inline">Invite a friend</span>
+          <svg className="size-4 shrink-0 sm:hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M19 8v6M22 11h-6" /></svg>
+        </button>
+      )}
       {user && (
-        <div className="rounded-full bg-white/60 px-3.5 py-1.5 text-sm font-semibold text-neutral-800 shadow-sm ring-1 ring-white/60 backdrop-blur dark:bg-white/10 dark:text-white dark:ring-white/10">
+        <div className="hidden items-center rounded-full bg-white/60 px-3.5 py-1.5 text-sm font-semibold text-neutral-800 shadow-sm ring-1 ring-white/60 backdrop-blur dark:bg-white/10 dark:text-white dark:ring-white/10 sm:inline-flex">
           {user.displayName || user.username || "Crew"}
         </div>
       )}
@@ -3314,13 +3998,16 @@ function HeaderControls({ user, demo }: { user: User; demo: boolean }) {
             } catch {
               // ignore
             }
-            window.location.href = "/";
+            window.location.reload();
           }}
           aria-label="Sign out"
           className={`${TOP_ICON_BUTTON} hover:text-red-600`}
         >
           <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M10 17l5-5-5-5M15 12H3M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" /></svg>
         </button>
+      )}
+      {inviteOpen && (
+        <InviteDialog referralId={account?.referralId || ""} demo={demo} onClose={() => setInviteOpen(false)} notify={notify} />
       )}
     </div>
   );
@@ -4036,40 +4723,48 @@ function App() {
   }, []);
   const removeToast = useCallback((id: number) => setToasts((prev) => prev.filter((item) => item.id !== id)), []);
 
-  useEffect(() => {
-    let alive = true;
-    api<Session>("/api/session")
-      .then((data) => {
-        if (!alive) return;
-        csrfToken = data.csrfToken || null;
-        setSession(data);
-      })
-      .catch(() => {
-        if (alive) setError(true);
-      })
-      .finally(() => {
-        if (alive) setLoading(false);
-      });
-    return () => {
-      alive = false;
-    };
+  const reloadSession = useCallback(async () => {
+    try {
+      const data = await api<Session>("/api/session");
+      csrfToken = data.csrfToken || null;
+      setSession(data);
+      setError(false);
+    } catch {
+      setError(true);
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
+  useEffect(() => {
+    void reloadSession();
+  }, [reloadSession]);
+
   const user = demo ? { displayName: "Demo crew" } : session?.user || null;
+  const account = demo ? ({ referralId: "ABCD2345", verified: true } as SettingsAccount) : session?.account || null;
+
+  if (!demo && !loading && !user) {
+    return (
+      <ToastContext.Provider value={notify}>
+        <AuthView onAuthenticated={reloadSession} initialError={error ? "Couldn’t reach the API. Check your connection and try again." : ""} />
+        <Toasts items={toasts} onDone={removeToast} />
+      </ToastContext.Provider>
+    );
+  }
 
   return (
     <ToastContext.Provider value={notify}>
       <div className="app-bg min-h-screen">
         <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-8 sm:px-6">
-          <header className="flex items-center justify-between gap-4">
-            <div className="flex items-center gap-2.5">
+          <header className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-2.5">
               <img src="/brand/crewsouk-logo-transparent.png" alt="CrewSouk" className="size-10 object-contain" />
               <div className="text-base font-extrabold leading-[1.02] tracking-tight text-neutral-900 dark:text-white">
                 <div>Crew</div>
                 <div>Souk</div>
               </div>
             </div>
-            <HeaderControls user={user as User} demo={demo} />
+            <HeaderControls user={user as User} account={account} demo={demo} />
           </header>
 
           <div className="flex justify-center">
@@ -4089,10 +4784,6 @@ function App() {
 
           {loading && !demo ? (
             <GlassCard className="p-6 text-sm text-neutral-700 dark:text-neutral-300">Loading…</GlassCard>
-          ) : error && !demo ? (
-            <GlassCard className="p-6 text-sm text-red-700 dark:text-red-300">Couldn’t reach the API. Open the main app first.</GlassCard>
-          ) : !user ? (
-            <SignedOut />
           ) : tab === "market" ? (
             <MarketView demo={demo} initialFreeze={session?.freeze ?? null} onOpenRoster={() => { setTab("roster"); history.replaceState(null, "", "#roster"); }} />
           ) : tab === "roster" ? (
