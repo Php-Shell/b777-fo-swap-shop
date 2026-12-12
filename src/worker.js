@@ -21,7 +21,7 @@ import { detectFreezePublication } from "./freeze.js";
 import { notifyFreezeTransition } from "./freezeAlerts.js";
 import { telegramChatForUser } from "./telegramLinks.js";
 import { dedupeMarketRows } from "./pipeline/marketDedupe.js";
-import { createNotification } from "./notifications.js";
+import { createNotification, notifyAdmins } from "./notifications.js";
 import {
   canReceiveMarketAlerts,
   getBillingAccess,
@@ -172,6 +172,56 @@ function notifyPersonalRosterComplete(db, sourceId, result) {
     });
 }
 
+function notifyRosterProcessingFailed(db, sourceId) {
+  const source = db
+    .prepare("SELECT owner_user_id, caption FROM sources WHERE id = ?")
+    .get(sourceId);
+  if (!source) return;
+  const personal = db
+    .prepare("SELECT 1 FROM personal_rosters WHERE source_id = ? LIMIT 1")
+    .get(sourceId);
+  const title = "Roster processing failed";
+  const body = "We couldn’t read this upload. Please try a clear calendar screenshot again.";
+  if (personal && source.owner_user_id) {
+    const timestamp = nowIso();
+    const dedupeKey = `roster-failed:${sourceId}`;
+    const existing = db
+      .prepare("SELECT id FROM notifications WHERE user_id = ? AND dedupe_key = ?")
+      .get(source.owner_user_id, dedupeKey);
+    if (existing) {
+      db.prepare(
+        "UPDATE notifications SET title = ?, body = ?, link = ?, read_at = NULL, created_at = ? WHERE id = ?"
+      ).run(title, body, "/#roster", timestamp, existing.id);
+      publishEvent("notification", "user", source.owner_user_id, {
+        notificationId: existing.id,
+        kind: "roster",
+        title,
+        body,
+        link: "/#roster"
+      });
+    } else {
+      createNotification(db, {
+        userId: source.owner_user_id,
+        kind: "roster",
+        title,
+        body,
+        link: "/#roster",
+        dedupeKey,
+        mirror: false
+      });
+    }
+    return;
+  }
+  notifyAdmins(db, {
+    kind: "roster",
+    title,
+    body: source.caption ? `${body} (${source.caption})` : body,
+    link: "/#review",
+    dedupeKey: `roster-failed:${sourceId}`,
+    mirror: false
+  });
+}
+
 function notifyRosterOut(db, month) {
   if (!month) return;
   const stateKey = `roster_out_notified:${month}`;
@@ -301,6 +351,12 @@ async function runWorker(slot) {
     } catch (error) {
       const code = error.code || error.name || "processing_failed";
       failJob(job, code);
+      const jobState = getDb()
+        .prepare("SELECT state FROM queue_jobs WHERE id = ?")
+        .get(job.id)?.state;
+      if (jobState === "dead") {
+        notifyRosterProcessingFailed(getDb(), job.source_id);
+      }
     } finally {
       active.delete(job.id);
     }

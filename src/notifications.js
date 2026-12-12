@@ -94,7 +94,7 @@ export function createNotification(
   if (!userId || !title) return null;
   // Suspend operational notifications for lapsed memberships; billing prompts
   // and admin/security notices still go through.
-  if (!["billing", "membership"].includes(kind) && !canReceiveMarketAlerts(db, userId)) {
+  if (!["billing", "membership", "security"].includes(kind) && !canReceiveMarketAlerts(db, userId)) {
     return null;
   }
   let inserted;

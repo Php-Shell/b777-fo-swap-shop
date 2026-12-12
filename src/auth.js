@@ -3,6 +3,7 @@ import { config } from "./config.js";
 import { getDb, nowIso, verifyPassword } from "./db.js";
 import { buildClientMeta, ensureSignupSignal } from "./device.js";
 import { validatePassword } from "./accounts.js";
+import { createNotification } from "./notifications.js";
 
 const attempts = new Map();
 
@@ -153,6 +154,22 @@ export function createSessionForUser(res, user, meta = {}) {
   const csrfToken = crypto.randomBytes(24).toString("base64url");
   const timestamp = nowIso();
   const expires = new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString();
+  const existingSessions = db
+    .prepare("SELECT device_id, user_agent, screen, timezone FROM sessions WHERE user_id = ?")
+    .all(user.id);
+  const deviceKey =
+    meta.deviceId ||
+    meta.fingerprint ||
+    `${meta.userAgent || ""}|${meta.screen || ""}|${meta.timezone || ""}`;
+  const knownDevice = existingSessions.some((session) => {
+    if (meta.deviceId) return session.device_id === meta.deviceId;
+    return (
+      (session.user_agent || "") === (meta.userAgent || "") &&
+      (session.screen || "") === (meta.screen || "") &&
+      (session.timezone || "") === (meta.timezone || "")
+    );
+  });
+  const newDevice = existingSessions.length > 0 && !knownDevice;
   db.transaction(() => {
     db.prepare(
       `INSERT INTO sessions
@@ -182,6 +199,30 @@ export function createSessionForUser(res, user, meta = {}) {
     db.prepare("UPDATE users SET last_login_at = ? WHERE id = ?").run(timestamp, user.id);
     ensureSignupSignal(db, user, meta);
   })();
+  if (newDevice) {
+    try {
+      const detail = [
+        meta.deviceName || "A new device",
+        meta.browser,
+        meta.os,
+        meta.timezone
+      ]
+        .filter(Boolean)
+        .join(" · ");
+      createNotification(db, {
+        userId: user.id,
+        kind: "security",
+        title: "New sign-in on a new device",
+        body: `${detail}. If this wasn’t you, change your password in Settings.`,
+        link: "/#settings",
+        dedupeKey: `security-device:${user.id}:${deviceKey}`,
+        mirror: false,
+        push: true
+      });
+    } catch {
+      // notifications are best-effort
+    }
+  }
   const secure = config.nodeEnv === "production" ? "; Secure" : "";
   res.append(
     "Set-Cookie",

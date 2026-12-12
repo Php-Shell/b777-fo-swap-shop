@@ -2,9 +2,11 @@ import { config } from "./config.js";
 import { getDb } from "./db.js";
 import { freezeStatus } from "./freeze.js";
 import { log } from "./logger.js";
+import { createNotification } from "./notifications.js";
 import { sendTelegramMessageTo, webAppUrl } from "./telegram.js";
 
 const STATE_PREFIX = "freeze_state:";
+const APP_STATE_PREFIX = "freeze_app_state:";
 
 function monthLabel(month) {
   const [year, monthNumber] = month.split("-").map(Number);
@@ -52,6 +54,76 @@ function marketButton() {
   };
 }
 
+function notifyAllUsers(db, { title, body, link, dedupeKey }) {
+  const users = db.prepare("SELECT id FROM users WHERE active = 1").all();
+  for (const user of users) {
+    createNotification(db, {
+      userId: user.id,
+      kind: "freeze",
+      title,
+      body,
+      link,
+      dedupeKey,
+      mirror: false,
+      push: false
+    });
+  }
+}
+
+function notifyAppFreezeTransition(db, status) {
+  const key = `${APP_STATE_PREFIX}${status.month}`;
+  const current = readState(db, key);
+
+  if (status.active) {
+    if (current === "active") return;
+    notifyAllUsers(db, {
+      title: "Roster freeze is active",
+      body: `From ${dubaiDateTime(status.startAt)} Dubai, only duties that are exactly identical in days can be swapped until the new roster is published.`,
+      link: "/#market",
+      dedupeKey: `freeze-active:${status.month}`
+    });
+    writeState(db, key, "active");
+    return;
+  }
+
+  const previousMonth = previousMonthKey(status.month);
+  const previousKey = `${APP_STATE_PREFIX}${previousMonth}`;
+  const previousState = readState(db, previousKey);
+  if (!status.inWindow && previousState === "active") {
+    notifyAllUsers(db, {
+      title: "Freeze window closed",
+      body: `The ${monthLabel(previousMonth)} freeze window has ended. Normal swaps can resume.`,
+      link: "/#market",
+      dedupeKey: `freeze-window-closed:${previousMonth}`
+    });
+    writeState(db, previousKey, "inactive");
+    writeState(db, key, "inactive");
+    return;
+  }
+
+  if (current === "active") {
+    if (status.publication) {
+      notifyAllUsers(db, {
+        title: "Roster freeze cleared",
+        body: `Roster publication detected for ${monthLabel(status.month)}. Normal swaps can resume.`,
+        link: "/#market",
+        dedupeKey: `freeze-cleared:${status.month}`
+      });
+    } else {
+      notifyAllUsers(db, {
+        title: "Freeze window closed",
+        body: `The ${monthLabel(status.month)} freeze window has ended. Normal swaps can resume.`,
+        link: "/#market",
+        dedupeKey: `freeze-window-closed:${status.month}`
+      });
+    }
+    writeState(db, key, "inactive");
+    return;
+  }
+
+  if (current == null) writeState(db, key, "inactive");
+}
+
 export function buildFreezeActiveTelegramText(status) {
   return [
     "❄️ Roster freeze is active",
@@ -83,8 +155,9 @@ export function buildFreezeClearedTelegramText(status, reason) {
 }
 
 export async function notifyFreezeTransition(db = getDb(), now = new Date()) {
-  if (!config.telegramBotToken || !config.telegramChatId) return { notified: false };
   const status = freezeStatus(db, now);
+  notifyAppFreezeTransition(db, status);
+  if (!config.telegramBotToken || !config.telegramChatId) return { notified: false };
   const key = `${STATE_PREFIX}${status.month}`;
   const current = readState(db, key);
 

@@ -2439,8 +2439,8 @@ function AuthView({ onAuthenticated, initialError }: { onAuthenticated: () => Pr
   return (
     <div className="app-bg flex min-h-screen flex-col items-center justify-center px-4 py-10">
       <div className="w-full max-w-[28.5rem]">
-        <GlassCard className="relative flex w-full flex-col gap-3 p-7">
-          <span aria-hidden className="pointer-events-none absolute left-7 right-7 top-0 h-1 rounded-full bg-[linear-gradient(90deg,transparent,#0f3345_18%,#2f8fa1_50%,#7fc7cf_82%,transparent)]" />
+        <GlassCard className="relative flex w-full flex-col gap-3 overflow-hidden p-7">
+          <span aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-[linear-gradient(90deg,#0f3345,#2f93a4_55%,#a5791a)] dark:bg-[linear-gradient(90deg,#8fdce6,#d8b45a)]" />
           <button type="button" onClick={toggleTheme} aria-label="Switch theme" title="Switch theme" className={`${TOP_ICON_BUTTON} absolute right-4 top-4`}>
             {theme === "dark" ? SUN_ICON : MOON_ICON}
           </button>
