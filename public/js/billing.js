@@ -261,11 +261,10 @@ export function renderLockedMarket() {
   const bannerText = byId("marketMembershipText");
   if (banner) banner.hidden = false;
   if (bannerText) {
-    const eur = Number(billing?.prices?.eur || 1.49).toFixed(2);
     bannerText.textContent =
       count > 0
-        ? `${count} open swap${count === 1 ? "" : "s"} are waiting. Keep your seat for €${eur}/month.`
-        : `Keep your seat for €${eur}/month. The market is still moving.`;
+        ? `${count} open swap${count === 1 ? "" : "s"} are waiting. Keep your seat for ${localPriceText()}/month.`
+        : `Keep your seat for ${localPriceText()}/month. The market is still moving.`;
   }
   const progress = byId("marketProgress");
   if (progress) progress.hidden = true;
@@ -288,25 +287,38 @@ function priceNodes() {
   };
 }
 
+function localPriceText() {
+  const pricing = billing?.pricing;
+  const currency = pricing?.currency;
+  const amount = Number(pricing?.amount);
+  if (currency && Number.isFinite(amount)) {
+    try {
+      return new Intl.NumberFormat(undefined, { style: "currency", currency }).format(amount);
+    } catch {
+      // fall back to EUR below
+    }
+  }
+  return `€${Number(billing?.prices?.eur || 1.49).toFixed(2)}`;
+}
+
 function setPrices() {
-  const eur = Number(billing?.prices?.eur || 1.49).toFixed(2);
-  const aed = Number(billing?.prices?.aed || 5.99).toFixed(2);
+  const priceText = localPriceText();
   const { price, alt, settingsPrice, settingsAlt, paywallPrice, paywallAlt } = priceNodes();
   for (const node of [price, settingsPrice]) {
     if (!node) continue;
     node.replaceChildren(
-      document.createTextNode(`€${eur}`),
+      document.createTextNode(priceText),
       el("span", { text: "/ month" })
     );
   }
   if (paywallPrice) {
     paywallPrice.replaceChildren(
-      el("strong", { text: `€${eur}` }),
+      el("strong", { text: priceText }),
       el("span", { text: "/ month" })
     );
   }
   for (const node of [alt, settingsAlt, paywallAlt]) {
-    if (node) node.textContent = `or AED ${aed} / month · cancel anytime`;
+    if (node) node.textContent = "Cancel anytime";
   }
 }
 
@@ -410,7 +422,7 @@ function renderMembershipHero(
     ? { label: "Trial ends", value: membershipDate(trialEndsAt) }
     : { label: "Member since", value: membershipDate(since) };
   const dateB = isTrial
-    ? { label: "Then", value: price ? `${price.eur} / month` : "—" }
+    ? { label: "Then", value: price ? `${price.local} / month` : "—" }
     : { label: "Active until", value: isAdmin ? "No expiry" : membershipDate(until) };
   const actions =
     action === "manage"
@@ -464,7 +476,7 @@ function renderMembershipHero(
       isTrial && price
         ? el("p", {
             class: "membership-hero-price",
-            text: `${price.eur} / month · or ${price.aed} / month`
+            text: `${price.local} / month`
           })
         : null,
       actions
@@ -544,10 +556,7 @@ export function renderSettingsCard() {
     foot.textContent = "Activate now to keep your seat after the trial.";
     if (priceRow) priceRow.hidden = true;
     if (card) card.classList.add("is-premium");
-    const prices = {
-      eur: `€${Number(billing?.prices?.eur ?? 1.49).toFixed(2)}`,
-      aed: `AED ${Number(billing?.prices?.aed ?? 5.99).toFixed(2)}`
-    };
+    const prices = { local: localPriceText() };
     renderMembershipHero(hero, {
       variant: "trial",
       trialEndsAt: billing.trialEndsAt,
@@ -649,7 +658,7 @@ function renderModalState() {
   refresh.hidden = true;
   if (billing?.state === "trialing") {
     title.textContent = "Your seat is still warm.";
-    lede.textContent = `${daysLeftText()} Keep the market, roster matching, and alerts for €1.49/month.`;
+    lede.textContent = `${daysLeftText()} Keep the market, roster matching, and alerts for ${localPriceText()}/month.`;
     activate.textContent = "Activate membership";
     refresh.hidden = false;
   } else if (billing?.state === "active" || billing?.state === "trialing_subscription") {

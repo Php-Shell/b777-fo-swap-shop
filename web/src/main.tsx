@@ -4039,10 +4039,12 @@ type SettingsAccount = {
   referrerName?: string | null;
   verified?: boolean;
 };
+type LocalPrice = { currency: string; amount: number; country?: string | null; baseCurrency?: string; baseAmount?: number };
 type BillingInfo = {
   state?: string;
   marketLocked?: boolean;
   prices?: { eur?: number; aed?: number };
+  pricing?: LocalPrice;
   trialDaysLeft?: number;
   trialHoursLeft?: number;
   trialEndsAt?: string | null;
@@ -4074,7 +4076,7 @@ const DEMO_SETTINGS_ACCOUNT: SettingsAccount = {
   verified: true,
   role: "crew"
 };
-const DEMO_BILLING: BillingInfo = { state: "trialing", trialDaysLeft: 5, prices: { eur: 1.49, aed: 5.99 }, trialDays: 7, trialEndsAt: new Date(Date.now() + 5 * 86_400_000).toISOString(), memberSince: new Date(Date.now() - 2 * 86_400_000).toISOString(), activeUntil: new Date(Date.now() + 5 * 86_400_000).toISOString() };
+const DEMO_BILLING: BillingInfo = { state: "trialing", trialDaysLeft: 5, prices: { eur: 1.49, aed: 5.99 }, pricing: { currency: "AED", amount: 5.99, country: "AE" }, trialDays: 7, trialEndsAt: new Date(Date.now() + 5 * 86_400_000).toISOString(), memberSince: new Date(Date.now() - 2 * 86_400_000).toISOString(), activeUntil: new Date(Date.now() + 5 * 86_400_000).toISOString() };
 const DEMO_DEVICES: DeviceInfo[] = [{ deviceName: "Mac", deviceType: "Computer", browser: "Chrome 124", os: "macOS", createdAt: new Date().toISOString(), lastSeenAt: new Date().toISOString(), current: true }];
 
 function urlBase64ToUint8Array(base64: string) {
@@ -4128,8 +4130,16 @@ function BillingBadge({ state }: { state?: string }) {
   return <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider ${tone}`}>{label}</span>;
 }
 
-const billingEur = (value?: number) => `€${Number(value ?? 1.49).toFixed(2)}`;
-const billingAed = (value?: number) => `AED ${Number(value ?? 5.99).toFixed(2)}`;
+function formatLocalPrice(billing: BillingInfo | null) {
+  const pricing = billing?.pricing;
+  const currency = pricing?.currency || "EUR";
+  const amount = typeof pricing?.amount === "number" ? pricing.amount : billing?.prices?.eur ?? 1.49;
+  try {
+    return new Intl.NumberFormat(undefined, { style: "currency", currency }).format(amount);
+  } catch {
+    return `${currency} ${Number(amount).toFixed(2)}`;
+  }
+}
 
 function membershipDate(value?: string | null) {
   if (!value) return "Ongoing";
@@ -4160,8 +4170,7 @@ function MembershipHero({ variant, badge, status, title, dateA, dateB, price, ac
 
 function MembershipCard({ billing, onActivate, onManage, onRefresh }: { billing: BillingInfo | null; onActivate: () => void; onManage: () => void; onRefresh: () => void }) {
   const state = billing?.state;
-  const eur = billingEur(billing?.prices?.eur);
-  const aed = billingAed(billing?.prices?.aed);
+  const localPrice = formatLocalPrice(billing);
 
   if (state === "trialing") {
     const days = Number(billing?.trialDaysLeft || 0);
@@ -4174,8 +4183,8 @@ function MembershipCard({ billing, onActivate, onManage, onRefresh }: { billing:
         status={status}
         title="Your trial is active"
         dateA={{ label: "Trial ends", value: membershipDate(billing?.trialEndsAt) }}
-        dateB={{ label: "Then", value: `${eur} / month` }}
-        price={`${eur} / month · or ${aed} / month`}
+        dateB={{ label: "Then", value: `${localPrice} / month` }}
+        price={`${localPrice} / month`}
         action={<DialogButton tone="gold" onClick={onActivate}>Activate membership</DialogButton>}
       />
     );
@@ -4239,8 +4248,8 @@ function MembershipCard({ billing, onActivate, onManage, onRefresh }: { billing:
       </div>
       {!disabled && !pastDue && billing && (
         <div className="membership-price-row">
-          <p className="billing-price">{eur}<span>/ month</span></p>
-          <p className="fine-print">or {aed} / month · cancel anytime</p>
+          <p className="billing-price">{localPrice}<span>/ month</span></p>
+          <p className="fine-print">Cancel anytime.</p>
         </div>
       )}
       <div className="flex flex-wrap gap-2">
@@ -4307,7 +4316,7 @@ const BILLING_BENEFITS = [
 const BILLING_FAQS = [
   ["Can I cancel anytime?", "Yes. Cancel from the Polar customer portal in one tap. Access stays active until the end of the paid month."],
   ["What happens to my roster?", "Your private roster stays yours. It is never visible to admins or the group, and it is not deleted if you pause."],
-  ["Is this per person?", "Yes. One membership covers one crew account. The price is in EUR, with an AED price for the UAE."]
+  ["Is this per person?", "Yes. One membership covers one crew account. The price is shown in your local currency."]
 ] as const;
 
 function BillingModal({ billing, demo, onClose, onBilling, onManage, notify }: { billing: BillingInfo | null; demo: boolean; onClose: () => void; onBilling: (next: BillingInfo) => void; onManage: () => void; notify: (message: string) => void }) {
@@ -4338,8 +4347,9 @@ function BillingModal({ billing, demo, onClose, onBilling, onManage, notify }: {
         : state === "past_due"
           ? "A payment needs attention."
           : "A week in.\nThe market is yours.";
+  const localPrice = formatLocalPrice(billing);
   const lede = state === "trialing"
-    ? `${billingDaysLeftText(billing)} Keep the market, roster matching, and alerts for ${billingEur(billing?.prices?.eur)}/month.`
+    ? `${billingDaysLeftText(billing)} Keep the market, roster matching, and alerts for ${localPrice}/month.`
     : isActive
       ? billingNextPaymentText(billing)
       : state === "comped" || state === "admin"
@@ -4347,8 +4357,6 @@ function BillingModal({ billing, demo, onClose, onBilling, onManage, notify }: {
         : state === "past_due"
           ? "Update your card in the Polar portal to keep your market access."
           : "Your trial has ended. Keep the private swap market, roster matching, and alerts that move your career forward.";
-  const eur = billingEur(billing?.prices?.eur);
-  const aed = billingAed(billing?.prices?.aed);
 
   const requestCheckout = async () => {
     try {
@@ -4491,8 +4499,8 @@ function BillingModal({ billing, demo, onClose, onBilling, onManage, notify }: {
               </div>
               <div className="flex flex-col gap-3 bg-white p-6 dark:bg-neutral-900">
                 <span className="inline-flex w-fit rounded-full border border-[#c8a45c]/55 bg-[#f6ead0]/70 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-[#7a5a14] dark:border-[#c8a45c]/40 dark:bg-[#c8a45c]/15 dark:text-[#e7c77c]">{pill}</span>
-                <p className="text-3xl font-bold tracking-tight text-neutral-900 dark:text-white">{eur}<span className="ml-1 text-sm font-semibold text-neutral-500 dark:text-neutral-400">/ month</span></p>
-                <p className="-mt-2 text-xs text-neutral-500 dark:text-neutral-400">or {aed} / month · cancel anytime</p>
+                <p className="text-3xl font-bold tracking-tight text-neutral-900 dark:text-white">{localPrice}<span className="ml-1 text-sm font-semibold text-neutral-500 dark:text-neutral-400">/ month</span></p>
+                <p className="-mt-2 text-xs text-neutral-500 dark:text-neutral-400">Cancel anytime.</p>
                 {canActivate && (
                   <DialogButton tone="gold" className="h-11 w-full justify-center text-sm" onClick={activate} disabled={busy}>{busy ? "Opening secure checkout…" : state === "past_due" ? "Try checkout" : "Activate membership"}</DialogButton>
                 )}

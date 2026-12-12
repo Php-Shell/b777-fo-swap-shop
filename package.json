@@ -21,6 +21,7 @@
     "@polar-sh/checkout": "^0.6.1",
     "@simplewebauthn/server": "^14.1.0",
     "better-sqlite3": "13.2.0",
+    "country-to-currency": "^3.0.2",
     "dotenv": "16.4.7",
     "express": "4.21.2",
     "multer": "2.5.0",

@@ -50,6 +50,7 @@ import {
   saveRosterShareSettings
 } from "./rosterShare.js";
 import { log } from "./logger.js";
+import { withPricing } from "./pricing.js";
 import { notifyAdmins } from "./notifications.js";
 import { sendTelegramMessage } from "./telegram.js";
 import { publishEvent, sseHandler } from "./sse.js";
@@ -362,27 +363,31 @@ app.delete("/api/auth/telegram/link", requireAuth, (req, res) => {
   res.json({ ok: true });
 });
 
-app.get("/api/session", (req, res) => {
-  const db = getDb();
-  const account = req.user ? getAccountProfile(db, req.user.id) : null;
-  const billing = req.user
-    ? getBillingAccess(db, req.user, { startTrial: true })
-    : null;
-  res.json({
-    ...sessionInfoResponse(req),
-    account,
-    billing,
-    freeze: req.user ? detectFreezePublication(db).status : null,
-    features: {
-      demoMode: config.demoMode,
-      autoPublish: config.autoPublish,
-      implicitSingleCropOffer: config.implicitSingleCropOffer,
-      whatsappEnabled: config.whatsappEnabled,
-      sourceRetentionDays: config.sourceRetentionDays
-    },
-    disclaimer:
-      "Matches are informational only. This tool never approves a swap and does not assess legality, rest, qualification, or airline approval."
-  });
+app.get("/api/session", async (req, res, next) => {
+  try {
+    const db = getDb();
+    const account = req.user ? getAccountProfile(db, req.user.id) : null;
+    const billing = req.user
+      ? await withPricing(getBillingAccess(db, req.user, { startTrial: true }), req)
+      : null;
+    res.json({
+      ...sessionInfoResponse(req),
+      account,
+      billing,
+      freeze: req.user ? detectFreezePublication(db).status : null,
+      features: {
+        demoMode: config.demoMode,
+        autoPublish: config.autoPublish,
+        implicitSingleCropOffer: config.implicitSingleCropOffer,
+        whatsappEnabled: config.whatsappEnabled,
+        sourceRetentionDays: config.sourceRetentionDays
+      },
+      disclaimer:
+        "Matches are informational only. This tool never approves a swap and does not assess legality, rest, qualification, or airline approval."
+    });
+  } catch (error) {
+    next(error);
+  }
 });
 
 function sessionInfoResponse(req) {
@@ -390,10 +395,14 @@ function sessionInfoResponse(req) {
   return { user: publicUser(req.user), csrfToken: req.session.csrfToken };
 }
 
-app.get("/api/billing", requireAuth, (req, res) => {
-  res.json({
-    billing: getBillingAccess(getDb(), req.user, { startTrial: true })
-  });
+app.get("/api/billing", requireAuth, async (req, res, next) => {
+  try {
+    res.json({
+      billing: await withPricing(getBillingAccess(getDb(), req.user, { startTrial: true }), req)
+    });
+  } catch (error) {
+    next(error);
+  }
 });
 
 app.post("/api/billing/checkout", requireAuth, async (req, res, next) => {
@@ -411,7 +420,7 @@ app.post("/api/billing/checkout", requireAuth, async (req, res, next) => {
 app.post("/api/billing/refresh", requireAuth, async (req, res, next) => {
   try {
     const billing = await refreshFromPolar(getDb(), req.user);
-    res.json({ billing });
+    res.json({ billing: await withPricing(billing, req) });
   } catch (error) {
     if (error.code === "billing_not_configured") {
       return res.status(409).json({ error: error.code });
@@ -433,9 +442,13 @@ app.post("/api/billing/portal", requireAuth, async (req, res, next) => {
 });
 
 if (config.billingMock) {
-  app.post("/api/billing/mock-activate", requireAuth, (req, res) => {
-    const billing = mockActivate(getDb(), req.user);
-    res.json({ billing });
+  app.post("/api/billing/mock-activate", requireAuth, async (req, res, next) => {
+    try {
+      const billing = mockActivate(getDb(), req.user);
+      res.json({ billing: await withPricing(billing, req) });
+    } catch (error) {
+      next(error);
+    }
   });
 }
 
@@ -502,7 +515,8 @@ app.post("/api/push/test", requireAuth, async (req, res, next) => {
   }
 });
 
-app.get("/api/market", requireAuth, (req, res) => {
+app.get("/api/market", requireAuth, async (req, res, next) => {
+  try {
   const db = getDb();
   const now = new Date();
   const minDutyDate = minimumVisibleDutyDate(now);
@@ -531,7 +545,7 @@ app.get("/api/market", requireAuth, (req, res) => {
   const verified = isVerifiedCrew(db, req.user.id);
   const routeIndex = loadRouteIndex(db);
   const uniqueRows = dedupeMarketRows(rows);
-  const billing = getBillingAccess(db, req.user, { startTrial: true, now });
+  const billing = await withPricing(getBillingAccess(db, req.user, { startTrial: true, now }), req);
   if (billing.marketLocked) {
     return res.json({
       locked: true,
@@ -574,6 +588,9 @@ app.get("/api/market", requireAuth, (req, res) => {
     disclaimer:
       "Fits known dates and stated request means only what it says. No legality, rest, qualification, or airline approval is assessed."
   });
+  } catch (error) {
+    next(error);
+  }
 });
 
 app.get("/api/freeze", requireAuth, (req, res) => {
