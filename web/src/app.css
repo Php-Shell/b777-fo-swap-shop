@@ -129,3 +129,10 @@ body { overscroll-behavior-x: none; }
   outline: none !important;
   box-shadow: none !important;
 }
+
+/* Same theme reveal as the main app (View Transitions circular wipe) */
+html[data-theme-reveal]::view-transition-old(root),
+html[data-theme-reveal]::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}

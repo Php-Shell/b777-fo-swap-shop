@@ -11,7 +11,7 @@ import {
 import { processSource } from "./pipeline/process.js";
 import { publishEvent } from "./sse.js";
 import { startWhatsAppIfEnabled } from "./adapters/whatsapp/connector.js";
-import { prunePastFlightDates } from "./airlabs.js";
+import { prunePastFlightDates, refreshRoutesForMonth } from "./airlabs.js";
 import { applySettingsFromDb } from "./settings.js";
 import { addDaysToDateKey, dubaiDateKey, minimumVisibleDutyDate } from "./marketTime.js";
 import { startTelegramBot } from "./telegramBot.js";
@@ -516,6 +516,95 @@ async function freezeLoop() {
   }
 }
 
+
+function notifyAirlabsAdmins(db, { monthKey, targetMonth, ok, message }) {
+  const admins = db.prepare("SELECT id FROM users WHERE role = 'admin' AND active = 1").all();
+  const title = ok ? "Airlabs schedule refreshed" : "Airlabs refresh failed";
+  const link = "/#admin";
+  for (const admin of admins) {
+    try {
+      const inserted = db
+        .prepare(
+          `INSERT OR IGNORE INTO notifications
+            (user_id, kind, title, body, link, dedupe_key, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(admin.id, "info", title, message, link, `airlabs-auto:${monthKey}:${admin.id}`, nowIso());
+      if (inserted.changes === 1) {
+        publishEvent("notification", "user", admin.id, {
+          notificationId: Number(inserted.lastInsertRowid),
+          kind: "info",
+          title,
+          body: message,
+          link
+        });
+      }
+    } catch (error) {
+      log.warn("airlabs_admin_notification_failed", { code: error.code || error.name });
+    }
+    try {
+      const chatId = telegramChatForUser(admin.id);
+      if (chatId) {
+        void sendTelegramMessageTo(chatId, `${title}\n${message}`).catch((error) => {
+          log.warn("airlabs_admin_telegram_failed", { code: error.code || error.name });
+        });
+      }
+    } catch (error) {
+      log.warn("airlabs_admin_telegram_lookup_failed", { code: error.code || error.name });
+    }
+  }
+}
+
+async function airlabsAutoRefreshLoop() {
+  while (!stopping) {
+    try {
+      const db = getDb();
+      const dubaiKey = dubaiDateKey(new Date());
+      const day = Number(dubaiKey.slice(8, 10));
+      const monthKey = dubaiKey.slice(0, 7);
+      if (day >= 15) {
+        const done = db.prepare("SELECT 1 FROM airlabs_auto_refresh WHERE month = ?").get(monthKey);
+        if (!done) {
+          const [year, mon] = monthKey.split("-").map(Number);
+          const targetMonth = mon === 12 ? `${year + 1}-01` : `${year}-${String(mon + 1).padStart(2, "0")}`;
+          try {
+            const result = await refreshRoutesForMonth(db, { month: targetMonth });
+            db.prepare(
+              `INSERT OR REPLACE INTO airlabs_auto_refresh
+                (month, target_month, refreshed_at, status, details_json)
+               VALUES (?, ?, ?, 'done', ?)`
+            ).run(monthKey, targetMonth, nowIso(), JSON.stringify({ calls: result.calls, airports: result.airports }));
+            const label = result.monthLabel || targetMonth;
+            notifyAirlabsAdmins(db, {
+              monthKey,
+              targetMonth,
+              ok: true,
+              message: `Airlabs schedule refreshed automatically for ${label}: ${result.calls || 0} API calls across ${result.airports?.length || 0} airports.`
+            });
+            log.info("airlabs_auto_refresh_done", { monthKey, targetMonth, calls: result.calls });
+          } catch (error) {
+            db.prepare(
+              `INSERT OR REPLACE INTO airlabs_auto_refresh
+                (month, target_month, refreshed_at, status, details_json)
+               VALUES (?, ?, ?, 'error', ?)`
+            ).run(monthKey, targetMonth, nowIso(), JSON.stringify({ error: error.code || error.name }));
+            notifyAirlabsAdmins(db, {
+              monthKey,
+              targetMonth,
+              ok: false,
+              message: `Automatic Airlabs refresh for ${targetMonth} failed: ${error.code || error.name}.`
+            });
+            log.warn("airlabs_auto_refresh_failed", { monthKey, targetMonth, code: error.code || error.name });
+          }
+        }
+      }
+    } catch (error) {
+      log.warn("airlabs_auto_refresh_loop_error", { code: error.code || error.name });
+    }
+    await new Promise((resolve) => setTimeout(resolve, 60 * 60 * 1000));
+  }
+}
+
 async function main() {
   const db = getDb();
   applySettingsFromDb();
@@ -560,6 +649,7 @@ async function main() {
   loops.push(retentionLoop());
   loops.push(freezeLoop());
   loops.push(billingLoop());
+  loops.push(airlabsAutoRefreshLoop());
   const whatsapp = await startWhatsAppIfEnabled();
   void whatsapp;
   void startTelegramBot();

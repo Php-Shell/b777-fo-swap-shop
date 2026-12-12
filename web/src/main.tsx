@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 
 import { GlassButton } from "../../glass/liquid-glass/glass-button";
@@ -65,6 +65,8 @@ type Offer = {
     flightNumber?: string | number;
     depTime?: string;
     arrTime?: string;
+    depTimeUtc?: string;
+    arrTimeUtc?: string;
     depIata?: string;
     arrIata?: string;
     days?: string[];
@@ -611,34 +613,35 @@ function LayoverPromo() {
     }
   };
   return (
-    <div className="relative overflow-hidden rounded-2xl border border-[#e5d197] border-l-4 border-l-[#b8960c] bg-[linear-gradient(135deg,#fffdf7,#fbf0cf)] px-4 py-3 pb-12 text-neutral-900 shadow-[0_14px_30px_-24px_rgba(138,105,0,0.65)] dark:border-white/10 dark:border-l-amber-500/70 dark:bg-[linear-gradient(135deg,#241f14,#1a1812)] dark:text-neutral-100">
-      <span aria-hidden className="pointer-events-none absolute -bottom-20 -right-10 size-52 rounded-full border border-dashed border-[#b8960c]/35" />
+    <div className="relative overflow-hidden rounded-2xl border border-[#e5d197] border-l-4 border-l-[#b8960c] bg-[linear-gradient(135deg,#fffdf7,#fbf0cf)] px-3.5 py-2.5 text-neutral-900 shadow-[0_14px_30px_-24px_rgba(138,105,0,0.55)] dark:border-white/10 dark:border-l-amber-500/70 dark:bg-[linear-gradient(135deg,#241f14,#1a1812)] dark:text-neutral-100">
+      <span aria-hidden className="pointer-events-none absolute -bottom-16 -right-8 size-44 rounded-full border border-dashed border-[#b8960c]/30" />
       <button
         type="button"
         onClick={dismiss}
         aria-label="Dismiss LayoverLoop promotion"
-        className="absolute right-2.5 top-2.5 z-10 grid size-6 place-items-center rounded-full border border-[#b8960c]/25 bg-white/70 text-[#6b4f00] dark:bg-white/10 dark:text-amber-200"
+        className="absolute right-2 top-2 z-10 grid size-5.5 place-items-center rounded-full border border-[#b8960c]/25 bg-white/70 text-[#6b4f00] dark:bg-white/10 dark:text-amber-200"
       >
         ×
       </button>
       <div className="relative min-w-0 pr-28">
-        <div className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#8a6900] dark:text-amber-200/80">From the crew behind this market</div>
-        <div className="mt-0.5 font-serif text-xl font-semibold tracking-tight text-neutral-900 dark:text-white">
+        <div className="text-[9px] font-bold uppercase tracking-[0.16em] text-[#8a6900] dark:text-amber-200/80">From the crew behind this market</div>
+        <div className="font-serif text-lg leading-tight font-semibold tracking-tight text-neutral-900 dark:text-white">
           Layover<span className="text-[#b8960c] dark:text-amber-400">Loop</span>
         </div>
-        <div className="mt-0.5 text-sm font-semibold text-neutral-800 dark:text-neutral-200">Your next favorite layover app.</div>
-        <div className="mt-1 text-[10px] font-medium uppercase tracking-wider text-[#8a6900]/70 dark:text-amber-200/50">Free · Anonymous · No AI</div>
+        <div className="mt-0.5 text-xs font-semibold text-neutral-800 dark:text-neutral-200">
+          Your next favorite layover app. <span className="font-medium uppercase tracking-wider text-[#8a6900]/70 dark:text-amber-200/50">Free · Anonymous · No AI</span>
+        </div>
       </div>
-      <div className="absolute bottom-3 right-3 z-10">
+      <div className="absolute bottom-2 right-2 z-10">
         <GlassActionButton
           type="button"
-          material="tinted"
+          material="clear"
           size="sm"
-          className="border border-amber-400/40! bg-[#2a2010]! text-amber-200! focus-visible:ring-0! focus-visible:ring-offset-0!"
+          className="text-[#8a6900]! focus-visible:ring-0! focus-visible:ring-offset-0!"
           pendingLabel="Opening"
           successLabel="Done"
           onAction={async () => {
-            await new Promise((resolve) => setTimeout(resolve, 900));
+            await new Promise((resolve) => setTimeout(resolve, 1400));
             window.open("https://layoverloop.app/download", "_blank", "noopener,noreferrer");
             await new Promise((resolve) => setTimeout(resolve, 400));
           }}
@@ -819,7 +822,7 @@ function OfferCard({ offer, onOpen }: { offer: Offer; onOpen: (id: number) => vo
   );
 
   return (
-    <GlassCard tint={0.56} className="group relative flex w-full flex-col gap-3 overflow-hidden p-5">
+    <GlassCard tint={0.56} className="group relative flex w-full flex-col gap-3 overflow-hidden p-5 shadow-[0_22px_44px_-34px_rgba(10,40,54,0.6)]">
       <span aria-hidden className="pointer-events-none absolute inset-y-0 left-0 w-[3px] bg-[linear-gradient(180deg,#f5b73c,#2f8fa1_55%,#123c50)]" />
       <span aria-hidden className="pointer-events-none absolute inset-0 rounded-[inherit] bg-[radial-gradient(120%_80%_at_100%_0%,rgba(165,121,26,0.14),transparent_46%)] opacity-0 transition-opacity duration-300 group-hover:opacity-100" />
       <div className="flex items-start justify-between gap-3">
@@ -915,7 +918,7 @@ function sortWeekdays(days: string[]) {
   return [...ordered, ...others];
 }
 
-function FlightClock({ dep, arr, durationMinutes }: { dep: string; arr: string; durationMinutes?: number }) {
+function FlightClock({ dep, arr, depUtc, arrUtc, durationMinutes }: { dep: string; arr: string; depUtc?: string; arrUtc?: string; durationMinutes?: number }) {
   const ref = useRef<HTMLCanvasElement | null>(null);
   useEffect(() => {
     const canvas = ref.current;
@@ -938,6 +941,39 @@ function FlightClock({ dep, arr, durationMinutes }: { dep: string; arr: string; 
     const cx = size / 2;
     const cy = size / 2;
     const r = size / 2 - 14;
+    const toMin = (value?: string) => {
+      const match = /^(\d{1,2}):(\d{2})$/.exec(value || "");
+      return match ? (Number(match[1]) * 60 + Number(match[2])) % 1440 : null;
+    };
+    const depMin = toMin(dep);
+    const arrMin = toMin(arr);
+    const depUtcMin = toMin(depUtc);
+    const arrUtcMin = toMin(arrUtc);
+    const offset = (local: number | null, utc: number | null) => (local === null || utc === null ? null : (local - utc + 1440) % 1440);
+    const depOffset = offset(depMin, depUtcMin);
+    const arrOffset = offset(arrMin, arrUtcMin);
+    const isDay = (local: number | null, utc: number | null, off: number | null) => {
+      if (local === null) return true;
+      if (utc !== null && off !== null) {
+        // Local sunrise/sunset approximated at 06:00/18:00, shifted into UTC by the station offset.
+        const sunriseUtc = (360 - off + 1440) % 1440;
+        const sunsetUtc = (1080 - off + 1440) % 1440;
+        if (sunriseUtc < sunsetUtc) return utc >= sunriseUtc && utc < sunsetUtc;
+        return utc >= sunriseUtc || utc < sunsetUtc;
+      }
+      return local >= 360 && local < 1080;
+    };
+    const depDay = isDay(depMin, depUtcMin, depOffset);
+    const arrDay = isDay(arrMin, arrUtcMin, arrOffset);
+    const dayGold = "#f0c25a";
+    const dayGoldDeep = "#d9a12b";
+    const nightTeal = "#0b4a52";
+    const nightTealLight = "#2f8fa1";
+    const startColor = depDay ? dayGold : nightTeal;
+    const endColor = arrDay ? dayGoldDeep : nightTealLight;
+    const glowColor = depDay || arrDay ? "rgba(240,194,90,0.5)" : "rgba(47,143,161,0.45)";
+    const pm = depMin !== null && depMin >= 720;
+    const majorLabels = pm ? [12, 15, 18, 21] : [12, 3, 6, 9];
     ctx.beginPath();
     ctx.arc(cx, cy, r, 0, Math.PI * 2);
     ctx.fillStyle = face;
@@ -950,9 +986,9 @@ function FlightClock({ dep, arr, durationMinutes }: { dep: string; arr: string; 
     ctx.lineWidth = 1;
     ctx.strokeStyle = dark ? "rgba(255,255,255,0.08)" : "rgba(255,255,255,0.85)";
     ctx.stroke();
-    // 12-hour face: 12 top, 3 right, 6 bottom, 9 left
     for (let i = 0; i < 12; i += 1) {
       const angle = (i / 12) * Math.PI * 2 - Math.PI / 2;
+      const majorIndex = i / 3;
       const major = i % 3 === 0;
       const outer = r - 4;
       const inner = r - (major ? 15 : 8);
@@ -967,27 +1003,21 @@ function FlightClock({ dep, arr, durationMinutes }: { dep: string; arr: string; 
         ctx.fillStyle = ink;
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
-        ctx.fillText(i === 0 ? "12" : String(i), cx + Math.cos(angle) * (r - 27), cy + Math.sin(angle) * (r - 27));
+        ctx.fillText(String(majorLabels[majorIndex]), cx + Math.cos(angle) * (r - 27), cy + Math.sin(angle) * (r - 27));
       }
     }
-    const toMin = (value: string) => {
-      const match = /^(\d{1,2}):(\d{2})$/.exec(value || "");
-      return match ? (Number(match[1]) * 60 + Number(match[2])) % 1440 : null;
-    };
-    const d = toMin(dep);
-    const a = toMin(arr);
-    if (d !== null && a !== null) {
-      const startAngle = ((d % 720) / 720) * Math.PI * 2 - Math.PI / 2;
-      const endAngle = ((a % 720) / 720) * Math.PI * 2 - Math.PI / 2;
-      let duration = (a - d + 1440) % 1440;
+    if (depMin !== null && arrMin !== null) {
+      const startAngle = ((depMin % 720) / 720) * Math.PI * 2 - Math.PI / 2;
+      const endAngle = ((arrMin % 720) / 720) * Math.PI * 2 - Math.PI / 2;
+      let duration = (arrMin - depMin + 1440) % 1440;
       if (duration === 0) duration = 1440;
       ctx.save();
       ctx.beginPath();
       ctx.arc(cx, cy, r - 20, startAngle, endAngle, false);
       ctx.lineWidth = 14;
       ctx.lineCap = "round";
-      ctx.strokeStyle = "rgba(230,178,60,0.18)";
-      ctx.shadowColor = "rgba(230,178,60,0.45)";
+      ctx.strokeStyle = glowColor;
+      ctx.shadowColor = glowColor;
       ctx.shadowBlur = 16;
       ctx.stroke();
       ctx.restore();
@@ -996,9 +1026,8 @@ function FlightClock({ dep, arr, durationMinutes }: { dep: string; arr: string; 
       const ex = cx + Math.cos(endAngle) * (r - 20);
       const ey = cy + Math.sin(endAngle) * (r - 20);
       const gradient = ctx.createLinearGradient(sx, sy, ex, ey);
-      gradient.addColorStop(0, "#2f8fa1");
-      gradient.addColorStop(0.55, "#e6b23c");
-      gradient.addColorStop(1, "#f7cf6b");
+      gradient.addColorStop(0, startColor);
+      gradient.addColorStop(1, endColor);
       ctx.beginPath();
       ctx.arc(cx, cy, r - 20, startAngle, endAngle, false);
       ctx.lineWidth = 8;
@@ -1007,11 +1036,11 @@ function FlightClock({ dep, arr, durationMinutes }: { dep: string; arr: string; 
       ctx.stroke();
       ctx.beginPath();
       ctx.arc(sx, sy, 4.5, 0, Math.PI * 2);
-      ctx.fillStyle = "#2f8fa1";
+      ctx.fillStyle = startColor;
       ctx.fill();
       ctx.beginPath();
       ctx.arc(ex, ey, 4.5, 0, Math.PI * 2);
-      ctx.fillStyle = "#f7cf6b";
+      ctx.fillStyle = endColor;
       ctx.fill();
       const apiDuration = Number.isFinite(durationMinutes) && Number(durationMinutes) > 0 ? Number(durationMinutes) : null;
       const totalMinutes = apiDuration ?? duration;
@@ -1020,7 +1049,7 @@ function FlightClock({ dep, arr, durationMinutes }: { dep: string; arr: string; 
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.font = "800 24px ui-sans-serif, system-ui, sans-serif";
-      ctx.fillStyle = "#c99320";
+      ctx.fillStyle = depDay && arrDay ? "#b8860b" : !depDay && !arrDay ? "#2f8fa1" : "#b8860b";
       ctx.fillText(`${hours}h${String(minutes).padStart(2, "0")}`, cx, cy - 2);
       ctx.font = "600 10px ui-sans-serif, system-ui, sans-serif";
       ctx.fillStyle = muted;
@@ -1032,7 +1061,7 @@ function FlightClock({ dep, arr, durationMinutes }: { dep: string; arr: string; 
       ctx.fillStyle = muted;
       ctx.fillText("Times not stated", cx, cy);
     }
-  }, [dep, arr, durationMinutes]);
+  }, [dep, arr, depUtc, arrUtc, durationMinutes]);
   return <canvas ref={ref} className="rounded-full" role="img" aria-label={`Departure ${dep}, arrival ${arr}`} />;
 }
 
@@ -1171,7 +1200,7 @@ function OfferDetailModal({ offerId, demo, onClose, onOpen }: { offerId: number;
                         })}
                       </div>
                       <div className="flex flex-col items-center justify-center gap-1">
-                        {times[0]?.depTime && times[0]?.arrTime ? <FlightClock dep={times[0].depTime} arr={times[0].arrTime} durationMinutes={times[0].durationMinutes} /> : null}
+                        {times[0]?.depTime && times[0]?.arrTime ? <FlightClock dep={times[0].depTime} arr={times[0].arrTime} depUtc={times[0].depTimeUtc} arrUtc={times[0].arrTimeUtc} durationMinutes={times[0].durationMinutes} /> : null}
                         <span className="text-[10px] font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">Local times</span>
                       </div>
                     </div>
@@ -1392,7 +1421,7 @@ function FilterDropdown({ label, value, options, onChange }: { label: string; va
   return (
     <div className="rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
       <FieldLabel>{label}</FieldLabel>
-      <GlassDropdownMenu over="center" tempo="quick">
+      <GlassDropdownMenu over="center">
         <GlassDropdownMenuTrigger className="mt-2 h-8! w-full! cursor-pointer justify-between px-3! text-xs! font-semibold focus-visible:ring-0! focus-visible:ring-offset-0!">
           <span className="truncate">{selected?.label ?? "Select"}</span>
           <svg aria-hidden viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="size-4 shrink-0 opacity-60"><path d="m6 9 6 6 6-6" /></svg>
@@ -1409,7 +1438,7 @@ function FilterDropdown({ label, value, options, onChange }: { label: string; va
   );
 }
 
-function MarketView({ demo }: { demo: boolean }) {
+function MarketView({ demo, onOpenRoster }: { demo: boolean; onOpenRoster?: () => void }) {
   const notify = useContext(ToastContext);
   const [offers, setOffers] = useState<Offer[]>(() => (demo ? DEMO_OFFERS : []));
   const [loading, setLoading] = useState(!demo);
@@ -1443,6 +1472,21 @@ function MarketView({ demo }: { demo: boolean }) {
   const forceCompact = new URLSearchParams(location.search).has("compact");
   const [filtersOpen, setFiltersOpen] = useState(true);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [hasRoster, setHasRoster] = useState<boolean | null>(demo ? false : null);
+  const [inviteDismissed, setInviteDismissed] = useState(() => {
+    try {
+      return localStorage.getItem("crewsouk_roster_invite_dismissed") === "1";
+    } catch {
+      return false;
+    }
+  });
+  const [compareDismissed, setCompareDismissed] = useState(() => {
+    try {
+      return localStorage.getItem("crewsouk_compare_note_dismissed") === "1";
+    } catch {
+      return false;
+    }
+  });
   const pageSize = useMemo(() => (window.matchMedia("(max-width: 640px)").matches ? 8 : 16), []);
 
   useEffect(() => {
@@ -1477,6 +1521,22 @@ function MarketView({ demo }: { demo: boolean }) {
   useEffect(() => {
     loadWatches();
   }, [loadWatches]);
+
+  useEffect(() => {
+    if (demo) {
+      setHasRoster(false);
+      return;
+    }
+    let alive = true;
+    api<{ rosters?: unknown[] }>("/api/my-roster")
+      .then((payload) => {
+        if (alive) setHasRoster(Boolean(payload.rosters?.length));
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [demo]);
 
   useEffect(() => {
     if (savedSearch) setFilters(savedSearch.filters);
@@ -1713,6 +1773,45 @@ function MarketView({ demo }: { demo: boolean }) {
         </div>
       </div>
 
+      {hasRoster === false && !inviteDismissed && (
+        <GlassCard className="flex flex-wrap items-center justify-between gap-3 p-4">
+          <div>
+            <div className="text-sm font-semibold">Want to compare offers with your duties?</div>
+            <p className="text-sm opacity-70">Your roster adds date-fit labels. It does not create more offers.</p>
+          </div>
+          <div className="flex items-center gap-2">
+            <GlassButton size="sm" onClick={onOpenRoster}>See how My Roster works</GlassButton>
+            <button
+              type="button"
+              className="text-sm font-semibold underline-offset-4 hover:underline"
+              onClick={() => {
+                setInviteDismissed(true);
+                try { localStorage.setItem("crewsouk_roster_invite_dismissed", "1"); } catch {}
+              }}
+            >
+              Dismiss
+            </button>
+          </div>
+        </GlassCard>
+      )}
+      {hasRoster === true && !compareDismissed && (
+        <GlassCard className="flex flex-wrap items-center justify-between gap-3 p-4">
+          <p className="text-sm opacity-80">
+            Compared with your saved roster. Date-fit labels use your duties; they do not mean the airline has approved a swap.
+          </p>
+          <button
+            type="button"
+            className="text-sm font-semibold underline-offset-4 hover:underline"
+            onClick={() => {
+              setCompareDismissed(true);
+              try { localStorage.setItem("crewsouk_compare_note_dismissed", "1"); } catch {}
+            }}
+          >
+            Dismiss
+          </button>
+        </GlassCard>
+      )}
+
       <GlassCard className="flex flex-col gap-3 p-4">
         <button type="button" onClick={() => setWatchOpen((value) => !value)} aria-expanded={watchOpen} className="flex w-full flex-wrap items-center justify-between gap-2 text-left">
           <span className="flex items-center gap-2 text-sm font-bold uppercase tracking-wider text-neutral-700 dark:text-neutral-200">
@@ -1868,6 +1967,152 @@ function SignedOut() {
   );
 }
 
+type NotificationItem = { id: number; kind: string; title: string; body: string; link?: string | null; read_at?: string | null; created_at?: string };
+
+const SUN_ICON = (<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></svg>);
+const MOON_ICON = (<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z" /></svg>);
+const BELL_ICON = (<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8" /><path d="M10.3 21a2 2 0 0 0 3.4 0" /></svg>);
+
+function HeaderControls({ user, demo }: { user: User; demo: boolean }) {
+  const [theme, setTheme] = useState<string>(() => (document.documentElement.dataset.theme === "dark" ? "dark" : "light"));
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [unread, setUnread] = useState(0);
+  const [open, setOpen] = useState(false);
+  const bellRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const handler = (event: MouseEvent) => {
+      if (bellRef.current && !bellRef.current.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, [open]);
+
+  const loadNotifications = useCallback(() => {
+    if (demo || !user) return;
+    api<{ notifications: NotificationItem[]; unread: number }>("/api/notifications")
+      .then((data) => {
+        setNotifications(data.notifications || []);
+        setUnread(data.unread || 0);
+      })
+      .catch(() => {});
+  }, [demo, user]);
+
+  useEffect(() => {
+    loadNotifications();
+    const timer = window.setInterval(loadNotifications, 60000);
+    return () => window.clearInterval(timer);
+  }, [loadNotifications]);
+
+  const toggleTheme = (event: ReactMouseEvent<HTMLButtonElement>) => {
+    const current = document.documentElement.dataset.theme === "dark" ? "dark" : "light";
+    const next = current === "dark" ? "light" : "dark";
+    const apply = () => {
+      document.documentElement.dataset.theme = next;
+      document.documentElement.style.colorScheme = next;
+      try {
+        localStorage.setItem("swap_theme", next);
+      } catch {
+        // ignore
+      }
+    };
+    setTheme(next);
+    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    const doc = document as Document & { startViewTransition?: (callback: () => void) => { ready: Promise<void>; finished: Promise<void> } };
+    if (!doc.startViewTransition || reduced) {
+      apply();
+      return;
+    }
+    const x = event.clientX || window.innerWidth / 2;
+    const y = event.clientY || 40;
+    document.documentElement.setAttribute("data-theme-reveal", "");
+    const transition = doc.startViewTransition(apply);
+    transition.ready
+      .then(() => {
+        const radius = Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y));
+        document.documentElement.animate(
+          { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${radius}px at ${x}px ${y}px)`] },
+          { duration: 520, easing: "cubic-bezier(0.65,0,0.2,1)", pseudoElement: "::view-transition-new(root)" }
+        );
+      })
+      .catch(() => {});
+    transition.finished.finally(() => document.documentElement.removeAttribute("data-theme-reveal"));
+  };
+
+  const markAll = async () => {
+    if (demo) return;
+    try {
+      await api("/api/notifications/read-all", { method: "POST" });
+      setUnread(0);
+      setNotifications((prev) => prev.map((item) => ({ ...item, read_at: item.read_at || new Date().toISOString() })));
+    } catch {
+      // ignore
+    }
+  };
+
+  const openItem = async (item: NotificationItem) => {
+    if (!demo) {
+      try {
+        await api(`/api/notifications/${item.id}/read`, { method: "POST" });
+      } catch {
+        // ignore
+      }
+    }
+    setNotifications((prev) => prev.map((entry) => (entry.id === item.id ? { ...entry, read_at: new Date().toISOString() } : entry)));
+    setUnread((value) => Math.max(0, value - 1));
+    if (item.link) window.location.href = item.link;
+  };
+
+  return (
+    <div className="flex items-center gap-2">
+      <GlassButton size="sm" onClick={toggleTheme} aria-label="Toggle day or night">
+        {theme === "dark" ? SUN_ICON : MOON_ICON}
+      </GlassButton>
+      <div className="relative" ref={bellRef}>
+        <GlassButton size="sm" onClick={() => setOpen((value) => !value)} aria-label="Notifications">
+          {BELL_ICON}
+          {unread > 0 && (
+            <span className="absolute -right-1 -top-1 grid size-4 place-items-center rounded-full bg-red-500 text-[9px] font-bold text-white">
+              {unread > 9 ? "9+" : unread}
+            </span>
+          )}
+        </GlassButton>
+        {open && (
+          <div className="absolute right-0 top-full z-50 mt-2 w-80">
+            <GlassCard className="flex flex-col gap-2 p-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-600 dark:text-neutral-300">Notifications</span>
+                <button type="button" onClick={markAll} className="text-[11px] font-semibold underline underline-offset-2">Mark all read</button>
+              </div>
+              {notifications.length === 0 && <p className="text-xs text-neutral-500 dark:text-neutral-400">Nothing yet.</p>}
+              <div className="flex max-h-80 flex-col gap-1 overflow-y-auto">
+                {notifications.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => openItem(item)}
+                    className={`flex flex-col items-start gap-0.5 rounded-xl px-2.5 py-2 text-left ${item.read_at ? "opacity-60" : "bg-black/[0.04] dark:bg-white/[0.06]"}`}
+                  >
+                    <span className="text-xs font-semibold text-neutral-900 dark:text-white">{item.title}</span>
+                    {item.body && <span className="line-clamp-2 text-[11px] text-neutral-600 dark:text-neutral-300">{item.body}</span>}
+                    <span className="text-[10px] text-neutral-500 dark:text-neutral-400">{relativeTime(item.created_at)}</span>
+                  </button>
+                ))}
+              </div>
+            </GlassCard>
+          </div>
+        )}
+      </div>
+      {user && (
+        <div className="rounded-full bg-white/60 px-3.5 py-1.5 text-sm font-semibold text-neutral-800 shadow-sm ring-1 ring-white/60 backdrop-blur dark:bg-white/10 dark:text-white dark:ring-white/10">
+          {user.displayName || user.username || "Crew"}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function App() {
   const demo = new URLSearchParams(location.search).has("demo");
   const [session, setSession] = useState<Session | null>(null);
@@ -1878,6 +2123,14 @@ function App() {
     return hash === "roster" || hash === "settings" ? hash : "market";
   });
   const [toasts, setToasts] = useState<{ id: number; message: string }[]>([]);
+  useEffect(() => {
+    const onHash = () => {
+      const hash = location.hash.replace("#", "");
+      if (hash === "market" || hash === "roster" || hash === "settings") setTab(hash);
+    };
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
   const notify = useCallback((message: string) => {
     setToasts((prev) => [...prev.slice(-2), { id: Date.now() + Math.random(), message }]);
   }, []);
@@ -1916,11 +2169,7 @@ function App() {
                 <div className="text-xs font-medium text-neutral-500 dark:text-neutral-400">Glass interface</div>
               </div>
             </div>
-            {user && (
-              <div className="rounded-full bg-white/60 px-3.5 py-1.5 text-sm font-semibold text-neutral-800 shadow-sm ring-1 ring-white/60 backdrop-blur dark:bg-white/10 dark:text-white dark:ring-white/10">
-                {user.displayName || user.username || "Crew"}
-              </div>
-            )}
+            <HeaderControls user={user as User} demo={demo} />
           </header>
 
           <div className="flex justify-center">
@@ -1945,7 +2194,7 @@ function App() {
           ) : !user ? (
             <SignedOut />
           ) : tab === "market" ? (
-            <MarketView demo={demo} />
+            <MarketView demo={demo} onOpenRoster={() => { setTab("roster"); history.replaceState(null, "", "#roster"); }} />
           ) : (
             <GlassCard className="p-8 text-center text-sm text-neutral-700 dark:text-neutral-300">
               {tab === "roster" ? "Roster view is being migrated." : "Settings view is being migrated."}
