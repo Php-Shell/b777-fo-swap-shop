@@ -1882,10 +1882,10 @@ function MarketView({ demo, onOpenRoster, initialFreeze }: { demo: boolean; onOp
                 ["augmenting", "Augmenting trips"],
                 ["deadheading", "Deadheading trips"]
               ] as const).map(([key, label]) => (
-                <label key={key} className="flex items-center gap-2 text-sm font-medium text-neutral-700 dark:text-neutral-300">
-                  <input type="checkbox" checked={watchFlags[key]} onChange={(event) => setWatchFlags((prev) => ({ ...prev, [key]: event.target.checked }))} />
-                  {label}
-                </label>
+                <div key={key} className="flex items-center gap-2">
+                  <Checkbox size="sm" label="" theme="light" checked={watchFlags[key]} onChange={(checked) => setWatchFlags((prev) => ({ ...prev, [key]: checked }))} color="#2f8fa1" />
+                  <span className="text-sm font-medium text-neutral-700 dark:text-neutral-300">{label}</span>
+                </div>
               ))}
             </div>
             {watchError && <p className="col-span-2 text-xs font-medium text-red-600 dark:text-red-300 md:col-span-4">{watchError}</p>}
