@@ -8,13 +8,14 @@ import { GlassDropdownMenu, GlassDropdownMenuTrigger, GlassDropdownMenuContent, 
 import { GlassActionButton } from "../../glass/liquid-glass/glass-action-button";
 import GlassDateReel from "../../glass/liquid-glass/glass-date-reel";
 import { GlassSlideToConfirm } from "../../glass/liquid-glass/glass-slide-to-confirm";
+import { Checkbox } from "../../glass/liquid-glass/controls/Checkbox";
 import { GlassDialog, GlassDialogContent, GlassDialogTitle, GlassDialogFooter, GlassDialogClose } from "../../glass/liquid-glass/glass-dialog";
 
 /* ------------------------------------------------------------------ types */
 
 type User = { displayName?: string | null; username?: string | null; role?: string | null } | null;
 type Billing = { marketLocked?: boolean; [key: string]: unknown } | null;
-type Session = { user: User; account?: { displayName?: string | null } | null; csrfToken?: string | null; billing?: Billing };
+type Session = { user: User; account?: { displayName?: string | null } | null; csrfToken?: string | null; billing?: Billing; freeze?: { active?: boolean; startAt?: string } | null };
 
 type CalendarDay = {
   date: string;
@@ -687,46 +688,6 @@ function LayoverPromo() {
         ×
       </button>
     </div>
-  );
-}
-
-function MarketIntro() {
-  const key = "crewsouk_market_intro_dismissed";
-  const [dismissed, setDismissed] = useState(() => {
-    try {
-      return localStorage.getItem(key) === "1";
-    } catch {
-      return false;
-    }
-  });
-  if (dismissed) return null;
-  const dismiss = () => {
-    setDismissed(true);
-    try {
-      localStorage.setItem(key, "1");
-    } catch {
-      // ignore
-    }
-  };
-  return (
-    <GlassCard className="flex flex-wrap items-center justify-between gap-3 p-4">
-      <div>
-        <div className="text-[10px] font-bold uppercase tracking-[0.18em] text-neutral-500 dark:text-neutral-400">First visit</div>
-        <div className="mt-0.5 text-lg font-bold">What duty are you looking for?</div>
-        <p className="text-sm opacity-70">Narrow the swap offers by date or destination. No roster needed.</p>
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <GlassButton size="sm" onClick={() => document.getElementById("market-filters")?.scrollIntoView({ behavior: "smooth" })}>
-          Choose dates
-        </GlassButton>
-        <GlassButton size="sm" onClick={() => document.getElementById("market-filters")?.scrollIntoView({ behavior: "smooth" })}>
-          Choose destination
-        </GlassButton>
-        <button type="button" onClick={dismiss} className="text-sm font-semibold underline-offset-4 hover:underline">
-          Dismiss
-        </button>
-      </div>
-    </GlassCard>
   );
 }
 
@@ -1520,13 +1481,13 @@ function FilterDropdown({ label, value, options, onChange, align = "start" }: { 
   );
 }
 
-function MarketView({ demo, onOpenRoster }: { demo: boolean; onOpenRoster?: () => void }) {
+function MarketView({ demo, onOpenRoster, initialFreeze }: { demo: boolean; onOpenRoster?: () => void; initialFreeze?: { active?: boolean; startAt?: string } | null }) {
   const notify = useContext(ToastContext);
   const [offers, setOffers] = useState<Offer[]>(() => (demo ? DEMO_OFFERS : []));
   const [loading, setLoading] = useState(!demo);
   const [filters, setFilters] = useState<Filters>(DEFAULT_FILTERS);
   const [renderedCount, setRenderedCount] = useState(0);
-  const [freeze, setFreeze] = useState<Freeze>(() => (new URLSearchParams(location.search).has("freeze") ? { active: true, startAt: new Date().toISOString() } : null));
+  const [freeze, setFreeze] = useState<Freeze>(() => initialFreeze ?? (new URLSearchParams(location.search).has("freeze") ? { active: true, startAt: new Date().toISOString() } : null));
   const [locked, setLocked] = useState(false);
   const [lockedCount, setLockedCount] = useState(0);
   const [savedSearch, setSavedSearch] = useState<SavedSearch | null>(() => {
@@ -1765,7 +1726,6 @@ function MarketView({ demo, onOpenRoster }: { demo: boolean; onOpenRoster?: () =
         </span>
       </div>
       <LayoverPromo />
-      <MarketIntro />
       {freeze?.active ? <FreezeBanner freeze={freeze} /> : null}
       {locked && (
         <GlassCard className="flex flex-wrap items-center justify-between gap-3 p-4">
@@ -1819,14 +1779,14 @@ function MarketView({ demo, onOpenRoster }: { demo: boolean; onOpenRoster?: () =
           <FilterDropdown label="Status" value={filters.status} onChange={(next) => set("status", next || "active")} options={[{ value: "active", label: "Open offers" }, { value: "expiring", label: "Expiring soon (<72h)" }]} />
           <FilterDropdown label="Matches" value={filters.match} onChange={(next) => set("match", next || "")} options={[{ value: "", label: "All" }, { value: "fit", label: "Perfect match" }, { value: "possible", label: "Possible match" }, { value: "conflict", label: "Conflicts" }]} />
           <div className="flex flex-col gap-2 rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
-            <label className="flex items-center gap-2 text-sm font-medium text-neutral-700 dark:text-neutral-300">
-              <input type="checkbox" checked={filters.compensation} onChange={(event) => set("compensation", event.target.checked)} />
-              Compensation offered
-            </label>
-            <label className="flex items-center gap-2 text-sm font-medium text-neutral-700 dark:text-neutral-300">
-              <input type="checkbox" checked={filters.safetyPilot} onChange={(event) => set("safetyPilot", event.target.checked)} />
-              Safety pilot
-            </label>
+            <div className="flex items-center gap-2">
+              <span className="inline-flex shrink-0 scale-[0.8] items-center"><Checkbox size="sm" label="" checked={filters.compensation} onChange={(checked) => set("compensation", checked)} color="#2f8fa1" /></span>
+              <span className="text-sm font-medium text-neutral-700 dark:text-neutral-300">Compensation offered</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="inline-flex shrink-0 scale-[0.8] items-center"><Checkbox size="sm" label="" checked={filters.safetyPilot} onChange={(checked) => set("safetyPilot", checked)} color="#2f8fa1" /></span>
+              <span className="text-sm font-medium text-neutral-700 dark:text-neutral-300">Safety pilot</span>
+            </div>
           </div>
           <FilterDropdown label="Continent" value={filters.continent} onChange={(next) => set("continent", next || "")} options={[{ value: "", label: "All continents" }, ...CONTINENTS.map((name) => ({ value: name, label: name }))]} />
           <FilterDropdown label="Trip type" value={filters.tripType} onChange={(next) => set("tripType", next || "")} options={[{ value: "", label: "All trip types" }, { value: "augmenting", label: "Augmenting" }, { value: "deadheading", label: "Deadheading" }, { value: "standard", label: "Standard" }]} />
@@ -2276,7 +2236,7 @@ function DialogButton({ children, onClick, disabled, tone, className }: { childr
   );
 }
 
-function DutyDialog({ initial, create, roster, nextDuty, onClose, onSaved, notify }: { initial: CalendarDuty | null; create: { sourceId: string; iso: string } | null; roster: Roster | null; nextDuty: CalendarDuty | null; onClose: () => void; onSaved: () => void; notify: (message: string) => void }) {
+function DutyDialog({ initial, create, roster, nextDuty, onClose, onSaved, notify, onUndoable }: { initial: CalendarDuty | null; create: { sourceId: string; iso: string } | null; roster: Roster | null; nextDuty: CalendarDuty | null; onClose: () => void; onSaved: () => void; notify: (message: string) => void; onUndoable?: (entry: { label: string; run: () => Promise<void> }) => void }) {
   useLockBodyScroll(true);
   const [start, setStart] = useState(isoToDmy(initial?.startDate || create?.iso));
   const [end, setEnd] = useState(isoToDmy(initial?.endDate || create?.iso));
@@ -2296,11 +2256,23 @@ function DutyDialog({ initial, create, roster, nextDuty, onClose, onSaved, notif
     if (!startParsed.iso) { setError("A start date is required."); return; }
     if (startParsed.iso && endParsed.iso && endParsed.iso < startParsed.iso) { setError("End date must be on or after the start date."); return; }
     const body = { start_date: startParsed.iso, end_date: endParsed.iso, duty_code: code.trim(), route: route.trim(), category };
+    const before = initial
+      ? { start_date: initial.startDate, end_date: initial.endDate, duty_code: initial.dutyCode || "", route: initial.route || "", category: initial.category || "unknown" }
+      : null;
     setBusy(true);
     try {
       if (initial) await api(`/api/my-roster/duties/${initial.id}`, { method: "PUT", body });
       else if (create) await api("/api/my-roster/duties", { method: "POST", body: { sourceId: create.sourceId, ...body } });
       notify(initial ? "Trip updated." : "Duty added.");
+      if (initial && before) {
+        onUndoable?.({
+          label: "Edit trip",
+          run: async () => {
+            await api(`/api/my-roster/duties/${initial.id}`, { method: "PUT", body: before });
+            await onSaved();
+          }
+        });
+      }
       onSaved();
       onClose();
     } catch (err) {
@@ -2342,10 +2314,24 @@ function DutyDialog({ initial, create, roster, nextDuty, onClose, onSaved, notif
     if (!initial) return;
     const parsed = parseDmy(splitDate);
     if (parsed.error || !parsed.iso) { setError(parsed.error || "Choose a split date."); return; }
+    const before = { start_date: initial.startDate, end_date: initial.endDate, duty_code: initial.dutyCode || "", route: initial.route || "", category: initial.category || "unknown" };
+    const sourceId = initial.sourceId;
+    const splitIso = parsed.iso;
     setBusy(true);
     try {
-      await api(`/api/my-roster/duties/${initial.id}/split`, { method: "POST", body: { splitDate: parsed.iso } });
+      await api(`/api/my-roster/duties/${initial.id}/split`, { method: "POST", body: { splitDate: splitIso } });
       notify("Trip split.");
+      onUndoable?.({
+        label: "Split trip",
+        run: async () => {
+          const payload = await api<{ rosters: Roster[] }>("/api/my-roster");
+          const roster = (payload.rosters || []).find((entry) => entry.sourceId === sourceId);
+          const created = (roster?.duties || []).find((duty) => duty.id !== initial.id && duty.startDate === splitIso);
+          if (created) await api(`/api/my-roster/duties/${created.id}`, { method: "DELETE" });
+          await api(`/api/my-roster/duties/${initial.id}`, { method: "PUT", body: before });
+          await onSaved();
+        }
+      });
       onSaved();
       onClose();
     } catch (err) {
@@ -2357,10 +2343,24 @@ function DutyDialog({ initial, create, roster, nextDuty, onClose, onSaved, notif
 
   const merge = async () => {
     if (!initial || !nextDuty) return;
+    const firstBefore = { start_date: initial.startDate, end_date: initial.endDate, duty_code: initial.dutyCode || "", route: initial.route || "", category: initial.category || "flight" };
+    const removed = nextDuty.sourceId
+      ? { sourceId: nextDuty.sourceId, start_date: nextDuty.startDate, end_date: nextDuty.endDate, duty_code: nextDuty.dutyCode || "", route: nextDuty.route || "", category: nextDuty.category || "flight" }
+      : null;
     setBusy(true);
     try {
       await api(`/api/my-roster/duties/${initial.id}/merge`, { method: "POST", body: { mergeWithId: nextDuty.id } });
       notify("Trips merged.");
+      if (removed) {
+        onUndoable?.({
+          label: "Merge trips",
+          run: async () => {
+            await api(`/api/my-roster/duties/${initial.id}`, { method: "PUT", body: firstBefore });
+            await api("/api/my-roster/duties", { method: "POST", body: removed });
+            await onSaved();
+          }
+        });
+      }
       onSaved();
       onClose();
     } catch (err) {
@@ -2660,6 +2660,7 @@ function RosterView({ demo }: { demo: boolean }) {
   const [slideDir, setSlideDir] = useState(0);
   const touchStart = useRef<{ x: number; y: number } | null>(null);
   const fileInput = useRef<HTMLInputElement | null>(null);
+  const [undoStack, setUndoStack] = useState<{ id: number; label: string; run: () => Promise<void> }[]>([]);
 
   const refresh = useCallback(async () => {
     if (demo) return;
@@ -2710,6 +2711,21 @@ function RosterView({ demo }: { demo: boolean }) {
     }
     setCalendarMonth((current) => (current && months.includes(current) ? current : latest?.rosterMonth && months.includes(latest.rosterMonth) ? latest.rosterMonth : months[months.length - 1]));
   }, [months, latest]);
+
+  const pushUndo = (entry: { label: string; run: () => Promise<void> }) => {
+    setUndoStack((prev) => [{ ...entry, id: Date.now() + Math.random() }, ...prev].slice(0, 5));
+  };
+  const undoLast = async () => {
+    const entry = undoStack[0];
+    if (!entry) return;
+    try {
+      await entry.run();
+      setUndoStack((prev) => prev.slice(1));
+      notify(`Reverted: ${entry.label}.`);
+    } catch {
+      notify("Could not revert the last action.");
+    }
+  };
 
   const chooseFile = (nextFile: File) => {
     const accepted = /^image\/(jpeg|png|webp)$/.test(nextFile.type) || /\.(jpe?g|png|webp)$/i.test(nextFile.name);
@@ -2781,9 +2797,10 @@ function RosterView({ demo }: { demo: boolean }) {
   const nextDutyFor = (duty: CalendarDuty) => {
     if (!duty.sourceId || !duty.startDate) return null;
     const roster = rosters.find((entry) => entry.sourceId === duty.sourceId);
-    return (roster?.duties || [])
+    const next = (roster?.duties || [])
       .filter((entry) => entry.category === "flight" && entry.id !== duty.id && entry.startDate && entry.startDate > (duty.startDate as string))
-      .sort((a, b) => String(a.startDate).localeCompare(String(b.startDate)))[0] as CalendarDuty | undefined || null;
+      .sort((a, b) => String(a.startDate).localeCompare(String(b.startDate)))[0];
+    return next && roster ? ({ ...next, sourceId: roster.sourceId } as CalendarDuty) : null;
   };
 
   const shiftMonth = (amount: number) => {
@@ -2903,6 +2920,7 @@ function RosterView({ demo }: { demo: boolean }) {
           <div className="flex items-center gap-2">
             <GlassButton size="sm" onClick={() => setShareOpen(true)} disabled={!shareSourceId}>Share roster</GlassButton>
             <GlassButton size="sm" onClick={() => setSplitMode((value) => !value)}>{splitMode ? "Done splitting" : "Split trips"}</GlassButton>
+            <GlassButton size="sm" onClick={undoLast} disabled={!undoStack.length}>Undo{undoStack.length ? ` (${undoStack.length})` : ""}</GlassButton>
           </div>
           <div className="flex items-center gap-2">
             <GlassButton size="sm" onClick={() => shiftMonth(-1)} disabled={!calendarMonth || months.indexOf(calendarMonth) <= 0} aria-label="Previous month">←</GlassButton>
@@ -2960,10 +2978,11 @@ function RosterView({ demo }: { demo: boolean }) {
           initial={editing.duty}
           create={null}
           roster={editing.roster}
-          nextDuty={nextDutyFor(editing.duty)}
+          nextDuty={editing.duty.category === "flight" ? nextDutyFor(editing.duty) : null}
           onClose={() => setEditing(null)}
           onSaved={refresh}
           notify={notify}
+          onUndoable={pushUndo}
         />
       )}
       {creating && (
@@ -2975,6 +2994,7 @@ function RosterView({ demo }: { demo: boolean }) {
           onClose={() => setCreating(null)}
           onSaved={refresh}
           notify={notify}
+          onUndoable={pushUndo}
         />
       )}
       {shareOpen && <ShareDialog sourceId={shareSourceId} initial={shareSettings} onClose={() => setShareOpen(false)} notify={notify} />}
@@ -3215,6 +3235,23 @@ function HeaderControls({ user, demo }: { user: User; demo: boolean }) {
           {user.displayName || user.username || "Crew"}
         </div>
       )}
+      {user && !demo && (
+        <button
+          type="button"
+          onClick={async () => {
+            try {
+              await api("/api/auth/logout", { method: "POST" });
+            } catch {
+              // ignore
+            }
+            window.location.href = "/";
+          }}
+          aria-label="Sign out"
+          className="grid size-10 place-items-center rounded-xl border border-black/10 bg-white/80 text-neutral-600 shadow-sm transition hover:bg-white hover:text-red-600 dark:border-white/15 dark:bg-white/10 dark:text-neutral-200 dark:hover:bg-white/15"
+        >
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M10 17l5-5-5-5M15 12H3M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" /></svg>
+        </button>
+      )}
     </div>
   );
 }
@@ -3269,10 +3306,8 @@ function App() {
         <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-8 sm:px-6">
           <header className="flex items-center justify-between gap-4">
             <div className="flex items-center gap-2.5">
-              <div className="grid size-10 place-items-center rounded-2xl bg-white/80 p-1 shadow-sm ring-1 ring-black/5 dark:bg-white/90">
-                <img src="/brand/crewsouk-logo-transparent.png" alt="CrewSouk" className="size-full object-contain" />
-              </div>
-              <div className="text-sm font-bold leading-[1.05] tracking-tight text-neutral-900 dark:text-white">
+              <div className="grid size-10 place-items-center rounded-xl bg-[linear-gradient(145deg,#123c50,#0b2230)] text-sm font-extrabold text-white shadow-md">CS</div>
+              <div className="text-base font-extrabold leading-[1.02] tracking-tight text-neutral-900 dark:text-white">
                 <div>Crew</div>
                 <div>Souk</div>
               </div>
@@ -3302,7 +3337,7 @@ function App() {
           ) : !user ? (
             <SignedOut />
           ) : tab === "market" ? (
-            <MarketView demo={demo} onOpenRoster={() => { setTab("roster"); history.replaceState(null, "", "#roster"); }} />
+            <MarketView demo={demo} initialFreeze={session?.freeze ?? null} onOpenRoster={() => { setTab("roster"); history.replaceState(null, "", "#roster"); }} />
           ) : tab === "roster" ? (
             <RosterView demo={demo} />
           ) : (
