@@ -42,6 +42,8 @@ import {
   sendRosterShareEmail
 } from "./mailer.js";
 import {
+  MAX_ROSTER_SHARE_CONTACTS,
+  ROSTER_SHARE_ROLES,
   buildRosterShareEmail,
   getRosterShareSettings,
   normalizeRosterShareContacts,
@@ -1113,13 +1115,33 @@ app.post("/api/onboarding/complete", requireAuth, (req, res) => {
 app.post("/api/my-roster/share-settings", requireAuth, (req, res, next) => {
   try {
     const db = getDb();
+    const body = req.body || {};
     const current = getRosterShareSettings(db, req.user.id);
-    const gender = ["male", "female"].includes(req.body?.gender) ? req.body.gender : null;
-    saveRosterShareSettings(db, req.user.id, {
-      contacts: current.contacts,
-      gender
-    });
-    res.json({ ok: true, gender });
+    const genderProvided = Object.prototype.hasOwnProperty.call(body, "gender");
+    const contactsProvided = Object.prototype.hasOwnProperty.call(body, "contacts");
+    const gender = genderProvided
+      ? ["male", "female"].includes(body.gender)
+        ? body.gender
+        : null
+      : current.gender;
+    let contacts = current.contacts;
+    if (contactsProvided) {
+      const raw = Array.isArray(body.contacts) ? body.contacts : [];
+      const seen = new Set();
+      contacts = raw
+        .slice(0, MAX_ROSTER_SHARE_CONTACTS)
+        .map((contact) => ({
+          email: String(contact?.email || "").trim().toLowerCase().slice(0, 254),
+          role: ROSTER_SHARE_ROLES.has(contact?.role) ? contact.role : "family"
+        }))
+        .filter((contact) => {
+          if (!contact.email || seen.has(contact.email)) return false;
+          seen.add(contact.email);
+          return true;
+        });
+    }
+    saveRosterShareSettings(db, req.user.id, { contacts, gender });
+    res.json({ ok: true, gender, contacts });
   } catch (error) {
     next(error);
   }

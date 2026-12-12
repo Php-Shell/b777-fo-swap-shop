@@ -18,7 +18,7 @@ import { GlassDialog, GlassDialogContent, GlassDialogTitle, GlassDialogFooter, G
 
 type User = { displayName?: string | null; username?: string | null; role?: string | null } | null;
 type Billing = { marketLocked?: boolean; [key: string]: unknown } | null;
-type Session = { user: User; account?: { displayName?: string | null } | null; csrfToken?: string | null; billing?: Billing; freeze?: { active?: boolean; startAt?: string } | null };
+type Session = { user: User; account?: SettingsAccount | null; csrfToken?: string | null; billing?: BillingInfo | null; freeze?: { active?: boolean; startAt?: string } | null };
 
 type CalendarDay = {
   date: string;
@@ -2454,24 +2454,78 @@ const SHARE_ROLES = [
   { value: "family", label: "Family" }
 ];
 
-function ShareDialog({ sourceId, initial, onClose, notify }: { sourceId: string | null; initial: RosterShareSettings; onClose: () => void; notify: (message: string) => void }) {
+function ShareDialog({ sourceId, initial, onClose, notify, onSaved }: { sourceId: string | null; initial: RosterShareSettings; onClose: () => void; notify: (message: string) => void; onSaved?: (next: { contacts: { email: string; role: string }[]; gender: string | null }) => void }) {
   useLockBodyScroll(true);
-  const [contacts, setContacts] = useState<{ email: string; role: string }[]>(initial?.contacts?.length ? initial.contacts : [{ email: "", role: "partner" }]);
+  const idRef = useRef(0);
+  const gender = initial?.gender || null;
+  const makeRow = (contact?: { email?: string; role?: string } | null) => ({ id: idRef.current++, email: contact?.email || "", role: contact?.role || "partner" });
+  const [contacts, setContacts] = useState<{ id: number; email: string; role: string }[]>(() => {
+    const rows = (initial?.contacts || []).filter((contact) => contact?.email).map((contact) => makeRow(contact));
+    return rows.length ? rows : [makeRow(null)];
+  });
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
+  const [saveState, setSaveState] = useState<"idle" | "saving" | "saved">("idle");
   const [revealed, setRevealed] = useState<number | null>(null);
   const revealTimer = useRef(0);
+  const saveTimer = useRef(0);
+  const mounted = useRef(false);
+  const pending = useRef(false);
+  const contactsRef = useRef(contacts);
+  contactsRef.current = contacts;
+  const onSavedRef = useRef(onSaved);
+  onSavedRef.current = onSaved;
 
-  const updateContact = (index: number, patch: Partial<{ email: string; role: string }>) => {
-    setContacts((prev) => prev.map((entry, entryIndex) => (entryIndex === index ? { ...entry, ...patch } : entry)));
+  const updateContact = (id: number, patch: Partial<{ email: string; role: string }>) => {
+    setContacts((prev) => prev.map((entry) => (entry.id === id ? { ...entry, ...patch } : entry)));
   };
 
-  useEffect(() => () => window.clearTimeout(revealTimer.current), []);
+  const removeContact = (id: number) => {
+    setContacts((prev) => {
+      const next = prev.filter((entry) => entry.id !== id);
+      return next.length ? next : [makeRow(null)];
+    });
+    setRevealed(null);
+  };
 
-  const focusRow = (index: number) => {
+  const persist = (rows: { id: number; email: string; role: string }[]) => {
+    const saved = rows
+      .map((entry) => ({ email: entry.email.trim(), role: entry.role }))
+      .filter((entry) => entry.email);
+    return api("/api/my-roster/share-settings", { method: "POST", body: { contacts: saved, gender } })
+      .then(() => {
+        pending.current = false;
+        setSaveState("saved");
+        onSavedRef.current?.({ contacts: saved, gender });
+      })
+      .catch(() => {
+        pending.current = false;
+        setSaveState("idle");
+      });
+  };
+
+  useEffect(() => () => {
+    window.clearTimeout(revealTimer.current);
+    window.clearTimeout(saveTimer.current);
+    if (pending.current) persist(contactsRef.current);
+  }, []);
+
+  useEffect(() => {
+    if (!mounted.current) {
+      mounted.current = true;
+      return;
+    }
+    pending.current = true;
+    window.clearTimeout(saveTimer.current);
+    setSaveState("saving");
+    saveTimer.current = window.setTimeout(() => persist(contactsRef.current), 300);
+    return () => window.clearTimeout(saveTimer.current);
+  }, [contacts, gender]);
+
+  const focusRow = (id: number) => {
     window.clearTimeout(revealTimer.current);
     setRevealed(null);
-    revealTimer.current = window.setTimeout(() => setRevealed(index), 1000);
+    revealTimer.current = window.setTimeout(() => setRevealed(id), 1000);
   };
 
   const share = async () => {
@@ -2485,12 +2539,12 @@ function ShareDialog({ sourceId, initial, onClose, notify }: { sourceId: string 
     }
     setBusy(true);
     try {
-      await api("/api/my-roster/share", { method: "POST", body: { contacts: normalized, gender: null, sourceId: sourceId ? Number(sourceId) : null } });
+      await api("/api/my-roster/share", { method: "POST", body: { contacts: normalized, gender, sourceId: sourceId ? Number(sourceId) : null } });
       notify("Roster shared by email.");
       onClose();
     } catch (error) {
       const code = (error as Error).message;
-      setStatus(code === "membership_required" ? "Sharing is a membership feature." : code === "email_not_configured" ? "Email is not configured yet." : code === "invalid_role" ? "Choose a valid relationship." : "Could not share the roster.");
+      setStatus(code === "membership_required" ? "Sharing is a membership feature." : code === "email_not_configured" ? "Email is not configured yet." : code === "invalid_role" ? "Choose a valid relationship." : code === "invalid_email" ? "Check the email addresses." : "Could not share the roster.");
       throw error;
     } finally {
       setBusy(false);
@@ -2506,26 +2560,29 @@ function ShareDialog({ sourceId, initial, onClose, notify }: { sourceId: string 
               <div className="text-[10px] font-bold uppercase tracking-[0.18em] opacity-60">Share</div>
               <div className="text-2xl font-bold tracking-tight">Share your roster</div>
             </div>
-            <DialogButton onClick={onClose}>Close</DialogButton>
+            <div className="flex items-center gap-2">
+              <SaveStatus state={saveState} />
+              <DialogButton onClick={onClose}>Close</DialogButton>
+            </div>
           </div>
           <div className="flex flex-col gap-2">
-            {contacts.map((contact, index) => (
-              <div key={index} className="flex items-center gap-2">
+            {contacts.map((contact) => (
+              <div key={contact.id} className="flex items-center gap-2">
                 <input
                   type="search"
                   className={`${inputClass} h-11 flex-1 rounded-full`}
                   value={contact.email}
-                  onChange={(event) => updateContact(index, { email: event.target.value })}
-                  onFocus={() => focusRow(index)}
+                  onChange={(event) => updateContact(contact.id, { email: event.target.value })}
+                  onFocus={() => focusRow(contact.id)}
                   placeholder="Add an email address"
                 />
-                {revealed === index && (
+                {revealed === contact.id && (
                   <>
                     <div className="reveal-control w-36 shrink-0" style={{ animationDelay: "0ms" }}>
                       <select
                         className="h-11 w-full rounded-full border border-black/10 bg-white/85 px-3 text-sm font-semibold text-neutral-900 shadow-sm outline-none backdrop-blur dark:border-white/15 dark:bg-white/10 dark:text-white"
                         value={contact.role}
-                        onChange={(event) => updateContact(index, { role: event.target.value })}
+                        onChange={(event) => updateContact(contact.id, { role: event.target.value })}
                       >
                         {SHARE_ROLES.map((role) => <option key={role.value} value={role.value}>{role.label}</option>)}
                       </select>
@@ -2535,7 +2592,7 @@ function ShareDialog({ sourceId, initial, onClose, notify }: { sourceId: string 
                       aria-label="Remove contact"
                       className="reveal-control grid h-11 w-11 shrink-0 place-items-center rounded-full border border-red-300/50 bg-red-400/15 text-red-600 shadow-sm backdrop-blur transition hover:bg-red-400/25 dark:border-red-400/30 dark:bg-red-500/15 dark:text-red-200"
                       style={{ animationDelay: "200ms" }}
-                      onClick={() => setContacts((prev) => prev.filter((_, entryIndex) => entryIndex !== index))}
+                      onClick={() => removeContact(contact.id)}
                     >
                       <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v5M14 11v5" /></svg>
                     </button>
@@ -2545,7 +2602,7 @@ function ShareDialog({ sourceId, initial, onClose, notify }: { sourceId: string 
             ))}
           </div>
           {contacts.length < 5 && (
-            <DialogButton className="mx-auto" onClick={() => setContacts((prev) => [...prev, { email: "", role: "partner" }])}>
+            <DialogButton className="mx-auto" onClick={() => setContacts((prev) => [...prev, makeRow(null)])}>
               <span className="text-base leading-none">+</span> Add contact
             </DialogButton>
           )}
@@ -3010,7 +3067,7 @@ function RosterView({ demo }: { demo: boolean }) {
           onUndoable={pushUndo}
         />
       )}
-      {shareOpen && <ShareDialog sourceId={shareSourceId} initial={shareSettings} onClose={() => setShareOpen(false)} notify={notify} />}
+      {shareOpen && <ShareDialog sourceId={shareSourceId} initial={shareSettings} onClose={() => setShareOpen(false)} notify={notify} onSaved={(next) => setShareSettings(next)} />}
       {imageOpen && rosterImage && (
         <GlassDialog open={imageOpen} onOpenChange={setImageOpen}>
           <GlassDialogContent tint={0.85} className="max-w-3xl!">
@@ -3287,6 +3344,7 @@ type BillingInfo = {
   prices?: { eur?: number; aed?: number };
   trialDaysLeft?: number;
   trialHoursLeft?: number;
+  trialEndsAt?: string | null;
   memberSince?: string | null;
   activeUntil?: string | null;
   graceUntil?: string | null;
@@ -3315,7 +3373,7 @@ const DEMO_SETTINGS_ACCOUNT: SettingsAccount = {
   verified: true,
   role: "crew"
 };
-const DEMO_BILLING: BillingInfo = { state: "trialing", trialDaysLeft: 5, prices: { eur: 1.49, aed: 5.99 }, trialDays: 7 };
+const DEMO_BILLING: BillingInfo = { state: "trialing", trialDaysLeft: 5, prices: { eur: 1.49, aed: 5.99 }, trialDays: 7, trialEndsAt: new Date(Date.now() + 5 * 86_400_000).toISOString(), memberSince: new Date(Date.now() - 2 * 86_400_000).toISOString(), activeUntil: new Date(Date.now() + 5 * 86_400_000).toISOString() };
 const DEMO_DEVICES: DeviceInfo[] = [{ deviceName: "Mac", deviceType: "Computer", browser: "Chrome 124", os: "macOS", createdAt: new Date().toISOString(), lastSeenAt: new Date().toISOString(), current: true }];
 
 function urlBase64ToUint8Array(base64: string) {
@@ -3356,7 +3414,7 @@ function SettingsSection({ eyebrow, title, subtitle, children, defaultOpen = tru
       </div>
       <div className={`grid transition-[grid-template-rows] duration-300 ${open ? "grid-rows-[1fr]" : "grid-rows-[0fr]"}`}>
         <div className="overflow-hidden">
-          <div className="flex flex-col gap-3 pt-2">{children}</div>
+          <div className="flex flex-col gap-3 pt-2 pb-3">{children}</div>
         </div>
       </div>
     </GlassCard>
@@ -3369,12 +3427,138 @@ function BillingBadge({ state }: { state?: string }) {
   return <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider ${tone}`}>{label}</span>;
 }
 
+const billingEur = (value?: number) => `€${Number(value ?? 1.49).toFixed(2)}`;
+const billingAed = (value?: number) => `AED ${Number(value ?? 5.99).toFixed(2)}`;
+
+function membershipDate(value?: string | null) {
+  if (!value) return "Ongoing";
+  const iso = String(value).slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso) || iso.startsWith("9999")) return "Ongoing";
+  return `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
+}
+
+function MembershipHero({ variant, badge, status, title, dateA, dateB, price, action }: { variant: string; badge: string; status: string; title: string; dateA: { label: string; value: string }; dateB: { label: string; value: string }; price?: string; action?: ReactNode }) {
+  return (
+    <div className={`membership-hero${variant === "trial" ? " membership-hero--trial" : ""}`}>
+      <div className="membership-hero-inner">
+        <div className="membership-hero-kicker">
+          <span className="membership-hero-badge">{badge}</span>
+          <span className="membership-hero-status">{status}</span>
+        </div>
+        <h4 className="membership-hero-title">{title}</h4>
+        <div className="membership-hero-dates">
+          <div className="membership-hero-date"><span>{dateA.label}</span><strong>{dateA.value}</strong></div>
+          <div className="membership-hero-date"><span>{dateB.label}</span><strong>{dateB.value}</strong></div>
+        </div>
+        {price && <p className="membership-hero-price">{price}</p>}
+        {action && <div className="membership-hero-actions">{action}</div>}
+      </div>
+    </div>
+  );
+}
+
+function MembershipCard({ billing, onActivate, onManage, onRefresh }: { billing: BillingInfo | null; onActivate: () => void; onManage: () => void; onRefresh: () => void }) {
+  const state = billing?.state;
+  const eur = billingEur(billing?.prices?.eur);
+  const aed = billingAed(billing?.prices?.aed);
+
+  if (state === "trialing") {
+    const days = Number(billing?.trialDaysLeft || 0);
+    const hours = Number(billing?.trialHoursLeft || 0);
+    const status = days > 0 ? `${days} day${days === 1 ? "" : "s"} left` : hours > 0 ? `${hours} hour${hours === 1 ? "" : "s"} left` : "Active";
+    return (
+      <MembershipHero
+        variant="trial"
+        badge="Trial"
+        status={status}
+        title="Your trial is active"
+        dateA={{ label: "Trial ends", value: membershipDate(billing?.trialEndsAt) }}
+        dateB={{ label: "Then", value: `${eur} / month` }}
+        price={`${eur} / month · or ${aed} / month`}
+        action={<DialogButton tone="gold" onClick={onActivate}>Activate membership</DialogButton>}
+      />
+    );
+  }
+
+  if (state === "active" || state === "trialing_subscription") {
+    return (
+      <MembershipHero
+        variant="active"
+        badge="Member"
+        status="Active"
+        title="You’re a member"
+        dateA={{ label: "Member since", value: membershipDate(billing?.memberSince) }}
+        dateB={{ label: "Active until", value: membershipDate(billing?.activeUntil) }}
+        action={<DialogButton onClick={onManage}>Manage billing</DialogButton>}
+      />
+    );
+  }
+
+  if (state === "admin" || state === "comped") {
+    return (
+      <MembershipHero
+        variant={state}
+        badge={state === "admin" ? "Admin" : "Complimentary"}
+        status="Active"
+        title={state === "admin" ? "Admin access" : "Complimentary membership"}
+        dateA={{ label: "Member since", value: membershipDate(billing?.memberSince) }}
+        dateB={{ label: "Active until", value: state === "admin" ? "No expiry" : membershipDate(billing?.activeUntil) }}
+      />
+    );
+  }
+
+  const disabled = state === "disabled";
+  const pastDue = state === "past_due";
+  const status = !billing
+    ? "Checking your access…"
+    : disabled
+      ? "Membership billing is not enabled on this build."
+      : pastDue
+        ? billing?.graceUntil
+          ? `Payment failed. Access is open until ${membershipDate(billing.graceUntil)}.`
+          : "Payment failed. Update your card to keep access."
+        : "Your trial ended. Activate to reopen the Market.";
+  const foot = !billing
+    ? "Private membership. Cancel anytime."
+    : disabled
+      ? "The Market stays open for everyone."
+      : pastDue
+        ? "Polar retries failed payments automatically."
+        : "Cancel anytime. Secure checkout by Polar.";
+
+  return (
+    <GlassCard className="membership-card flex flex-col gap-3 p-5">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-neutral-500 dark:text-neutral-400">Membership</p>
+          <div className="text-lg font-bold tracking-tight text-neutral-900 dark:text-white">CrewSouk membership</div>
+          <p className="text-xs text-neutral-500 dark:text-neutral-400">{status}</p>
+        </div>
+        <BillingBadge state={state || "…"} />
+      </div>
+      {!disabled && !pastDue && billing && (
+        <div className="membership-price-row">
+          <p className="billing-price">{eur}<span>/ month</span></p>
+          <p className="fine-print">or {aed} / month · cancel anytime</p>
+        </div>
+      )}
+      <div className="flex flex-wrap gap-2">
+        {pastDue && <DialogButton onClick={onManage}>Update payment</DialogButton>}
+        {pastDue && <DialogButton onClick={onActivate}>Try checkout</DialogButton>}
+        {!disabled && !pastDue && <DialogButton tone="gold" onClick={onActivate}>Activate membership</DialogButton>}
+        {!disabled && !pastDue && <DialogButton onClick={onRefresh}>Refresh access</DialogButton>}
+      </div>
+      <p className="text-[11px] text-neutral-500 dark:text-neutral-400">{foot}</p>
+    </GlassCard>
+  );
+}
+
 function SettingsView({ demo, session }: { demo: boolean; session: Session | null }) {
   const notify = useContext(ToastContext);
   const [loading, setLoading] = useState(!demo);
-  const [account, setAccount] = useState<SettingsAccount | null>(demo ? DEMO_SETTINGS_ACCOUNT : null);
+  const [account, setAccount] = useState<SettingsAccount | null>(demo ? DEMO_SETTINGS_ACCOUNT : session?.account || null);
   const [share, setShare] = useState<RosterShareSettings>(demo ? { gender: "", contacts: [] } : null);
-  const [billing, setBilling] = useState<BillingInfo | null>(demo ? DEMO_BILLING : null);
+  const [billing, setBilling] = useState<BillingInfo | null>(demo ? DEMO_BILLING : session?.billing || null);
   const [devices, setDevices] = useState<DeviceInfo[]>(demo ? DEMO_DEVICES : []);
   const [telegram, setTelegram] = useState<TelegramInfo | null>(demo ? { configured: true, linked: false, botUsername: "CrewSoukBot" } : null);
   const [pushInfo, setPushInfo] = useState<PushInfo | null>(null);
@@ -3399,36 +3583,45 @@ function SettingsView({ demo, session }: { demo: boolean; session: Session | nul
 
   const loadSettings = useCallback(async () => {
     if (demo) return;
-    const [rosterPayload, billingPayload, devicesPayload, telegramPayload, pushPayload, credPayload] = await Promise.all([
-      api<{ account: SettingsAccount; share?: RosterShareSettings; billing?: BillingInfo }>("/api/my-roster").catch(() => null),
-      api<{ billing?: BillingInfo }>("/api/billing").catch(() => null),
-      api<{ devices: DeviceInfo[] }>("/api/auth/devices").catch(() => ({ devices: [] })),
-      api<TelegramInfo>("/api/auth/telegram/status").catch(() => null),
-      api<PushInfo>("/api/push/config").catch(() => null),
-      api<{ credentials: WebauthnCred[] }>("/api/auth/webauthn/credentials").catch(() => ({ credentials: [] }))
-    ]);
-    if (rosterPayload) {
-      setAccount(rosterPayload.account || null);
-      setShare(rosterPayload.share || null);
-    }
-    setBilling(billingPayload?.billing || rosterPayload?.billing || null);
-    setDevices(devicesPayload?.devices || []);
-    setTelegram(telegramPayload || null);
-    setPushInfo(pushPayload || null);
-    if (pushPayload?.enabled && "serviceWorker" in navigator) {
-      try {
-        const registration = await navigator.serviceWorker.getRegistration();
-        const subscription = await registration?.pushManager.getSubscription();
-        setPushOn(Boolean(subscription));
-        setPushStatus(subscription ? "On for this device. Works even when CrewSouk is closed." : Notification.permission === "denied" ? "Notifications are blocked in your browser settings." : "Off for this device.");
-      } catch {
-        setPushStatus("Could not check notification settings.");
+    api<{ account: SettingsAccount; share?: RosterShareSettings; billing?: BillingInfo }>("/api/my-roster")
+      .then((payload) => {
+        if (!payload) return;
+        if (payload.account) setAccount(payload.account);
+        setShare(payload.share || null);
+      })
+      .catch(() => {});
+    api<{ billing?: BillingInfo }>("/api/billing")
+      .then((payload) => {
+        if (payload?.billing) setBilling(payload.billing);
+      })
+      .catch(() => {});
+    api<{ devices: DeviceInfo[] }>("/api/auth/devices")
+      .then((payload) => setDevices(payload?.devices || []))
+      .catch(() => {});
+    api<TelegramInfo>("/api/auth/telegram/status")
+      .then((payload) => setTelegram(payload || null))
+      .catch(() => {});
+    api<{ credentials: WebauthnCred[] }>("/api/auth/webauthn/credentials")
+      .then((payload) => setCredentials(payload?.credentials || []))
+      .catch(() => {});
+    try {
+      const pushPayload = await api<PushInfo>("/api/push/config").catch(() => null);
+      setPushInfo(pushPayload || null);
+      if (pushPayload?.enabled && "serviceWorker" in navigator) {
+        try {
+          const registration = await navigator.serviceWorker.getRegistration();
+          const subscription = await registration?.pushManager.getSubscription();
+          setPushOn(Boolean(subscription));
+          setPushStatus(subscription ? "On for this device. Works even when CrewSouk is closed." : Notification.permission === "denied" ? "Notifications are blocked in your browser settings." : "Off for this device.");
+        } catch {
+          setPushStatus("Could not check notification settings.");
+        }
+      } else {
+        setPushStatus(pushPayload?.enabled ? "This browser does not support browser notifications." : "Browser notifications are not available on this deployment.");
       }
-    } else {
-      setPushStatus(pushPayload?.enabled ? "This browser does not support browser notifications." : "Browser notifications are not available on this deployment.");
+    } finally {
+      setLoading(false);
     }
-    setCredentials(credPayload?.credentials || []);
-    setLoading(false);
   }, [demo]);
 
   useEffect(() => {
@@ -3688,9 +3881,6 @@ function SettingsView({ demo, session }: { demo: boolean; session: Session | nul
     }
   };
 
-  const billingState = billing?.state;
-  const badgeState = billingState || "…";
-
   return (
     <section className="flex flex-col gap-4">
       <div className="flex items-end justify-between gap-4">
@@ -3700,48 +3890,29 @@ function SettingsView({ demo, session }: { demo: boolean; session: Session | nul
         </div>
       </div>
 
-      <GlassCard className="flex flex-col gap-3 p-5">
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-neutral-500 dark:text-neutral-400">Membership</p>
-            <div className="text-lg font-bold tracking-tight text-neutral-900 dark:text-white">CrewSouk membership</div>
-            <p className="text-xs text-neutral-500 dark:text-neutral-400">
-              {billingState === "disabled" ? "Membership billing is not enabled on this build." : billingState === "trialing" ? `Trial ends in ${billing?.trialDaysLeft ?? 0} days.` : billingState === "past_due" ? "Payment failed — update your card to keep access." : billingState === "active" || billingState === "trialing_subscription" ? "Your membership is active." : billingState === "expired" ? "Your trial ended. Activate to reopen the Market." : "Checking your access…"}
-            </p>
-          </div>
-          <BillingBadge state={badgeState} />
-        </div>
-        {billingState !== "disabled" && billingState !== "admin" && billingState !== "comped" && (
-          <div className="flex items-baseline gap-2">
-            <span className="text-2xl font-bold tracking-tight text-neutral-900 dark:text-white">€{billing?.prices?.eur ?? 1.49}</span>
-            <span className="text-sm text-neutral-500 dark:text-neutral-400">/ month · or AED {billing?.prices?.aed ?? 5.99}</span>
-          </div>
-        )}
-        <div className="flex flex-wrap gap-2">
-          {(billingState === "trialing" || billingState === "expired" || billingState === "past_due") && (
-            <DialogButton tone="gold" onClick={activate}>Activate membership</DialogButton>
-          )}
-          {(billingState === "active" || billingState === "trialing_subscription" || billingState === "past_due") && (
-            <DialogButton onClick={manage}>Manage billing</DialogButton>
-          )}
-          {(billingState === "trialing" || billingState === "expired" || billingState === "past_due") && (
-            <DialogButton onClick={refreshBilling}>Refresh access</DialogButton>
-          )}
-        </div>
-        <p className="text-[11px] text-neutral-500 dark:text-neutral-400">Private membership. Cancel anytime.</p>
-      </GlassCard>
+      <MembershipCard billing={billing} onActivate={activate} onManage={manage} onRefresh={refreshBilling} />
 
       <SettingsSection eyebrow="Crew verification" title="Your crew profile" subtitle="Your staff number and how you appear on shared rosters.">
         <div className="rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${account?.verified ? "bg-emerald-500/15 text-emerald-800 dark:text-emerald-200" : "bg-amber-400/20 text-amber-900 dark:text-amber-100"}`}>
               {account?.verified ? "Verified referral" : "Referral not complete"}
             </span>
-            <span className="text-xs text-neutral-600 dark:text-neutral-300">Staff number: {account?.staffNumber || "Not set"}</span>
-            <span className="text-xs text-neutral-600 dark:text-neutral-300">Referral ID: {account?.referralId || "Not set"}</span>
-            <span className="text-xs text-neutral-600 dark:text-neutral-300">Referrer: {account?.referrerStaffNumber || "Not set"}</span>
+            <span className="text-[11px] text-neutral-500 dark:text-neutral-400">Verified accounts see staff IDs in the Market.</span>
           </div>
-          <p className="mt-1 text-[11px] text-neutral-500 dark:text-neutral-400">Verified accounts see staff IDs in the Market. You need a six-digit staff number, a referral ID, and a referrer staff number.</p>
+          <dl className="mt-3 grid grid-cols-3 gap-2">
+            {([
+              ["Staff number", account?.staffNumber],
+              ["Referral ID", account?.referralId],
+              ["Referrer", account?.referrerStaffNumber]
+            ] as const).map(([label, value]) => (
+              <div key={label} className="rounded-xl border border-black/[0.07] bg-white/70 px-3 py-2 dark:border-white/10 dark:bg-black/20">
+                <dt className="text-[10px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">{label}</dt>
+                <dd className="mt-0.5 truncate text-sm font-semibold text-neutral-900 dark:text-white">{value || "Not set"}</dd>
+              </div>
+            ))}
+          </dl>
+          <p className="mt-2 text-[11px] text-neutral-500 dark:text-neutral-400">You need a six-digit staff number, a referral ID, and a referrer staff number.</p>
         </div>
         <label className="flex flex-col gap-1.5 rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
           <FieldLabel>Staff number (6 digits)</FieldLabel>
