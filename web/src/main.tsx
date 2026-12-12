@@ -12,6 +12,7 @@ import { GlassSlideToConfirm } from "../../glass/liquid-glass/glass-slide-to-con
 import { Checkbox } from "../../glass/liquid-glass/controls/Checkbox";
 import { Switch } from "../../glass/liquid-glass/controls/Switch";
 import { browserSupportsWebAuthn, platformAuthenticatorIsAvailable, startAuthentication, startRegistration } from "@simplewebauthn/browser";
+import { PolarEmbedCheckout } from "@polar-sh/checkout/embed";
 import { GlassDialog, GlassDialogContent, GlassDialogTitle, GlassDialogFooter, GlassDialogClose } from "../../glass/liquid-glass/glass-dialog";
 
 /* ------------------------------------------------------------------ types */
@@ -2332,7 +2333,7 @@ function AuthView({ onAuthenticated, initialError }: { onAuthenticated: () => Pr
     const username = loginUsername.trim();
     if (!username) {
       setLoginError("Enter your staff number first.");
-      return;
+      throw new Error("no_username");
     }
     setLoginError("");
     setLoginBusy(true);
@@ -2348,6 +2349,7 @@ function AuthView({ onAuthenticated, initialError }: { onAuthenticated: () => Pr
       await finish(session);
     } catch (error) {
       setLoginError(authErrorText(error));
+      throw error;
     } finally {
       setLoginBusy(false);
     }
@@ -2438,7 +2440,7 @@ function AuthView({ onAuthenticated, initialError }: { onAuthenticated: () => Pr
     <div className="app-bg flex min-h-screen flex-col items-center justify-center px-4 py-10">
       <div className="w-full max-w-[28.5rem]">
         <GlassCard className="relative flex w-full flex-col gap-3 p-7">
-          <span aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-[linear-gradient(90deg,#0f3345,#2f8fa1,#7fc7cf)]" />
+          <span aria-hidden className="pointer-events-none absolute left-7 right-7 top-0 h-1 rounded-full bg-[linear-gradient(90deg,#0f3345,#2f8fa1,#7fc7cf)]" />
           <button type="button" onClick={toggleTheme} aria-label="Switch theme" title="Switch theme" className={`${TOP_ICON_BUTTON} absolute right-4 top-4`}>
             {theme === "dark" ? SUN_ICON : MOON_ICON}
           </button>
@@ -2461,7 +2463,19 @@ function AuthView({ onAuthenticated, initialError }: { onAuthenticated: () => Pr
               <button type="submit" disabled={loginBusy} className={AUTH_PRIMARY}>{loginBusy ? "Signing in…" : "Sign in"}</button>
               {bioAvailable && (
                 <>
-                  <button type="button" onClick={() => void biometricLogin()} disabled={loginBusy} className={AUTH_SECONDARY}>{`Use ${bioLabel}`}</button>
+                  <GlassSlideToConfirm
+                    size="md"
+                    pendingLabel="Waiting for biometrics…"
+                    successLabel="Signed in"
+                    errorLabel="Try again"
+                    onConfirm={biometricLogin}
+                    onConfirmError={() => {}}
+                    disabled={loginBusy}
+                    fillClassName="bg-[#2f8fa1] text-white"
+                    className="w-full"
+                  >
+                    {`Slide to use ${bioLabel}`}
+                  </GlassSlideToConfirm>
                   <p className="text-[11px] text-neutral-500 dark:text-neutral-400">Enter your staff number, then use your device biometric. Password sign-in stays available.</p>
                 </>
               )}
@@ -3259,7 +3273,7 @@ function InviteDialog({ referralId, demo, onClose, notify }: { referralId: strin
     : "";
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 p-4 backdrop-blur-md sm:items-center" onClick={onClose}>
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/45 p-4 pt-[max(1rem,env(safe-area-inset-top))] backdrop-blur-md sm:items-center sm:p-6" onClick={onClose}>
       <div className="w-full max-w-md" onClick={(event) => event.stopPropagation()}>
         <GlassCard material="tinted" className="flex w-full flex-col gap-3 bg-white p-6 text-neutral-900 dark:bg-neutral-900 dark:text-white">
           <div className="flex items-start justify-between gap-3">
@@ -4240,12 +4254,280 @@ function MembershipCard({ billing, onActivate, onManage, onRefresh }: { billing:
   );
 }
 
+function billingStateLabel(state?: string) {
+  switch (state) {
+    case "trialing": return "Trial active";
+    case "active":
+    case "trialing_subscription": return "Active";
+    case "comped": return "Complimentary";
+    case "admin": return "Admin";
+    case "past_due": return "Payment due";
+    case "disabled": return "Membership off";
+    default: return "Trial ended";
+  }
+}
+
+function billingDaysLeftText(billing: BillingInfo | null) {
+  if (billing?.state !== "trialing") return "";
+  const days = Number(billing.trialDaysLeft || 0);
+  if (days <= 0) {
+    const hours = Number(billing.trialHoursLeft || 0);
+    return hours > 0 ? `Trial ends in ${hours} hour${hours === 1 ? "" : "s"}.` : "Trial ends today.";
+  }
+  return `Trial ends in ${days} day${days === 1 ? "" : "s"}.`;
+}
+
+function billingNextPaymentText(billing: BillingInfo | null) {
+  const end = billing?.subscription?.currentPeriodEnd;
+  if (!end) return "Membership active.";
+  return billing?.subscription?.cancelAtPeriodEnd ? `Access ends ${membershipDate(end)}.` : `Next payment ${membershipDate(end)}.`;
+}
+
+function checkoutErrorMessage(error: unknown) {
+  const code = (error as { message?: string })?.message || "";
+  if (code === "billing_not_configured") return "Checkout is not configured yet. Please try again shortly.";
+  if (code === "billing_disabled") return "Membership checkout is not enabled yet.";
+  if (code === "network_error" || code === "network_timeout") return "Network unavailable. Check your connection and try again.";
+  if (code === "unauthorized" || code === "invalid_csrf_token") return "Your session expired. Please sign in again, then retry.";
+  if (code === "rate_limited" || code === "too_many_requests" || code === "too_many_attempts") return "Too many attempts. Please wait a moment and try again.";
+  if (code === "checkout_creation_failed") return "Checkout could not be created. Please try again in a moment.";
+  if (code === "server_error" || /^http_5\d\d$/.test(code)) return "Checkout is temporarily unavailable. Please try again in a moment.";
+  return "Could not open checkout. Please try again.";
+}
+
+const BILLING_BENEFITS = [
+  ["01", "Live, deduplicated market", "Every current B777 FO swap in one calm view."],
+  ["02", "Private roster matching", "Date-fit and requested-duty labels from your own roster."],
+  ["03", "New-offer and watch alerts", "Know when a swap fits before the group fills up."],
+  ["04", "Saved searches and sync", "Your searches, your roster, your crew network."],
+  ["05", "Share your roster", "Email this month's roster to up to five people."],
+  ["06", "Invite your crew", "Bring trusted colleagues in with a personal invite."]
+] as const;
+
+const BILLING_FAQS = [
+  ["Can I cancel anytime?", "Yes. Cancel from the Polar customer portal in one tap. Access stays active until the end of the paid month."],
+  ["What happens to my roster?", "Your private roster stays yours. It is never visible to admins or the group, and it is not deleted if you pause."],
+  ["Is this per person?", "Yes. One membership covers one crew account. The price is in EUR, with an AED price for the UAE."]
+] as const;
+
+function BillingModal({ billing, demo, onClose, onBilling, onManage, notify }: { billing: BillingInfo | null; demo: boolean; onClose: () => void; onBilling: (next: BillingInfo) => void; onManage: () => void; notify: (message: string) => void }) {
+  useLockBodyScroll(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState(false);
+
+  useEffect(() => {
+    const handler = (event: KeyboardEvent) => event.key === "Escape" && onClose();
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [onClose]);
+
+  const state = billing?.state;
+  const isActive = state === "active" || state === "trialing_subscription";
+  const isPremium = isActive || state === "comped" || state === "admin";
+  const canActivate = !isPremium;
+  const showManage = isActive || state === "past_due";
+  const showRefresh = !(state === "comped" || state === "admin" || state === "disabled");
+  const pill = billingStateLabel(state);
+  const title = state === "trialing"
+    ? "Your seat is still warm."
+    : isActive
+      ? "You’re already inside."
+      : state === "comped" || state === "admin"
+        ? "Complimentary access."
+        : state === "past_due"
+          ? "A payment needs attention."
+          : "A week in.\nThe market is yours.";
+  const lede = state === "trialing"
+    ? `${billingDaysLeftText(billing)} Keep the market, roster matching, and alerts for ${billingEur(billing?.prices?.eur)}/month.`
+    : isActive
+      ? billingNextPaymentText(billing)
+      : state === "comped" || state === "admin"
+        ? (state === "admin" ? "Your admin account never needs a membership." : "Your account keeps complimentary access to the full market.")
+        : state === "past_due"
+          ? "Update your card in the Polar portal to keep your market access."
+          : "Your trial has ended. Keep the private swap market, roster matching, and alerts that move your career forward.";
+  const eur = billingEur(billing?.prices?.eur);
+  const aed = billingAed(billing?.prices?.aed);
+
+  const requestCheckout = async () => {
+    try {
+      return await api<{ url?: string; mock?: boolean }>("/api/billing/checkout", { method: "POST", body: {} });
+    } catch (err) {
+      if ((err as Error).message === "invalid_csrf_token") {
+        const session = await api<Session>("/api/session").catch(() => null);
+        if (session?.csrfToken) {
+          csrfToken = session.csrfToken;
+          return api<{ url?: string; mock?: boolean }>("/api/billing/checkout", { method: "POST", body: {} });
+        }
+      }
+      throw err;
+    }
+  };
+
+  const finishEmbedded = async () => {
+    let next: BillingInfo | null = null;
+    try {
+      const refreshed = await api<{ billing: BillingInfo }>("/api/billing/refresh", { method: "POST", body: {} });
+      next = refreshed?.billing || null;
+    } catch {
+      // fall through to a plain read
+    }
+    if (!next) {
+      const latest = await api<{ billing: BillingInfo }>("/api/billing").catch(() => null);
+      next = latest?.billing || null;
+    }
+    if (next) onBilling(next);
+    if (next && !next.marketLocked) {
+      setSuccess(true);
+      notify("Membership active. Welcome back inside.");
+    } else {
+      setError("Payment received. Access may take a few seconds. Tap Refresh access.");
+    }
+  };
+
+  const activate = async () => {
+    if (demo) {
+      notify("Design preview — checkout is disabled.");
+      return;
+    }
+    setError("");
+    setBusy(true);
+    const safety = window.setTimeout(() => setBusy(false), 15000);
+    try {
+      const result = await requestCheckout();
+      if (result?.mock) {
+        const data = await api<{ billing: BillingInfo }>("/api/billing/mock-activate", { method: "POST", body: {} });
+        if (data?.billing) onBilling(data.billing);
+        setSuccess(true);
+        notify("Membership active. Welcome back inside.");
+        return;
+      }
+      if (!result?.url) throw new Error("checkout_creation_failed");
+      const theme = document.documentElement.dataset.theme === "dark" ? "dark" : "light";
+      try {
+        const embed = await PolarEmbedCheckout.create(result.url, { theme });
+        window.clearTimeout(safety);
+        setBusy(false);
+        embed.addEventListener("close", () => setBusy(false));
+        embed.addEventListener("success", async (event: Event) => {
+          event.preventDefault();
+          embed.close();
+          await finishEmbedded();
+        });
+        return;
+      } catch {
+        window.location.assign(result.url);
+        return;
+      }
+    } catch (err) {
+      setError(checkoutErrorMessage(err));
+    } finally {
+      window.clearTimeout(safety);
+      setBusy(false);
+    }
+  };
+
+  const refresh = async () => {
+    setError("");
+    try {
+      const refreshed = await api<{ billing: BillingInfo }>("/api/billing/refresh", { method: "POST", body: {} });
+      if (refreshed?.billing) {
+        onBilling(refreshed.billing);
+        if (!refreshed.billing.marketLocked) {
+          setSuccess(true);
+          notify("Membership active. Welcome back inside.");
+          return;
+        }
+      }
+      setError("No active membership found yet. If you just paid, wait a few seconds and try again.");
+    } catch {
+      setError("Could not refresh access. Try again.");
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-[70] flex items-center justify-center overflow-y-auto bg-black/60 p-3 backdrop-blur-md sm:p-6" onClick={onClose}>
+      <div className="my-auto w-full max-w-4xl" onClick={(event) => event.stopPropagation()}>
+        <GlassCard material="tinted" className="relative max-h-[90vh] w-full overflow-y-auto rounded-3xl bg-white p-0 text-neutral-900 dark:bg-neutral-900 dark:text-white">
+          <button type="button" onClick={onClose} aria-label="Close membership" className="absolute right-3 top-3 z-10 grid size-9 place-items-center rounded-full border border-black/10 bg-white/80 text-neutral-500 shadow-sm backdrop-blur transition hover:text-neutral-900 dark:border-white/15 dark:bg-white/10 dark:text-neutral-300 dark:hover:text-white">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round"><path d="m6 6 12 12M18 6 6 18" /></svg>
+          </button>
+          {success ? (
+            <div className="flex flex-col items-center gap-3 p-8 text-center">
+              <div className="grid size-16 place-items-center rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-300">
+                <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="m5 12.5 4.2 4.2L19 6.8" /></svg>
+              </div>
+              <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-neutral-500 dark:text-neutral-400">Membership active</p>
+              <h3 className="text-2xl font-bold tracking-tight">Welcome back inside.</h3>
+              <p className="max-w-sm text-sm text-neutral-600 dark:text-neutral-300">Your market access is unlocked. The swaps are waiting.</p>
+              <DialogButton tone="gold" className="mt-1 h-11 px-5" onClick={onClose}>Back to the market</DialogButton>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2">
+              <div
+                className="relative flex flex-col gap-3 p-6 text-[#f7f2e8]"
+                style={{ background: "radial-gradient(circle at 14% 8%, rgba(200,164,92,0.18), transparent 34%), radial-gradient(circle at 92% 88%, rgba(36,120,120,0.24), transparent 42%), linear-gradient(150deg, #04222c, #0a3a44)" }}
+              >
+                <div className="flex items-center gap-2 font-bold tracking-tight">
+                  <img src="/brand/crewsouk-logo-transparent.png" alt="" className="size-9 rounded-lg bg-[#f7f2e8] object-contain p-0.5" />
+                  <span>CrewSouk</span>
+                </div>
+                <p className="mt-1 text-[10px] font-bold uppercase tracking-[0.2em] text-[#c8a45c]">CrewSouk Membership</p>
+                <h2 className="whitespace-pre-line text-3xl font-normal leading-[1.05] tracking-tight" style={{ fontFamily: "Georgia, 'Times New Roman', serif" }}>{title}</h2>
+                <p className="text-xs leading-relaxed text-[#f7f2e8]/70">{lede}</p>
+                <ul className="mt-1 flex list-none flex-col gap-2.5 p-0">
+                  {BILLING_BENEFITS.map(([number, heading, copy]) => (
+                    <li key={number} className="grid grid-cols-[1.55rem_1fr] items-start gap-2.5">
+                      <span className="pt-0.5 text-xs text-[#c8a45c]" style={{ fontFamily: "Georgia, 'Times New Roman', serif" }}>{number}</span>
+                      <div>
+                        <strong className="block text-xs font-bold text-[#f7f2e8]">{heading}</strong>
+                        <p className="mt-0.5 text-[11px] leading-snug text-[#f7f2e8]/60">{copy}</p>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-2 border-t border-[#c8a45c]/25 pt-2 text-[11px] italic text-[#f7f2e8]/50">Private by design. Built for our crew.</p>
+              </div>
+              <div className="flex flex-col gap-3 bg-white p-6 dark:bg-neutral-900">
+                <span className="inline-flex w-fit rounded-full border border-[#c8a45c]/55 bg-[#f6ead0]/70 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-[#7a5a14] dark:border-[#c8a45c]/40 dark:bg-[#c8a45c]/15 dark:text-[#e7c77c]">{pill}</span>
+                <p className="text-3xl font-bold tracking-tight text-neutral-900 dark:text-white">{eur}<span className="ml-1 text-sm font-semibold text-neutral-500 dark:text-neutral-400">/ month</span></p>
+                <p className="-mt-2 text-xs text-neutral-500 dark:text-neutral-400">or {aed} / month · cancel anytime</p>
+                {canActivate && (
+                  <DialogButton tone="gold" className="h-11 w-full justify-center text-sm" onClick={activate} disabled={busy}>{busy ? "Opening secure checkout…" : state === "past_due" ? "Try checkout" : "Activate membership"}</DialogButton>
+                )}
+                {showManage && <DialogButton className="h-11 w-full justify-center text-sm" onClick={onManage}>Manage billing</DialogButton>}
+                {showRefresh && <button type="button" onClick={refresh} className={`${AUTH_LINK} text-center`}>Already paid? Refresh access</button>}
+                <p className="text-[11px] font-medium text-neutral-500 dark:text-neutral-400">Cards · Apple Pay · Google Pay</p>
+                <p className="text-[11px] leading-relaxed text-neutral-500 dark:text-neutral-400">
+                  Secure checkout by Polar. Polar handles tax, receipts, and cancellation.<br />
+                  <a href="/terms.html" target="_blank" rel="noopener" className="underline underline-offset-2">Terms</a> · <a href="/privacy.html" target="_blank" rel="noopener" className="underline underline-offset-2">Privacy</a> · <a href="/refund.html" target="_blank" rel="noopener" className="underline underline-offset-2">Refunds</a>
+                </p>
+                {error && <p className="text-xs font-medium text-red-600 dark:text-red-300" role="alert">{error}</p>}
+                <div className="mt-1 flex flex-col gap-1">
+                  {BILLING_FAQS.map(([question, answer]) => (
+                    <details key={question} className="rounded-xl border border-black/10 bg-black/[0.02] px-3 py-2 dark:border-white/10 dark:bg-white/[0.04]">
+                      <summary className="cursor-pointer text-xs font-semibold text-neutral-700 dark:text-neutral-200">{question}</summary>
+                      <p className="mt-1.5 text-[11px] leading-relaxed text-neutral-500 dark:text-neutral-400">{answer}</p>
+                    </details>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+        </GlassCard>
+      </div>
+    </div>
+  );
+}
+
 function SettingsView({ demo, session }: { demo: boolean; session: Session | null }) {
   const notify = useContext(ToastContext);
   const [loading, setLoading] = useState(!demo);
   const [account, setAccount] = useState<SettingsAccount | null>(demo ? DEMO_SETTINGS_ACCOUNT : session?.account || null);
   const [share, setShare] = useState<RosterShareSettings>(demo ? { gender: "", contacts: [] } : null);
   const [billing, setBilling] = useState<BillingInfo | null>(demo ? DEMO_BILLING : session?.billing || null);
+  const [billingOpen, setBillingOpen] = useState(false);
   const [devices, setDevices] = useState<DeviceInfo[]>(demo ? DEMO_DEVICES : []);
   const [telegram, setTelegram] = useState<TelegramInfo | null>(demo ? { configured: true, linked: false, botUsername: "CrewSoukBot" } : null);
   const [pushInfo, setPushInfo] = useState<PushInfo | null>(null);
@@ -4380,20 +4662,7 @@ function SettingsView({ demo, session }: { demo: boolean; session: Session | nul
     }
   };
 
-  const activate = async () => {
-    if (demo) { notify("Design preview — checkout is disabled."); return; }
-    try {
-      const result = await api<{ url?: string; mock?: boolean }>("/api/billing/checkout", { method: "POST", body: {} });
-      if (result?.url) { window.location.href = result.url; return; }
-      if (result?.mock) {
-        const refreshed = await api<{ billing: BillingInfo }>("/api/billing/mock-activate", { method: "POST", body: {} });
-        setBilling(refreshed.billing || null);
-        notify("Membership active.");
-      }
-    } catch {
-      notify("Could not start checkout.");
-    }
-  };
+  const openBilling = () => setBillingOpen(true);
   const manage = async () => {
     if (demo) { notify("Design preview — billing is disabled."); return; }
     try {
@@ -4577,7 +4846,7 @@ function SettingsView({ demo, session }: { demo: boolean; session: Session | nul
         </div>
       </div>
 
-      <MembershipCard billing={billing} onActivate={activate} onManage={manage} onRefresh={refreshBilling} />
+      <MembershipCard billing={billing} onActivate={openBilling} onManage={manage} onRefresh={refreshBilling} />
 
       <SettingsSection eyebrow="Crew verification" title="Your crew profile" subtitle="Your staff number and how you appear on shared rosters.">
         <div className="rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
@@ -4696,6 +4965,16 @@ function SettingsView({ demo, session }: { demo: boolean; session: Session | nul
           </>
         )}
       </SettingsSection>
+      {billingOpen && (
+        <BillingModal
+          billing={billing}
+          demo={demo}
+          onClose={() => setBillingOpen(false)}
+          onBilling={(next) => setBilling(next)}
+          onManage={manage}
+          notify={notify}
+        />
+      )}
     </section>
   );
 }
