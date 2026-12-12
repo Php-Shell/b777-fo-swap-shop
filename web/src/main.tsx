@@ -1183,7 +1183,7 @@ function OfferDetailModal({ offerId, demo, onClose, onOpen }: { offerId: number;
   };
 
   return (
-    <div className="fixed inset-0 z-40 flex items-end justify-center overflow-x-hidden bg-black/45 backdrop-blur-md sm:items-center sm:p-6" onClick={onClose}>
+    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/45 backdrop-blur-md sm:items-center sm:p-6" onClick={onClose}>
       <div className="max-h-[92vh] w-full max-w-2xl overflow-x-hidden overflow-y-auto" onClick={(event) => event.stopPropagation()}>
         <GlassCard
           material="tinted"
@@ -1998,7 +1998,7 @@ function ToastItem({ item, onDone }: { item: { id: number; message: string }; on
     const timer = window.setTimeout(() => onDone(item.id), 3200);
     return () => window.clearTimeout(timer);
   }, [item.id, onDone]);
-  return <GlassCard className="pointer-events-auto w-full max-w-sm px-4 py-3 text-sm font-medium text-neutral-900 dark:text-white">{item.message}</GlassCard>;
+  return <div className="pointer-events-auto w-full max-w-sm rounded-2xl border border-white/15 bg-neutral-900/95 px-4 py-3 text-sm font-medium text-white shadow-xl backdrop-blur">{item.message}</div>;
 }
 
 function SignedOut() {
@@ -2112,7 +2112,7 @@ function dutyChipLabel(duty: CalendarDuty) {
     case "rsv": return "RSV";
     case "avbl": return "AVBL";
     case "rest": return "REST";
-    default: return [duty.dutyCode, duty.route].filter(Boolean).join(" ") || duty.category || "Duty";
+    default: return [duty.dutyCode, duty.route].filter(Boolean).join(" ") || (duty.category && duty.category !== "unknown" ? duty.category : "?");
   }
 }
 
@@ -2223,6 +2223,20 @@ function isoToDmy(iso?: string | null) {
   return iso && /^\d{4}-\d{2}-\d{2}$/.test(iso) ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : "";
 }
 
+function DialogButton({ children, onClick, disabled, tone, className }: { children: ReactNode; onClick?: () => void; disabled?: boolean; tone?: "gold" | "danger"; className?: string }) {
+  const toneClass =
+    tone === "gold"
+      ? "border-[#b8960c]/40 bg-[#f3d488] text-[#3d2c00] hover:bg-[#f7dfa3]"
+      : tone === "danger"
+        ? "border-red-300/50 bg-red-400/15 text-red-700 hover:bg-red-400/25 dark:border-red-400/30 dark:text-red-200"
+        : "border-black/10 bg-white/85 text-neutral-900 hover:bg-white dark:border-white/15 dark:bg-white/10 dark:text-white dark:hover:bg-white/15";
+  return (
+    <button type="button" onClick={onClick} disabled={disabled} className={`inline-flex items-center justify-center gap-1.5 rounded-full border px-3.5 py-2 text-sm font-semibold shadow-sm transition disabled:opacity-50 ${toneClass} ${className || ""}`}>
+      {children}
+    </button>
+  );
+}
+
 function DutyDialog({ initial, create, roster, nextDuty, onClose, onSaved, notify }: { initial: CalendarDuty | null; create: { sourceId: string; iso: string } | null; roster: Roster | null; nextDuty: CalendarDuty | null; onClose: () => void; onSaved: () => void; notify: (message: string) => void }) {
   useLockBodyScroll(true);
   const [start, setStart] = useState(isoToDmy(initial?.startDate || create?.iso));
@@ -2233,6 +2247,7 @@ function DutyDialog({ initial, create, roster, nextDuty, onClose, onSaved, notif
   const [splitDate, setSplitDate] = useState(isoToDmy(initial?.endDate || initial?.startDate));
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [offered, setOffered] = useState(Boolean(initial?.selected));
 
   const save = async () => {
     setError("");
@@ -2273,9 +2288,11 @@ function DutyDialog({ initial, create, roster, nextDuty, onClose, onSaved, notif
 
   const toggleSelect = async () => {
     if (!initial) return;
+    const next = !offered;
     try {
-      await api(`/api/my-roster/duties/${initial.id}/select`, { method: "POST", body: { selected: !initial.selected } });
-      notify(initial.selected ? "Trip is no longer offered." : "Trip offered for swap.");
+      await api(`/api/my-roster/duties/${initial.id}/select`, { method: "POST", body: { selected: next } });
+      setOffered(next);
+      notify(next ? "Trip offered for swap." : "Trip is no longer offered.");
       onSaved();
     } catch (err) {
       setError((err as Error).message);
@@ -2315,7 +2332,7 @@ function DutyDialog({ initial, create, roster, nextDuty, onClose, onSaved, notif
   };
 
   return (
-    <div className="fixed inset-0 z-40 flex items-end justify-center overflow-x-hidden bg-black/45 backdrop-blur-md sm:items-center sm:p-6" onClick={onClose}>
+    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/45 backdrop-blur-md sm:items-center sm:p-6" onClick={onClose}>
       <div className="w-full max-w-2xl" onClick={(event) => event.stopPropagation()}>
         <GlassCard material="tinted" className="flex w-full flex-col gap-4 bg-white p-6 text-neutral-900 dark:bg-neutral-900 dark:text-white">
           <div className="flex items-start justify-between gap-4">
@@ -2323,7 +2340,7 @@ function DutyDialog({ initial, create, roster, nextDuty, onClose, onSaved, notif
               <div className="text-[10px] font-bold uppercase tracking-[0.18em] opacity-60">Calendar trip</div>
               <div className="text-2xl font-bold tracking-tight">{initial ? "Edit trip" : "Add duty"}</div>
             </div>
-            <GlassButton size="sm" onClick={onClose}>Close</GlassButton>
+            <DialogButton onClick={onClose}>Close</DialogButton>
           </div>
           {initial?.uncertain && (
             <p className="rounded-xl bg-amber-400/15 px-3 py-2 text-xs text-amber-900 dark:text-amber-100">This duty may have been misread — double-check the dates and the duty code.</p>
@@ -2349,11 +2366,11 @@ function DutyDialog({ initial, create, roster, nextDuty, onClose, onSaved, notif
           </div>
           {error && <p className="text-xs font-medium text-red-600 dark:text-red-300">{error}</p>}
           <div className="flex flex-wrap gap-2">
-            <GlassButton size="sm" onClick={save} disabled={busy}>{busy ? "Saving…" : "Save trip"}</GlassButton>
+            <DialogButton tone="gold" onClick={save} disabled={busy}>{busy ? "Saving…" : "Save trip"}</DialogButton>
             {initial && (
               <>
-                <GlassButton size="sm" onClick={toggleSelect}>{initial.selected ? "Stop offering this trip" : "Offer this trip for swap"}</GlassButton>
-                <GlassButton size="sm" onClick={remove} disabled={busy}>Delete trip</GlassButton>
+                <DialogButton onClick={toggleSelect}>{offered ? "Stop offering this trip" : "Offer this trip for swap"}</DialogButton>
+                <DialogButton tone="danger" onClick={remove} disabled={busy}>Delete trip</DialogButton>
               </>
             )}
           </div>
@@ -2363,8 +2380,8 @@ function DutyDialog({ initial, create, roster, nextDuty, onClose, onSaved, notif
                 <FieldLabel>Split from</FieldLabel>
                 <DateInput value={splitDate} onChange={setSplitDate} label="Split date" />
               </label>
-              <GlassButton size="sm" onClick={split} disabled={busy}>Split trip</GlassButton>
-              {nextDuty && <GlassButton size="sm" onClick={merge} disabled={busy}>Merge with next</GlassButton>}
+              <DialogButton onClick={split} disabled={busy}>Split trip</DialogButton>
+              {nextDuty && <DialogButton onClick={merge} disabled={busy}>Merge with next</DialogButton>}
             </div>
           )}
         </GlassCard>
@@ -2415,7 +2432,7 @@ function ShareDialog({ sourceId, initial, onClose, notify }: { sourceId: string 
   };
 
   return (
-    <div className="fixed inset-0 z-40 flex items-end justify-center overflow-x-hidden bg-black/45 backdrop-blur-md sm:items-center sm:p-6" onClick={onClose}>
+    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/45 backdrop-blur-md sm:items-center sm:p-6" onClick={onClose}>
       <div className="w-full max-w-xl" onClick={(event) => event.stopPropagation()}>
         <GlassCard material="tinted" className="flex w-full flex-col gap-4 bg-white p-6 text-neutral-900 dark:bg-neutral-900 dark:text-white">
           <div className="flex items-start justify-between gap-4">
@@ -2423,7 +2440,7 @@ function ShareDialog({ sourceId, initial, onClose, notify }: { sourceId: string 
               <div className="text-[10px] font-bold uppercase tracking-[0.18em] opacity-60">Share</div>
               <div className="text-2xl font-bold tracking-tight">Share your roster</div>
             </div>
-            <GlassButton size="sm" onClick={onClose}>Close</GlassButton>
+            <DialogButton onClick={onClose}>Close</DialogButton>
           </div>
           <div className="flex flex-col gap-2">
             {contacts.map((contact, index) => (
@@ -2438,19 +2455,20 @@ function ShareDialog({ sourceId, initial, onClose, notify }: { sourceId: string 
                 />
                 {focused === index && (
                   <>
-                    <div className="w-36 shrink-0">
+                    <div className="reveal-control w-36 shrink-0" style={{ animationDelay: "40ms" }}>
                       <GlassSelect
                         label=""
                         options={SHARE_ROLES}
                         value={contact.role}
                         onValueChange={(next) => updateContact(index, { role: next || "partner" })}
-                        className="w-full!"
+                        className="w-full! [&_button]:h-11!"
                       />
                     </div>
                     <button
                       type="button"
                       aria-label="Remove contact"
-                      className="grid size-9 shrink-0 place-items-center rounded-full text-neutral-500 hover:bg-red-500/10 hover:text-red-600"
+                      className="reveal-control grid h-11 w-11 shrink-0 place-items-center rounded-full border border-red-300/50 bg-red-400/15 text-red-600 shadow-sm backdrop-blur transition hover:bg-red-400/25 dark:border-red-400/30 dark:bg-red-500/15 dark:text-red-200"
+                      style={{ animationDelay: "110ms" }}
                       onClick={() => setContacts((prev) => prev.filter((_, entryIndex) => entryIndex !== index))}
                     >
                       <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v5M14 11v5" /></svg>
@@ -2461,9 +2479,9 @@ function ShareDialog({ sourceId, initial, onClose, notify }: { sourceId: string 
             ))}
           </div>
           {contacts.length < 5 && (
-            <GlassButton size="sm" className="mx-auto" onClick={() => setContacts((prev) => [...prev, { email: "", role: "partner" }])}>
+            <DialogButton className="mx-auto" onClick={() => setContacts((prev) => [...prev, { email: "", role: "partner" }])}>
               <span className="text-base leading-none">+</span> Add contact
-            </GlassButton>
+            </DialogButton>
           )}
           {status && <p className="text-center text-xs font-medium text-red-600 dark:text-red-300">{status}</p>}
           <div className="mx-auto w-full max-w-xs">
@@ -2827,7 +2845,7 @@ function RosterView({ demo }: { demo: boolean }) {
           <div className="text-lg font-bold tracking-tight text-neutral-900 dark:text-white">Monthly calendar</div>
           <div className="text-xs text-neutral-500 dark:text-neutral-400">Tap a trip to edit; changes save instantly.</div>
         </div>
-        <div className="mt-1 flex flex-col items-center gap-1.5">
+        <div className="mt-1 flex flex-col items-center gap-4">
           <div className="flex items-center gap-2">
             <GlassButton size="sm" onClick={() => setShareOpen(true)} disabled={!shareSourceId}>Share roster</GlassButton>
             <GlassButton size="sm" onClick={() => setSplitMode((value) => !value)}>{splitMode ? "Done splitting" : "Split trips"}</GlassButton>
@@ -2996,15 +3014,6 @@ function HeaderControls({ user, demo }: { user: User; demo: boolean }) {
     transition.finished.finally(() => document.documentElement.removeAttribute("data-theme-reveal"));
   };
 
-  useEffect(() => {
-    if (!open) return;
-    const visible = notifications.filter((item) => !dismissedNotifications.has(item.id));
-    if (visible.length === 0) {
-      const timer = window.setTimeout(() => setOpen(false), 320);
-      return () => window.clearTimeout(timer);
-    }
-  }, [open, notifications, dismissedNotifications]);
-
   const markAll = async () => {
     if (demo) return;
     try {
@@ -3015,6 +3024,7 @@ function HeaderControls({ user, demo }: { user: User; demo: boolean }) {
     const visible = notifications.filter((item) => !dismissedNotifications.has(item.id));
     if (!visible.length) {
       setUnread(0);
+      setOpen(false);
       return;
     }
     const step = Math.max(20, Math.min(140, 420 / visible.length));
@@ -3027,6 +3037,7 @@ function HeaderControls({ user, demo }: { user: User; demo: boolean }) {
       persistDismissed(visible.map((item) => item.id));
       setExiting(new Set());
       setUnread(0);
+      setOpen(false);
     }, total);
   };
 

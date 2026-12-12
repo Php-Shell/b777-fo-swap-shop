@@ -521,11 +521,11 @@ app.get("/api/market", requireAuth, (req, res) => {
        JOIN sources src ON src.id = o.source_id
        LEFT JOIN staff_ids s ON s.id = o.staff_id_id
        WHERE o.status = 'active' AND o.intent = 'offered' AND src.archived_at IS NULL
-         AND d.start_date IS NOT NULL AND d.start_date >= ?
+         AND d.start_date IS NOT NULL AND (d.start_date >= ? OR o.owner_user_id = ?)
          AND (s.normalized_value IS NULL OR ? IS NULL OR s.normalized_value <> ? OR o.owner_user_id = ?)
        ORDER BY o.updated_at DESC, o.id DESC LIMIT 1000`
     )
-    .all(minDutyDate, req.user.staff_number ?? null, req.user.staff_number ?? null, req.user.id);
+    .all(minDutyDate, req.user.id, req.user.staff_number ?? null, req.user.staff_number ?? null, req.user.id);
   const verified = isVerifiedCrew(db, req.user.id);
   const routeIndex = loadRouteIndex(db);
   const uniqueRows = dedupeMarketRows(rows);
