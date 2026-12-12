@@ -1385,11 +1385,23 @@ function useLockBodyScroll(active: boolean) {
 function DateInput({ value, onChange, label }: { value: string; onChange: (value: string) => void; label: string }) {
   const [open, setOpen] = useState(() => new URLSearchParams(location.search).has("dateopen") && label === "Start date in DD/MM/YYYY format");
   const [reelKey, setReelKey] = useState(0);
+  const [pendingDone, setPendingDone] = useState(false);
+  const doneTimer = useRef(0);
   const parsed = parseDmy(value).iso;
   const [preview, setPreview] = useState<string | null>(parsed || isoToday());
   useEffect(() => {
     if (parsed) setPreview(parsed);
   }, [parsed]);
+  const closeWithPending = () => {
+    setPendingDone(false);
+    setOpen(false);
+    window.clearTimeout(doneTimer.current);
+  };
+  const done = () => {
+    setPendingDone(true);
+    window.clearTimeout(doneTimer.current);
+    doneTimer.current = window.setTimeout(closeWithPending, 700);
+  };
   const weekday = preview
     ? new Date(`${preview}T00:00:00Z`).toLocaleDateString("en-GB", { weekday: "long", day: "2-digit", month: "long", year: "numeric", timeZone: "UTC" })
     : "";
@@ -1404,8 +1416,14 @@ function DateInput({ value, onChange, label }: { value: string; onChange: (value
         <span className={value ? "" : "text-neutral-500 dark:text-neutral-400"}>{value || "DD/MM/YYYY"}</span>
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 opacity-60"><rect x="3" y="4" width="18" height="18" rx="2" /><path d="M16 2v4M8 2v4M3 10h18" /></svg>
       </button>
-      <GlassDialog open={open} onOpenChange={setOpen}>
-        <GlassDialogContent className="max-w-xl!">
+      <GlassDialog open={open} onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) {
+          setPendingDone(false);
+          window.clearTimeout(doneTimer.current);
+        }
+      }}>
+        <GlassDialogContent tint={0.9} className="max-w-xl! bg-white/95 text-neutral-900 dark:bg-neutral-900/95 dark:text-white">
           <GlassDialogTitle>Choose a date</GlassDialogTitle>
           <div className="flex flex-col items-center gap-2 py-1">
             {weekday && <div className="text-sm font-semibold text-neutral-700 dark:text-neutral-200">{weekday}</div>}
@@ -1420,13 +1438,14 @@ function DateInput({ value, onChange, label }: { value: string; onChange: (value
                   if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) {
                     onChange(`${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`);
                     setPreview(iso);
+                    if (pendingDone) closeWithPending();
                   }
                 }}
               />
             </div>
           </div>
           <GlassDialogFooter>
-            <GlassDialogClose variant="solid" className="bg-[#0b0b0d]! text-amber-200! focus-visible:ring-0! focus-visible:ring-offset-0!">Done</GlassDialogClose>
+            <button type="button" onClick={done} className="inline-flex items-center justify-center rounded-full border border-[#b8960c]/40 bg-[#f3d488] px-3.5 py-2 text-sm font-semibold text-[#3d2c00] shadow-sm hover:bg-[#f7dfa3]">Done</button>
           </GlassDialogFooter>
         </GlassDialogContent>
       </GlassDialog>
@@ -2190,16 +2209,16 @@ function RosterCalendar({ monthKey, duties, splitMode, onEdit, onCreate, onSplit
                     if (!duty.archived) onEdit(duty);
                   }}
                   title={duty.archived ? "Past month — view only" : "Click to edit"}
-                  className={`relative w-full rounded-md p-0.5 text-left ${duty.selected ? "ring-1 ring-emerald-500/50" : ""} ${duty.uncertain ? "ring-1 ring-amber-400/70" : ""} ${duty.archived ? "cursor-default opacity-60" : "cursor-pointer"}`}
+                  className={`relative w-full rounded-[5px] p-0 text-left ${duty.archived ? "cursor-default opacity-60" : "cursor-pointer"}`}
                 >
                   {duty.category === "flight" && dutyIataCodes(duty).length ? (
                     <span className="flex flex-col gap-0.5">
                       {dutyIataCodes(duty).map((code) => (
-                        <span key={code} className={`block whitespace-nowrap rounded px-1 py-0.5 text-center text-[10px] font-bold ${dutyChipTone(duty.category)}`}>{code}</span>
+                        <span key={code} className={`block whitespace-nowrap rounded-[4px] border px-1 py-0.5 text-center text-[10px] font-bold ${dutyChipTone(duty.category)} ${duty.uncertain ? "border-amber-400/70" : duty.selected ? "border-emerald-500/60" : "border-transparent"}`}>{code}</span>
                       ))}
                     </span>
                   ) : (
-                    <span className={`block whitespace-nowrap rounded px-1 py-0.5 text-center text-[10px] font-bold ${dutyChipTone(duty.category)}`}>{dutyChipLabel(duty)}</span>
+                    <span className={`block whitespace-nowrap rounded-[4px] border px-1 py-0.5 text-center text-[10px] font-bold ${dutyChipTone(duty.category)} ${duty.uncertain ? "border-amber-400/70" : duty.selected ? "border-emerald-500/60" : "border-transparent"}`}>{dutyChipLabel(duty)}</span>
                   )}
                   {duty.uncertain && <span className="absolute -right-0.5 -top-0.5 size-2 rounded-full bg-amber-500" />}
                 </button>
@@ -2395,14 +2414,19 @@ function DutyDialog({ initial, create, roster, nextDuty, onClose, onSaved, notif
             )}
           </div>
           {initial && (
-            <div className="flex flex-nowrap items-end gap-1.5 border-t border-black/10 pt-3 dark:border-white/10">
-              <label className="flex min-w-0 flex-1 flex-col gap-1.5">
-                <FieldLabel>Split from</FieldLabel>
-                <DateInput value={splitDate} onChange={setSplitDate} label="Split date" />
-              </label>
-              <DialogButton className="min-w-0" onClick={split} disabled={busy}>Split</DialogButton>
-              {nextDuty && <DialogButton className="min-w-0" onClick={merge} disabled={busy}>Merge</DialogButton>}
-            </div>
+            <>
+              <div className="flex flex-nowrap items-end gap-1.5 border-t border-black/10 pt-3 dark:border-white/10">
+                <label className="flex min-w-0 flex-1 flex-col gap-1.5">
+                  <FieldLabel>Split from</FieldLabel>
+                  <DateInput value={splitDate} onChange={setSplitDate} label="Split date" />
+                </label>
+                <DialogButton className="min-w-0" onClick={split} disabled={busy}>Split</DialogButton>
+                {nextDuty && <DialogButton className="min-w-0" onClick={merge} disabled={busy}>Merge</DialogButton>}
+              </div>
+              <p className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                Split starts the second trip on the chosen date (use the first day that should belong to it). Merge joins this trip with the next trip in the calendar; no date is needed.
+              </p>
+            </>
           )}
         </GlassCard>
       </div>
@@ -2475,7 +2499,7 @@ function ShareDialog({ sourceId, initial, onClose, notify }: { sourceId: string 
                 />
                 {focused === index && (
                   <>
-                    <div className="reveal-control w-36 shrink-0" style={{ animationDelay: "90ms" }}>
+                    <div className="reveal-control w-36 shrink-0" style={{ animationDelay: "1000ms" }}>
                       <select
                         className="h-11 w-full rounded-full border border-black/10 bg-white/85 px-3 text-sm font-semibold text-neutral-900 shadow-sm outline-none backdrop-blur dark:border-white/15 dark:bg-white/10 dark:text-white"
                         value={contact.role}
@@ -2488,7 +2512,7 @@ function ShareDialog({ sourceId, initial, onClose, notify }: { sourceId: string 
                       type="button"
                       aria-label="Remove contact"
                       className="reveal-control grid h-11 w-11 shrink-0 place-items-center rounded-full border border-red-300/50 bg-red-400/15 text-red-600 shadow-sm backdrop-blur transition hover:bg-red-400/25 dark:border-red-400/30 dark:bg-red-500/15 dark:text-red-200"
-                      style={{ animationDelay: "200ms" }}
+                      style={{ animationDelay: "1200ms" }}
                       onClick={() => setContacts((prev) => prev.filter((_, entryIndex) => entryIndex !== index))}
                     >
                       <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v5M14 11v5" /></svg>
@@ -2864,6 +2888,7 @@ function RosterView({ demo }: { demo: boolean }) {
         <div className="pr-16">
           <div className="text-lg font-bold tracking-tight text-neutral-900 dark:text-white">Monthly calendar</div>
           <div className="text-xs text-neutral-500 dark:text-neutral-400">Tap a trip to edit; changes save instantly.</div>
+          <div className="mt-0.5 text-[11px] text-neutral-500 dark:text-neutral-400">Trips with a thin outline are on the Market; the others are not.</div>
         </div>
         <div className="mt-1 flex flex-col items-center gap-4">
           <div className="flex items-center gap-2">
