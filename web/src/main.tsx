@@ -325,11 +325,19 @@ function formatWantedDates(list: unknown[]) {
 }
 
 function wantedDisplayText(offer: Offer) {
+  const toText = (value: unknown) => {
+    if (typeof value === "string") return value;
+    if (value && typeof value === "object") {
+      const obj = value as { route?: string; code?: string; name?: string; type?: string };
+      return obj.route || obj.code || obj.name || obj.type || "";
+    }
+    return "";
+  };
   const routes = Array.isArray(offer.wantedRoutes)
-    ? offer.wantedRoutes.map((route) => String(route || "").trim()).filter(Boolean)
+    ? offer.wantedRoutes.map((route) => toText(route).trim()).filter(Boolean)
     : [];
   const types = Array.isArray(offer.wantedTypes)
-    ? [...new Set(offer.wantedTypes.map((type) => String(type || "").toUpperCase()).filter(Boolean))]
+    ? [...new Set(offer.wantedTypes.map((type) => toText(type).toUpperCase()).filter(Boolean))]
     : [];
   const text = String(offer.wantedText || "")
     .replace(/\b\d{6}\b/g, " ")
@@ -363,7 +371,11 @@ function wantedDisplayText(offer: Offer) {
     if (routeLabel && !upper.includes(routeLabel.toUpperCase())) bits.push(routeLabel);
     if (typeLabel && !upper.includes(typeLabel.toUpperCase())) bits.push(typeLabel);
   }
-  return bits.filter(Boolean).join(" · ");
+  return bits
+    .filter(Boolean)
+    .map((bit) => String(bit).replace(/\[object Object\]/gi, "").replace(/\s{2,}/g, " ").trim())
+    .filter(Boolean)
+    .join(" · ");
 }
 
 /* -------------------------------------------------------------- filtering */
@@ -592,33 +604,30 @@ function LayoverPromo() {
     }
   };
   return (
-    <div className="relative overflow-hidden rounded-[24px] border border-amber-300/60 bg-[linear-gradient(135deg,#fffdf7,#fbf0cf)] p-5 shadow-[0_22px_50px_-30px_rgba(138,107,8,0.6)] dark:border-amber-300/20 dark:bg-[linear-gradient(135deg,#241f14,#1a1812)]">
-      <span aria-hidden className="pointer-events-none absolute -right-10 -top-12 size-44 rounded-full bg-amber-300/40 blur-3xl dark:bg-amber-300/10" />
+    <div className="relative overflow-hidden rounded-2xl border border-amber-400/30 bg-[linear-gradient(135deg,#0b0b0d,#1b1508)] px-4 py-3 text-amber-50 shadow-[0_20px_44px_-26px_rgba(0,0,0,0.75)]">
+      <span aria-hidden className="pointer-events-none absolute -right-8 -top-10 size-32 rounded-full bg-amber-400/20 blur-3xl" />
       <button
         type="button"
         onClick={dismiss}
         aria-label="Dismiss LayoverLoop promotion"
-        className="absolute right-3 top-3 grid size-7 place-items-center rounded-full border border-amber-500/20 bg-white/70 text-amber-900 dark:bg-white/10 dark:text-amber-100"
+        className="absolute right-2.5 top-2.5 grid size-6 place-items-center rounded-full border border-amber-400/25 bg-black/40 text-amber-200"
       >
         ×
       </button>
-      <div className="relative flex flex-wrap items-center justify-between gap-4">
-        <div className="min-w-0">
-          <div className="text-[10px] font-bold uppercase tracking-[0.18em] text-amber-800/80 dark:text-amber-200/80">From the crew behind this market</div>
-          <div className="mt-1 font-serif text-2xl font-semibold tracking-tight text-neutral-900 dark:text-white">
-            Layover<span className="text-amber-600 dark:text-amber-300">Loop</span>
-          </div>
-          <div className="mt-1 text-sm font-semibold text-neutral-800 dark:text-neutral-200">Your next favorite layover app.</div>
-          <p className="mt-1 max-w-xl text-sm text-neutral-700 dark:text-neutral-300">Just tips from colleagues who have been to your next layover before you.</p>
-          <p className="mt-2 text-[11px] font-medium uppercase tracking-wider text-amber-800/70 dark:text-amber-200/60">Free forever · No subscription · Anonymous · No AI</p>
-        </div>
+      <div className="relative flex flex-wrap items-center gap-x-3 gap-y-1.5">
+        <span className="text-[10px] font-bold uppercase tracking-[0.18em] text-amber-400/80">From the crew behind this market</span>
+        <span className="font-serif text-lg font-semibold tracking-tight text-amber-100">
+          Layover<span className="text-amber-400">Loop</span>
+        </span>
+        <span className="text-sm text-amber-50/80">Your next favorite layover app.</span>
+        <span className="hidden text-[10px] font-medium uppercase tracking-wider text-amber-200/50 sm:inline">Free · Anonymous · No AI</span>
         <a
           href="https://layoverloop.app/download"
           target="_blank"
           rel="noopener"
-          className="rounded-full bg-[linear-gradient(180deg,#f7cf6b,#d8b45a)] px-4 py-2.5 text-sm font-bold text-[#3d2c00] shadow-[0_12px_24px_-14px_rgba(138,107,8,0.9)]"
+          className="ml-auto rounded-full bg-[linear-gradient(180deg,#f7cf6b,#d8b45a)] px-3.5 py-1.5 text-xs font-bold text-[#3d2c00]"
         >
-          Download for free
+          Download
         </a>
       </div>
     </div>
@@ -666,22 +675,40 @@ function MarketIntro() {
 }
 
 function FreezeBanner({ freeze }: { freeze: NonNullable<Freeze> }) {
+  const flakes = [
+    { left: "8%", size: 14, duration: 9, delay: 0 },
+    { left: "22%", size: 10, duration: 11, delay: 1.5 },
+    { left: "38%", size: 18, duration: 8, delay: 0.8 },
+    { left: "54%", size: 12, duration: 12, delay: 2.2 },
+    { left: "70%", size: 16, duration: 10, delay: 0.4 },
+    { left: "86%", size: 11, duration: 13, delay: 1.2 }
+  ];
   return (
-    <GlassCard tint={0.46} className="relative overflow-hidden border-amber-300/60 p-5 dark:border-amber-300/20">
-      <span aria-hidden className="pointer-events-none absolute inset-0 bg-[radial-gradient(120%_90%_at_100%_0%,rgba(216,180,90,0.35),transparent_55%)]" />
-      <span aria-hidden className="pointer-events-none absolute -right-8 -top-10 size-32 rounded-full bg-amber-300/40 blur-3xl dark:bg-amber-300/10" />
-      <div className="relative flex flex-col gap-2">
-        <div className="flex flex-wrap items-center gap-2 text-[10px] font-bold uppercase tracking-[0.18em] text-amber-900 dark:text-amber-200">
-          <span className="rounded-full bg-amber-400/35 px-2.5 py-1">Freeze period</span>
-          <span className="rounded-full bg-emerald-500/15 px-2.5 py-1 text-emerald-800 dark:text-emerald-200">Active now</span>
+    <div className="freeze-pro p-5">
+      <span aria-hidden className="freeze-sheen" />
+      <div className="freeze-snow" aria-hidden="true">
+        {flakes.map((flake, index) => (
+          <span
+            key={index}
+            className="freeze-flake"
+            style={{ left: flake.left, fontSize: `${flake.size}px`, animationDuration: `${flake.duration}s`, animationDelay: `${flake.delay}s` }}
+          >
+            ❄
+          </span>
+        ))}
+      </div>
+      <div className="relative z-10 flex flex-col gap-2">
+        <div className="flex flex-wrap items-center gap-2 text-[10px] font-bold uppercase tracking-[0.18em] text-sky-100">
+          <span className="rounded-full bg-white/15 px-2.5 py-1">Freeze period</span>
+          <span className="rounded-full bg-emerald-300/20 px-2.5 py-1 text-emerald-100">Active now</span>
         </div>
-        <h3 className="text-xl font-bold tracking-tight text-neutral-900 dark:text-white">Roster freeze is in effect</h3>
-        <p className="max-w-2xl text-sm text-neutral-800 dark:text-neutral-200">
+        <h3 className="text-xl font-bold tracking-tight text-white">Roster freeze is in effect</h3>
+        <p className="max-w-2xl text-sm text-sky-50/90">
           Only duties that are <strong>exactly identical in days</strong> can be swapped. Different dates or routes are on hold until the roster is published.
         </p>
-        {freeze.startAt && <p className="text-xs text-neutral-600 dark:text-neutral-300">Started {formatDateTime(freeze.startAt)}</p>}
+        {freeze.startAt && <p className="text-xs text-sky-100/70">Started {formatDateTime(freeze.startAt)}</p>}
       </div>
-    </GlassCard>
+    </div>
   );
 }
 
@@ -847,59 +874,7 @@ function OfferCard({ offer, onOpen }: { offer: Offer; onOpen: (id: number) => vo
 
 /* ------------------------------------------------------------- detail */
 
-async function buildShareCard(offer: Offer): Promise<Blob | null> {
-  try {
-    const canvas = document.createElement("canvas");
-    canvas.width = 1200;
-    canvas.height = 630;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return null;
-    const gradient = ctx.createLinearGradient(0, 0, 1200, 630);
-    gradient.addColorStop(0, "#0b2230");
-    gradient.addColorStop(0.55, "#123c50");
-    gradient.addColorStop(1, "#0d5a52");
-    ctx.fillStyle = gradient;
-    ctx.fillRect(0, 0, 1200, 630);
-    const glow = ctx.createRadialGradient(980, 70, 20, 980, 70, 520);
-    glow.addColorStop(0, "rgba(230,190,90,0.55)");
-    glow.addColorStop(1, "rgba(230,190,90,0)");
-    ctx.fillStyle = glow;
-    ctx.fillRect(0, 0, 1200, 630);
-    ctx.fillStyle = "rgba(230,190,90,0.95)";
-    ctx.font = "700 22px ui-sans-serif, system-ui, sans-serif";
-    ctx.fillText("CREWSOUK · DUTY SWAP", 80, 110);
-    ctx.fillStyle = "#ffffff";
-    ctx.font = "800 96px ui-sans-serif, system-ui, sans-serif";
-    ctx.fillText(offer.dutyCode || offer.route || "Duty", 80, 240);
-    if (offer.route) {
-      ctx.font = "600 40px ui-sans-serif, system-ui, sans-serif";
-      ctx.fillStyle = "rgba(255,255,255,0.85)";
-      ctx.fillText(offer.route, 80, 300);
-    }
-    ctx.font = "700 44px ui-sans-serif, system-ui, sans-serif";
-    ctx.fillStyle = "#ffffff";
-    ctx.fillText(formatRange(offer.startDate, offer.endDate), 80, 400);
-    if (offer.departure?.confidence === "exact") {
-      ctx.font = "700 36px ui-sans-serif, system-ui, sans-serif";
-      ctx.fillText(`STD ${offer.departure.time} L`, 80, 456);
-    }
-    const wanted = wantedDisplayText(offer);
-    if (wanted) {
-      ctx.font = "500 30px ui-sans-serif, system-ui, sans-serif";
-      ctx.fillStyle = "rgba(255,255,255,0.82)";
-      ctx.fillText(`Wanted: ${wanted.slice(0, 64)}`, 80, 520);
-    }
-    ctx.font = "500 24px ui-sans-serif, system-ui, sans-serif";
-    ctx.fillStyle = "rgba(255,255,255,0.55)";
-    ctx.fillText("Informational only · never an airline approval · crewsouk.app", 80, 580);
-    return await new Promise<Blob | null>((resolve) => canvas.toBlob((blob) => resolve(blob), "image/png"));
-  } catch {
-    return null;
-  }
-}
-
 function OfferDetailModal({ offerId, demo, onClose, onOpen }: { offerId: number; demo: boolean; onClose: () => void; onOpen: (id: number) => void }) {
-  const notify = useContext(ToastContext);
   const [offer, setOffer] = useState<Offer | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -1006,7 +981,7 @@ function OfferDetailModal({ offerId, demo, onClose, onOpen }: { offerId: number;
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <DetailField label="Wanted" value={wantedDisplayText(offer) || "Not stated"} wide />
-                <div className="col-span-2 flex flex-col gap-1">
+                <div className="col-span-2 flex flex-col gap-1 rounded-2xl border border-black/10 bg-white/60 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
                   <h5 className="text-[10px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">Times</h5>
                   {times.length ? (
                     <>
@@ -1034,7 +1009,7 @@ function OfferDetailModal({ offerId, demo, onClose, onOpen }: { offerId: number;
                 <DetailField label="Conditions" value={offer.conditionsText || "None stated"} wide />
               </div>
               {offer.posterNote && (
-                <div className="flex flex-col gap-1">
+                <div className="flex flex-col gap-1 rounded-2xl border border-black/10 bg-white/60 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
                   <h5 className="text-[10px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">Poster note</h5>
                   <p className="text-sm text-neutral-800 dark:text-neutral-100">{offer.posterNote}</p>
                 </div>
@@ -1050,30 +1025,6 @@ function OfferDetailModal({ offerId, demo, onClose, onOpen }: { offerId: number;
                 {match.reason && !(match.factors && match.factors.length) && <div className="text-xs text-neutral-600 dark:text-neutral-300">{match.reason}</div>}
               </div>
               <MutualMatches offer={offer} onOpen={onOpen} />
-              <div className="flex flex-wrap justify-end gap-2 border-t border-black/10 pt-3 dark:border-white/10">
-                <GlassButton material="tinted" className="bg-white/80 text-neutral-900 dark:bg-white/10 dark:text-white" size="sm" onClick={shareImage}>
-                  Share image
-                </GlassButton>
-                <GlassButton
-                  size="sm"
-                  onClick={async () => {
-                    const blob = await buildShareCard(offer);
-                    if (!blob) {
-                      notify("Could not create the share card.");
-                      return;
-                    }
-                    const url = URL.createObjectURL(blob);
-                    const anchor = document.createElement("a");
-                    anchor.href = url;
-                    anchor.download = `crewsouk-${offer.offerId}.png`;
-                    anchor.click();
-                    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-                    notify("Share card downloaded.");
-                  }}
-                >
-                  Download PNG
-                </GlassButton>
-              </div>
               <p className="text-[11px] leading-relaxed text-neutral-500 dark:text-neutral-400">
                 Informational only. Verify dates, duty codes and approvals with the operator and your airline. This tool never approves a swap.
               </p>
@@ -1087,9 +1038,11 @@ function OfferDetailModal({ offerId, demo, onClose, onOpen }: { offerId: number;
 
 function DetailField({ label, value, wide }: { label: string; value: string; wide?: boolean }) {
   return (
-    <div className={wide ? "col-span-2 flex flex-col gap-0.5" : "flex flex-col gap-0.5"}>
-      <h5 className="text-[10px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">{label}</h5>
-      <p className="text-sm text-neutral-900 dark:text-neutral-50">{value}</p>
+    <div className={wide ? "col-span-2" : ""}>
+      <div className="flex h-full flex-col gap-1 rounded-2xl border border-black/10 bg-white/60 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
+        <h5 className="text-[10px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">{label}</h5>
+        <p className="text-sm text-neutral-900 dark:text-neutral-50">{value}</p>
+      </div>
     </div>
   );
 }
@@ -1276,7 +1229,7 @@ function MarketView({ demo }: { demo: boolean }) {
   const [loading, setLoading] = useState(!demo);
   const [filters, setFilters] = useState<Filters>(DEFAULT_FILTERS);
   const [renderedCount, setRenderedCount] = useState(0);
-  const [freeze, setFreeze] = useState<Freeze>(null);
+  const [freeze, setFreeze] = useState<Freeze>(() => (new URLSearchParams(location.search).has("freeze") ? { active: true, startAt: new Date().toISOString() } : null));
   const [locked, setLocked] = useState(false);
   const [lockedCount, setLockedCount] = useState(0);
   const [savedSearch, setSavedSearch] = useState<SavedSearch | null>(() => {
@@ -1301,6 +1254,9 @@ function MarketView({ demo }: { demo: boolean }) {
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   const filtersRef = useRef<HTMLDivElement | null>(null);
   const [compactVisible, setCompactVisible] = useState(false);
+  const forceCompact = new URLSearchParams(location.search).has("compact");
+  const [filtersOpen, setFiltersOpen] = useState(true);
+  const [helpOpen, setHelpOpen] = useState(false);
   const pageSize = useMemo(() => (window.matchMedia("(max-width: 640px)").matches ? 8 : 16), []);
 
   useEffect(() => {
@@ -1345,14 +1301,18 @@ function MarketView({ demo }: { demo: boolean }) {
   const visible = useMemo(() => offers.filter((offer) => matchesCriteria(offer, filters, range)), [offers, filters, range]);
   const ordered = useMemo(() => sortOffers(visible, filters.sort), [visible, filters.sort]);
   useEffect(() => {
-    const node = filtersRef.current;
-    if (!node) return;
-    const observer = new IntersectionObserver(
-      (entries) => setCompactVisible(!entries[0]?.isIntersecting && window.scrollY > 80),
-      { rootMargin: "-64px 0px 0px 0px" }
-    );
-    observer.observe(node);
-    return () => observer.disconnect();
+    const update = () => {
+      const node = filtersRef.current;
+      if (!node) return;
+      setCompactVisible(node.getBoundingClientRect().bottom < 72 && window.scrollY > 80);
+    };
+    update();
+    window.addEventListener("scroll", update, { passive: true });
+    window.addEventListener("resize", update);
+    return () => {
+      window.removeEventListener("scroll", update);
+      window.removeEventListener("resize", update);
+    };
   }, []);
 
   const signature = JSON.stringify(filters);
@@ -1505,10 +1465,16 @@ function MarketView({ demo }: { demo: boolean }) {
           </button>
         </div>
       )}
-      {compactVisible && <CompactFilters filters={filters} set={set} onMore={() => filtersRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })} />}
+      {(compactVisible || forceCompact) && <CompactFilters filters={filters} set={set} onMore={() => filtersRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })} />}
       <div ref={filtersRef}>
       <GlassCard id="market-filters" className="p-4">
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <button type="button" onClick={() => setFiltersOpen((value) => !value)} aria-expanded={filtersOpen} className="flex w-full items-center justify-between gap-3 text-left">
+          <span className="text-sm font-bold uppercase tracking-wider text-neutral-700 dark:text-neutral-200">Filters</span>
+          <svg className={`size-4 shrink-0 transition-transform duration-300 ${filtersOpen ? "rotate-180" : ""}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6" /></svg>
+        </button>
+        <div className={`grid transition-[grid-template-rows] duration-300 ${filtersOpen ? "grid-rows-[1fr]" : "grid-rows-[0fr]"}`}>
+          <div className="overflow-hidden">
+            <div className="grid grid-cols-2 gap-3 pt-3 md:grid-cols-4">
           <label className="col-span-2 flex flex-col gap-1">
             <FieldLabel info="Use DD/MM/YYYY. Start date alone shows duties starting that day. End date alone shows duties finishing that day. Both dates show duties that start and finish inside the window.">Dates</FieldLabel>
             <div className="flex items-center gap-2">
@@ -1581,6 +1547,8 @@ function MarketView({ demo }: { demo: boolean }) {
             </button>
           </div>
         </div>
+        </div>
+        </div>
       </GlassCard>
       </div>
 
@@ -1594,14 +1562,23 @@ function MarketView({ demo }: { demo: boolean }) {
               Remember this search
             </button>
           )}
-          <GlassButton size="sm" onClick={() => setWatchOpen((value) => !value)}>
-            {watchOpen ? "Hide watchlist" : `Watchlist (${watches.length})`}
-          </GlassButton>
         </div>
       </div>
 
-      {watchOpen && (
-        <GlassCard className="flex flex-col gap-3 p-4">
+      <GlassCard className="flex flex-col gap-3 p-4">
+        <button type="button" onClick={() => setWatchOpen((value) => !value)} aria-expanded={watchOpen} className="flex w-full flex-wrap items-center justify-between gap-2 text-left">
+          <span className="flex items-center gap-2 text-sm font-bold uppercase tracking-wider text-neutral-700 dark:text-neutral-200">
+            Watchlist
+            <span className="rounded-full bg-black/[0.06] px-2 py-0.5 text-xs font-semibold text-neutral-700 dark:bg-white/10 dark:text-neutral-200">{watches.length}</span>
+          </span>
+          <span className="flex items-center gap-2 text-xs font-medium text-neutral-500 dark:text-neutral-400">
+            Get alerts for a route, date range, safety pilot, or compensation
+            <svg className={`size-4 shrink-0 transition-transform duration-300 ${watchOpen ? "rotate-180" : ""}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6" /></svg>
+          </span>
+        </button>
+        <div className={`grid transition-[grid-template-rows] duration-300 ${watchOpen ? "grid-rows-[1fr]" : "grid-rows-[0fr]"}`}>
+          <div className="overflow-hidden">
+            <div className="flex flex-col gap-3 pt-1">
           <form
             className="grid grid-cols-2 gap-3 md:grid-cols-4"
             onSubmit={(event) => {
@@ -1657,25 +1634,33 @@ function MarketView({ demo }: { demo: boolean }) {
               );
             })}
           </div>
-        </GlassCard>
-      )}
+            </div>
+          </div>
+        </div>
+      </GlassCard>
 
       <GlassCard className="p-4">
-        <details>
-          <summary className="cursor-pointer text-sm font-semibold">How the Market and matching labels work</summary>
-          <ul className="mt-3 list-disc space-y-1.5 pl-5 text-xs opacity-80">
-            <li><strong>Fits known dates and stated request:</strong> the incoming dates fit your remaining known roster, and your outgoing duty matches the poster's dates and route.</li>
-            <li><strong>Possible — upload or check your roster:</strong> we still need roster details, or the poster's request is incomplete.</li>
-            <li><strong>Conflict:</strong> a known duty overlaps the incoming date, or your outgoing duty does not match the request.</li>
-            <li><strong>Freshness:</strong> when the offer was last updated. Staff IDs are masked unless your account is referral-verified.</li>
-            <li><strong>Open offers:</strong> all active approved offers. <strong>Expiring soon (&lt;72h)</strong> keeps duties that start within the next 72 hours.</li>
-            <li><strong>Compensation offered:</strong> found from money emojis or the words compensate/compensation. Treat it as a signal, not an agreement.</li>
-            <li><strong>Expires in:</strong> the countdown shows when the offer leaves the Market — 24 hours before the duty starts, using Dubai time.</li>
-            <li><strong>Dates:</strong> typed as DD/MM/YYYY. Start date alone shows duties starting that day; end date alone shows duties finishing that day; both show duties that start and finish inside the window.</li>
-            <li><strong>Continent:</strong> derived from the first non-base airport in the route. Use it to narrow the Market by region.</li>
-            <li><strong>Sort:</strong> most recent on group, newly added, nearest duty first, or furthest duty first.</li>
-          </ul>
-        </details>
+        <button type="button" onClick={() => setHelpOpen((value) => !value)} aria-expanded={helpOpen} className="flex w-full items-center justify-between gap-3 text-left">
+          <span className="text-sm font-semibold">How the Market and matching labels work</span>
+          <svg className={`size-4 shrink-0 transition-transform duration-300 ${helpOpen ? "rotate-180" : ""}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6" /></svg>
+        </button>
+        <div className={`grid transition-[grid-template-rows] duration-300 ${helpOpen ? "grid-rows-[1fr]" : "grid-rows-[0fr]"}`}>
+          <div className="overflow-hidden">
+
+            <ul className="mt-3 list-disc space-y-1.5 pl-5 text-xs opacity-80">
+              <li><strong>Fits known dates and stated request:</strong> the incoming dates fit your remaining known roster, and your outgoing duty matches the poster's dates and route.</li>
+              <li><strong>Possible — upload or check your roster:</strong> we still need roster details, or the poster's request is incomplete.</li>
+              <li><strong>Conflict:</strong> a known duty overlaps the incoming date, or your outgoing duty does not match the request.</li>
+              <li><strong>Freshness:</strong> when the offer was last updated. Staff IDs are masked unless your account is referral-verified.</li>
+              <li><strong>Open offers:</strong> all active approved offers. <strong>Expiring soon (&lt;72h)</strong> keeps duties that start within the next 72 hours.</li>
+              <li><strong>Compensation offered:</strong> found from money emojis or the words compensate/compensation. Treat it as a signal, not an agreement.</li>
+              <li><strong>Expires in:</strong> the countdown shows when the offer leaves the Market — 24 hours before the duty starts, using Dubai time.</li>
+              <li><strong>Dates:</strong> typed as DD/MM/YYYY. Start date alone shows duties starting that day; end date alone shows duties finishing that day; both show duties that start and finish inside the window.</li>
+              <li><strong>Continent:</strong> derived from the first non-base airport in the route. Use it to narrow the Market by region.</li>
+              <li><strong>Sort:</strong> most recent on group, newly added, nearest duty first, or furthest duty first.</li>
+            </ul>
+          </div>
+        </div>
       </GlassCard>
 
       {range.error ? null : shown.length === 0 && !loading ? (

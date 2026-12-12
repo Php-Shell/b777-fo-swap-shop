@@ -45,3 +45,80 @@ html[data-theme="dark"] .app-bg::before {
 
 html, body { overflow-x: hidden; }
 body { overscroll-behavior-x: none; }
+
+/* Blue freeze card with animated snowflakes (matches the original market) */
+.freeze-pro {
+  position: relative;
+  overflow: hidden;
+  border-radius: 26px;
+  color: #f4fbff;
+  border: 1px solid rgba(167, 226, 255, 0.55);
+  background:
+    radial-gradient(circle at 88% 16%, rgba(255, 255, 255, 0.22), transparent 24%),
+    radial-gradient(circle at 8% 92%, rgba(124, 219, 255, 0.25), transparent 34%),
+    linear-gradient(135deg, #073a63 0%, #0a5a8c 46%, #0e78b2 100%);
+  box-shadow:
+    0 26px 60px -32px rgba(3, 37, 65, 0.8),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+.freeze-pro::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.055) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.055) 1px, transparent 1px);
+  background-size: 46px 46px;
+  -webkit-mask-image: radial-gradient(circle at 80% 10%, #000, transparent 72%);
+  mask-image: radial-gradient(circle at 80% 10%, #000, transparent 72%);
+  opacity: 0.6;
+}
+.freeze-pro::after {
+  content: "❄";
+  position: absolute;
+  right: -0.4rem;
+  bottom: -3rem;
+  font-size: 12.5rem;
+  line-height: 1;
+  color: rgba(226, 247, 255, 0.17);
+  text-shadow: 0 0 30px rgba(160, 230, 255, 0.3);
+  pointer-events: none;
+  transform: rotate(-12deg);
+}
+.freeze-snow {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+.freeze-flake {
+  position: absolute;
+  top: -12%;
+  color: rgba(226, 247, 255, 0.75);
+  line-height: 1;
+  animation-name: freezeFall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+@keyframes freezeFall {
+  0% { transform: translateY(-20%) rotate(0deg); opacity: 0; }
+  12% { opacity: 0.9; }
+  100% { transform: translateY(900%) rotate(220deg); opacity: 0; }
+}
+.freeze-sheen {
+  position: absolute;
+  inset: -40% -10%;
+  z-index: 0;
+  background: linear-gradient(115deg, transparent 40%, rgba(255, 255, 255, 0.16) 50%, transparent 60%);
+  animation: freezeSheen 7s ease-in-out infinite;
+  pointer-events: none;
+}
+@keyframes freezeSheen {
+  0%, 100% { transform: translateX(-18%); opacity: 0.2; }
+  50% { transform: translateX(18%); opacity: 0.55; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .freeze-flake, .freeze-sheen { animation: none !important; }
+  .freeze-flake { opacity: 0.5; }
+}
