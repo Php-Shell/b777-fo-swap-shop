@@ -5080,13 +5080,15 @@ function App() {
   const [error, setError] = useState(false);
   const [tab, setTab] = useState<string>(() => {
     const hash = location.hash.replace("#", "");
-    return ["roster", "settings", "review", "airlabs"].includes(hash) ? hash : "market";
+    const normalized = hash === "membership" ? "settings" : hash;
+    return ["roster", "settings", "review", "airlabs"].includes(normalized) ? normalized : "market";
   });
   const [toasts, setToasts] = useState<{ id: number; message: string }[]>([]);
   useEffect(() => {
     const onHash = () => {
       const hash = location.hash.replace("#", "");
-      if (["market", "roster", "settings", "review", "airlabs"].includes(hash)) setTab(hash);
+      const normalized = hash === "membership" ? "settings" : hash;
+      if (["market", "roster", "settings", "review", "airlabs"].includes(normalized)) setTab(normalized);
     };
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
@@ -5126,6 +5128,29 @@ function App() {
   const isAdmin = !demo && session?.user?.role === "admin";
   const tabs = isAdmin ? [...TABS, ...ADMIN_TABS] : TABS;
   const activeTab = !isAdmin && (tab === "review" || tab === "airlabs") ? "market" : tab;
+
+  useEffect(() => {
+    if (!user) return;
+    const params = new URLSearchParams(location.search);
+    if (params.get("checkout") !== "success") return;
+    params.delete("checkout");
+    const query = params.toString();
+    history.replaceState(null, "", `${location.pathname}${query ? `?${query}` : ""}#settings`);
+    setTab("settings");
+    let alive = true;
+    api<{ billing: BillingInfo }>("/api/billing/refresh", { method: "POST", body: {} })
+      .then((data) => {
+        if (!alive) return;
+        if (data?.billing) setSession((prev) => (prev ? { ...prev, billing: data.billing } : prev));
+        notify("Membership active. Welcome back inside.");
+      })
+      .catch(() => {
+        if (alive) notify("Payment received. If access is still locked, refresh it in Settings.");
+      });
+    return () => {
+      alive = false;
+    };
+  }, [user, notify]);
 
   if (!demo && !loading && !user) {
     return (

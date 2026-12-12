@@ -3643,14 +3643,21 @@ app.get("/reset/:code", (req, res) => {
   res.setHeader("Cache-Control", "no-store");
   res.sendFile(path.join(publicDir, "index.html"));
 });
-// Parallel React (liquid-glass) front-end. Isolated from the classic app at "/".
+// Classic app, kept as a backup at "/app/". Its assets stay at the root paths.
 app.get(["/app", "/app/"], (req, res) => {
   res.setHeader("Cache-Control", "no-store");
-  res.sendFile(path.join(publicDir, "app", "index.html"));
+  res.sendFile(path.join(publicDir, "classic.html"));
+});
+// Old React asset URLs (from the former "/app/" front-end) now live at the root.
+app.get("/app/app.js", (req, res) => {
+  res.redirect(301, "/app.js");
+});
+app.get("/app/app.css", (req, res) => {
+  res.redirect(301, "/app.css");
 });
 app.get("/app/*", (req, res) => {
   res.setHeader("Cache-Control", "no-store");
-  res.sendFile(path.join(publicDir, "app", "index.html"));
+  res.sendFile(path.join(publicDir, "classic.html"));
 });
 app.use("/api", (req, res) => res.status(404).json({ error: "not_found" }));
 
