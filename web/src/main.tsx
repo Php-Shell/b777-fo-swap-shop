@@ -4,7 +4,8 @@ import { createRoot } from "react-dom/client";
 import { GlassButton } from "../../glass/liquid-glass/glass-button";
 import { GlassCard } from "../../glass/liquid-glass/glass-card";
 import { GlassTabs, type GlassTabOption } from "../../glass/liquid-glass/glass-tabs";
-import { GlassSelect } from "../../glass/liquid-glass/glass-select";
+import { GlassDropdownMenu, GlassDropdownMenuTrigger, GlassDropdownMenuContent, GlassDropdownMenuItem } from "../../glass/liquid-glass/glass-dropdown-menu";
+import { GlassActionButton } from "../../glass/liquid-glass/glass-action-button";
 import GlassDateReel from "../../glass/liquid-glass/glass-date-reel";
 import { GlassDialog, GlassDialogContent, GlassDialogTitle, GlassDialogFooter, GlassDialogClose } from "../../glass/liquid-glass/glass-dialog";
 
@@ -619,21 +620,28 @@ function LayoverPromo() {
       >
         ×
       </button>
-      <div className="relative flex flex-wrap items-center gap-x-3 gap-y-1.5">
-        <span className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#8a6900] dark:text-amber-200/80">From the crew behind this market</span>
-        <span className="font-serif text-lg font-semibold tracking-tight text-neutral-900 dark:text-white">
-          Layover<span className="text-[#b8960c] dark:text-amber-400">Loop</span>
-        </span>
-        <span className="text-sm font-semibold text-neutral-800 dark:text-neutral-200">Your next favorite layover app.</span>
-        <span className="hidden text-[10px] font-medium uppercase tracking-wider text-[#8a6900]/70 sm:inline dark:text-amber-200/50">Free · Anonymous · No AI</span>
-        <a
-          href="https://layoverloop.app/download"
-          target="_blank"
-          rel="noopener"
-          className="ml-auto rounded-full bg-[#0b0b0d] px-3.5 py-1.5 text-xs font-bold text-amber-200 shadow-sm"
+      <div className="relative flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <div className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#8a6900] dark:text-amber-200/80">From the crew behind this market</div>
+          <div className="mt-0.5 font-serif text-xl font-semibold tracking-tight text-neutral-900 dark:text-white">
+            Layover<span className="text-[#b8960c] dark:text-amber-400">Loop</span>
+          </div>
+          <div className="mt-0.5 text-sm font-semibold text-neutral-800 dark:text-neutral-200">Your next favorite layover app.</div>
+          <div className="mt-1 text-[10px] font-medium uppercase tracking-wider text-[#8a6900]/70 dark:text-amber-200/50">Free · Anonymous · No AI</div>
+        </div>
+        <GlassActionButton
+          type="button"
+          material="tinted"
+          size="sm"
+          className="bg-[#0b0b0d]! text-amber-200! focus-visible:ring-0! focus-visible:ring-offset-0!"
+          pendingLabel="Opening"
+          successLabel="Ready"
+          onAction={async () => {
+            window.open("https://layoverloop.app/download", "_blank", "noopener,noreferrer");
+          }}
         >
-          Download for free
-        </a>
+          Download
+        </GlassActionButton>
       </div>
     </div>
   );
@@ -893,12 +901,10 @@ function FlightClock({ dep, arr }: { dep: string; arr: string }) {
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
     const dark = document.documentElement.dataset.theme === "dark";
-    const ink = dark ? "rgba(255,255,255,0.9)" : "rgba(16,34,46,0.88)";
-    const muted = dark ? "rgba(255,255,255,0.4)" : "rgba(16,34,46,0.32)";
-    const face = dark ? "rgba(255,255,255,0.06)" : "rgba(255,255,255,0.55)";
-    const edge = dark ? "rgba(255,255,255,0.16)" : "rgba(16,34,46,0.12)";
-    const brand = "#2f8fa1";
-    const gold = "#e6b23c";
+    const ink = dark ? "rgba(255,255,255,0.92)" : "rgba(16,34,46,0.9)";
+    const muted = dark ? "rgba(255,255,255,0.4)" : "rgba(16,34,46,0.3)";
+    const face = dark ? "rgba(255,255,255,0.06)" : "rgba(255,255,255,0.6)";
+    const edge = dark ? "rgba(255,255,255,0.16)" : "rgba(16,34,46,0.1)";
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     const size = 220;
     canvas.width = size * dpr;
@@ -917,23 +923,29 @@ function FlightClock({ dep, arr }: { dep: string; arr: string }) {
     ctx.lineWidth = 1;
     ctx.strokeStyle = edge;
     ctx.stroke();
-    for (let i = 0; i < 24; i += 1) {
-      const angle = (i / 24) * Math.PI * 2 - Math.PI / 2;
-      const major = i % 6 === 0;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r - 2.5, 0, Math.PI * 2);
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = dark ? "rgba(255,255,255,0.08)" : "rgba(255,255,255,0.85)";
+    ctx.stroke();
+    // 12-hour face: 12 top, 3 right, 6 bottom, 9 left
+    for (let i = 0; i < 12; i += 1) {
+      const angle = (i / 12) * Math.PI * 2 - Math.PI / 2;
+      const major = i % 3 === 0;
       const outer = r - 4;
-      const inner = r - (major ? 16 : 9);
+      const inner = r - (major ? 15 : 8);
       ctx.beginPath();
       ctx.moveTo(cx + Math.cos(angle) * outer, cy + Math.sin(angle) * outer);
       ctx.lineTo(cx + Math.cos(angle) * inner, cy + Math.sin(angle) * inner);
-      ctx.lineWidth = major ? 2.4 : 1.1;
+      ctx.lineWidth = major ? 2.6 : 1.2;
       ctx.strokeStyle = major ? ink : muted;
       ctx.stroke();
       if (major) {
-        ctx.font = "600 10px ui-sans-serif, system-ui, sans-serif";
+        ctx.font = "700 11px ui-sans-serif, system-ui, sans-serif";
         ctx.fillStyle = ink;
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
-        ctx.fillText(String(i), cx + Math.cos(angle) * (r - 28), cy + Math.sin(angle) * (r - 28));
+        ctx.fillText(i === 0 ? "12" : String(i), cx + Math.cos(angle) * (r - 27), cy + Math.sin(angle) * (r - 27));
       }
     }
     const toMin = (value: string) => {
@@ -943,44 +955,52 @@ function FlightClock({ dep, arr }: { dep: string; arr: string }) {
     const d = toMin(dep);
     const a = toMin(arr);
     if (d !== null && a !== null) {
-      let diff = (a - d + 1440) % 1440;
-      if (diff === 0) diff = 1440;
-      const startAngle = (d / 1440) * Math.PI * 2 - Math.PI / 2;
-      const endAngle = (a / 1440) * Math.PI * 2 - Math.PI / 2;
+      const startAngle = ((d % 720) / 720) * Math.PI * 2 - Math.PI / 2;
+      const endAngle = ((a % 720) / 720) * Math.PI * 2 - Math.PI / 2;
+      let duration = (a - d + 1440) % 1440;
+      if (duration === 0) duration = 1440;
+      ctx.save();
       ctx.beginPath();
       ctx.arc(cx, cy, r - 20, startAngle, endAngle, false);
-      ctx.lineWidth = 7;
+      ctx.lineWidth = 14;
       ctx.lineCap = "round";
-      ctx.strokeStyle = gold;
+      ctx.strokeStyle = "rgba(230,178,60,0.18)";
+      ctx.shadowColor = "rgba(230,178,60,0.45)";
+      ctx.shadowBlur = 16;
       ctx.stroke();
-      const arrow = (angle: number, color: string) => {
-        const rr = r - 20;
-        const x = cx + Math.cos(angle) * rr;
-        const y = cy + Math.sin(angle) * rr;
-        ctx.save();
-        ctx.translate(x, y);
-        ctx.rotate(angle + Math.PI / 2);
-        ctx.beginPath();
-        ctx.moveTo(0, -6);
-        ctx.lineTo(5, 5);
-        ctx.lineTo(-5, 5);
-        ctx.closePath();
-        ctx.fillStyle = color;
-        ctx.fill();
-        ctx.restore();
-      };
-      arrow(startAngle, brand);
-      arrow(endAngle, gold);
-      const hours = Math.floor(diff / 60);
-      const minutes = diff % 60;
+      ctx.restore();
+      const sx = cx + Math.cos(startAngle) * (r - 20);
+      const sy = cy + Math.sin(startAngle) * (r - 20);
+      const ex = cx + Math.cos(endAngle) * (r - 20);
+      const ey = cy + Math.sin(endAngle) * (r - 20);
+      const gradient = ctx.createLinearGradient(sx, sy, ex, ey);
+      gradient.addColorStop(0, "#2f8fa1");
+      gradient.addColorStop(0.55, "#e6b23c");
+      gradient.addColorStop(1, "#f7cf6b");
+      ctx.beginPath();
+      ctx.arc(cx, cy, r - 20, startAngle, endAngle, false);
+      ctx.lineWidth = 8;
+      ctx.lineCap = "round";
+      ctx.strokeStyle = gradient;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(sx, sy, 4.5, 0, Math.PI * 2);
+      ctx.fillStyle = "#2f8fa1";
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(ex, ey, 4.5, 0, Math.PI * 2);
+      ctx.fillStyle = "#f7cf6b";
+      ctx.fill();
+      const hours = Math.floor(duration / 60);
+      const minutes = duration % 60;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.font = "700 22px ui-sans-serif, system-ui, sans-serif";
-      ctx.fillStyle = ink;
-      ctx.fillText(`${hours}h ${String(minutes).padStart(2, "0")}m`, cx, cy + 2);
+      ctx.font = "800 24px ui-sans-serif, system-ui, sans-serif";
+      ctx.fillStyle = "#c99320";
+      ctx.fillText(`${hours}h${String(minutes).padStart(2, "0")}`, cx, cy - 2);
       ctx.font = "600 10px ui-sans-serif, system-ui, sans-serif";
       ctx.fillStyle = muted;
-      ctx.fillText(`${dep} → ${arr}`, cx, cy + 22);
+      ctx.fillText(`${dep} → ${arr}`, cx, cy + 20);
     } else {
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
@@ -1105,8 +1125,8 @@ function OfferDetailModal({ offerId, demo, onClose, onOpen }: { offerId: number;
                     Times
                   </h5>
                   {times.length ? (
-                    <div className="mt-2 grid gap-3 md:grid-cols-[minmax(0,1fr)_auto]">
-                      <div className="flex flex-col gap-2">
+                    <div className="mt-2 flex flex-wrap items-center gap-3">
+                      <div className="flex min-w-0 flex-1 flex-col gap-2">
                         {times.map((candidate, index) => {
                           const dayRows = candidate.days?.length ? candidate.days : [formatRange(offer!.startDate, offer!.endDate)];
                           return (
@@ -1121,30 +1141,23 @@ function OfferDetailModal({ offerId, demo, onClose, onOpen }: { offerId: number;
                                   </span>
                                 )}
                               </div>
-                              <div className="flex flex-col">
+                              <div className="flex flex-wrap gap-1.5">
                                 {dayRows.map((day, dayIndex) => (
-                                  <div key={`${day}-${dayIndex}`} className="flex items-center gap-2 py-1 text-xs text-neutral-700 dark:text-neutral-200">
-                                    <span className="size-1.5 rounded-full bg-amber-500" />
-                                    <span className="w-16 font-semibold">{day}</span>
-                                    <span className="font-semibold tabular-nums">{candidate.depTime || "?"}</span>
-                                    <span className="text-neutral-400">→</span>
-                                    <span className="font-semibold tabular-nums">{candidate.arrTime || "?"}</span>
-                                  </div>
+                                  <span key={`${day}-${dayIndex}`} className="inline-flex items-center gap-1 rounded-full bg-amber-400/15 px-2 py-0.5 text-[11px] font-semibold text-amber-900 dark:text-amber-100">
+                                    <span className="size-1 rounded-full bg-amber-500" />
+                                    {day}
+                                  </span>
                                 ))}
                               </div>
                             </div>
                           );
                         })}
-                        {sourceTimes && <p className="text-xs text-neutral-500 dark:text-neutral-400">Posted times: {sourceTimes}</p>}
-                        {offer!.flightNote && <p className="text-xs text-neutral-500 dark:text-neutral-400">{offer!.flightNote}</p>}
                       </div>
                       <div className="flex flex-col items-center justify-center gap-1">
                         {times[0]?.depTime && times[0]?.arrTime ? <FlightClock dep={times[0].depTime} arr={times[0].arrTime} /> : null}
                         <span className="text-[10px] font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">Local times</span>
                       </div>
                     </div>
-                  ) : sourceTimes ? (
-                    <div className="mt-2 text-sm text-neutral-800 dark:text-neutral-100">{sourceTimes}</div>
                   ) : (
                     <div className="mt-2 text-sm text-neutral-600 dark:text-neutral-300">Not stated</div>
                   )}
@@ -1261,37 +1274,47 @@ function FieldLabel({ children, info }: { children: ReactNode; info?: string }) 
 const isoToday = () => new Date().toISOString().slice(0, 10);
 
 function DateInput({ value, onChange, label }: { value: string; onChange: (value: string) => void; label: string }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(() => new URLSearchParams(location.search).has("dateopen") && label.toLowerCase().includes("start"));
   const parsed = parseDmy(value).iso;
+  const [preview, setPreview] = useState<string | null>(parsed || isoToday());
+  useEffect(() => {
+    setPreview(parsed);
+  }, [parsed]);
+  const weekday = preview
+    ? new Date(`${preview}T00:00:00Z`).toLocaleDateString("en-GB", { weekday: "long", day: "2-digit", month: "long", year: "numeric", timeZone: "UTC" })
+    : "";
   return (
     <div className="relative min-w-0 flex-1">
-      <input
-        className={`${inputClass} pr-9`}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        placeholder="DD/MM/YYYY"
-        maxLength={10}
-        inputMode="numeric"
-        aria-label={label}
-      />
-      <button type="button" onClick={() => setOpen(true)} aria-label={`Open calendar for ${label}`} className="absolute right-2 top-1/2 -translate-y-1/2 text-neutral-500 hover:text-neutral-800 dark:text-neutral-400">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" /><path d="M16 2v4M8 2v4M3 10h18" /></svg>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        aria-label={`Open calendar for ${label}`}
+        className={`${inputClass} flex items-center justify-between gap-2 text-left`}
+      >
+        <span className={value ? "" : "text-neutral-500 dark:text-neutral-400"}>{value || "DD/MM/YYYY"}</span>
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 opacity-60"><rect x="3" y="4" width="18" height="18" rx="2" /><path d="M16 2v4M8 2v4M3 10h18" /></svg>
       </button>
       <GlassDialog open={open} onOpenChange={setOpen}>
-        <GlassDialogContent className="max-w-lg!">
+        <GlassDialogContent className="max-w-xl!">
           <GlassDialogTitle>Choose a date</GlassDialogTitle>
-          <div className="flex justify-center overflow-x-auto py-2">
-            <GlassDateReel
-              mode="date"
-              value={parsed || undefined}
-              onValueChange={(next) => {
-                const iso = String(next || "").slice(0, 10);
-                if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) onChange(`${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`);
-              }}
-            />
+          <div className="flex flex-col items-center gap-2 py-1">
+            {weekday && <div className="text-sm font-semibold text-neutral-700 dark:text-neutral-200">{weekday}</div>}
+            <div className="glass-reel-wrap flex w-full justify-center overflow-x-auto py-2 [&_[data-reel]]:px-4">
+              <GlassDateReel
+                mode="date"
+                value={parsed || isoToday()}
+                onValueChange={(next) => {
+                  const iso = String(next || "").slice(0, 10);
+                  if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) {
+                    onChange(`${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`);
+                    setPreview(iso);
+                  }
+                }}
+              />
+            </div>
           </div>
           <GlassDialogFooter>
-            <GlassDialogClose variant="solid">Done</GlassDialogClose>
+            <GlassDialogClose variant="solid" className="bg-[#0b0b0d]! text-amber-200! focus-visible:ring-0! focus-visible:ring-offset-0!">Done</GlassDialogClose>
           </GlassDialogFooter>
         </GlassDialogContent>
       </GlassDialog>
@@ -1323,10 +1346,10 @@ function CompactFilters({ filters, set, onMore }: { filters: Filters; set: <K ex
           )}
         </div>
         <select className={smallInput} value={filters.match} onChange={(event) => set("match", event.target.value)}>
-          <option value="">Any match</option>
+          <option value="">All</option>
           <option value="fit">Perfect match</option>
           <option value="possible">Possible match</option>
-          <option value="conflict">Conflict</option>
+          <option value="conflict">Conflicts</option>
         </select>
         <select className={smallInput} value={filters.continent} onChange={(event) => set("continent", event.target.value)}>
           <option value="">All continents</option>
@@ -1340,6 +1363,28 @@ function CompactFilters({ filters, set, onMore }: { filters: Filters; set: <K ex
         </select>
         <button type="button" className={smallInput} onClick={onMore}>More</button>
       </div>
+    </div>
+  );
+}
+
+function FilterDropdown({ label, value, options, onChange }: { label: string; value: string; options: { value: string; label: string }[]; onChange: (value: string) => void }) {
+  const selected = options.find((option) => option.value === value) || options[0];
+  return (
+    <div className="rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
+      <FieldLabel>{label}</FieldLabel>
+      <GlassDropdownMenu tempo="quick">
+        <GlassDropdownMenuTrigger className="mt-2 h-8! w-full! cursor-pointer justify-between px-3! text-xs! font-semibold focus-visible:ring-0! focus-visible:ring-offset-0!">
+          <span className="truncate">{selected?.label ?? "Select"}</span>
+          <svg aria-hidden viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="size-4 shrink-0 opacity-60"><path d="m6 9 6 6 6-6" /></svg>
+        </GlassDropdownMenuTrigger>
+        <GlassDropdownMenuContent align="start" className="w-max! max-w-[min(26rem,calc(100vw-2rem))] overflow-visible whitespace-nowrap">
+          {options.map((option) => (
+            <GlassDropdownMenuItem key={option.value} onSelect={() => onChange(option.value)} className="h-8! whitespace-nowrap rounded-xl! px-3! text-xs!">
+              {option.label}
+            </GlassDropdownMenuItem>
+          ))}
+        </GlassDropdownMenuContent>
+      </GlassDropdownMenu>
     </div>
   );
 }
@@ -1609,24 +1654,8 @@ function MarketView({ demo }: { demo: boolean }) {
             <FieldLabel info="Matches any airport code in the offer's ordered route. Use a 3-letter code such as FRA.">Destination</FieldLabel>
             <input className={inputClass} value={filters.destination} onChange={(event) => set("destination", event.target.value.toUpperCase().replace(/[^A-Z]/g, "").slice(0, 3))} placeholder="e.g. FRA" maxLength={3} />
           </label>
-          <div className="rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
-            <GlassSelect
-              label={<span className="text-[11px] font-bold uppercase tracking-wider text-neutral-700 dark:text-neutral-200">Status</span>}
-              options={[{ value: "active", label: "Open offers" }, { value: "expiring", label: "Expiring soon (<72h)" }]}
-              value={filters.status}
-              onValueChange={(next) => set("status", next || "active")}
-              className="w-full!"
-            />
-          </div>
-          <div className="rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
-            <GlassSelect
-              label={<span className="text-[11px] font-bold uppercase tracking-wider text-neutral-700 dark:text-neutral-200">Matches</span>}
-              options={[{ value: "", label: "All matches" }, { value: "fit", label: "Fits known dates and request" }, { value: "possible", label: "Possible — upload or check your roster" }, { value: "conflict", label: "Conflict" }]}
-              value={filters.match}
-              onValueChange={(next) => set("match", next || "")}
-              className="w-full!"
-            />
-          </div>
+          <FilterDropdown label="Status" value={filters.status} onChange={(next) => set("status", next || "active")} options={[{ value: "active", label: "Open offers" }, { value: "expiring", label: "Expiring soon (<72h)" }]} />
+          <FilterDropdown label="Matches" value={filters.match} onChange={(next) => set("match", next || "")} options={[{ value: "", label: "All" }, { value: "fit", label: "Perfect match" }, { value: "possible", label: "Possible match" }, { value: "conflict", label: "Conflicts" }]} />
           <div className="flex flex-col gap-2 rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
             <label className="flex items-center gap-2 text-sm font-medium text-neutral-700 dark:text-neutral-300">
               <input type="checkbox" checked={filters.compensation} onChange={(event) => set("compensation", event.target.checked)} />
@@ -1637,33 +1666,9 @@ function MarketView({ demo }: { demo: boolean }) {
               Safety pilot
             </label>
           </div>
-          <div className="rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
-            <GlassSelect
-              label={<span className="text-[11px] font-bold uppercase tracking-wider text-neutral-700 dark:text-neutral-200">Continent</span>}
-              options={[{ value: "", label: "All continents" }, ...CONTINENTS.map((name) => ({ value: name, label: name }))]}
-              value={filters.continent}
-              onValueChange={(next) => set("continent", next || "")}
-              className="w-full!"
-            />
-          </div>
-          <div className="rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
-            <GlassSelect
-              label={<span className="text-[11px] font-bold uppercase tracking-wider text-neutral-700 dark:text-neutral-200">Trip type</span>}
-              options={[{ value: "", label: "All trip types" }, { value: "augmenting", label: "Augmenting" }, { value: "deadheading", label: "Deadheading" }, { value: "standard", label: "Standard" }]}
-              value={filters.tripType}
-              onValueChange={(next) => set("tripType", next || "")}
-              className="w-full!"
-            />
-          </div>
-          <div className="rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
-            <GlassSelect
-              label={<span className="text-[11px] font-bold uppercase tracking-wider text-neutral-700 dark:text-neutral-200">Sort</span>}
-              options={[{ value: "fresh", label: "Newly posted" }, { value: "added", label: "Newly added" }, { value: "date-asc", label: "Nearest duty first" }, { value: "date-desc", label: "Furthest duty first" }]}
-              value={filters.sort}
-              onValueChange={(next) => set("sort", next || "fresh")}
-              className="w-full!"
-            />
-          </div>
+          <FilterDropdown label="Continent" value={filters.continent} onChange={(next) => set("continent", next || "")} options={[{ value: "", label: "All continents" }, ...CONTINENTS.map((name) => ({ value: name, label: name }))]} />
+          <FilterDropdown label="Trip type" value={filters.tripType} onChange={(next) => set("tripType", next || "")} options={[{ value: "", label: "All trip types" }, { value: "augmenting", label: "Augmenting" }, { value: "deadheading", label: "Deadheading" }, { value: "standard", label: "Standard" }]} />
+          <FilterDropdown label="Sort" value={filters.sort} onChange={(next) => set("sort", next || "fresh")} options={[{ value: "fresh", label: "Newly posted" }, { value: "added", label: "Newly added" }, { value: "date-asc", label: "Nearest duty first" }, { value: "date-desc", label: "Furthest duty first" }]} />
           <div className="col-span-2 flex items-end justify-end md:col-span-4">
             <button type="button" className="text-sm font-semibold text-neutral-600 underline-offset-4 hover:underline dark:text-neutral-300" onClick={() => setFilters(DEFAULT_FILTERS)}>
               Reset filters

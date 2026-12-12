@@ -122,3 +122,10 @@ body { overscroll-behavior-x: none; }
   .freeze-flake, .freeze-sheen { animation: none !important; }
   .freeze-flake { opacity: 0.5; }
 }
+
+/* Remove the blue focus frame inside the glass date reel */
+.glass-reel-wrap :is(input, button, [tabindex]):focus,
+.glass-reel-wrap :is(input, button, [tabindex]):focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+}
