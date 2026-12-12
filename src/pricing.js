@@ -12,6 +12,19 @@ const FX_TIMEOUT_MS = 4000;
 
 const COUNTRY_HEADERS = ["cf-ipcountry", "x-vercel-ip-country", "x-country-code", "x-geo-country"];
 
+// Currencies Polar accepts as a presentment / price currency (API 2026-10).
+const POLAR_CURRENCIES = new Set([
+  "AED", "ALL", "AMD", "AOA", "ARS", "AUD", "AWG", "AZN", "BAM", "BBD", "BDT", "BIF", "BMD", "BND", "BOB",
+  "BRL", "BSD", "BWP", "BZD", "CAD", "CDF", "CHF", "CLP", "CNY", "COP", "CRC", "CVE", "CZK", "DJF", "DKK",
+  "DOP", "DZD", "EGP", "ETB", "EUR", "FJD", "FKP", "GBP", "GEL", "GIP", "GMD", "GNF", "GTQ", "GYD", "HKD",
+  "HNL", "HTG", "HUF", "IDR", "ILS", "INR", "ISK", "JMD", "JPY", "KES", "KGS", "KHR", "KMF", "KRW", "KYD",
+  "KZT", "LAK", "LKR", "LRD", "LSL", "MAD", "MDL", "MGA", "MKD", "MNT", "MOP", "MUR", "MVR", "MWK", "MXN",
+  "MYR", "MZN", "NAD", "NGN", "NIO", "NOK", "NPR", "NZD", "PAB", "PEN", "PGK", "PHP", "PKR", "PLN", "PYG",
+  "QAR", "RON", "RSD", "RWF", "SAR", "SBD", "SCR", "SEK", "SGD", "SHP", "SOS", "SRD", "SZL", "THB", "TJS",
+  "TOP", "TRY", "TTD", "TWD", "TZS", "UAH", "UGX", "USD", "UYU", "UZS", "VND", "VUV", "WST", "XAF", "XCD",
+  "XCG", "XOF", "XPF", "YER", "ZAR", "ZMW"
+]);
+
 // Used only if the exchange-rate API is unreachable. Approximate, and refreshed
 // from the API whenever it responds.
 const FALLBACK_RATES = {
@@ -121,10 +134,22 @@ async function countryForRequest(req) {
   }
 }
 
+/** Amount in the currency's smallest unit, as Polar expects it. */
+export function toMinorUnits(amount, currency) {
+  let digits = 2;
+  try {
+    digits = new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions().maximumFractionDigits;
+  } catch {
+    digits = 2;
+  }
+  return Math.max(1, Math.round(Number(amount || 0) * 10 ** digits));
+}
+
 /** The local display price for a request, converted from the EUR base amount. */
 export async function localPrice(req) {
   const country = await countryForRequest(req);
-  const currency = (country && countryToCurrency[country]) || "EUR";
+  const resolved = (country && countryToCurrency[country]) || "EUR";
+  const currency = POLAR_CURRENCIES.has(resolved) ? resolved : "EUR";
   const eur = config.billingPriceEurCents / 100;
   if (currency === "AED") {
     return { currency, amount: config.billingPriceAedCents / 100, country, baseCurrency: "EUR", baseAmount: eur };

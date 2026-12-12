@@ -849,10 +849,18 @@ function renderShareContacts() {
   shareContacts = shareContacts.slice(0, ROSTER_SHARE_MAX);
   shareContacts.forEach((contact, index) => {
     const email = el("input", {
-      type: "email",
+      type: "text",
       value: contact.email || "",
       placeholder: "name@example.com",
-      attrs: { "aria-label": "Recipient email" }
+      attrs: {
+        "aria-label": "Recipient email",
+        inputmode: "email",
+        name: `roster-share-recipient-${index}`,
+        autocomplete: "off",
+        autocorrect: "off",
+        autocapitalize: "none",
+        spellcheck: "false"
+      }
     });
     email.addEventListener("input", () => {
       shareContacts[index].email = email.value;

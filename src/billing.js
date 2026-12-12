@@ -4,6 +4,7 @@ import { config } from "./config.js";
 import { getDb, nowIso } from "./db.js";
 import { log } from "./logger.js";
 import { createNotification } from "./notifications.js";
+import { localPrice, toMinorUnits } from "./pricing.js";
 
 const DAY_MS = 86_400_000;
 const PRODUCT_EXTERNAL_PREFIX = "crewsouk:user:";
@@ -282,6 +283,8 @@ export async function createCheckoutSession(db, user, req) {
     (isIP(req.ip || "") ? req.ip : null);
   const email = trialEmailAddress(user.staff_number);
   const appUrl = new URL(config.appPublicUrl);
+  const pricing = await localPrice(req);
+  const currency = pricing.currency.toLowerCase();
   const body = {
     products: [config.polarProductId],
     external_customer_id: externalCustomerId(user),
@@ -297,20 +300,64 @@ export async function createCheckoutSession(db, user, req) {
       user_id: String(user.id)
     }
   };
+  body.currency = currency;
+  if (pricing.currency !== "EUR") {
+    body.prices = {
+      [config.polarProductId]: [
+        {
+          amount_type: "fixed",
+          price_amount: toMinorUnits(pricing.amount, pricing.currency),
+          price_currency: currency
+        }
+      ]
+    };
+  }
   if (email) body.customer_email = email;
   if (customerIp) body.customer_ip_address = customerIp;
   body.embed_origin = appUrl.origin;
   body.success_url = `${config.appPublicUrl.replace(/\/$/, "")}/?checkout=success#membership`;
-  const session = await polarRequest("/checkouts/", {
-    method: "POST",
-    body: JSON.stringify(body)
-  });
+  let session;
+  try {
+    session = await polarRequest("/checkouts/", {
+      method: "POST",
+      body: JSON.stringify(body)
+    });
+  } catch (error) {
+    // Ad-hoc local-currency prices are the preferred path. If Polar rejects the
+    // price (for example a currency it cannot charge yet), fall back to the
+    // product's own prices rather than blocking the checkout entirely.
+    if (body.prices) {
+      const fallback = { ...body };
+      delete fallback.prices;
+      try {
+        session = await polarRequest("/checkouts/", {
+          method: "POST",
+          body: JSON.stringify(fallback)
+        });
+      } catch (fallbackError) {
+        delete fallback.currency;
+        session = await polarRequest("/checkouts/", {
+          method: "POST",
+          body: JSON.stringify(fallback)
+        });
+      }
+    } else if (body.currency) {
+      const fallback = { ...body };
+      delete fallback.currency;
+      session = await polarRequest("/checkouts/", {
+        method: "POST",
+        body: JSON.stringify(fallback)
+      });
+    } else {
+      throw error;
+    }
+  }
   if (!session?.url) {
     throw Object.assign(new Error("checkout_creation_failed"), {
       code: "checkout_creation_failed"
     });
   }
-  return { url: session.url, id: session.id };
+  return { url: session.url, id: session.id, currency: session.currency || null, amount: session.amount ?? null };
 }
 
 function subscriptionPayload(subscription) {

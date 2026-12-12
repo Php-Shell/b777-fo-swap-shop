@@ -3165,7 +3165,13 @@ function ShareDialog({ sourceId, initial, onClose, notify, onSaved }: { sourceId
             {contacts.map((contact) => (
               <div key={contact.id} className="flex items-center gap-2">
                 <input
-                  type="search"
+                  type="text"
+                  inputMode="email"
+                  name={`share-recipient-${contact.id}`}
+                  autoComplete="off"
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
                   className={`${inputClass} h-11 flex-1 rounded-full`}
                   value={contact.email}
                   onChange={(event) => updateContact(contact.id, { email: event.target.value })}
@@ -3769,6 +3775,86 @@ function RosterView({ demo }: { demo: boolean }) {
         </GlassDialog>
       )}
     </section>
+  );
+}
+
+const ADMIN_TABS: GlassTabOption<string>[] = [
+  { value: "review", label: "Review" },
+  { value: "airlabs", label: "Airlabs" }
+];
+
+let adminViewsPromise: Promise<Document> | null = null;
+function loadAdminViews() {
+  if (!adminViewsPromise) {
+    adminViewsPromise = fetch("/admin-views.html")
+      .then((response) => {
+        if (!response.ok) throw new Error("admin_views_failed");
+        return response.text();
+      })
+      .then((html) => new DOMParser().parseFromString(html, "text/html"));
+  }
+  return adminViewsPromise;
+}
+
+let adminBridgePromise: Promise<void> | null = null;
+function loadAdminBridge() {
+  if ((window as unknown as { CrewSoukAdmin?: unknown }).CrewSoukAdmin) return Promise.resolve();
+  if (!adminBridgePromise) {
+    adminBridgePromise = new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.type = "module";
+      script.src = "/js/admin-bridge.js";
+      script.onload = () => resolve();
+      script.onerror = () => reject(new Error("admin_bridge_failed"));
+      document.head.appendChild(script);
+    });
+  }
+  return adminBridgePromise;
+}
+
+function AdminClassicView({ view, active, csrfToken, user }: { view: "review" | "airlabs"; active: boolean; csrfToken: string | null; user: User | null }) {
+  const hostRef = useRef<HTMLDivElement | null>(null);
+  const sectionRef = useRef<HTMLElement | null>(null);
+  const activeRef = useRef(active);
+  activeRef.current = active;
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const [doc] = await Promise.all([loadAdminViews(), loadAdminBridge()]);
+        if (!alive || !hostRef.current) return;
+        const template = doc.getElementById(`view-${view}`);
+        if (!template) throw new Error("admin_view_missing");
+        const section = template.cloneNode(true) as HTMLElement;
+        section.hidden = !activeRef.current;
+        hostRef.current.appendChild(section);
+        sectionRef.current = section;
+        if (!document.getElementById("toastStack")) {
+          const stack = document.createElement("div");
+          stack.id = "toastStack";
+          stack.className = "toast-stack";
+          document.body.appendChild(stack);
+        }
+        (window as unknown as { CrewSoukAdmin?: { init: (view: string, token: string | null, user: User | null) => void } }).CrewSoukAdmin?.init(view, csrfToken, user);
+      } catch {
+        if (alive) setError("Could not load the admin tools.");
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [view]);
+  useEffect(() => {
+    (window as unknown as { CrewSoukAdmin?: { setToken: (token: string | null) => void } }).CrewSoukAdmin?.setToken(csrfToken || null);
+  }, [csrfToken]);
+  useEffect(() => {
+    if (sectionRef.current) sectionRef.current.hidden = !active;
+  }, [active]);
+  return (
+    <div ref={hostRef} data-admin-view={view} className={active ? "" : "hidden"}>
+      {error && <p className="text-sm text-red-600 dark:text-red-300">{error}</p>}
+    </div>
   );
 }
 
@@ -4994,13 +5080,13 @@ function App() {
   const [error, setError] = useState(false);
   const [tab, setTab] = useState<string>(() => {
     const hash = location.hash.replace("#", "");
-    return hash === "roster" || hash === "settings" ? hash : "market";
+    return ["roster", "settings", "review", "airlabs"].includes(hash) ? hash : "market";
   });
   const [toasts, setToasts] = useState<{ id: number; message: string }[]>([]);
   useEffect(() => {
     const onHash = () => {
       const hash = location.hash.replace("#", "");
-      if (hash === "market" || hash === "roster" || hash === "settings") setTab(hash);
+      if (["market", "roster", "settings", "review", "airlabs"].includes(hash)) setTab(hash);
     };
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
@@ -5027,8 +5113,19 @@ function App() {
     void reloadSession();
   }, [reloadSession]);
 
+  useEffect(() => {
+    const handler = () => {
+      void reloadSession();
+    };
+    window.addEventListener("session-expired", handler);
+    return () => window.removeEventListener("session-expired", handler);
+  }, [reloadSession]);
+
   const user = demo ? { displayName: "Demo crew" } : session?.user || null;
   const account = demo ? ({ referralId: "ABCD2345", verified: true } as SettingsAccount) : session?.account || null;
+  const isAdmin = !demo && session?.user?.role === "admin";
+  const tabs = isAdmin ? [...TABS, ...ADMIN_TABS] : TABS;
+  const activeTab = !isAdmin && (tab === "review" || tab === "airlabs") ? "market" : tab;
 
   if (!demo && !loading && !user) {
     return (
@@ -5057,12 +5154,12 @@ function App() {
           <div className="flex justify-center">
             <GlassTabs
               aria-label="Sections"
-              value={tab}
+              value={activeTab}
               onValueChange={(value) => {
                 setTab(value);
                 history.replaceState(null, "", `#${value}`);
               }}
-              options={TABS}
+              options={tabs}
               size="lg"
             />
           </div>
@@ -5071,12 +5168,19 @@ function App() {
 
           {loading && !demo ? (
             <GlassCard className="p-6 text-sm text-neutral-700 dark:text-neutral-300">Loading…</GlassCard>
-          ) : tab === "market" ? (
+          ) : activeTab === "market" ? (
             <MarketView demo={demo} initialFreeze={session?.freeze ?? null} onOpenRoster={() => { setTab("roster"); history.replaceState(null, "", "#roster"); }} />
-          ) : tab === "roster" ? (
+          ) : activeTab === "roster" ? (
             <RosterView demo={demo} />
-          ) : (
+          ) : activeTab === "settings" ? (
             <SettingsView demo={demo} session={session} />
+          ) : null}
+
+          {isAdmin && (
+            <>
+              <AdminClassicView view="review" active={activeTab === "review"} csrfToken={session?.csrfToken || null} user={session?.user || null} />
+              <AdminClassicView view="airlabs" active={activeTab === "airlabs"} csrfToken={session?.csrfToken || null} user={session?.user || null} />
+            </>
           )}
 
           <footer className="pt-4 text-center text-[11px] leading-relaxed text-neutral-500 dark:text-neutral-500">

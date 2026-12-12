@@ -1,0 +1,441 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>CrewSouk admin views</title>
+</head>
+<body>
+<section class="view" id="view-review" aria-labelledby="reviewTitle" hidden>
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">Admin only</p>
+              <h2 id="reviewTitle">Review &amp; connection</h2>
+            </div>
+            <button class="button ghost small" id="refreshAdmin" type="button">Refresh</button>
+          </div>
+
+          <section class="admin-block" aria-labelledby="reviewQueueTitle">
+            <div class="section-heading compact">
+              <div>
+                <p class="eyebrow">Admin review</p>
+                <h3 id="reviewQueueTitle">Review queue <span class="info-dot" tabindex="0" aria-label="Admin-only human review before offers reach the Market." data-tip="Admin-only. Check the crop, date range, route, staff ID, and warnings before approving an offer. Users never see this screen.">i</span></h3>
+              </div>
+              <div class="button-row">
+                <button class="button ghost small" id="undoLastActionButton" type="button" hidden>Revert last action</button>
+                <span class="count-chip" id="reviewCount">0</span>
+              </div>
+            </div>
+            <p class="notice">
+              Approve only after checking the crop, duty code, dates, route, and staff attribution.
+              A missed offer is better than a wrong person, date, or duty.
+            </p>
+            <div class="queue-status" id="queueStatusBox" data-status="idle" aria-live="polite">
+              <span class="status-dot" id="queueStatusDot"></span>
+              <div class="queue-status-main">
+                <div class="queue-status-line">
+                  <strong id="queueStatusLabel">Not started</strong>
+                  <span id="queueStatusProgress" class="count-chip">0 / 0</span>
+                </div>
+                <div class="progress-track"><div class="progress-bar" id="queueProgressBar"></div></div>
+                <div class="fine-print" id="queueStatusBreakdown">No recent queue activity.</div>
+                <div class="fine-print">This is processing status only. Published offers still depend on review and the auto-publish setting.</div>
+              </div>
+            </div>
+            <div id="reviewList" class="review-list"></div>
+          </section>
+
+          <section class="admin-block referral-panel" aria-labelledby="referralTreeTitle">
+            <div class="section-heading compact">
+              <div>
+                <p class="eyebrow">Crew network</p>
+                <h3 id="referralTreeTitle">Referral tree</h3>
+                <p class="fine-print">Trace every registration from the first admin down through referral and invitation codes.</p>
+              </div>
+              <div class="button-row">
+                <span class="count-chip" id="referralTreeCount">0</span>
+                <button class="button ghost small" id="refreshReferralTree" type="button">Refresh</button>
+              </div>
+            </div>
+            <p class="fine-print" id="referralTreeSummary">Loading the crew network…</p>
+            <div id="referralTree" class="referral-tree" role="tree" aria-label="Referral hierarchy"></div>
+            <p class="form-error" id="referralTreeError" role="alert"></p>
+          </section>
+
+          <section class="admin-block" aria-labelledby="statsTitle">
+            <div class="section-heading compact">
+              <div>
+                <p class="eyebrow">Crew</p>
+                <h3 id="statsTitle">Crew statistics <span class="info-dot" tabindex="0" aria-label="Aggregate account, roster, referral, and invitation data." data-tip="Counts are computed from the backend SQLite database. 'Subscribed' is account creation time. Roster status reflects private roster uploads.">i</span></h3>
+              </div>
+              <span class="count-chip" id="statsUpdated">Not loaded</span>
+            </div>
+            <div class="stats-grid" id="statsSummary"></div>
+            <div class="traffic-panel" aria-labelledby="trafficTitle">
+              <div class="traffic-head">
+                <div>
+                  <h4 id="trafficTitle">Site traffic <span class="info-dot" tabindex="0" aria-label="First-party traffic counted from the app." data-tip="Aggregate-only traffic. Visitor identities are salted per day and stored only as hashes; no raw IP addresses or cross-day profiles are kept.">i</span></h4>
+                  <p class="fine-print">First-party and aggregate-only. No raw IP addresses are stored.</p>
+                </div>
+                <span class="count-chip" id="trafficWindow">Last 14 days</span>
+              </div>
+              <div class="traffic-metrics" id="trafficMetrics"></div>
+              <div class="traffic-chart" id="trafficChart" role="img" aria-label="Daily visitors and page views for the last 14 days"></div>
+              <div class="traffic-legend" aria-hidden="true">
+                <span><i class="traffic-swatch views"></i> Page views</span>
+                <span><i class="traffic-swatch visitors"></i> Visitors</span>
+              </div>
+            </div>
+            <div class="panel">
+              <h4>New accounts by month</h4>
+              <div class="signup-bars" id="signupBars"></div>
+            </div>
+            <div class="table-wrap">
+              <table class="stats-table">
+                <thead>
+                  <tr>
+                    <th>Member</th>
+                    <th>Role</th>
+                    <th>Staff number</th>
+                    <th>Subscribed</th>
+                    <th>Last login</th>
+                    <th>Roster</th>
+                    <th>Referrer</th>
+                    <th>Invited</th>
+                    <th>Verified</th>
+                    <th>Telegram</th>
+                    <th>Telegram username</th>
+                    <th>Membership</th>
+                  </tr>
+                </thead>
+                <tbody id="crewStatsTable"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="admin-block" aria-labelledby="runtimeSettingsTitle">
+            <div class="section-heading compact">
+              <div>
+                <p class="eyebrow">Settings</p>
+                <h3 id="runtimeSettingsTitle">Runtime settings <span class="info-dot" tabindex="0" aria-label="Settings save live and apply without redeploy." data-tip="Changes are stored in SQLite and picked up by the worker within a few seconds. Code changes still auto-deploy through GitHub.">i</span></h3>
+              </div>
+              <span class="count-chip" id="settingsSaveStatus">Not loaded</span>
+            </div>
+            <p class="notice">
+              Changes save immediately and apply within a few seconds. No redeploy needed.
+            </p>
+            <form id="runtimeSettingsForm" class="connection-grid">
+              <section class="panel" aria-labelledby="publishingSettingsTitle">
+                <h4 id="publishingSettingsTitle">Publishing &amp; review</h4>
+                <label class="checkline">
+                  <input type="checkbox" data-setting="auto_publish" />
+                  <span><strong>Auto-publish clear offers</strong><br /><span class="fine-print">Offers with complete fields and confirmed attribution go to Market. Everything else waits for review.</span></span>
+                </label>
+                <label class="checkline">
+                  <input type="checkbox" data-setting="implicit_single_crop_offer" />
+                  <span><strong>Allow captionless single-crop offers</strong><br /><span class="fine-print">Treat a captionless single-duty crop as an offer.</span></span>
+                </label>
+                <label class="checkline">
+                  <input type="checkbox" data-setting="learn_from_reviews" />
+                  <span><strong>Learn from reviews</strong><br /><span class="fine-print">Approvals and corrections teach the matcher. After two similar approvals, an unclear post can auto-publish if the other checks pass.</span></span>
+                </label>
+                <label class="checkline">
+                  <input type="checkbox" data-setting="trim_context_days" />
+                  <span><strong>Trim day-off rows from market offers</strong><br /><span class="fine-print">Every off/training/SIM/standby row is removed from market posts, so day-off rows never appear as duties. Only flight duties are kept for offers.</span></span>
+                </label>
+                <label class="checkline">
+                  <input type="checkbox" data-setting="implicit_single_duty_post_offer" />
+                  <span><strong>Treat terse single-duty posts as offers</strong><br /><span class="fine-print">Group convention: a screenshot with one flight duty and a short caption (often just a staff number) is treated as an offer even without the word "offering". Discussion or uncertain posts still go to review.</span></span>
+                </label>
+                <label class="checkline">
+                  <input type="checkbox" data-setting="infer_year_from_message_date" />
+                  <span><strong>Infer missing year from message date</strong><br /><span class="fine-print">If month/day is visible but the year is missing, use the WhatsApp message date, check the weekday, and show the inference.</span></span>
+                </label>
+                <div class="field-grid">
+                  <label>Attribution window (minutes)<input type="number" min="1" max="120" data-setting="attribution_window_minutes" /></label>
+                  <label>Source image retention (days)<input type="number" min="1" max="365" data-setting="source_retention_days" /></label>
+                  <label>Offer expiry (days)<input type="number" min="1" max="365" data-setting="offer_expiry_days" /></label>
+                </div>
+              </section>
+              <section class="panel" aria-labelledby="billingSettingsTitle">
+                <h4 id="billingSettingsTitle">Membership &amp; trial</h4>
+                <label class="checkline">
+                  <input type="checkbox" data-setting="billing_enabled" />
+                  <span><strong>Membership paywall enabled</strong><br /><span class="fine-print">New accounts get a free trial; the Market locks when it ends. Existing accounts stay complimentary.</span></span>
+                </label>
+                <div class="field-grid">
+                  <label>Trial length (days)<input type="number" min="1" max="90" data-setting="billing_trial_days" /></label>
+                  <label>Failed-payment grace (hours)<input type="number" min="0" max="168" data-setting="billing_grace_hours" /></label>
+                </div>
+              </section>
+              <section class="panel" aria-labelledby="whatsappSettingsTitle">
+                <h4 id="whatsappSettingsTitle">WhatsApp &amp; backfill</h4>
+                <label class="checkline">
+                  <input type="checkbox" data-setting="whatsapp_enabled" />
+                  <span><strong>WhatsApp ingestion enabled</strong><br /><span class="fine-print">Master switch. Authorization and member notice are still required.</span></span>
+                </label>
+                <label class="checkline">
+                  <input type="checkbox" data-setting="whatsapp_daily_catchup" />
+                  <span><strong>Daily backfill</strong><br /><span class="fine-print">Re-read the previous day while connected. Bounded and deduplicated.</span></span>
+                </label>
+                <label>
+                  Expected WhatsApp group name
+                  <input type="text" maxlength="120" data-setting="whatsapp_group_name" placeholder="B777 FO swap shop" />
+                </label>
+                <div class="field-grid">
+                  <label>Reconnect catch-up limit<input type="number" min="1" max="500" data-setting="whatsapp_catchup_limit" /></label>
+                  <label>Daily backfill hours<input type="number" min="1" max="168" data-setting="whatsapp_daily_lookback_hours" /></label>
+                  <label>Daily message cap<input type="number" min="10" max="1000" data-setting="whatsapp_daily_catchup_limit" /></label>
+                </div>
+              </section>
+            </form>
+            <p class="form-error" id="settingsError" role="alert"></p>
+            <div class="button-row">
+              <button class="button secondary small" id="reprocessSourcesButton" type="button">Reprocess unapproved sources</button>
+            </div>
+            <p class="fine-print">Re-parses existing review-queue sources with the current parser. Active offers are never touched.</p>
+          </section>
+
+          <section class="admin-block" aria-labelledby="connectionTitle">
+            <div class="section-heading compact">
+              <div>
+                <p class="eyebrow">Sources</p>
+                <h3 id="connectionTitle">Connection <span class="info-dot" tabindex="0" aria-label="Admin-only WhatsApp and ingestion controls." data-tip="The WhatsApp connector is optional, off by default, and only processes the confirmed group. Closing browser tabs does not stop the worker.">i</span></h3>
+              </div>
+            </div>
+
+            <div class="connection-grid">
+              <section class="panel" aria-labelledby="demoTitle">
+                <h4 id="demoTitle">Demo replay &amp; manual upload</h4>
+                <p class="muted">
+                  Demo uses the same queue, OCR, review, and market pipeline as live ingestion.
+                  It works without a phone.
+                </p>
+                <button class="button secondary" type="button" id="demoReplayButton">Replay synthetic demo events</button>
+                <hr />
+                <form class="stack" id="manualMarketForm">
+                  <h5>Operator manual upload</h5>
+                  <label class="file-field">
+                    <span>Screenshot</span>
+                    <input id="manualMarketImage" type="file" accept="image/jpeg,image/png,image/webp" required />
+                  </label>
+                  <label>
+                    Caption
+                    <textarea id="manualMarketCaption" rows="3" maxlength="1200" placeholder="Paste only the relevant caption text"></textarea>
+                  </label>
+                  <button class="button primary" type="submit">Queue manual upload</button>
+                  <p class="form-error" id="manualMarketError" role="alert"></p>
+                </form>
+              </section>
+
+              <section class="panel" aria-labelledby="waTitle">
+                <h4 id="waTitle">WhatsApp ingestion</h4>
+                <div id="waStatus" class="state-box">Loading…</div>
+                <p class="fine-print">
+                  Off by default. Requires airline/group authorization and clear member notice.
+                  The connector never sends messages, reactions, or swap requests. Only the confirmed
+                  group is processed. Session files live outside the web root. QR data and raw chats
+                  are never logged.
+                </p>
+                <form id="waAckForm" class="stack">
+                  <label class="checkline">
+                    <input type="checkbox" id="waAuthorization" />
+                    <span>I confirm the airline/group has authorized this operator to process this private group.</span>
+                  </label>
+                  <label class="checkline">
+                    <input type="checkbox" id="waNotice" />
+                    <span>Members have been given clear notice of local OCR, review, and retention.</span>
+                  </label>
+                  <button class="button secondary" type="submit">Save authorization acknowledgement</button>
+                </form>
+                <div class="button-row">
+                  <button class="button secondary" id="waStartButton" type="button">Start / show QR</button>
+                  <button class="button secondary" id="waRestartButton" type="button">Generate new QR</button>
+                  <button class="button ghost" id="waStopButton" type="button">Stop</button>
+                </div>
+                <p class="fine-print">
+                  Generate new QR restarts the connector. The saved session is tried first; a QR
+                  appears only if WhatsApp requires re-linking.
+                </p>
+                <div id="waQrWrap" class="qr-wrap" hidden>
+                  <img id="waQr" alt="Short-lived WhatsApp device-link QR code" />
+                  <p class="fine-print">Short-lived QR. Do not share or photograph it.</p>
+                </div>
+                <div class="button-row">
+                  <button class="button ghost small" id="waRefreshGroupsButton" type="button">Refresh matching groups</button>
+                </div>
+                <div id="waGroupsWrap" class="stack" hidden>
+                  <h5>Matching groups</h5>
+                  <p class="muted">Only groups whose names match the configured expected name (case-insensitive) are listed. Change the expected name above if needed.</p>
+                  <div id="waGroups"></div>
+                  <button class="button primary" id="waConfirmGroupButton" type="button">Confirm selected group</button>
+                </div>
+              </section>
+            </div>
+          </section>
+
+          <section class="admin-block" aria-labelledby="accountsTitle">
+            <div class="section-heading compact">
+              <div>
+                <p class="eyebrow">Referrals</p>
+                <h3 id="accountsTitle">Crew accounts &amp; invitations <span class="info-dot" tabindex="0" aria-label="Referral-only account management." data-tip="New crew accounts require a valid one-time invitation code. Reset codes are one-time and expire.">i</span></h3>
+              </div>
+            </div>
+            <p class="notice">
+              Accounts are stored in the backend SQLite database. New crew members can only register with a valid invitation code. Invitation and reset codes are shown once and stored only as hashes.
+            </p>
+            <div class="connection-grid">
+              <section class="panel" aria-labelledby="inviteCreateTitle">
+                <h4 id="inviteCreateTitle">Create invitation</h4>
+                <form id="inviteForm" class="stack">
+                  <label>
+                    Referral label (for your tracking)
+                    <input id="inviteLabel" maxlength="80" placeholder="e.g. B777 FO December class" />
+                  </label>
+                  <div class="field-grid">
+                    <label>
+                      Maximum uses
+                      <input id="inviteMaxUses" type="number" min="1" max="20" value="1" required />
+                    </label>
+                    <label>
+                      Expires in days
+                      <input id="inviteExpiryDays" type="number" min="1" max="90" value="7" required />
+                    </label>
+                  </div>
+                  <button class="button primary" type="submit">Generate invitation code</button>
+                  <p class="form-error" id="inviteError" role="alert"></p>
+                </form>
+                <div id="inviteResult" class="secret-panel" hidden>
+                  <p><strong>New invitation code (shown once)</strong></p>
+                  <code id="inviteCode" class="secret-code"></code>
+                  <button class="button secondary small" id="copyInviteCode" type="button">Copy code</button>
+                  <p class="fine-print">Only a hash and the last four characters are stored.</p>
+                </div>
+              </section>
+              <section class="panel" aria-labelledby="resetResultTitle">
+                <h4 id="resetResultTitle">Password reset codes</h4>
+                <p class="muted">Use <strong>Create reset code</strong> on an account below. The user redeems it from the sign-in screen.</p>
+                <div id="resetResult" class="secret-panel" hidden>
+                  <p><strong>Reset code for <span id="resetUserName"></span> (shown once)</strong></p>
+                  <code id="resetCodeOutput" class="secret-code"></code>
+                  <div class="action-row">
+                    <button class="button secondary small" id="emailResetCode" type="button" hidden>Email reset code</button>
+                    <button class="button ghost small" id="copyResetCode" type="button">Copy reset code</button>
+                  </div>
+                  <p class="fine-print">Expires in 30 minutes. All existing sessions for that user are invalidated when redeemed.</p>
+                </div>
+              </section>
+            </div>
+            <div class="connection-grid">
+              <section class="panel" aria-labelledby="inviteListTitle">
+                <h4 id="inviteListTitle">Invitations</h4>
+                <div id="inviteList" class="account-list"></div>
+              </section>
+              <section class="panel" aria-labelledby="userListTitle">
+                <h4 id="userListTitle">Accounts</h4>
+                <div id="userList" class="account-list"></div>
+              </section>
+            </div>
+          </section>
+        </section>
+<section class="view" id="view-airlabs" aria-labelledby="airlabsTitle" hidden>
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">Admin only · experiment</p>
+              <h2 id="airlabsTitle">Airlabs experiment</h2>
+            </div>
+            <button class="button ghost small" id="refreshAirlabs" type="button">Refresh</button>
+          </div>
+
+          <section class="admin-block" aria-labelledby="airlabsBudgetTitle">
+            <div class="section-heading compact">
+              <div>
+                <p class="eyebrow">Call budget</p>
+                <h3 id="airlabsBudgetTitle">Monthly API budget</h3>
+              </div>
+              <span class="count-chip" id="airlabsRemaining">—</span>
+            </div>
+            <p class="notice" id="airlabsBudgetNote">Loading…</p>
+            <div class="field-grid" id="airlabsUsageGrid"></div>
+            <p class="fine-print" id="airlabsCacheInfo"></p>
+          </section>
+
+          <section class="admin-block" aria-labelledby="airlabsSeedTitle">
+            <div class="section-heading compact">
+              <div>
+                <p class="eyebrow">Seed cache</p>
+                <h3 id="airlabsSeedTitle">Load Emirates routes</h3>
+              </div>
+            </div>
+            <p class="notice">Routes arrive in pages (this key returns up to 50 rows per call). Continue page by page, or use “Fetch all remaining”, until complete. Each page is 1 call unless cached; lookups then run from the local cache with zero calls.</p>
+            <button class="button primary airlabs-refresh-month" id="airlabsRefreshMonth" type="button">Refresh all routes for next month</button>
+            <p class="fine-print" id="airlabsRefreshNote">Use this between the 15th and 18th once the new roster is out. It refetches the full DXB/DWC schedules and rebuilds the date cache for the upcoming month, then prunes past dates.</p>
+            <div class="action-row">
+              <button class="button secondary small" id="seedDxb" type="button">Load / continue EK routes from DXB</button>
+              <button class="button secondary small" id="seedDwc" type="button">Load / continue EK routes from DWC</button>
+            </div>
+            <div class="action-row">
+              <button class="button ghost small" id="seedDxbAll" type="button" hidden>Fetch all remaining DXB (≤8 calls)</button>
+              <button class="button ghost small" id="seedDwcAll" type="button" hidden>Fetch all remaining DWC (≤8 calls)</button>
+            </div>
+            <div id="airlabsSeedState" class="stack" aria-live="polite"></div>
+            <p class="fine-print" id="seedStatus"></p>
+          </section>
+
+          <section class="admin-block" aria-labelledby="airlabsResolveTitle">
+            <div class="section-heading compact">
+              <div>
+                <p class="eyebrow">Resolve · 0 calls</p>
+                <h3 id="airlabsResolveTitle">Trip number → flight, kind, timing</h3>
+              </div>
+            </div>
+            <p class="fine-print">Reads the seeded cache only. No API call is made here.</p>
+            <div class="field-grid">
+              <label>Trip number<input id="airlabsTripNumber" type="text" inputmode="numeric" maxlength="8" placeholder="e.g. 5795" /></label>
+              <label>Route<input id="airlabsRoute" type="text" placeholder="e.g. CKY-DSS or BNE" /></label>
+              <label>Start date<input id="airlabsStartDate" type="text" placeholder="YYYY-MM-DD" /></label>
+              <label>Departures<input id="airlabsDepartures" type="text" value="DXB,DWC" /></label>
+            </div>
+            <div class="action-row">
+              <button class="button primary small" id="airlabsResolve" type="button">Resolve trip number</button>
+              <button class="button secondary small" id="airlabsFindFlights" type="button">Find flights by destination &amp; date (0 calls)</button>
+            </div>
+            <div id="airlabsResolveResult" class="stack" aria-live="polite"></div>
+            <div id="airlabsCandidates" class="stack" aria-live="polite"></div>
+            <p class="form-error" id="airlabsResolveError" role="alert"></p>
+          </section>
+
+          <section class="admin-block" aria-labelledby="airlabsDutiesTitle">
+            <div class="section-heading compact">
+              <div>
+                <p class="eyebrow">Missing flight numbers</p>
+                <h3 id="airlabsDutiesTitle">Active cards without a flight number</h3>
+              </div>
+              <span class="count-chip" id="airlabsMissingCount">0</span>
+            </div>
+            <p class="fine-print">These active cards have no flight number in Airlabs. Use the IATA codes, dates, and staff number to look them up and add the flight/trip number manually.</p>
+            <div id="airlabsDuties" class="stack"></div>
+          </section>
+
+          <section class="admin-block" aria-labelledby="airlabsLookupTitle">
+            <div class="section-heading compact">
+              <div>
+                <p class="eyebrow">Targeted lookup · 1 call</p>
+                <h3 id="airlabsLookupTitle">Fetch one leg</h3>
+              </div>
+            </div>
+            <p class="notice">Only use this when the cache has no route for a leg. It consumes one call and caches the result.</p>
+            <div class="field-grid">
+              <label>Departure<input id="airlabsLookupDep" type="text" maxlength="3" placeholder="DXB" /></label>
+              <label>Arrival<input id="airlabsLookupArr" type="text" maxlength="3" placeholder="CKY" /></label>
+              <label>Flight number<input id="airlabsLookupFlight" type="text" inputmode="numeric" placeholder="795" /></label>
+            </div>
+            <div class="action-row">
+              <button class="button secondary small" id="airlabsLookup" type="button">Fetch this leg (1 call)</button>
+            </div>
+            <p class="fine-print" id="airlabsLookupStatus"></p>
+            <div id="airlabsLookupResults" class="stack" aria-live="polite"></div>
+            <p class="form-error" id="airlabsLookupError" role="alert"></p>
+          </section>
+        </section>
+</body>
+</html>
