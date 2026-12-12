@@ -10,6 +10,8 @@ import { GlassActionButton } from "../../glass/liquid-glass/glass-action-button"
 import GlassDateReel from "../../glass/liquid-glass/glass-date-reel";
 import { GlassSlideToConfirm } from "../../glass/liquid-glass/glass-slide-to-confirm";
 import { Checkbox } from "../../glass/liquid-glass/controls/Checkbox";
+import { Switch } from "../../glass/liquid-glass/controls/Switch";
+import { startAuthentication, startRegistration } from "@simplewebauthn/browser";
 import { GlassDialog, GlassDialogContent, GlassDialogTitle, GlassDialogFooter, GlassDialogClose } from "../../glass/liquid-glass/glass-dialog";
 
 /* ------------------------------------------------------------------ types */
@@ -3267,6 +3269,579 @@ function HeaderControls({ user, demo }: { user: User; demo: boolean }) {
   );
 }
 
+
+type SettingsAccount = {
+  username?: string;
+  displayName?: string;
+  role?: string;
+  staffNumber?: string | null;
+  staffNumberRequired?: boolean;
+  referralId?: string | null;
+  referrerStaffNumber?: string | null;
+  referrerName?: string | null;
+  verified?: boolean;
+};
+type BillingInfo = {
+  state?: string;
+  marketLocked?: boolean;
+  prices?: { eur?: number; aed?: number };
+  trialDaysLeft?: number;
+  trialHoursLeft?: number;
+  memberSince?: string | null;
+  activeUntil?: string | null;
+  graceUntil?: string | null;
+  trialDays?: number;
+  subscription?: { status?: string; currentPeriodEnd?: string; cancelAtPeriodEnd?: boolean } | null;
+  [key: string]: unknown;
+};
+type DeviceInfo = { deviceType?: string; deviceName?: string; browser?: string; os?: string; screen?: string; timezone?: string; createdAt?: string; lastSeenAt?: string; current?: boolean };
+type TelegramInfo = { configured?: boolean; botUsername?: string; linked?: boolean; username?: string; linkedAt?: string; alertsMode?: string };
+type PushInfo = { enabled?: boolean; publicKey?: string; subscriptions?: number };
+type WebauthnCred = { id: string; deviceType?: string; backedUp?: boolean; discoverable?: boolean; rpId?: string; createdAt?: string; lastUsedAt?: string };
+
+const GENDER_OPTIONS = [
+  { value: "", label: "Prefer not to say" },
+  { value: "male", label: "Dad / he" },
+  { value: "female", label: "Mom / she" }
+];
+
+const DEMO_SETTINGS_ACCOUNT: SettingsAccount = {
+  username: "435309",
+  displayName: "Demo crew",
+  staffNumber: "435309",
+  referralId: "ABCD2345",
+  referrerStaffNumber: "654321",
+  referrerName: "Jane Doe",
+  verified: true,
+  role: "crew"
+};
+const DEMO_BILLING: BillingInfo = { state: "trialing", trialDaysLeft: 5, prices: { eur: 1.49, aed: 5.99 }, trialDays: 7 };
+const DEMO_DEVICES: DeviceInfo[] = [{ deviceName: "Mac", deviceType: "Computer", browser: "Chrome 124", os: "macOS", createdAt: new Date().toISOString(), lastSeenAt: new Date().toISOString(), current: true }];
+
+function urlBase64ToUint8Array(base64: string) {
+  const padding = "=".repeat((4 - (base64.length % 4)) % 4);
+  const normalized = (base64 + padding).replace(/-/g, "+").replace(/_/g, "/");
+  const raw = window.atob(normalized);
+  const output = new Uint8Array(raw.length);
+  for (let index = 0; index < raw.length; index += 1) output[index] = raw.charCodeAt(index);
+  return output;
+}
+
+function SaveStatus({ state }: { state: "idle" | "saving" | "saved" }) {
+  if (state === "saving") return <span className="save-dots" aria-label="Saving"><i /><i /><i /></span>;
+  if (state === "saved") {
+    return (
+      <svg className="size-4 text-emerald-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" role="img" aria-label="Saved">
+        <path d="M20 6 9 17l-5-5" />
+      </svg>
+    );
+  }
+  return null;
+}
+
+function SettingsSection({ eyebrow, title, subtitle, children, defaultOpen = true, actions }: { eyebrow?: string; title: string; subtitle?: string; children: ReactNode; defaultOpen?: boolean; actions?: ReactNode }) {
+  const [open, setOpen] = useState(defaultOpen);
+  return (
+    <GlassCard className="flex flex-col gap-2 p-5">
+      <div className="flex items-start justify-between gap-3">
+        <button type="button" onClick={() => setOpen((value) => !value)} aria-expanded={open} className="flex flex-1 items-start justify-between gap-3 text-left">
+          <div>
+            {eyebrow && <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-neutral-500 dark:text-neutral-400">{eyebrow}</p>}
+            <div className="text-lg font-bold tracking-tight text-neutral-900 dark:text-white">{title}</div>
+            {subtitle && <p className="text-xs text-neutral-500 dark:text-neutral-400">{subtitle}</p>}
+          </div>
+          <svg className={`mt-1 size-4 shrink-0 transition-transform duration-300 ${open ? "rotate-180" : ""}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6" /></svg>
+        </button>
+        {actions}
+      </div>
+      <div className={`grid transition-[grid-template-rows] duration-300 ${open ? "grid-rows-[1fr]" : "grid-rows-[0fr]"}`}>
+        <div className="overflow-hidden">
+          <div className="flex flex-col gap-3 pt-2">{children}</div>
+        </div>
+      </div>
+    </GlassCard>
+  );
+}
+
+function BillingBadge({ state }: { state?: string }) {
+  const label = state === "trialing" ? "Trial active" : state === "active" || state === "trialing_subscription" ? "Active" : state === "comped" ? "Complimentary" : state === "admin" ? "Admin" : state === "past_due" ? "Payment due" : state === "disabled" ? "Membership off" : state === "expired" ? "Trial ended" : "…";
+  const tone = state === "active" || state === "trialing_subscription" || state === "trialing" || state === "comped" || state === "admin" ? "bg-emerald-500/15 text-emerald-800 dark:text-emerald-200" : state === "past_due" ? "bg-amber-400/20 text-amber-900 dark:text-amber-100" : "bg-black/[0.05] text-neutral-600 dark:bg-white/10 dark:text-neutral-300";
+  return <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider ${tone}`}>{label}</span>;
+}
+
+function SettingsView({ demo, session }: { demo: boolean; session: Session | null }) {
+  const notify = useContext(ToastContext);
+  const [loading, setLoading] = useState(!demo);
+  const [account, setAccount] = useState<SettingsAccount | null>(demo ? DEMO_SETTINGS_ACCOUNT : null);
+  const [share, setShare] = useState<RosterShareSettings>(demo ? { gender: "", contacts: [] } : null);
+  const [billing, setBilling] = useState<BillingInfo | null>(demo ? DEMO_BILLING : null);
+  const [devices, setDevices] = useState<DeviceInfo[]>(demo ? DEMO_DEVICES : []);
+  const [telegram, setTelegram] = useState<TelegramInfo | null>(demo ? { configured: true, linked: false, botUsername: "CrewSoukBot" } : null);
+  const [pushInfo, setPushInfo] = useState<PushInfo | null>(null);
+  const [pushOn, setPushOn] = useState(false);
+  const [pushBusy, setPushBusy] = useState(false);
+  const [pushStatus, setPushStatus] = useState("Checking this device…");
+  const [credentials, setCredentials] = useState<WebauthnCred[]>([]);
+  const [telegramPending, setTelegramPending] = useState<string | null>(null);
+  const telegramPoll = useRef(0);
+
+  const [staffValue, setStaffValue] = useState("");
+  const [staffState, setStaffState] = useState<"idle" | "saving" | "saved">("idle");
+  const staffTimer = useRef(0);
+  const [nameValue, setNameValue] = useState("");
+  const [nameState, setNameState] = useState<"idle" | "saving" | "saved">("idle");
+  const nameTimer = useRef(0);
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [passwordBusy, setPasswordBusy] = useState(false);
+  const [passwordError, setPasswordError] = useState("");
+
+  const loadSettings = useCallback(async () => {
+    if (demo) return;
+    const [rosterPayload, billingPayload, devicesPayload, telegramPayload, pushPayload, credPayload] = await Promise.all([
+      api<{ account: SettingsAccount; share?: RosterShareSettings; billing?: BillingInfo }>("/api/my-roster").catch(() => null),
+      api<{ billing?: BillingInfo }>("/api/billing").catch(() => null),
+      api<{ devices: DeviceInfo[] }>("/api/auth/devices").catch(() => ({ devices: [] })),
+      api<TelegramInfo>("/api/auth/telegram/status").catch(() => null),
+      api<PushInfo>("/api/push/config").catch(() => null),
+      api<{ credentials: WebauthnCred[] }>("/api/auth/webauthn/credentials").catch(() => ({ credentials: [] }))
+    ]);
+    if (rosterPayload) {
+      setAccount(rosterPayload.account || null);
+      setShare(rosterPayload.share || null);
+    }
+    setBilling(billingPayload?.billing || rosterPayload?.billing || null);
+    setDevices(devicesPayload?.devices || []);
+    setTelegram(telegramPayload || null);
+    setPushInfo(pushPayload || null);
+    if (pushPayload?.enabled && "serviceWorker" in navigator) {
+      try {
+        const registration = await navigator.serviceWorker.getRegistration();
+        const subscription = await registration?.pushManager.getSubscription();
+        setPushOn(Boolean(subscription));
+        setPushStatus(subscription ? "On for this device. Works even when CrewSouk is closed." : Notification.permission === "denied" ? "Notifications are blocked in your browser settings." : "Off for this device.");
+      } catch {
+        setPushStatus("Could not check notification settings.");
+      }
+    } else {
+      setPushStatus(pushPayload?.enabled ? "This browser does not support browser notifications." : "Browser notifications are not available on this deployment.");
+    }
+    setCredentials(credPayload?.credentials || []);
+    setLoading(false);
+  }, [demo]);
+
+  useEffect(() => {
+    loadSettings().catch(() => setLoading(false));
+    return () => window.clearTimeout(telegramPoll.current);
+  }, [loadSettings]);
+
+  useEffect(() => {
+    if (!account) return;
+    setStaffValue((current) => (current ? current : account.staffNumber || ""));
+    setNameValue((current) => (current ? current : account.displayName || ""));
+  }, [account]);
+
+  const saveStaff = async (value: string) => {
+    if (demo) { setStaffState("saved"); return; }
+    setStaffState("saving");
+    try {
+      await api("/api/auth/profile", { method: "PUT", body: { staffNumber: value } });
+      setStaffState("saved");
+      setAccount((prev) => (prev ? { ...prev, staffNumber: value } : prev));
+    } catch (error) {
+      setStaffState("idle");
+      notify((error as Error).message === "staff_number_taken" ? "That staff number is already in use." : "Could not save the staff number.");
+    }
+  };
+  const changeStaff = (raw: string) => {
+    const value = raw.replace(/\D/g, "").slice(0, 6);
+    setStaffValue(value);
+    window.clearTimeout(staffTimer.current);
+    setStaffState("idle");
+    if (/^\d{6}$/.test(value) && value !== (account?.staffNumber || "")) {
+      setStaffState("saving");
+      staffTimer.current = window.setTimeout(() => saveStaff(value), 300);
+    }
+  };
+
+  const saveName = async (value: string) => {
+    if (demo) { setNameState("saved"); return; }
+    setNameState("saving");
+    try {
+      await api("/api/auth/profile", { method: "PUT", body: { displayName: value } });
+      setNameState("saved");
+      setAccount((prev) => (prev ? { ...prev, displayName: value } : prev));
+    } catch {
+      setNameState("idle");
+      notify("Could not save your name.");
+    }
+  };
+  const changeName = (raw: string) => {
+    setNameValue(raw);
+    window.clearTimeout(nameTimer.current);
+    setNameState("idle");
+    const trimmed = raw.trim().replace(/\s+/g, " ");
+    if (!trimmed || trimmed.length > 80) return;
+    if (trimmed !== (account?.displayName || "")) {
+      setNameState("saving");
+      nameTimer.current = window.setTimeout(() => saveName(trimmed), 300);
+    }
+  };
+
+  const changeGender = async (value: string) => {
+    setShare((prev) => ({ ...(prev || {}), gender: value }));
+    if (demo) { notify("Email signature updated."); return; }
+    try {
+      await api("/api/my-roster/share-settings", { method: "POST", body: { gender: value || null } });
+      notify("Email signature updated.");
+    } catch {
+      notify("Could not update the signature.");
+    }
+  };
+
+  const activate = async () => {
+    if (demo) { notify("Design preview — checkout is disabled."); return; }
+    try {
+      const result = await api<{ url?: string; mock?: boolean }>("/api/billing/checkout", { method: "POST", body: {} });
+      if (result?.url) { window.location.href = result.url; return; }
+      if (result?.mock) {
+        const refreshed = await api<{ billing: BillingInfo }>("/api/billing/mock-activate", { method: "POST", body: {} });
+        setBilling(refreshed.billing || null);
+        notify("Membership active.");
+      }
+    } catch {
+      notify("Could not start checkout.");
+    }
+  };
+  const manage = async () => {
+    if (demo) { notify("Design preview — billing is disabled."); return; }
+    try {
+      const result = await api<{ url?: string }>("/api/billing/portal", { method: "POST", body: {} });
+      if (result?.url) window.open(result.url, "_blank", "noopener");
+    } catch {
+      notify("Could not open billing.");
+    }
+  };
+  const refreshBilling = async () => {
+    if (demo) return;
+    try {
+      const result = await api<{ billing: BillingInfo }>("/api/billing/refresh", { method: "POST", body: {} });
+      setBilling(result.billing || null);
+      notify("Membership refreshed.");
+    } catch {
+      notify("Could not refresh the membership.");
+    }
+  };
+
+  const passwordChecks = {
+    length: newPassword.length >= 8,
+    letter: /[A-Za-z]/.test(newPassword),
+    number: /[0-9]/.test(newPassword)
+  };
+
+  const updatePassword = async () => {
+    setPasswordError("");
+    if (newPassword !== confirmPassword) { setPasswordError("New passwords do not match."); return; }
+    if (!passwordChecks.length) { setPasswordError("Use at least 8 characters."); return; }
+    if (!passwordChecks.letter || !passwordChecks.number) { setPasswordError("Use at least one letter and one number."); return; }
+    if (demo) { notify("Design preview — password is not changed."); return; }
+    setPasswordBusy(true);
+    try {
+      await api("/api/auth/password", { method: "POST", body: { currentPassword, newPassword } });
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+      notify("Password updated. Other sessions were signed out.");
+    } catch (error) {
+      setPasswordError((error as Error).message === "invalid_current_password" ? "Your current password is incorrect." : "Could not update the password.");
+    } finally {
+      setPasswordBusy(false);
+    }
+  };
+
+  const togglePush = async (checked: boolean) => {
+    if (demo) { notify("Design preview — notifications are disabled."); return; }
+    setPushBusy(true);
+    try {
+      if (!checked) {
+        const registration = await navigator.serviceWorker.getRegistration();
+        const subscription = await registration?.pushManager.getSubscription();
+        if (subscription) {
+          await api("/api/push/unsubscribe", { method: "POST", body: { endpoint: subscription.endpoint } }).catch(() => {});
+          await subscription.unsubscribe();
+        }
+        setPushOn(false);
+        setPushStatus("Off for this device.");
+        return;
+      }
+      if (!pushInfo?.enabled || !pushInfo.publicKey) { setPushStatus("Browser notifications are not available on this deployment."); setPushOn(false); return; }
+      const permission = await Notification.requestPermission();
+      if (permission !== "granted") { setPushStatus("Notifications are blocked in your browser settings."); setPushOn(false); return; }
+      const registration = await navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" });
+      await navigator.serviceWorker.ready;
+      const subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(pushInfo.publicKey) });
+      await api("/api/push/subscribe", { method: "POST", body: { subscription: subscription.toJSON() } });
+      setPushOn(true);
+      setPushStatus("On for this device. Works even when CrewSouk is closed.");
+      notify("Browser notifications are on for this device.");
+    } catch {
+      setPushStatus("Could not change notification settings.");
+    } finally {
+      setPushBusy(false);
+    }
+  };
+
+  const sendTestPush = async () => {
+    if (demo) return;
+    try {
+      await api("/api/push/test", { method: "POST", body: {} });
+      notify("Test notification sent — check this device.");
+    } catch {
+      notify("Could not send the test notification.");
+    }
+  };
+
+  const refreshTelegram = async () => {
+    if (demo) return;
+    try {
+      const status = await api<TelegramInfo>("/api/auth/telegram/status");
+      setTelegram(status);
+      if (status.linked) window.clearTimeout(telegramPoll.current);
+    } catch {
+      // ignore
+    }
+  };
+  const connectTelegram = async () => {
+    if (demo) { notify("Design preview — Telegram is not linked."); return; }
+    try {
+      const result = await api<{ linked?: boolean; url?: string }>("/api/auth/telegram/link", { method: "POST", body: {} });
+      if (result?.url) {
+        setTelegramPending(result.url);
+        window.open(result.url, "_blank", "noopener");
+        let attempts = 0;
+        const poll = async () => {
+          attempts += 1;
+          const status = await api<TelegramInfo>("/api/auth/telegram/status").catch(() => null);
+          if (status) setTelegram(status);
+          if (status?.linked || attempts >= 40) { setTelegramPending(null); return; }
+          telegramPoll.current = window.setTimeout(poll, 3000);
+        };
+        telegramPoll.current = window.setTimeout(poll, 3000);
+      } else {
+        await refreshTelegram();
+      }
+    } catch (error) {
+      notify((error as Error).message === "telegram_not_configured" ? "Telegram is not configured." : "Could not connect Telegram.");
+    }
+  };
+  const disconnectTelegram = async () => {
+    if (demo) return;
+    try {
+      await api("/api/auth/telegram/link", { method: "DELETE" });
+      window.clearTimeout(telegramPoll.current);
+      setTelegramPending(null);
+      await refreshTelegram();
+      notify("Telegram disconnected.");
+    } catch {
+      notify("Could not disconnect Telegram.");
+    }
+  };
+
+  const loadCredentials = async () => {
+    if (demo) return;
+    const payload = await api<{ credentials: WebauthnCred[] }>("/api/auth/webauthn/credentials").catch(() => ({ credentials: [] }));
+    setCredentials(payload.credentials || []);
+  };
+  const addBiometric = async () => {
+    if (demo) { notify("Design preview — biometrics are disabled."); return; }
+    try {
+      const options = await api("/api/auth/webauthn/register/options", { method: "POST", body: {} });
+      const response = await startRegistration({ optionsJSON: options as never });
+      await api("/api/auth/webauthn/register/verify", { method: "POST", body: { response, discoverable: Boolean((response as { clientExtensionResults?: { credProps?: { rk?: boolean } } }).clientExtensionResults?.credProps?.rk) } });
+      notify("Biometric sign-in added. Enter your staff number at sign-in, then use it.");
+      await loadCredentials();
+    } catch {
+      notify("Could not add biometric sign-in.");
+    }
+  };
+  const testBiometric = async () => {
+    if (demo) return;
+    try {
+      const options = await api("/api/auth/webauthn/test/options", { method: "POST", body: {} });
+      const response = await startAuthentication({ optionsJSON: options as never });
+      await api("/api/auth/webauthn/test/verify", { method: "POST", body: { response } });
+      notify("Biometric sign-in works on this device.");
+      await loadCredentials();
+    } catch {
+      notify("Biometric test failed.");
+    }
+  };
+  const removeBiometric = async (id: string) => {
+    if (demo) return;
+    try {
+      await api(`/api/auth/webauthn/credentials/${encodeURIComponent(id)}`, { method: "DELETE" });
+      await loadCredentials();
+      notify("Biometric sign-in removed.");
+    } catch {
+      notify("Could not remove biometric sign-in.");
+    }
+  };
+
+  const billingState = billing?.state;
+  const badgeState = billingState || "…";
+
+  return (
+    <section className="flex flex-col gap-4">
+      <div className="flex items-end justify-between gap-4">
+        <div>
+          <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-neutral-500 dark:text-neutral-400">Your account</p>
+          <h2 className="text-3xl font-bold tracking-tight text-neutral-900 dark:text-white">Settings</h2>
+        </div>
+      </div>
+
+      <GlassCard className="flex flex-col gap-3 p-5">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-neutral-500 dark:text-neutral-400">Membership</p>
+            <div className="text-lg font-bold tracking-tight text-neutral-900 dark:text-white">CrewSouk membership</div>
+            <p className="text-xs text-neutral-500 dark:text-neutral-400">
+              {billingState === "disabled" ? "Membership billing is not enabled on this build." : billingState === "trialing" ? `Trial ends in ${billing?.trialDaysLeft ?? 0} days.` : billingState === "past_due" ? "Payment failed — update your card to keep access." : billingState === "active" || billingState === "trialing_subscription" ? "Your membership is active." : billingState === "expired" ? "Your trial ended. Activate to reopen the Market." : "Checking your access…"}
+            </p>
+          </div>
+          <BillingBadge state={badgeState} />
+        </div>
+        {billingState !== "disabled" && billingState !== "admin" && billingState !== "comped" && (
+          <div className="flex items-baseline gap-2">
+            <span className="text-2xl font-bold tracking-tight text-neutral-900 dark:text-white">€{billing?.prices?.eur ?? 1.49}</span>
+            <span className="text-sm text-neutral-500 dark:text-neutral-400">/ month · or AED {billing?.prices?.aed ?? 5.99}</span>
+          </div>
+        )}
+        <div className="flex flex-wrap gap-2">
+          {(billingState === "trialing" || billingState === "expired" || billingState === "past_due") && (
+            <DialogButton tone="gold" onClick={activate}>Activate membership</DialogButton>
+          )}
+          {(billingState === "active" || billingState === "trialing_subscription" || billingState === "past_due") && (
+            <DialogButton onClick={manage}>Manage billing</DialogButton>
+          )}
+          {(billingState === "trialing" || billingState === "expired" || billingState === "past_due") && (
+            <DialogButton onClick={refreshBilling}>Refresh access</DialogButton>
+          )}
+        </div>
+        <p className="text-[11px] text-neutral-500 dark:text-neutral-400">Private membership. Cancel anytime.</p>
+      </GlassCard>
+
+      <SettingsSection eyebrow="Crew verification" title="Your crew profile" subtitle="Your staff number and how you appear on shared rosters.">
+        <div className="rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${account?.verified ? "bg-emerald-500/15 text-emerald-800 dark:text-emerald-200" : "bg-amber-400/20 text-amber-900 dark:text-amber-100"}`}>
+              {account?.verified ? "Verified referral" : "Referral not complete"}
+            </span>
+            <span className="text-xs text-neutral-600 dark:text-neutral-300">Staff number: {account?.staffNumber || "Not set"}</span>
+            <span className="text-xs text-neutral-600 dark:text-neutral-300">Referral ID: {account?.referralId || "Not set"}</span>
+            <span className="text-xs text-neutral-600 dark:text-neutral-300">Referrer: {account?.referrerStaffNumber || "Not set"}</span>
+          </div>
+          <p className="mt-1 text-[11px] text-neutral-500 dark:text-neutral-400">Verified accounts see staff IDs in the Market. You need a six-digit staff number, a referral ID, and a referrer staff number.</p>
+        </div>
+        <label className="flex flex-col gap-1.5 rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
+          <FieldLabel>Staff number (6 digits)</FieldLabel>
+          <div className="flex items-center gap-2">
+            <input className={inputClass} value={staffValue} onChange={(event) => changeStaff(event.target.value)} inputMode="numeric" maxLength={6} placeholder="123456" />
+            <SaveStatus state={staffState} />
+          </div>
+        </label>
+        <label className="flex flex-col gap-1.5 rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
+          <FieldLabel>Your name (optional)</FieldLabel>
+          <div className="flex items-center gap-2">
+            <input className={inputClass} value={nameValue} onChange={(event) => changeName(event.target.value)} maxLength={80} placeholder="e.g. John R" />
+            <SaveStatus state={nameState} />
+          </div>
+          <span className="text-[11px] text-neutral-500 dark:text-neutral-400">Shown to you and in your roster emails and invitations. Never shown in the Market.</span>
+        </label>
+        <FilterDropdown label="I am (email signature)" value={share?.gender || ""} options={GENDER_OPTIONS} onChange={changeGender} align="center" />
+      </SettingsSection>
+
+      <SettingsSection eyebrow="My account" title="Password &amp; sign-in" subtitle="Change your password. Other sessions are signed out.">
+        <p className="text-xs text-neutral-600 dark:text-neutral-300">Logged in as <strong>{account?.username || "Not set"}</strong>.</p>
+        <div className="grid gap-3 sm:grid-cols-3">
+          <label className="flex flex-col gap-1.5"><FieldLabel>Current password</FieldLabel><input className={inputClass} type="password" autoComplete="current-password" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} /></label>
+          <label className="flex flex-col gap-1.5"><FieldLabel>New password</FieldLabel><input className={inputClass} type="password" autoComplete="new-password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} /></label>
+          <label className="flex flex-col gap-1.5"><FieldLabel>Confirm new password</FieldLabel><input className={inputClass} type="password" autoComplete="new-password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} /></label>
+        </div>
+        <ul className="password-requirements flex flex-wrap gap-x-4 gap-y-1 text-xs">
+          {([["length", "At least 8 characters", passwordChecks.length], ["letter", "At least one letter", passwordChecks.letter], ["number", "At least one number", passwordChecks.number]] as const).map(([key, label, met]) => (
+            <li key={key} className={`flex items-center gap-1.5 ${met ? "text-emerald-700 dark:text-emerald-300" : "text-neutral-500 dark:text-neutral-400"}`}>
+              <span className={`grid size-3.5 place-items-center rounded-full border ${met ? "border-emerald-500 bg-emerald-500 text-white" : "border-neutral-400"}`}>
+                {met && <svg viewBox="0 0 24 24" width="9" height="9" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6 9 17l-5-5" /></svg>}
+              </span>
+              {label}
+            </li>
+          ))}
+        </ul>
+        {passwordError && <p className="text-xs font-medium text-red-600 dark:text-red-300">{passwordError}</p>}
+        <DialogButton tone="gold" onClick={updatePassword} disabled={passwordBusy}>{passwordBusy ? "Updating…" : "Update password"}</DialogButton>
+      </SettingsSection>
+
+      <SettingsSection eyebrow="Alerts" title="Browser notifications" subtitle="Get matches, watch alerts and roster updates on this device, even when CrewSouk is closed.">
+        <div className="flex items-center gap-3">
+          <Switch size="md" label="" checked={pushOn} onChange={(checked) => togglePush(checked)} disabled={pushBusy || demo} color="#2f8fa1" />
+          <span className="text-sm font-medium text-neutral-700 dark:text-neutral-300">Notify me on this device</span>
+        </div>
+        <p className="text-xs text-neutral-500 dark:text-neutral-400">{pushStatus}</p>
+        {pushOn && <DialogButton onClick={sendTestPush}>Send test notification</DialogButton>}
+        <p className="text-[11px] text-neutral-500 dark:text-neutral-400">On iPhone, add CrewSouk to your Home Screen first; iOS only allows web notifications for installed web apps.</p>
+      </SettingsSection>
+
+      <SettingsSection eyebrow="Security" title="Connected devices" subtitle="Browsers and devices signed into your account. Sessions end after 48 hours.">
+        {devices.length === 0 ? <p className="text-xs text-neutral-500 dark:text-neutral-400">No active devices found.</p> : devices.map((device, index) => (
+          <div key={index} className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-black/10 bg-white/55 p-3 text-sm dark:border-white/10 dark:bg-white/[0.05]">
+            <div>
+              <div className="font-semibold text-neutral-900 dark:text-white">{device.deviceName || device.deviceType || "Device"} {device.current && <span className="ml-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-800 dark:text-emerald-200">This device</span>}</div>
+              <div className="text-xs text-neutral-500 dark:text-neutral-400">{device.browser || ""} {device.os ? `· ${device.os}` : ""} {device.lastSeenAt ? `· last seen ${relativeTime(device.lastSeenAt)}` : ""}</div>
+            </div>
+          </div>
+        ))}
+      </SettingsSection>
+
+      {telegram?.configured && (
+        <SettingsSection eyebrow="Alerts" title="Telegram alerts" subtitle="Get review and match alerts even when the web app is closed.">
+          <p className="text-xs text-neutral-600 dark:text-neutral-300">
+            {telegram.linked ? `Connected as ${telegram.username ? `@${telegram.username}` : "your Telegram account"}.` : telegramPending ? "Finish the link in Telegram." : "Not connected."}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {!telegram.linked && <DialogButton onClick={connectTelegram}>Connect Telegram</DialogButton>}
+            {telegram.linked && <DialogButton onClick={() => window.open(`https://t.me/${telegram.botUsername || ""}`, "_blank", "noopener")}>Open Telegram</DialogButton>}
+            <DialogButton onClick={refreshTelegram}>Refresh status</DialogButton>
+            {telegram.linked && <DialogButton tone="danger" onClick={disconnectTelegram}>Disconnect</DialogButton>}
+          </div>
+        </SettingsSection>
+      )}
+
+      <SettingsSection eyebrow="Security" title="Biometric sign-in" subtitle="Use Face ID, fingerprint, face unlock or a device passkey instead of your password.">
+        {typeof window !== "undefined" && !("PublicKeyCredential" in window) ? (
+          <p className="text-xs text-neutral-500 dark:text-neutral-400">This browser does not support biometric sign-in.</p>
+        ) : (
+          <>
+            {credentials.length === 0 ? <p className="text-xs text-neutral-500 dark:text-neutral-400">No biometric sign-in saved yet.</p> : credentials.map((credential) => (
+              <div key={credential.id} className="flex items-center justify-between gap-2 rounded-2xl border border-black/10 bg-white/55 p-3 text-sm dark:border-white/10 dark:bg-white/[0.05]">
+                <div>
+                  <div className="font-semibold text-neutral-900 dark:text-white">{credential.deviceType === "multiDevice" || credential.backedUp ? "Synced passkey" : "Device passkey"}</div>
+                  <div className="text-xs text-neutral-500 dark:text-neutral-400">Added {credential.createdAt ? formatPostedAt(credential.createdAt) : "unknown"} {credential.lastUsedAt ? `· last used ${relativeTime(credential.lastUsedAt)}` : "· not used yet"}</div>
+                </div>
+                <DialogButton tone="danger" onClick={() => removeBiometric(credential.id)}>Remove</DialogButton>
+              </div>
+            ))}
+            <div className="flex flex-wrap gap-2">
+              <DialogButton onClick={addBiometric}>Add biometric sign-in</DialogButton>
+              <DialogButton onClick={testBiometric} disabled={!credentials.length}>Test biometric sign-in</DialogButton>
+            </div>
+          </>
+        )}
+      </SettingsSection>
+    </section>
+  );
+}
+
 function App() {
   const demo = new URLSearchParams(location.search).has("demo");
   const [session, setSession] = useState<Session | null>(null);
@@ -3352,7 +3927,7 @@ function App() {
           ) : tab === "roster" ? (
             <RosterView demo={demo} />
           ) : (
-            <GlassCard className="p-8 text-center text-sm text-neutral-700 dark:text-neutral-300">Settings view is being migrated.</GlassCard>
+            <SettingsView demo={demo} session={session} />
           )}
 
           <footer className="pt-4 text-center text-[11px] leading-relaxed text-neutral-500 dark:text-neutral-500">
