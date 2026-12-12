@@ -102,6 +102,7 @@ type RosterDuty = {
   dismissed?: boolean;
   uncertain?: boolean;
   flightDate?: string | null;
+  evidence?: { manualSplit?: boolean; splitDate?: string; splitFrom?: string } | null;
   inferredFlights?: { flightNumber?: string; depTime?: string; arrTime?: string; days?: string[] }[];
 };
 type Roster = {
@@ -1780,11 +1781,11 @@ function MarketView({ demo, onOpenRoster, initialFreeze }: { demo: boolean; onOp
           <FilterDropdown label="Matches" value={filters.match} onChange={(next) => set("match", next || "")} options={[{ value: "", label: "All" }, { value: "fit", label: "Perfect match" }, { value: "possible", label: "Possible match" }, { value: "conflict", label: "Conflicts" }]} />
           <div className="flex flex-col gap-2 rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
             <div className="flex items-center gap-2">
-              <span className="inline-flex shrink-0 scale-[0.8] items-center"><Checkbox size="sm" label="" checked={filters.compensation} onChange={(checked) => set("compensation", checked)} color="#2f8fa1" /></span>
+              <span className="inline-flex shrink-0 scale-[0.8] items-center"><Checkbox size="sm" label="" theme="light" checked={filters.compensation} onChange={(checked) => set("compensation", checked)} color="#2f8fa1" /></span>
               <span className="text-sm font-medium text-neutral-700 dark:text-neutral-300">Compensation offered</span>
             </div>
             <div className="flex items-center gap-2">
-              <span className="inline-flex shrink-0 scale-[0.8] items-center"><Checkbox size="sm" label="" checked={filters.safetyPilot} onChange={(checked) => set("safetyPilot", checked)} color="#2f8fa1" /></span>
+              <span className="inline-flex shrink-0 scale-[0.8] items-center"><Checkbox size="sm" label="" theme="light" checked={filters.safetyPilot} onChange={(checked) => set("safetyPilot", checked)} color="#2f8fa1" /></span>
               <span className="text-sm font-medium text-neutral-700 dark:text-neutral-300">Safety pilot</span>
             </div>
           </div>
@@ -1994,6 +1995,8 @@ function SignedOut() {
 
 type NotificationItem = { id: number; kind: string; title: string; body: string; link?: string | null; read_at?: string | null; created_at?: string };
 
+const TOP_ICON_BUTTON = "grid size-10 place-items-center rounded-xl border border-black/10 bg-white/80 text-neutral-600 shadow-sm transition hover:bg-white dark:border-white/15 dark:bg-white/10 dark:text-neutral-200 dark:hover:bg-white/15";
+
 const SUN_ICON = (<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></svg>);
 const MOON_ICON = (<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z" /></svg>);
 const BELL_ICON = (<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8" /><path d="M10.3 21a2 2 0 0 0 3.4 0" /></svg>);
@@ -2007,7 +2010,7 @@ const DEMO_ROSTER: Roster = {
   duties: [
     { id: 1, category: "flight", startDate: "2026-12-15", endDate: "2026-12-18", flightDate: "2026-12-15", dutyCode: "772", route: "DXB–CPT", times: ["09:10", "16:45"] },
     { id: 2, category: "off", startDate: "2026-12-19", endDate: "2026-12-19" },
-    { id: 3, category: "flight", startDate: "2026-12-20", endDate: "2026-12-21", flightDate: "2026-12-20", dutyCode: "516", route: "DXB–DEL", times: ["02:40", "11:05"] }
+    { id: 3, category: "flight", startDate: "2026-12-20", endDate: "2026-12-21", flightDate: "2026-12-20", dutyCode: "516", route: "DXB–DEL", times: ["02:40", "11:05"], evidence: { manualSplit: true, splitDate: "2026-12-21" } }
   ]
 };
 
@@ -2143,6 +2146,7 @@ function RosterCalendar({ monthKey, duties, splitMode, onEdit, onCreate, onSplit
         const priority: Record<string, number> = { flight: 9, training: 8, sim: 7, sby: 6, rsv: 5, avbl: 4, office: 3, rest: 2, off: 1 };
         const bestPriority = dayDuties.reduce((max, duty) => Math.max(max, priority[duty.category || "unknown"] || 0), 0);
         const visibleDuties = dayDuties.filter((duty) => (priority[duty.category || "unknown"] || 0) === bestPriority);
+        const splitHere = duties.some((duty) => duty.evidence?.manualSplit && duty.evidence?.splitDate === iso);
         const spanning = splitMode && index % 7 !== 6 ? duties.find((duty) => {
           if (duty.archived) return false;
           const end = duty.endDate || duty.startDate;
@@ -2158,6 +2162,12 @@ function RosterCalendar({ monthKey, duties, splitMode, onEdit, onCreate, onSplit
             title={addable ? "Add a duty on this day" : undefined}
           >
             <div className="text-[11px] font-semibold tabular-nums text-neutral-600 dark:text-neutral-300">{date.getUTCDate()}</div>
+            {splitHere && (
+              <>
+                <span aria-hidden className="pointer-events-none absolute inset-y-1 -left-0.5 w-0.5 rounded bg-amber-400" />
+                <span title="Split here" className="pointer-events-none absolute right-1 top-1 size-2 rounded-full bg-amber-400 ring-2 ring-amber-200/70" />
+              </>
+            )}
             <div className="mt-1 flex flex-col gap-1">
               {visibleDuties.map((duty) => (
                 <button
@@ -3172,18 +3182,18 @@ function HeaderControls({ user, demo }: { user: User; demo: boolean }) {
 
   return (
     <div className="flex items-center gap-2">
-      <GlassButton size="sm" onClick={toggleTheme} aria-label="Toggle day or night">
+      <button type="button" onClick={toggleTheme} aria-label="Toggle day or night" className={TOP_ICON_BUTTON}>
         {theme === "dark" ? SUN_ICON : MOON_ICON}
-      </GlassButton>
+      </button>
       <div className="relative" ref={bellRef}>
-        <GlassButton size="sm" onClick={() => setOpen((value) => !value)} aria-label="Notifications">
+        <button type="button" onClick={() => setOpen((value) => !value)} aria-label="Notifications" className={TOP_ICON_BUTTON}>
           {BELL_ICON}
           {unread > 0 && (
             <span className="absolute -right-1 -top-1 grid size-4 place-items-center rounded-full bg-red-500 text-[9px] font-bold text-white">
               {unread > 9 ? "9+" : unread}
             </span>
           )}
-        </GlassButton>
+        </button>
         {open && (
           <div className="fixed inset-x-2 top-16 z-50 mx-auto max-w-3xl sm:top-20">
             <GlassCard tint={0.32} className="flex flex-col gap-2 p-3">
@@ -3247,7 +3257,7 @@ function HeaderControls({ user, demo }: { user: User; demo: boolean }) {
             window.location.href = "/";
           }}
           aria-label="Sign out"
-          className="grid size-10 place-items-center rounded-xl border border-black/10 bg-white/80 text-neutral-600 shadow-sm transition hover:bg-white hover:text-red-600 dark:border-white/15 dark:bg-white/10 dark:text-neutral-200 dark:hover:bg-white/15"
+          className={`${TOP_ICON_BUTTON} hover:text-red-600`}
         >
           <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M10 17l5-5-5-5M15 12H3M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" /></svg>
         </button>
@@ -3306,7 +3316,7 @@ function App() {
         <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-8 sm:px-6">
           <header className="flex items-center justify-between gap-4">
             <div className="flex items-center gap-2.5">
-              <div className="grid size-10 place-items-center rounded-xl bg-[linear-gradient(145deg,#123c50,#0b2230)] text-sm font-extrabold text-white shadow-md">CS</div>
+              <img src="/brand/crewsouk-logo-transparent.png" alt="CrewSouk" className="size-10 object-contain" />
               <div className="text-base font-extrabold leading-[1.02] tracking-tight text-neutral-900 dark:text-white">
                 <div>Crew</div>
                 <div>Souk</div>
