@@ -7,7 +7,6 @@ import { GlassTabs, type GlassTabOption } from "../../glass/liquid-glass/glass-t
 import { GlassDropdownMenu, GlassDropdownMenuTrigger, GlassDropdownMenuContent, GlassDropdownMenuItem } from "../../glass/liquid-glass/glass-dropdown-menu";
 import { GlassActionButton } from "../../glass/liquid-glass/glass-action-button";
 import GlassDateReel from "../../glass/liquid-glass/glass-date-reel";
-import { GlassSelect } from "../../glass/liquid-glass/glass-select";
 import { GlassSlideToConfirm } from "../../glass/liquid-glass/glass-slide-to-confirm";
 import { GlassDialog, GlassDialogContent, GlassDialogTitle, GlassDialogFooter, GlassDialogClose } from "../../glass/liquid-glass/glass-dialog";
 
@@ -181,7 +180,8 @@ const DEMO_OFFERS: Offer[] = [
     continents: ["Africa"],
     departure: { time: "09:10", confidence: "exact" },
     compensation: true,
-    staffIdMasked: "••••••",
+    isYours: true,
+    staffIdMasked: "435309",
     staffIdKnown: true,
     wantedText: "Looking for a Europe turnaround.",
     conditionsText: "Same fleet preferred.",
@@ -862,6 +862,11 @@ function OfferCard({ offer, onOpen }: { offer: Offer; onOpen: (id: number) => vo
     <GlassCard tint={0.56} className="group relative flex w-full flex-col gap-3 overflow-hidden p-5 drop-shadow-[0_18px_22px_rgba(10,40,54,0.22)]">
       <span aria-hidden className="pointer-events-none absolute inset-y-0 left-0 w-[3px] bg-[linear-gradient(180deg,#f5b73c,#2f8fa1_55%,#123c50)]" />
       <span aria-hidden className="pointer-events-none absolute inset-0 rounded-[inherit] bg-[radial-gradient(120%_80%_at_100%_0%,rgba(165,121,26,0.14),transparent_46%)] opacity-0 transition-opacity duration-300 group-hover:opacity-100" />
+      {offer.isYours && (
+        <span aria-hidden className="pointer-events-none absolute -right-10 top-4 z-10 rotate-45 bg-emerald-500 px-10 py-0.5 text-[9px] font-extrabold uppercase tracking-widest text-white shadow-md">
+          Yours
+        </span>
+      )}
       <div className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 flex-wrap items-baseline gap-2">
           {title}
@@ -869,18 +874,11 @@ function OfferCard({ offer, onOpen }: { offer: Offer; onOpen: (id: number) => vo
             <span className="text-sm font-semibold tracking-wide text-neutral-700 dark:text-neutral-200">{offer.route}</span>
           )}
         </div>
-        <div className="flex shrink-0 items-center gap-2">
-          {offer.isYours && (
-            <span className="rounded-full bg-emerald-500/20 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-200">
-              Yours
-            </span>
-          )}
-          {offer.continent && (
-            <span className="rounded-full bg-black/[0.05] px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-neutral-700 dark:bg-white/10 dark:text-neutral-200">
-              {offer.continent}
-            </span>
-          )}
-        </div>
+        {offer.continent && (
+          <span className="shrink-0 rounded-full bg-black/[0.05] px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-neutral-700 dark:bg-white/10 dark:text-neutral-200">
+            {offer.continent}
+          </span>
+        )}
       </div>
 
       {offer.flightInferred && inferredNumbers.length >= 2 && (
@@ -2129,6 +2127,20 @@ function dutyChipTone(category?: string) {
   }
 }
 
+function dutyIataCodes(duty: CalendarDuty) {
+  const source = Array.isArray(duty.routeCodes) && duty.routeCodes.length ? duty.routeCodes : String(duty.route || "").toUpperCase().match(/\b[A-Z]{3}\b/g) || [];
+  const seen = new Set<string>();
+  const codes: string[] = [];
+  for (const raw of source) {
+    const code = String(raw || "").toUpperCase();
+    if (!/^[A-Z]{3}$/.test(code) || seen.has(code)) continue;
+    seen.add(code);
+    codes.push(code);
+    if (codes.length === 2) break;
+  }
+  return codes;
+}
+
 function RosterCalendar({ monthKey, duties, splitMode, onEdit, onCreate, onSplit }: { monthKey: string; duties: CalendarDuty[]; splitMode: boolean; onEdit: (duty: CalendarDuty) => void; onCreate: (iso: string) => void; onSplit: (duty: CalendarDuty, splitDate: string) => void }) {
   const [year, month] = monthKey.split("-").map(Number);
   const first = new Date(Date.UTC(year, month - 1, 1));
@@ -2178,9 +2190,17 @@ function RosterCalendar({ monthKey, duties, splitMode, onEdit, onCreate, onSplit
                     if (!duty.archived) onEdit(duty);
                   }}
                   title={duty.archived ? "Past month — view only" : "Click to edit"}
-                  className={`relative w-full truncate rounded-md px-1.5 py-1 text-left text-[10px] font-bold ${dutyChipTone(duty.category)} ${duty.selected ? "ring-1 ring-emerald-500/50" : ""} ${duty.uncertain ? "ring-1 ring-amber-400/70" : ""} ${duty.archived ? "cursor-default opacity-60" : "cursor-pointer"}`}
+                  className={`relative w-full rounded-md p-0.5 text-left ${duty.selected ? "ring-1 ring-emerald-500/50" : ""} ${duty.uncertain ? "ring-1 ring-amber-400/70" : ""} ${duty.archived ? "cursor-default opacity-60" : "cursor-pointer"}`}
                 >
-                  {dutyChipLabel(duty)}
+                  {duty.category === "flight" && dutyIataCodes(duty).length ? (
+                    <span className="flex flex-col gap-0.5">
+                      {dutyIataCodes(duty).map((code) => (
+                        <span key={code} className={`block whitespace-nowrap rounded px-1 py-0.5 text-center text-[10px] font-bold ${dutyChipTone(duty.category)}`}>{code}</span>
+                      ))}
+                    </span>
+                  ) : (
+                    <span className={`block whitespace-nowrap rounded px-1 py-0.5 text-center text-[10px] font-bold ${dutyChipTone(duty.category)}`}>{dutyChipLabel(duty)}</span>
+                  )}
                   {duty.uncertain && <span className="absolute -right-0.5 -top-0.5 size-2 rounded-full bg-amber-500" />}
                 </button>
               ))}
@@ -2231,7 +2251,7 @@ function DialogButton({ children, onClick, disabled, tone, className }: { childr
         ? "border-red-300/50 bg-red-400/15 text-red-700 hover:bg-red-400/25 dark:border-red-400/30 dark:text-red-200"
         : "border-black/10 bg-white/85 text-neutral-900 hover:bg-white dark:border-white/15 dark:bg-white/10 dark:text-white dark:hover:bg-white/15";
   return (
-    <button type="button" onClick={onClick} disabled={disabled} className={`inline-flex items-center justify-center gap-1.5 rounded-full border px-3.5 py-2 text-sm font-semibold shadow-sm transition disabled:opacity-50 ${toneClass} ${className || ""}`}>
+    <button type="button" onClick={onClick} disabled={disabled} className={`inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-2 text-xs font-semibold shadow-sm transition disabled:opacity-50 sm:text-sm ${toneClass} ${className || ""}`}>
       {children}
     </button>
   );
@@ -2343,17 +2363,17 @@ function DutyDialog({ initial, create, roster, nextDuty, onClose, onSaved, notif
             <DialogButton onClick={onClose}>Close</DialogButton>
           </div>
           {initial?.uncertain && (
-            <p className="rounded-xl bg-amber-400/15 px-3 py-2 text-xs text-amber-900 dark:text-amber-100">This duty may have been misread — double-check the dates and the duty code.</p>
+            <p className="rounded-xl bg-amber-400/15 px-3 py-2 text-xs text-amber-900 sm:col-span-2 dark:text-amber-100">This duty may have been misread — double-check the dates and the duty code.</p>
           )}
           <div className="grid gap-3 sm:grid-cols-2">
-            <label className="flex flex-col gap-1.5 rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
-              <FieldLabel>Start date</FieldLabel>
-              <DateInput value={start} onChange={setStart} label="Duty start date" />
-            </label>
-            <label className="flex flex-col gap-1.5 rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
-              <FieldLabel>End date</FieldLabel>
-              <DateInput value={end} onChange={setEnd} label="Duty end date" />
-            </label>
+            <div className="flex flex-col gap-1.5 rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm sm:col-span-2 dark:border-white/10 dark:bg-white/[0.05]">
+              <FieldLabel>Dates</FieldLabel>
+              <div className="flex items-center gap-2">
+                <DateInput value={start} onChange={setStart} label="Duty start date" />
+                <span className="text-neutral-400">→</span>
+                <DateInput value={end} onChange={setEnd} label="Duty end date" />
+              </div>
+            </div>
             <label className="flex flex-col gap-1.5 rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
               <FieldLabel>Duty code</FieldLabel>
               <input className={inputClass} value={code} onChange={(event) => setCode(event.target.value.toUpperCase().slice(0, 4))} placeholder="045" maxLength={4} />
@@ -2365,23 +2385,23 @@ function DutyDialog({ initial, create, roster, nextDuty, onClose, onSaved, notif
             </label>
           </div>
           {error && <p className="text-xs font-medium text-red-600 dark:text-red-300">{error}</p>}
-          <div className="flex flex-wrap gap-2">
-            <DialogButton tone="gold" onClick={save} disabled={busy}>{busy ? "Saving…" : "Save trip"}</DialogButton>
+          <div className="flex flex-nowrap items-center gap-1.5">
+            <DialogButton tone="gold" className="flex-1 min-w-0" onClick={save} disabled={busy}>{busy ? "Saving…" : "Save"}</DialogButton>
             {initial && (
               <>
-                <DialogButton onClick={toggleSelect}>{offered ? "Stop offering this trip" : "Offer this trip for swap"}</DialogButton>
-                <DialogButton tone="danger" onClick={remove} disabled={busy}>Delete trip</DialogButton>
+                <DialogButton className="flex-1 min-w-0" onClick={toggleSelect}>{offered ? "Stop offer" : "Offer"}</DialogButton>
+                <DialogButton tone="danger" className="flex-1 min-w-0" onClick={remove} disabled={busy}>Delete</DialogButton>
               </>
             )}
           </div>
           {initial && (
-            <div className="flex flex-wrap items-end gap-2 border-t border-black/10 pt-3 dark:border-white/10">
-              <label className="flex min-w-40 flex-1 flex-col gap-1.5">
+            <div className="flex flex-nowrap items-end gap-1.5 border-t border-black/10 pt-3 dark:border-white/10">
+              <label className="flex min-w-0 flex-1 flex-col gap-1.5">
                 <FieldLabel>Split from</FieldLabel>
                 <DateInput value={splitDate} onChange={setSplitDate} label="Split date" />
               </label>
-              <DialogButton onClick={split} disabled={busy}>Split trip</DialogButton>
-              {nextDuty && <DialogButton onClick={merge} disabled={busy}>Merge with next</DialogButton>}
+              <DialogButton className="min-w-0" onClick={split} disabled={busy}>Split</DialogButton>
+              {nextDuty && <DialogButton className="min-w-0" onClick={merge} disabled={busy}>Merge</DialogButton>}
             </div>
           )}
         </GlassCard>
@@ -2455,20 +2475,20 @@ function ShareDialog({ sourceId, initial, onClose, notify }: { sourceId: string 
                 />
                 {focused === index && (
                   <>
-                    <div className="reveal-control w-36 shrink-0" style={{ animationDelay: "40ms" }}>
-                      <GlassSelect
-                        label=""
-                        options={SHARE_ROLES}
+                    <div className="reveal-control w-36 shrink-0" style={{ animationDelay: "90ms" }}>
+                      <select
+                        className="h-11 w-full rounded-full border border-black/10 bg-white/85 px-3 text-sm font-semibold text-neutral-900 shadow-sm outline-none backdrop-blur dark:border-white/15 dark:bg-white/10 dark:text-white"
                         value={contact.role}
-                        onValueChange={(next) => updateContact(index, { role: next || "partner" })}
-                        className="w-full! [&_button]:h-11!"
-                      />
+                        onChange={(event) => updateContact(index, { role: event.target.value })}
+                      >
+                        {SHARE_ROLES.map((role) => <option key={role.value} value={role.value}>{role.label}</option>)}
+                      </select>
                     </div>
                     <button
                       type="button"
                       aria-label="Remove contact"
                       className="reveal-control grid h-11 w-11 shrink-0 place-items-center rounded-full border border-red-300/50 bg-red-400/15 text-red-600 shadow-sm backdrop-blur transition hover:bg-red-400/25 dark:border-red-400/30 dark:bg-red-500/15 dark:text-red-200"
-                      style={{ animationDelay: "110ms" }}
+                      style={{ animationDelay: "200ms" }}
                       onClick={() => setContacts((prev) => prev.filter((_, entryIndex) => entryIndex !== index))}
                     >
                       <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v5M14 11v5" /></svg>
