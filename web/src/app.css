@@ -1,5 +1,8 @@
 @import "tailwindcss";
+@import "./glinui/theme.css";
+@import "./glinui/tailwind4.css";
 @source "../../glass/liquid-glass";
+@source "../../node_modules/@glinui/ui/dist";
 @source "./main.tsx";
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 

@@ -522,11 +522,10 @@ app.get("/api/market", requireAuth, (req, res) => {
        LEFT JOIN staff_ids s ON s.id = o.staff_id_id
        WHERE o.status = 'active' AND o.intent = 'offered' AND src.archived_at IS NULL
          AND d.start_date IS NOT NULL AND d.start_date >= ?
-         AND (o.owner_user_id IS NULL OR o.owner_user_id <> ?)
-         AND (s.normalized_value IS NULL OR ? IS NULL OR s.normalized_value <> ?)
+         AND (s.normalized_value IS NULL OR ? IS NULL OR s.normalized_value <> ? OR o.owner_user_id = ?)
        ORDER BY o.updated_at DESC, o.id DESC LIMIT 1000`
     )
-    .all(minDutyDate, req.user.id, req.user.staff_number ?? null, req.user.staff_number ?? null);
+    .all(minDutyDate, req.user.staff_number ?? null, req.user.staff_number ?? null, req.user.id);
   const verified = isVerifiedCrew(db, req.user.id);
   const routeIndex = loadRouteIndex(db);
   const uniqueRows = dedupeMarketRows(rows);
@@ -624,6 +623,7 @@ function serializeMarketOffer(
   const match = evaluateOfferForUser(db, row.offer_id, userId);
   const canSeeStaff = Boolean(verified || role === "admin");
   const canEdit = role === "admin" || (row.owner_user_id && Number(row.owner_user_id) === Number(userId));
+  const isYours = Boolean(row.owner_user_id && userId && Number(row.owner_user_id) === Number(userId));
   let wantedRoutes = [];
   try {
     wantedRoutes = JSON.parse(row.wanted_routes_json || "[]");
@@ -777,8 +777,9 @@ function serializeMarketOffer(
       row.start_date && /^\d{4}-\d{2}-\d{2}$/.test(row.start_date)
         ? new Date(startOfDubaiDay(row.start_date).getTime() - 86_400_000).toISOString()
         : null,
-    staffIdMasked: canSeeStaff && row.staff_number ? row.staff_number : maskStaffId(row.staff_number),
-    staffIdVisible: Boolean(canSeeStaff && row.staff_number),
+    isYours,
+    staffIdMasked: (canSeeStaff || isYours) && row.staff_number ? row.staff_number : maskStaffId(row.staff_number),
+    staffIdVisible: Boolean((canSeeStaff || isYours) && row.staff_number),
     staffIdKnown: Boolean(row.staff_number),
     attributionStatus: row.attribution_status,
     freshness: row.updated_at || row.created_at,
@@ -1308,6 +1309,71 @@ app.post("/api/my-roster/duties", requireAuth, (req, res, next) => {
   }
 });
 
+function ensurePersonalStaffId(db, duty, user) {
+  const normalized = String(user?.staff_number || "").trim();
+  if (!normalized) return null;
+  const existing = db
+    .prepare("SELECT id FROM staff_ids WHERE source_id = ? AND normalized_value = ? ORDER BY id DESC LIMIT 1")
+    .get(duty.source_id, normalized);
+  if (existing) return existing.id;
+  const inserted = db
+    .prepare(
+      `INSERT INTO staff_ids
+        (source_id, offer_id, raw_value, normalized_value, confidence, bbox_json, origin, status, created_at)
+       VALUES (?, NULL, ?, ?, 1, NULL, 'caption', 'accepted', ?)`
+    )
+    .run(duty.source_id, normalized, normalized, nowIso());
+  return Number(inserted.lastInsertRowid);
+}
+
+function publishPersonalDutyOffer(db, duty, user) {
+  const staffId = ensurePersonalStaffId(db, duty, user);
+  const timestamp = nowIso();
+  const expiresAt = new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString();
+  const existing = db
+    .prepare("SELECT id FROM offers WHERE duty_id = ? AND owner_user_id = ? ORDER BY id DESC LIMIT 1")
+    .get(duty.id, user.id);
+  if (existing) {
+    db.prepare(
+      `UPDATE offers SET source_id = ?, staff_id_id = ?, intent = 'offered', status = 'active',
+         attribution_status = 'confirmed', offered_dates_json = '[]', updated_at = ?, expires_at = ?,
+         withdrawn_at = NULL WHERE id = ?`
+    ).run(duty.source_id, staffId, timestamp, expiresAt, existing.id);
+    db.prepare("UPDATE duties SET offer_id = ?, selected = 1, updated_at = ? WHERE id = ?").run(
+      existing.id,
+      timestamp,
+      duty.id
+    );
+    return existing.id;
+  }
+  const inserted = db
+    .prepare(
+      `INSERT INTO offers
+        (source_id, owner_user_id, parse_id, duty_id, offer_group_id, sender_key, sender_label,
+         intent, status, attribution_status, attribution_evidence_json, offered_dates_json,
+         wanted_dates_json, wanted_routes_json, wanted_types_json, wanted_text, conditions_text,
+         compensation_flag, staff_id_id, confidence, auto_publish_blocked_reason, expires_at,
+         created_at, updated_at)
+       VALUES (?, ?, NULL, ?, NULL, ?, 'Your roster', 'offered', 'active', 'confirmed', '{}', '[]',
+         '[]', '[]', '[]', '', '', 0, ?, 1, NULL, ?, ?, ?)`
+    )
+    .run(duty.source_id, user.id, duty.id, `personal:${user.id}`, staffId, expiresAt, timestamp, timestamp);
+  const offerId = Number(inserted.lastInsertRowid);
+  db.prepare("UPDATE duties SET offer_id = ?, selected = 1, updated_at = ? WHERE id = ?").run(
+    offerId,
+    timestamp,
+    duty.id
+  );
+  return offerId;
+}
+
+function withdrawPersonalDutyOffer(db, dutyId, userId) {
+  const timestamp = nowIso();
+  db.prepare(
+    "UPDATE offers SET status = 'withdrawn', withdrawn_at = ?, updated_at = ? WHERE duty_id = ? AND owner_user_id = ? AND status = 'active'"
+  ).run(timestamp, timestamp, dutyId, userId);
+}
+
 app.post("/api/my-roster/duties/:id/select", requireAuth, (req, res) => {
   const db = getDb();
   const duty = db.prepare("SELECT * FROM duties WHERE id = ? AND kind = 'roster_duty'").get(Number(req.params.id));
@@ -1320,6 +1386,8 @@ app.post("/api/my-roster/duties/:id/select", requireAuth, (req, res) => {
     nowIso(),
     duty.id
   );
+  if (selected) publishPersonalDutyOffer(db, duty, req.user);
+  else withdrawPersonalDutyOffer(db, duty.id, req.user.id);
   publishEvent("roster_selection_changed", "duty", duty.id, { selected });
   if (selected) {
     void notifyMatchesForUser(db, req.user.id).catch((error) => {
@@ -1488,6 +1556,11 @@ app.post("/api/my-roster/duties/:id/merge", requireAuth, (req, res, next) => {
         timestamp,
         first.id
       );
+      if (last.offer_id) {
+        db.prepare(
+          "UPDATE offers SET status = 'withdrawn', withdrawn_at = ?, updated_at = ? WHERE id = ?"
+        ).run(timestamp, timestamp, last.offer_id);
+      }
       db.prepare("UPDATE duties SET removed = 1, selected = 0, updated_at = ? WHERE id = ?").run(
         timestamp,
         last.id
@@ -1508,6 +1581,7 @@ app.delete("/api/my-roster/duties/:id", requireAuth, (req, res) => {
   if (!duty) return res.status(404).json({ error: "duty_not_found" });
   if (duty.owner_user_id !== req.user.id) return res.status(403).json({ error: "owner_required" });
   if (rejectArchivedRosterDuty(db, duty, req.user.id, res)) return;
+  withdrawPersonalDutyOffer(db, duty.id, req.user.id);
   db.prepare("UPDATE duties SET removed = 1, selected = 0, updated_at = ? WHERE id = ?").run(
     nowIso(),
     duty.id

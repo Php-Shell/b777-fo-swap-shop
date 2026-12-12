@@ -82,6 +82,7 @@ type Offer = {
   mutualMatches?: { offerId: number; label?: string; route?: string; dutyCode?: string }[];
   layoverCities?: { name?: string; url?: string }[];
   layoverDownloadUrl?: string | null;
+  isYours?: boolean;
   match?: Match;
 };
 type Freeze = { active?: boolean; inWindow?: boolean; month?: string; startAt?: string; endAt?: string; rule?: string } | null;
@@ -868,11 +869,18 @@ function OfferCard({ offer, onOpen }: { offer: Offer; onOpen: (id: number) => vo
             <span className="text-sm font-semibold tracking-wide text-neutral-700 dark:text-neutral-200">{offer.route}</span>
           )}
         </div>
-        {offer.continent && (
-          <span className="shrink-0 rounded-full bg-black/[0.05] px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-neutral-700 dark:bg-white/10 dark:text-neutral-200">
-            {offer.continent}
-          </span>
-        )}
+        <div className="flex shrink-0 items-center gap-2">
+          {offer.isYours && (
+            <span className="rounded-full bg-emerald-500/20 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-200">
+              Yours
+            </span>
+          )}
+          {offer.continent && (
+            <span className="rounded-full bg-black/[0.05] px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-neutral-700 dark:bg-white/10 dark:text-neutral-200">
+              {offer.continent}
+            </span>
+          )}
+        </div>
       </div>
 
       {offer.flightInferred && inferredNumbers.length >= 2 && (
@@ -1189,6 +1197,7 @@ function OfferDetailModal({ offerId, demo, onClose, onOpen }: { offerId: number;
               <div className="mt-1 flex flex-wrap items-baseline gap-2">
                 <span className="text-3xl font-bold tracking-tight text-neutral-900 dark:text-white">{offer ? offer.dutyCode || offer.route || "Duty" : "Offer details"}</span>
                 {offer?.route && offer.dutyCode && <span className="text-sm font-semibold text-neutral-600 dark:text-neutral-300">{offer.route}</span>}
+                {offer?.isYours && <Badge kind="fit">Yours</Badge>}
                 {offer?.continent && <Badge kind="neutral">{offer.continent}</Badge>}
               </div>
               {offer && <div className="mt-1 text-sm font-semibold tabular-nums text-neutral-700 dark:text-neutral-200">{formatRange(offer.startDate, offer.endDate)}</div>}
@@ -1354,6 +1363,26 @@ function FieldLabel({ children, info }: { children: ReactNode; info?: string }) 
 }
 
 const isoToday = () => new Date().toISOString().slice(0, 10);
+
+function useLockBodyScroll(active: boolean) {
+  useEffect(() => {
+    if (!active) return;
+    const html = document.documentElement;
+    const body = document.body;
+    const previousHtml = html.style.overflow;
+    const previousBody = body.style.overflow;
+    html.style.overflow = "hidden";
+    body.style.overflow = "hidden";
+    return () => {
+      html.style.overflow = previousHtml;
+      body.style.overflow = previousBody;
+      requestAnimationFrame(() => {
+        window.dispatchEvent(new Event("resize"));
+        window.scrollTo(window.scrollX, window.scrollY);
+      });
+    };
+  }, [active]);
+}
 
 function DateInput({ value, onChange, label }: { value: string; onChange: (value: string) => void; label: string }) {
   const [open, setOpen] = useState(() => new URLSearchParams(location.search).has("dateopen") && label === "Start date in DD/MM/YYYY format");
@@ -2120,6 +2149,9 @@ function RosterCalendar({ monthKey, duties, splitMode, onEdit, onCreate, onSplit
           const displayStart = duty.category === "flight" && duty.flightDate ? duty.flightDate : duty.startDate;
           return displayStart && iso >= displayStart && iso <= end!;
         });
+        const priority: Record<string, number> = { flight: 9, training: 8, sim: 7, sby: 6, rsv: 5, avbl: 4, office: 3, rest: 2, off: 1 };
+        const bestPriority = dayDuties.reduce((max, duty) => Math.max(max, priority[duty.category || "unknown"] || 0), 0);
+        const visibleDuties = dayDuties.filter((duty) => (priority[duty.category || "unknown"] || 0) === bestPriority);
         const spanning = splitMode && index % 7 !== 6 ? duties.find((duty) => {
           if (duty.archived) return false;
           const end = duty.endDate || duty.startDate;
@@ -2136,7 +2168,7 @@ function RosterCalendar({ monthKey, duties, splitMode, onEdit, onCreate, onSplit
           >
             <div className="text-[11px] font-semibold tabular-nums text-neutral-600 dark:text-neutral-300">{date.getUTCDate()}</div>
             <div className="mt-1 flex flex-col gap-1">
-              {dayDuties.map((duty) => (
+              {visibleDuties.map((duty) => (
                 <button
                   key={duty.id}
                   type="button"
@@ -2192,6 +2224,7 @@ function isoToDmy(iso?: string | null) {
 }
 
 function DutyDialog({ initial, create, roster, nextDuty, onClose, onSaved, notify }: { initial: CalendarDuty | null; create: { sourceId: string; iso: string } | null; roster: Roster | null; nextDuty: CalendarDuty | null; onClose: () => void; onSaved: () => void; notify: (message: string) => void }) {
+  useLockBodyScroll(true);
   const [start, setStart] = useState(isoToDmy(initial?.startDate || create?.iso));
   const [end, setEnd] = useState(isoToDmy(initial?.endDate || create?.iso));
   const [code, setCode] = useState(initial?.dutyCode || "");
@@ -2284,7 +2317,7 @@ function DutyDialog({ initial, create, roster, nextDuty, onClose, onSaved, notif
   return (
     <div className="fixed inset-0 z-40 flex items-end justify-center overflow-x-hidden bg-black/45 backdrop-blur-md sm:items-center sm:p-6" onClick={onClose}>
       <div className="w-full max-w-2xl" onClick={(event) => event.stopPropagation()}>
-        <GlassCard material="tinted" className="flex w-full flex-col gap-4 bg-white/95 p-6 text-neutral-900 dark:bg-neutral-900/95 dark:text-white">
+        <GlassCard material="tinted" className="flex w-full flex-col gap-4 bg-white p-6 text-neutral-900 dark:bg-neutral-900 dark:text-white">
           <div className="flex items-start justify-between gap-4">
             <div>
               <div className="text-[10px] font-bold uppercase tracking-[0.18em] opacity-60">Calendar trip</div>
@@ -2348,9 +2381,11 @@ const SHARE_ROLES = [
 ];
 
 function ShareDialog({ sourceId, initial, onClose, notify }: { sourceId: string | null; initial: RosterShareSettings; onClose: () => void; notify: (message: string) => void }) {
+  useLockBodyScroll(true);
   const [contacts, setContacts] = useState<{ email: string; role: string }[]>(initial?.contacts?.length ? initial.contacts : [{ email: "", role: "partner" }]);
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
+  const [focused, setFocused] = useState<number | null>(null);
 
   const updateContact = (index: number, patch: Partial<{ email: string; role: string }>) => {
     setContacts((prev) => prev.map((entry, entryIndex) => (entryIndex === index ? { ...entry, ...patch } : entry)));
@@ -2382,7 +2417,7 @@ function ShareDialog({ sourceId, initial, onClose, notify }: { sourceId: string 
   return (
     <div className="fixed inset-0 z-40 flex items-end justify-center overflow-x-hidden bg-black/45 backdrop-blur-md sm:items-center sm:p-6" onClick={onClose}>
       <div className="w-full max-w-xl" onClick={(event) => event.stopPropagation()}>
-        <GlassCard material="tinted" className="flex w-full flex-col gap-4 bg-white/95 p-6 text-neutral-900 dark:bg-neutral-900/95 dark:text-white">
+        <GlassCard material="tinted" className="flex w-full flex-col gap-4 bg-white p-6 text-neutral-900 dark:bg-neutral-900 dark:text-white">
           <div className="flex items-start justify-between gap-4">
             <div>
               <div className="text-[10px] font-bold uppercase tracking-[0.18em] opacity-60">Share</div>
@@ -2398,25 +2433,30 @@ function ShareDialog({ sourceId, initial, onClose, notify }: { sourceId: string 
                   className={`${inputClass} h-11 flex-1 rounded-full`}
                   value={contact.email}
                   onChange={(event) => updateContact(index, { email: event.target.value })}
+                  onFocus={() => setFocused(index)}
                   placeholder="Add an email address"
                 />
-                <div className="w-36 shrink-0">
-                  <GlassSelect
-                    label=""
-                    options={SHARE_ROLES}
-                    value={contact.role}
-                    onValueChange={(next) => updateContact(index, { role: next || "partner" })}
-                    className="w-full!"
-                  />
-                </div>
-                <button
-                  type="button"
-                  aria-label="Remove contact"
-                  className="grid size-9 shrink-0 place-items-center rounded-full text-neutral-500 hover:bg-red-500/10 hover:text-red-600"
-                  onClick={() => setContacts((prev) => prev.filter((_, entryIndex) => entryIndex !== index))}
-                >
-                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v5M14 11v5" /></svg>
-                </button>
+                {focused === index && (
+                  <>
+                    <div className="w-36 shrink-0">
+                      <GlassSelect
+                        label=""
+                        options={SHARE_ROLES}
+                        value={contact.role}
+                        onValueChange={(next) => updateContact(index, { role: next || "partner" })}
+                        className="w-full!"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      aria-label="Remove contact"
+                      className="grid size-9 shrink-0 place-items-center rounded-full text-neutral-500 hover:bg-red-500/10 hover:text-red-600"
+                      onClick={() => setContacts((prev) => prev.filter((_, entryIndex) => entryIndex !== index))}
+                    >
+                      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v5M14 11v5" /></svg>
+                    </button>
+                  </>
+                )}
               </div>
             ))}
           </div>
@@ -2446,11 +2486,19 @@ function ShareDialog({ sourceId, initial, onClose, notify }: { sourceId: string 
 function ZoomableImage({ src }: { src: string }) {
   const [scale, setScale] = useState(1);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
+  const [fitWidth, setFitWidth] = useState(false);
   const dragRef = useRef<{ x: number; y: number } | null>(null);
+  const pointers = useRef(new Map<number, { x: number; y: number }>());
+  const pinchRef = useRef<{ distance: number; scale: number } | null>(null);
   const clamp = (value: number) => Math.min(4, Math.max(1, value));
+  const distance = () => {
+    const points = [...pointers.current.values()];
+    return points.length >= 2 ? Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y) : 0;
+  };
   return (
     <div
       className="relative overflow-hidden rounded-xl bg-black/5"
+      style={{ touchAction: "none" }}
       onWheel={(event) => {
         event.preventDefault();
         setScale((value) => clamp(value + (event.deltaY < 0 ? 0.25 : -0.25)));
@@ -2458,24 +2506,43 @@ function ZoomableImage({ src }: { src: string }) {
     >
       <div
         className="flex max-h-[70vh] items-center justify-center"
-        style={{ transform: `translate(${offset.x}px, ${offset.y}px) scale(${scale})`, transition: dragRef.current ? "none" : "transform 160ms ease" }}
+        style={{ transform: `translate(${offset.x}px, ${offset.y}px) scale(${scale})`, transition: dragRef.current || pinchRef.current ? "none" : "transform 160ms ease" }}
       >
         <img
           src={src}
           alt="Uploaded roster"
           draggable={false}
-          className="max-h-[70vh] w-auto select-none rounded-xl"
+          className={`${fitWidth ? "h-auto w-full" : "max-h-[70vh] w-auto"} select-none rounded-xl`}
           onPointerDown={(event) => {
-            (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
-            dragRef.current = { x: event.clientX - offset.x, y: event.clientY - offset.y };
+            event.currentTarget.setPointerCapture(event.pointerId);
+            pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+            if (pointers.current.size === 1) {
+              dragRef.current = { x: event.clientX - offset.x, y: event.clientY - offset.y };
+            } else if (pointers.current.size === 2) {
+              pinchRef.current = { distance: distance(), scale };
+              dragRef.current = null;
+            }
           }}
           onPointerMove={(event) => {
-            if (!dragRef.current) return;
-            setOffset({ x: event.clientX - dragRef.current.x, y: event.clientY - dragRef.current.y });
+            if (!pointers.current.has(event.pointerId)) return;
+            pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+            if (pointers.current.size >= 2 && pinchRef.current) {
+              const next = distance();
+              if (pinchRef.current.distance > 0) setScale(clamp(pinchRef.current.scale * (next / pinchRef.current.distance)));
+            } else if (dragRef.current) {
+              setOffset({ x: event.clientX - dragRef.current.x, y: event.clientY - dragRef.current.y });
+            }
           }}
           onPointerUp={(event) => {
+            pointers.current.delete(event.pointerId);
+            if (pointers.current.size < 2) pinchRef.current = null;
+            if (pointers.current.size === 0) dragRef.current = null;
+            event.currentTarget.releasePointerCapture?.(event.pointerId);
+          }}
+          onPointerCancel={(event) => {
+            pointers.current.delete(event.pointerId);
+            pinchRef.current = null;
             dragRef.current = null;
-            (event.currentTarget as HTMLElement).releasePointerCapture(event.pointerId);
           }}
           onDoubleClick={() => {
             setScale((value) => (value > 1 ? 1 : 2));
@@ -2485,7 +2552,18 @@ function ZoomableImage({ src }: { src: string }) {
       </div>
       <div className="absolute bottom-2 right-2 flex items-center gap-1 rounded-full bg-black/60 p-1 text-white backdrop-blur">
         <button type="button" className="grid size-7 place-items-center rounded-full hover:bg-white/15" onClick={() => setScale((value) => clamp(value - 0.3))} aria-label="Zoom out">−</button>
-        <button type="button" className="rounded-full px-2 py-1 text-[11px] font-semibold hover:bg-white/15" onClick={() => { setScale(1); setOffset({ x: 0, y: 0 }); }}>Reset</button>
+        <button
+          type="button"
+          className="grid size-7 place-items-center rounded-full hover:bg-white/15"
+          aria-label="Toggle full width"
+          onClick={() => {
+            setFitWidth((value) => !value);
+            setScale(1);
+            setOffset({ x: 0, y: 0 });
+          }}
+        >
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 3H3v6M3 3l7 7M15 21h6v-6M21 21l-7-7" /></svg>
+        </button>
         <button type="button" className="grid size-7 place-items-center rounded-full hover:bg-white/15" onClick={() => setScale((value) => clamp(value + 0.3))} aria-label="Zoom in">+</button>
       </div>
     </div>
@@ -2648,6 +2726,7 @@ function RosterView({ demo }: { demo: boolean }) {
   const shareSourceId = latest?.sourceId || null;
   const rosterImage = latest?.imageUrl || null;
   const needsReview = Boolean(latest && (latest.status === "needs_review" || latest.calendarRejected));
+  useLockBodyScroll(imageOpen);
 
   return (
     <section className="flex flex-col gap-4">
@@ -2750,13 +2829,13 @@ function RosterView({ demo }: { demo: boolean }) {
         </div>
         <div className="mt-1 flex flex-col items-center gap-1.5">
           <div className="flex items-center gap-2">
+            <GlassButton size="sm" onClick={() => setShareOpen(true)} disabled={!shareSourceId}>Share roster</GlassButton>
+            <GlassButton size="sm" onClick={() => setSplitMode((value) => !value)}>{splitMode ? "Done splitting" : "Split trips"}</GlassButton>
+          </div>
+          <div className="flex items-center gap-2">
             <GlassButton size="sm" onClick={() => shiftMonth(-1)} disabled={!calendarMonth || months.indexOf(calendarMonth) <= 0} aria-label="Previous month">←</GlassButton>
             <span className="min-w-32 text-center text-sm font-semibold tabular-nums text-neutral-800 dark:text-neutral-100">{calendarMonth ? rosterMonthLabel(calendarMonth) : "No dated duties"}</span>
             <GlassButton size="sm" onClick={() => shiftMonth(1)} disabled={!calendarMonth || months.indexOf(calendarMonth) >= months.length - 1} aria-label="Next month">→</GlassButton>
-          </div>
-          <div className="flex items-center gap-2">
-            <GlassButton size="sm" onClick={() => setShareOpen(true)} disabled={!shareSourceId}>Share roster</GlassButton>
-            <GlassButton size="sm" onClick={() => setSplitMode((value) => !value)}>{splitMode ? "Done splitting" : "Split trips"}</GlassButton>
           </div>
         </div>
         {splitMode && <p className="rounded-xl bg-amber-400/10 px-3 py-2 text-center text-xs text-amber-900 dark:text-amber-100">Tap the scissors between two days to split a merged trip there.</p>}
@@ -2829,7 +2908,7 @@ function RosterView({ demo }: { demo: boolean }) {
       {shareOpen && <ShareDialog sourceId={shareSourceId} initial={shareSettings} onClose={() => setShareOpen(false)} notify={notify} />}
       {imageOpen && rosterImage && (
         <GlassDialog open={imageOpen} onOpenChange={setImageOpen}>
-          <GlassDialogContent className="max-w-3xl!">
+          <GlassDialogContent tint={0.85} className="max-w-3xl!">
             <GlassDialogTitle>Roster image</GlassDialogTitle>
             <ZoomableImage src={rosterImage} />
             <GlassDialogFooter>
@@ -2916,6 +2995,15 @@ function HeaderControls({ user, demo }: { user: User; demo: boolean }) {
       .catch(() => {});
     transition.finished.finally(() => document.documentElement.removeAttribute("data-theme-reveal"));
   };
+
+  useEffect(() => {
+    if (!open) return;
+    const visible = notifications.filter((item) => !dismissedNotifications.has(item.id));
+    if (visible.length === 0) {
+      const timer = window.setTimeout(() => setOpen(false), 320);
+      return () => window.clearTimeout(timer);
+    }
+  }, [open, notifications, dismissedNotifications]);
 
   const markAll = async () => {
     if (demo) return;
