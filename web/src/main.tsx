@@ -68,6 +68,7 @@ type Offer = {
     depIata?: string;
     arrIata?: string;
     days?: string[];
+    durationMinutes?: number;
   }[];
   postedAt?: string | null;
   freshness?: string | null;
@@ -610,37 +611,39 @@ function LayoverPromo() {
     }
   };
   return (
-    <div className="relative overflow-hidden rounded-2xl border border-[#e5d197] border-l-4 border-l-[#b8960c] bg-[linear-gradient(135deg,#fffdf7,#fbf0cf)] px-4 py-3 text-neutral-900 shadow-[0_14px_30px_-24px_rgba(138,105,0,0.65)] dark:border-white/10 dark:border-l-amber-500/70 dark:bg-[linear-gradient(135deg,#241f14,#1a1812)] dark:text-neutral-100">
+    <div className="relative overflow-hidden rounded-2xl border border-[#e5d197] border-l-4 border-l-[#b8960c] bg-[linear-gradient(135deg,#fffdf7,#fbf0cf)] px-4 py-3 pb-12 text-neutral-900 shadow-[0_14px_30px_-24px_rgba(138,105,0,0.65)] dark:border-white/10 dark:border-l-amber-500/70 dark:bg-[linear-gradient(135deg,#241f14,#1a1812)] dark:text-neutral-100">
       <span aria-hidden className="pointer-events-none absolute -bottom-20 -right-10 size-52 rounded-full border border-dashed border-[#b8960c]/35" />
       <button
         type="button"
         onClick={dismiss}
         aria-label="Dismiss LayoverLoop promotion"
-        className="absolute right-2.5 top-2.5 grid size-6 place-items-center rounded-full border border-[#b8960c]/25 bg-white/70 text-[#6b4f00] dark:bg-white/10 dark:text-amber-200"
+        className="absolute right-2.5 top-2.5 z-10 grid size-6 place-items-center rounded-full border border-[#b8960c]/25 bg-white/70 text-[#6b4f00] dark:bg-white/10 dark:text-amber-200"
       >
         ×
       </button>
-      <div className="relative flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0">
-          <div className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#8a6900] dark:text-amber-200/80">From the crew behind this market</div>
-          <div className="mt-0.5 font-serif text-xl font-semibold tracking-tight text-neutral-900 dark:text-white">
-            Layover<span className="text-[#b8960c] dark:text-amber-400">Loop</span>
-          </div>
-          <div className="mt-0.5 text-sm font-semibold text-neutral-800 dark:text-neutral-200">Your next favorite layover app.</div>
-          <div className="mt-1 text-[10px] font-medium uppercase tracking-wider text-[#8a6900]/70 dark:text-amber-200/50">Free · Anonymous · No AI</div>
+      <div className="relative min-w-0 pr-28">
+        <div className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#8a6900] dark:text-amber-200/80">From the crew behind this market</div>
+        <div className="mt-0.5 font-serif text-xl font-semibold tracking-tight text-neutral-900 dark:text-white">
+          Layover<span className="text-[#b8960c] dark:text-amber-400">Loop</span>
         </div>
+        <div className="mt-0.5 text-sm font-semibold text-neutral-800 dark:text-neutral-200">Your next favorite layover app.</div>
+        <div className="mt-1 text-[10px] font-medium uppercase tracking-wider text-[#8a6900]/70 dark:text-amber-200/50">Free · Anonymous · No AI</div>
+      </div>
+      <div className="absolute bottom-3 right-3 z-10">
         <GlassActionButton
           type="button"
           material="tinted"
           size="sm"
-          className="bg-[#0b0b0d]! text-amber-200! focus-visible:ring-0! focus-visible:ring-offset-0!"
+          className="border border-amber-400/40! bg-[#2a2010]! text-amber-200! focus-visible:ring-0! focus-visible:ring-offset-0!"
           pendingLabel="Opening"
-          successLabel="Ready"
+          successLabel="Done"
           onAction={async () => {
+            await new Promise((resolve) => setTimeout(resolve, 900));
             window.open("https://layoverloop.app/download", "_blank", "noopener,noreferrer");
+            await new Promise((resolve) => setTimeout(resolve, 400));
           }}
         >
-          Download
+          Get it
         </GlassActionButton>
       </div>
     </div>
@@ -893,7 +896,26 @@ function OfferCard({ offer, onOpen }: { offer: Offer; onOpen: (id: number) => vo
 
 /* ------------------------------------------------------------- detail */
 
-function FlightClock({ dep, arr }: { dep: string; arr: string }) {
+const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+const WEEKDAY_ORDER: Record<string, number> = {
+  mon: 0, monday: 0, tue: 1, tues: 1, tuesday: 1, wed: 2, wednesday: 2,
+  thu: 3, thur: 3, thurs: 3, thursday: 3, fri: 4, friday: 4, sat: 5, saturday: 5, sun: 6, sunday: 6
+};
+function sortWeekdays(days: string[]) {
+  const found = new Map<number, string>();
+  const others: string[] = [];
+  for (const raw of days) {
+    const key = String(raw || "").trim();
+    if (!key) continue;
+    const index = WEEKDAY_ORDER[key.toLowerCase()];
+    if (index !== undefined) found.set(index, WEEKDAYS[index]);
+    else others.push(key);
+  }
+  const ordered = [...found.entries()].sort((a, b) => a[0] - b[0]).map(([, label]) => label);
+  return [...ordered, ...others];
+}
+
+function FlightClock({ dep, arr, durationMinutes }: { dep: string; arr: string; durationMinutes?: number }) {
   const ref = useRef<HTMLCanvasElement | null>(null);
   useEffect(() => {
     const canvas = ref.current;
@@ -991,8 +1013,10 @@ function FlightClock({ dep, arr }: { dep: string; arr: string }) {
       ctx.arc(ex, ey, 4.5, 0, Math.PI * 2);
       ctx.fillStyle = "#f7cf6b";
       ctx.fill();
-      const hours = Math.floor(duration / 60);
-      const minutes = duration % 60;
+      const apiDuration = Number.isFinite(durationMinutes) && Number(durationMinutes) > 0 ? Number(durationMinutes) : null;
+      const totalMinutes = apiDuration ?? duration;
+      const hours = Math.floor(totalMinutes / 60);
+      const minutes = totalMinutes % 60;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.font = "800 24px ui-sans-serif, system-ui, sans-serif";
@@ -1008,7 +1032,7 @@ function FlightClock({ dep, arr }: { dep: string; arr: string }) {
       ctx.fillStyle = muted;
       ctx.fillText("Times not stated", cx, cy);
     }
-  }, [dep, arr]);
+  }, [dep, arr, durationMinutes]);
   return <canvas ref={ref} className="rounded-full" role="img" aria-label={`Departure ${dep}, arrival ${arr}`} />;
 }
 
@@ -1131,22 +1155,15 @@ function OfferDetailModal({ offerId, demo, onClose, onOpen }: { offerId: number;
                           const dayRows = candidate.days?.length ? candidate.days : [formatRange(offer!.startDate, offer!.endDate)];
                           return (
                             <div key={index} className="flex flex-col gap-1.5 rounded-xl border border-black/10 bg-white/60 p-2.5 dark:border-white/10 dark:bg-white/[0.04]">
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="text-xs font-bold text-neutral-900 dark:text-white">
-                                  {candidate.flightNumber ? `EK${String(candidate.flightNumber).replace(/^EK/i, "")}` : "Flight"}
-                                </span>
-                                {candidate.depIata && (
-                                  <span className="text-[10px] font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
-                                    {candidate.depIata} → {candidate.arrIata}
-                                  </span>
-                                )}
+                              <div className="text-xs font-bold text-neutral-900 dark:text-white">
+                                {candidate.flightNumber ? `EK${String(candidate.flightNumber).replace(/^EK/i, "")}` : "Flight"}
                               </div>
-                              <div className="flex flex-wrap gap-1.5">
-                                {dayRows.map((day, dayIndex) => (
-                                  <span key={`${day}-${dayIndex}`} className="inline-flex items-center gap-1 rounded-full bg-amber-400/15 px-2 py-0.5 text-[11px] font-semibold text-amber-900 dark:text-amber-100">
-                                    <span className="size-1 rounded-full bg-amber-500" />
+                              <div className="flex flex-col">
+                                {sortWeekdays(dayRows).map((day, dayIndex) => (
+                                  <div key={`${day}-${dayIndex}`} className="flex items-center gap-2 py-0.5 text-xs font-medium text-neutral-800 dark:text-neutral-100">
+                                    <span className="size-1.5 shrink-0 rounded-full bg-amber-500" />
                                     {day}
-                                  </span>
+                                  </div>
                                 ))}
                               </div>
                             </div>
@@ -1154,7 +1171,7 @@ function OfferDetailModal({ offerId, demo, onClose, onOpen }: { offerId: number;
                         })}
                       </div>
                       <div className="flex flex-col items-center justify-center gap-1">
-                        {times[0]?.depTime && times[0]?.arrTime ? <FlightClock dep={times[0].depTime} arr={times[0].arrTime} /> : null}
+                        {times[0]?.depTime && times[0]?.arrTime ? <FlightClock dep={times[0].depTime} arr={times[0].arrTime} durationMinutes={times[0].durationMinutes} /> : null}
                         <span className="text-[10px] font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">Local times</span>
                       </div>
                     </div>
@@ -1274,11 +1291,12 @@ function FieldLabel({ children, info }: { children: ReactNode; info?: string }) 
 const isoToday = () => new Date().toISOString().slice(0, 10);
 
 function DateInput({ value, onChange, label }: { value: string; onChange: (value: string) => void; label: string }) {
-  const [open, setOpen] = useState(() => new URLSearchParams(location.search).has("dateopen") && label.toLowerCase().includes("start"));
+  const [open, setOpen] = useState(() => new URLSearchParams(location.search).has("dateopen") && label === "Start date in DD/MM/YYYY format");
+  const [reelKey, setReelKey] = useState(0);
   const parsed = parseDmy(value).iso;
   const [preview, setPreview] = useState<string | null>(parsed || isoToday());
   useEffect(() => {
-    setPreview(parsed);
+    if (parsed) setPreview(parsed);
   }, [parsed]);
   const weekday = preview
     ? new Date(`${preview}T00:00:00Z`).toLocaleDateString("en-GB", { weekday: "long", day: "2-digit", month: "long", year: "numeric", timeZone: "UTC" })
@@ -1287,7 +1305,7 @@ function DateInput({ value, onChange, label }: { value: string; onChange: (value
     <div className="relative min-w-0 flex-1">
       <button
         type="button"
-        onClick={() => setOpen(true)}
+        onClick={() => { setOpen(true); setReelKey((key) => key + 1); }}
         aria-label={`Open calendar for ${label}`}
         className={`${inputClass} flex items-center justify-between gap-2 text-left`}
       >
@@ -1302,7 +1320,9 @@ function DateInput({ value, onChange, label }: { value: string; onChange: (value
             <div className="glass-reel-wrap flex w-full justify-center overflow-x-auto py-2 [&_[data-reel]]:px-4">
               <GlassDateReel
                 mode="date"
-                value={parsed || isoToday()}
+                key={reelKey}
+                intro={false}
+                defaultValue={parsed || isoToday()}
                 onValueChange={(next) => {
                   const iso = String(next || "").slice(0, 10);
                   if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) {
@@ -1372,7 +1392,7 @@ function FilterDropdown({ label, value, options, onChange }: { label: string; va
   return (
     <div className="rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
       <FieldLabel>{label}</FieldLabel>
-      <GlassDropdownMenu tempo="quick">
+      <GlassDropdownMenu over="center" tempo="quick">
         <GlassDropdownMenuTrigger className="mt-2 h-8! w-full! cursor-pointer justify-between px-3! text-xs! font-semibold focus-visible:ring-0! focus-visible:ring-offset-0!">
           <span className="truncate">{selected?.label ?? "Select"}</span>
           <svg aria-hidden viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="size-4 shrink-0 opacity-60"><path d="m6 9 6 6 6-6" /></svg>
