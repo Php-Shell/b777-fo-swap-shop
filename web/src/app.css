@@ -136,3 +136,13 @@ html[data-theme-reveal]::view-transition-new(root) {
   animation: none;
   mix-blend-mode: normal;
 }
+
+/* Keep the blue freeze card text above the snow/sheen layers and readable */
+.freeze-pro {
+  isolation: isolate;
+  background-color: #0a5a8c;
+  color: #f4fbff;
+}
+.freeze-snow { z-index: 1; }
+.freeze-sheen { z-index: 0; }
+.freeze-pro > .relative { z-index: 20; }

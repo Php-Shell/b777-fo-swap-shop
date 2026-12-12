@@ -84,6 +84,34 @@ type Offer = {
 };
 type Freeze = { active?: boolean; inWindow?: boolean; month?: string; startAt?: string; endAt?: string; rule?: string } | null;
 type Market = { offers?: Offer[]; total?: number; locked?: boolean; lockedCount?: number; teaser?: Offer[]; billing?: Billing; freeze?: Freeze };
+type RosterDuty = {
+  id: number;
+  category?: string;
+  dutyCode?: string | null;
+  flightNumber?: string | null;
+  route?: string | null;
+  routeCodes?: string[];
+  startDate?: string | null;
+  endDate?: string | null;
+  times?: string[];
+  selected?: boolean;
+  archived?: boolean;
+  inferredFlights?: { flightNumber?: string; depTime?: string; arrTime?: string; days?: string[] }[];
+};
+type Roster = {
+  id: number;
+  sourceId: string;
+  status: string;
+  rosterMonth?: string | null;
+  requestedMonth?: string | null;
+  archived?: boolean;
+  uploadedAt?: string;
+  imageUrl?: string | null;
+  calendarRejected?: boolean;
+  warnings?: string[];
+  duties?: RosterDuty[];
+};
+
 type Watch = {
   id: string;
   route?: string | null;
@@ -613,42 +641,42 @@ function LayoverPromo() {
     }
   };
   return (
-    <div className="relative overflow-hidden rounded-2xl border border-[#e5d197] border-l-4 border-l-[#b8960c] bg-[linear-gradient(135deg,#fffdf7,#fbf0cf)] px-3.5 py-2.5 text-neutral-900 shadow-[0_14px_30px_-24px_rgba(138,105,0,0.55)] dark:border-white/10 dark:border-l-amber-500/70 dark:bg-[linear-gradient(135deg,#241f14,#1a1812)] dark:text-neutral-100">
-      <span aria-hidden className="pointer-events-none absolute -bottom-16 -right-8 size-44 rounded-full border border-dashed border-[#b8960c]/30" />
+    <div className="relative">
+      <div className="relative overflow-hidden rounded-2xl border border-[#e5d197] border-l-4 border-l-[#b8960c] bg-[linear-gradient(135deg,#fffdf7,#fbf0cf)] px-4 py-3 text-neutral-900 shadow-[0_14px_30px_-24px_rgba(138,105,0,0.55)] dark:border-white/10 dark:border-l-amber-500/70 dark:bg-[linear-gradient(135deg,#241f14,#1a1812)] dark:text-neutral-100">
+        <span aria-hidden className="pointer-events-none absolute -right-8 -bottom-16 size-44 rounded-full border border-dashed border-[#b8960c]/30" />
+        <div className="relative min-w-0 pr-28">
+          <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#8a6900] dark:text-amber-200/80">From the crew behind this market</div>
+          <div className="mt-0.5 font-serif text-2xl font-semibold tracking-tight text-neutral-900 dark:text-white">
+            Layover<span className="text-[#b8960c] dark:text-amber-400">Loop</span>
+          </div>
+          <div className="mt-1 text-sm font-bold text-neutral-800 dark:text-neutral-200">Your next favorite layover app.</div>
+        </div>
+        <div className="absolute bottom-2.5 right-2.5 z-10">
+          <GlassActionButton
+            type="button"
+            material="clear"
+            size="sm"
+            className="text-[#8a6900]! focus-visible:ring-0! focus-visible:ring-offset-0!"
+            pendingLabel="Opening"
+            successLabel="Done"
+            onAction={async () => {
+              await new Promise((resolve) => setTimeout(resolve, 1400));
+              window.open("https://layoverloop.app/download", "_blank", "noopener,noreferrer");
+              await new Promise((resolve) => setTimeout(resolve, 400));
+            }}
+          >
+            Get it
+          </GlassActionButton>
+        </div>
+      </div>
       <button
         type="button"
         onClick={dismiss}
         aria-label="Dismiss LayoverLoop promotion"
-        className="absolute right-2 top-2 z-10 grid size-5.5 place-items-center rounded-full border border-[#b8960c]/25 bg-white/70 text-[#6b4f00] dark:bg-white/10 dark:text-amber-200"
+        className="absolute -right-2 -top-2 z-20 grid size-8 place-items-center rounded-full border border-[#b8960c]/40 bg-white text-base font-bold text-[#6b4f00] shadow-md dark:bg-neutral-900 dark:text-amber-200"
       >
         ×
       </button>
-      <div className="relative min-w-0 pr-28">
-        <div className="text-[9px] font-bold uppercase tracking-[0.16em] text-[#8a6900] dark:text-amber-200/80">From the crew behind this market</div>
-        <div className="font-serif text-lg leading-tight font-semibold tracking-tight text-neutral-900 dark:text-white">
-          Layover<span className="text-[#b8960c] dark:text-amber-400">Loop</span>
-        </div>
-        <div className="mt-0.5 text-xs font-semibold text-neutral-800 dark:text-neutral-200">
-          Your next favorite layover app. <span className="font-medium uppercase tracking-wider text-[#8a6900]/70 dark:text-amber-200/50">Free · Anonymous · No AI</span>
-        </div>
-      </div>
-      <div className="absolute bottom-2 right-2 z-10">
-        <GlassActionButton
-          type="button"
-          material="clear"
-          size="sm"
-          className="text-[#8a6900]! focus-visible:ring-0! focus-visible:ring-offset-0!"
-          pendingLabel="Opening"
-          successLabel="Done"
-          onAction={async () => {
-            await new Promise((resolve) => setTimeout(resolve, 1400));
-            window.open("https://layoverloop.app/download", "_blank", "noopener,noreferrer");
-            await new Promise((resolve) => setTimeout(resolve, 400));
-          }}
-        >
-          Get it
-        </GlassActionButton>
-      </div>
     </div>
   );
 }
@@ -716,13 +744,13 @@ function FreezeBanner({ freeze }: { freeze: NonNullable<Freeze> }) {
           </span>
         ))}
       </div>
-      <div className="relative z-10 flex flex-col gap-2">
+      <div className="relative z-20 flex flex-col gap-2" style={{ textShadow: "0 1px 2px rgba(0,0,0,0.28)" }}>
         <div className="flex flex-wrap items-center gap-2 text-[10px] font-bold uppercase tracking-[0.18em] text-sky-100">
           <span className="rounded-full bg-white/15 px-2.5 py-1">Freeze period</span>
           <span className="rounded-full bg-emerald-300/20 px-2.5 py-1 text-emerald-100">Active now</span>
         </div>
         <h3 className="text-xl font-bold tracking-tight text-white">Roster freeze is in effect</h3>
-        <p className="max-w-2xl text-sm text-sky-50/90">
+        <p className="max-w-2xl text-sm text-white/90">
           Only duties that are <strong>exactly identical in days</strong> can be swapped. Different dates or routes are on hold until the roster is published.
         </p>
         {freeze.startAt && <p className="text-xs text-sky-100/70">Started {formatDateTime(freeze.startAt)}</p>}
@@ -1973,11 +2001,270 @@ const SUN_ICON = (<svg viewBox="0 0 24 24" width="16" height="16" fill="none" st
 const MOON_ICON = (<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z" /></svg>);
 const BELL_ICON = (<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8" /><path d="M10.3 21a2 2 0 0 0 3.4 0" /></svg>);
 
+const DEMO_ROSTER: Roster = {
+  id: 1,
+  sourceId: "demo-roster",
+  status: "parsed",
+  rosterMonth: "2026-12",
+  uploadedAt: new Date().toISOString(),
+  duties: [
+    { id: 1, category: "flight", startDate: "2026-12-15", endDate: "2026-12-18", dutyCode: "772", route: "DXB–CPT", times: ["09:10", "16:45"] },
+    { id: 2, category: "off", startDate: "2026-12-19", endDate: "2026-12-19" },
+    { id: 3, category: "flight", startDate: "2026-12-20", endDate: "2026-12-21", dutyCode: "516", route: "DXB–DEL", times: ["02:40", "11:05"] }
+  ]
+};
+
+function rosterMonthLabel(key?: string | null) {
+  if (!key || !/^\d{4}-\d{2}$/.test(key)) return "Roster";
+  const [year, month] = key.split("-").map(Number);
+  return new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(Date.UTC(year, month - 1, 1)));
+}
+
+function statusTone(status: string) {
+  if (status === "parsed") return "bg-emerald-500/15 text-emerald-800 dark:text-emerald-200";
+  if (status === "error") return "bg-red-500/15 text-red-800 dark:text-red-200";
+  return "bg-amber-400/20 text-amber-900 dark:text-amber-100";
+}
+
+function uploadRosterImage(file: File, rosterMonth: string, onProgress: (value: number) => void) {
+  return new Promise<{ sourceId: string }>((resolve, reject) => {
+    const form = new FormData();
+    form.append("kind", "personal");
+    form.append("image", file);
+    form.append("rosterMonth", rosterMonth || "auto");
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", "/api/uploads");
+    xhr.withCredentials = true;
+    if (csrfToken) xhr.setRequestHeader("X-CSRF-Token", csrfToken);
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable) onProgress(Math.round((event.loaded / event.total) * 100));
+    };
+    xhr.onload = () => {
+      try {
+        const data = JSON.parse(xhr.responseText || "{}");
+        if (xhr.status >= 200 && xhr.status < 300) resolve(data);
+        else reject(new Error(data.error || `http_${xhr.status}`));
+      } catch {
+        reject(new Error("upload_failed"));
+      }
+    };
+    xhr.onerror = () => reject(new Error("network"));
+    xhr.send(form);
+  });
+}
+
+function RosterView({ demo }: { demo: boolean }) {
+  const notify = useContext(ToastContext);
+  const [rosters, setRosters] = useState<Roster[]>(demo ? [DEMO_ROSTER] : []);
+  const [loading, setLoading] = useState(!demo);
+  const [file, setFile] = useState<File | null>(null);
+  const [month, setMonth] = useState("auto");
+  const [uploading, setUploading] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [uploadStatus, setUploadStatus] = useState("");
+  const fileInput = useRef<HTMLInputElement | null>(null);
+
+  const monthOptions = useMemo(() => {
+    const now = new Date(Date.now() + 4 * 3600 * 1000);
+    const current = `${now.getUTCFullYear()}-${pad(now.getUTCMonth() + 1)}`;
+    const nextDate = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+    const next = `${nextDate.getUTCFullYear()}-${pad(nextDate.getUTCMonth() + 1)}`;
+    return [
+      { value: "auto", label: "Auto-detect" },
+      { value: current, label: rosterMonthLabel(current) },
+      { value: next, label: rosterMonthLabel(next) }
+    ];
+  }, []);
+
+  const refresh = useCallback(async () => {
+    if (demo) return;
+    try {
+      const payload = await api<{ rosters: Roster[] }>("/api/my-roster");
+      setRosters(payload.rosters || []);
+    } catch {
+      // ignore
+    }
+  }, [demo]);
+
+  useEffect(() => {
+    let alive = true;
+    if (demo) return;
+    api<{ rosters: Roster[] }>("/api/my-roster")
+      .then((payload) => {
+        if (alive) setRosters(payload.rosters || []);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (alive) setLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [demo]);
+
+  const upload = async () => {
+    if (!file) {
+      notify("Choose a roster image first.");
+      return;
+    }
+    if (demo) {
+      notify("Upload is disabled in the design preview.");
+      return;
+    }
+    setUploading(true);
+    setProgress(0);
+    setUploadStatus("Uploading…");
+    try {
+      const data = await uploadRosterImage(file, month, setProgress);
+      setProgress(100);
+      setUploadStatus("Processing roster — reading duties…");
+      const startedAt = Date.now();
+      let finalStatus = "";
+      while (Date.now() - startedAt < 180000) {
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+        const payload = await api<{ rosters: Roster[] }>("/api/my-roster");
+        setRosters(payload.rosters || []);
+        const roster = (payload.rosters || []).find((row) => row.sourceId === data.sourceId);
+        if (roster && !["queued", "processing"].includes(roster.status)) {
+          finalStatus = roster.status;
+          break;
+        }
+      }
+      if (finalStatus === "parsed") {
+        setUploadStatus("Roster ready.");
+        notify("Roster processed successfully.");
+      } else if (finalStatus === "error") {
+        setUploadStatus("Roster could not be read.");
+        notify("Roster failed — try a clearer image.");
+      } else if (finalStatus) {
+        setUploadStatus("Roster needs a quick review.");
+        notify("Roster processed — check the review.");
+      } else {
+        setUploadStatus("Still processing — check back soon.");
+      }
+      setFile(null);
+      if (fileInput.current) fileInput.current.value = "";
+    } catch (error) {
+      setUploadStatus("Upload failed.");
+      notify((error as Error).message === "membership_required" ? "A membership is needed." : "Could not upload the roster.");
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const sorted = useMemo(() => [...rosters].sort((a, b) => Number(Boolean(a.archived)) - Number(Boolean(b.archived)) || String(b.rosterMonth || "").localeCompare(String(a.rosterMonth || ""))), [rosters]);
+
+  return (
+    <section className="flex flex-col gap-4">
+      <div className="flex items-end justify-between gap-4">
+        <div>
+          <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-neutral-500 dark:text-neutral-400">Your schedule</p>
+          <h2 className="text-3xl font-bold tracking-tight text-neutral-900 dark:text-white">My roster</h2>
+        </div>
+        <span className="text-xs font-medium text-neutral-500 dark:text-neutral-400">Private · stored for your account</span>
+      </div>
+
+      <GlassCard className="flex flex-col gap-4 p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="text-sm font-bold text-neutral-900 dark:text-white">Upload a roster</div>
+            <p className="text-xs text-neutral-600 dark:text-neutral-300">A photo or screenshot of your roster. We read the duties locally.</p>
+          </div>
+          <span className="rounded-full bg-black/[0.05] px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-neutral-600 dark:bg-white/10 dark:text-neutral-300">
+            {file ? file.name.slice(0, 24) : "No file selected"}
+          </span>
+        </div>
+        <div className="grid gap-3 md:grid-cols-[1fr_minmax(0,14rem)_auto]">
+          <div className="flex items-center gap-2">
+            <input ref={fileInput} type="file" accept="image/*" className="sr-only" onChange={(event) => setFile(event.target.files?.[0] || null)} />
+            <GlassButton size="sm" onClick={() => fileInput.current?.click()}>Choose image</GlassButton>
+            <span className="truncate text-xs text-neutral-500 dark:text-neutral-400">{file ? file.name : "PNG, JPG or a screenshot"}</span>
+          </div>
+          <FilterDropdown label="Roster month" value={month} options={monthOptions} onChange={setMonth} />
+          <div className="flex items-end">
+            <GlassButton size="sm" onClick={upload} disabled={uploading || !file}>
+              {uploading ? "Uploading…" : "Upload roster"}
+            </GlassButton>
+          </div>
+        </div>
+        {(uploading || progress > 0) && (
+          <div className="flex flex-col gap-1">
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-black/10 dark:bg-white/10">
+              <div className="h-full rounded-full bg-[linear-gradient(90deg,#2f8fa1,#e6b23c)] transition-[width] duration-300" style={{ width: `${progress}%` }} />
+            </div>
+            <span className="text-xs text-neutral-500 dark:text-neutral-400">{uploadStatus}</span>
+          </div>
+        )}
+      </GlassCard>
+
+      {loading ? (
+        <GlassCard className="p-6 text-sm text-neutral-600 dark:text-neutral-300">Loading your roster…</GlassCard>
+      ) : sorted.length === 0 ? (
+        <GlassCard className="p-6 text-sm text-neutral-600 dark:text-neutral-300">
+          No roster yet. Upload a photo above to see your duties and compare them with the Market.
+        </GlassCard>
+      ) : (
+        sorted.map((roster) => (
+          <GlassCard key={roster.sourceId} className="relative flex flex-col gap-3 overflow-hidden p-5 shadow-[0_22px_44px_-34px_rgba(10,40,54,0.6)]">
+            <span aria-hidden className="pointer-events-none absolute inset-y-0 left-0 w-[3px] bg-[linear-gradient(180deg,#f5b73c,#2f8fa1_55%,#123c50)]" />
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0">
+                <div className="text-lg font-bold tracking-tight text-neutral-900 dark:text-white">{rosterMonthLabel(roster.rosterMonth)}</div>
+                <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-neutral-500 dark:text-neutral-400">
+                  <span className={`rounded-full px-2 py-0.5 font-bold uppercase tracking-wider ${statusTone(roster.status)}`}>{roster.status.replace(/_/g, " ")}</span>
+                  {roster.archived && <span className="rounded-full bg-black/[0.05] px-2 py-0.5 font-bold uppercase tracking-wider dark:bg-white/10">Archived</span>}
+                  <span>{roster.duties?.length || 0} dut{(roster.duties?.length || 0) === 1 ? "y" : "ies"}</span>
+                  {roster.uploadedAt && <span>· uploaded {relativeTime(roster.uploadedAt)}</span>}
+                </div>
+              </div>
+              {roster.imageUrl && (
+                <img src={roster.imageUrl} alt="" className="h-16 w-12 rounded-lg object-cover ring-1 ring-black/10 dark:ring-white/10" />
+              )}
+            </div>
+            <div className="flex flex-col">
+              {(roster.duties || []).length === 0 && (
+                <div className="rounded-xl border border-dashed border-black/10 p-4 text-center text-xs text-neutral-500 dark:border-white/10 dark:text-neutral-400">
+                  {["queued", "processing"].includes(roster.status) ? "Reading your roster…" : "No duties read from this roster."}
+                </div>
+              )}
+              {(roster.duties || []).map((duty) => (
+                <div key={duty.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-black/[0.06] py-2 first:border-0 dark:border-white/[0.06]">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span className="size-1.5 shrink-0 rounded-full bg-amber-500" />
+                    <span className="text-xs font-semibold tabular-nums text-neutral-800 dark:text-neutral-100">{formatRange(duty.startDate, duty.endDate) || "Date unknown"}</span>
+                    {duty.category && (
+                      <span className="rounded-full bg-black/[0.05] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-neutral-600 dark:bg-white/10 dark:text-neutral-300">
+                        {duty.category}
+                      </span>
+                    )}
+                    <span className="truncate text-xs font-medium text-neutral-700 dark:text-neutral-200">{duty.dutyCode || duty.route || duty.flightNumber || "Duty"}</span>
+                  </div>
+                  <span className="shrink-0 text-[10px] tabular-nums text-neutral-500 dark:text-neutral-400">
+                    {(duty.times || []).filter(Boolean).join(" · ")}
+                  </span>
+                </div>
+              ))}
+            </div>
+            {roster.archived && <p className="text-[11px] text-neutral-500 dark:text-neutral-400">Kept for your records. Archived rosters are not compared with the Market.</p>}
+          </GlassCard>
+        ))
+      )}
+    </section>
+  );
+}
+
 function HeaderControls({ user, demo }: { user: User; demo: boolean }) {
   const [theme, setTheme] = useState<string>(() => (document.documentElement.dataset.theme === "dark" ? "dark" : "light"));
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [unread, setUnread] = useState(0);
   const [open, setOpen] = useState(false);
+  const [dismissedNotifications, setDismissedNotifications] = useState<Set<number>>(() => {
+    try {
+      return new Set(JSON.parse(localStorage.getItem("crewsouk_notif_dismissed") || "[]"));
+    } catch {
+      return new Set();
+    }
+  });
   const bellRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -2051,6 +2338,27 @@ function HeaderControls({ user, demo }: { user: User; demo: boolean }) {
     }
   };
 
+  const dismissNotification = async (item: NotificationItem) => {
+    if (!demo) {
+      try {
+        await api(`/api/notifications/${item.id}/read`, { method: "POST" });
+      } catch {
+        // ignore
+      }
+    }
+    setDismissedNotifications((prev) => {
+      const next = new Set(prev);
+      next.add(item.id);
+      try {
+        localStorage.setItem("crewsouk_notif_dismissed", JSON.stringify([...next]));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+    if (!item.read_at) setUnread((value) => Math.max(0, value - 1));
+  };
+
   const openItem = async (item: NotificationItem) => {
     if (!demo) {
       try {
@@ -2079,26 +2387,46 @@ function HeaderControls({ user, demo }: { user: User; demo: boolean }) {
           )}
         </GlassButton>
         {open && (
-          <div className="absolute right-0 top-full z-50 mt-2 w-80">
-            <GlassCard className="flex flex-col gap-2 p-3">
+          <div className="fixed inset-x-2 top-16 z-50 mx-auto max-w-3xl sm:top-20">
+            <GlassCard tint={0.32} className="flex flex-col gap-2 p-3">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-600 dark:text-neutral-300">Notifications</span>
                 <button type="button" onClick={markAll} className="text-[11px] font-semibold underline underline-offset-2">Mark all read</button>
               </div>
               {notifications.length === 0 && <p className="text-xs text-neutral-500 dark:text-neutral-400">Nothing yet.</p>}
               <div className="flex max-h-80 flex-col gap-1 overflow-y-auto">
-                {notifications.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => openItem(item)}
-                    className={`flex flex-col items-start gap-0.5 rounded-xl px-2.5 py-2 text-left ${item.read_at ? "opacity-60" : "bg-black/[0.04] dark:bg-white/[0.06]"}`}
-                  >
-                    <span className="text-xs font-semibold text-neutral-900 dark:text-white">{item.title}</span>
-                    {item.body && <span className="line-clamp-2 text-[11px] text-neutral-600 dark:text-neutral-300">{item.body}</span>}
-                    <span className="text-[10px] text-neutral-500 dark:text-neutral-400">{relativeTime(item.created_at)}</span>
-                  </button>
-                ))}
+                {notifications
+                  .filter((item) => !dismissedNotifications.has(item.id))
+                  .map((item) => (
+                    <div
+                      key={item.id}
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => openItem(item)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter" || event.key === " ") {
+                          event.preventDefault();
+                          openItem(item);
+                        }
+                      }}
+                      className={`relative flex cursor-pointer flex-col items-start gap-0.5 rounded-xl border border-white/60 bg-white/90 px-3 py-2 pr-9 text-left shadow-sm dark:border-white/10 dark:bg-neutral-900/90 ${item.read_at ? "opacity-70" : ""}`}
+                    >
+                      <span className="text-xs font-semibold text-neutral-900 dark:text-white">{item.title}</span>
+                      {item.body && <span className="line-clamp-2 text-[11px] text-neutral-600 dark:text-neutral-300">{item.body}</span>}
+                      <span className="text-[10px] text-neutral-500 dark:text-neutral-400">{relativeTime(item.created_at)}</span>
+                      <button
+                        type="button"
+                        aria-label="Close notification"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          dismissNotification(item);
+                        }}
+                        className="absolute right-1.5 top-1.5 grid size-6 place-items-center rounded-full bg-black/5 text-sm text-neutral-500 hover:bg-red-500/10 hover:text-red-600 dark:bg-white/10 dark:text-neutral-300"
+                      >
+                        ×
+                      </button>
+                    </div>
+                  ))}
               </div>
             </GlassCard>
           </div>
@@ -2162,11 +2490,13 @@ function App() {
       <div className="app-bg min-h-screen">
         <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-8 sm:px-6">
           <header className="flex items-center justify-between gap-4">
-            <div className="flex items-center gap-3">
-              <div className="grid size-11 place-items-center rounded-2xl bg-neutral-900 text-sm font-bold text-white shadow-lg">CS</div>
-              <div>
-                <div className="text-lg font-bold tracking-tight text-neutral-900 dark:text-white">CrewSouk</div>
-                <div className="text-xs font-medium text-neutral-500 dark:text-neutral-400">Glass interface</div>
+            <div className="flex items-center gap-2.5">
+              <div className="grid size-10 place-items-center rounded-2xl bg-white/80 p-1 shadow-sm ring-1 ring-black/5 dark:bg-white/90">
+                <img src="/brand/crewsouk-logo-transparent.png" alt="CrewSouk" className="size-full object-contain" />
+              </div>
+              <div className="text-sm font-bold leading-[1.05] tracking-tight text-neutral-900 dark:text-white">
+                <div>Crew</div>
+                <div>Souk</div>
               </div>
             </div>
             <HeaderControls user={user as User} demo={demo} />
@@ -2195,10 +2525,10 @@ function App() {
             <SignedOut />
           ) : tab === "market" ? (
             <MarketView demo={demo} onOpenRoster={() => { setTab("roster"); history.replaceState(null, "", "#roster"); }} />
+          ) : tab === "roster" ? (
+            <RosterView demo={demo} />
           ) : (
-            <GlassCard className="p-8 text-center text-sm text-neutral-700 dark:text-neutral-300">
-              {tab === "roster" ? "Roster view is being migrated." : "Settings view is being migrated."}
-            </GlassCard>
+            <GlassCard className="p-8 text-center text-sm text-neutral-700 dark:text-neutral-300">Settings view is being migrated.</GlassCard>
           )}
 
           <footer className="pt-4 text-center text-[11px] leading-relaxed text-neutral-500 dark:text-neutral-500">
