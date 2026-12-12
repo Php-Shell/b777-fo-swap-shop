@@ -160,3 +160,18 @@ html[data-theme-reveal]::view-transition-new(root) {
   0% { transform: translateX(-100%); }
   100% { transform: translateX(300%); }
 }
+
+/* Hide scrollbars where a panel still scrolls */
+.no-scrollbar { scrollbar-width: none; -ms-overflow-style: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
+
+/* Notification slide-out */
+.notif-item { transition: transform 260ms cubic-bezier(0.4, 0, 1, 1), opacity 260ms ease; }
+.notif-exit { transform: translateX(120%); opacity: 0; }
+
+/* Calendar month swipe animation */
+@keyframes cal-slide-left { from { transform: translateX(48px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes cal-slide-right { from { transform: translateX(-48px); opacity: 0; } to { transform: none; opacity: 1; } }
+.cal-slide-left { animation: cal-slide-left 260ms cubic-bezier(0.22, 1, 0.36, 1); }
+.cal-slide-right { animation: cal-slide-right 260ms cubic-bezier(0.22, 1, 0.36, 1); }
+.cal-swipe { touch-action: pan-y; }

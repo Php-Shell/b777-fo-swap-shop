@@ -7,6 +7,7 @@ import { GlassTabs, type GlassTabOption } from "../../glass/liquid-glass/glass-t
 import { GlassDropdownMenu, GlassDropdownMenuTrigger, GlassDropdownMenuContent, GlassDropdownMenuItem } from "../../glass/liquid-glass/glass-dropdown-menu";
 import { GlassActionButton } from "../../glass/liquid-glass/glass-action-button";
 import GlassDateReel from "../../glass/liquid-glass/glass-date-reel";
+import { GlassSelect } from "../../glass/liquid-glass/glass-select";
 import { GlassSlideToConfirm } from "../../glass/liquid-glass/glass-slide-to-confirm";
 import { GlassDialog, GlassDialogContent, GlassDialogTitle, GlassDialogFooter, GlassDialogClose } from "../../glass/liquid-glass/glass-dialog";
 
@@ -1829,23 +1830,6 @@ function MarketView({ demo, onOpenRoster }: { demo: boolean; onOpenRoster?: () =
           </div>
         </GlassCard>
       )}
-      {hasRoster === true && !compareDismissed && (
-        <GlassCard className="flex flex-wrap items-center justify-between gap-3 p-4">
-          <p className="text-sm opacity-80">
-            Compared with your saved roster. Date-fit labels use your duties; they do not mean the airline has approved a swap.
-          </p>
-          <button
-            type="button"
-            className="text-sm font-semibold underline-offset-4 hover:underline"
-            onClick={() => {
-              setCompareDismissed(true);
-              try { localStorage.setItem("crewsouk_compare_note_dismissed", "1"); } catch {}
-            }}
-          >
-            Dismiss
-          </button>
-        </GlassCard>
-      )}
 
       <GlassCard className="flex flex-col gap-3 p-4">
         <button type="button" onClick={() => setWatchOpen((value) => !value)} aria-expanded={watchOpen} className="flex w-full flex-wrap items-center justify-between gap-2 text-left">
@@ -2162,9 +2146,10 @@ function RosterCalendar({ monthKey, duties, splitMode, onEdit, onCreate, onSplit
                     if (!duty.archived) onEdit(duty);
                   }}
                   title={duty.archived ? "Past month — view only" : "Click to edit"}
-                  className={`w-full truncate rounded-md px-1.5 py-1 text-left text-[10px] font-bold ${dutyChipTone(duty.category)} ${duty.selected ? "ring-1 ring-emerald-500/50" : ""} ${duty.archived ? "cursor-default opacity-60" : "cursor-pointer"}`}
+                  className={`relative w-full truncate rounded-md px-1.5 py-1 text-left text-[10px] font-bold ${dutyChipTone(duty.category)} ${duty.selected ? "ring-1 ring-emerald-500/50" : ""} ${duty.uncertain ? "ring-1 ring-amber-400/70" : ""} ${duty.archived ? "cursor-default opacity-60" : "cursor-pointer"}`}
                 >
                   {dutyChipLabel(duty)}
+                  {duty.uncertain && <span className="absolute -right-0.5 -top-0.5 size-2 rounded-full bg-amber-500" />}
                 </button>
               ))}
             </div>
@@ -2257,7 +2242,7 @@ function DutyDialog({ initial, create, roster, nextDuty, onClose, onSaved, notif
     if (!initial) return;
     try {
       await api(`/api/my-roster/duties/${initial.id}/select`, { method: "POST", body: { selected: !initial.selected } });
-      notify(initial.selected ? "Trip removed from outgoing." : "Trip set as outgoing.");
+      notify(initial.selected ? "Trip is no longer offered." : "Trip offered for swap.");
       onSaved();
     } catch (err) {
       setError((err as Error).message);
@@ -2298,8 +2283,8 @@ function DutyDialog({ initial, create, roster, nextDuty, onClose, onSaved, notif
 
   return (
     <div className="fixed inset-0 z-40 flex items-end justify-center overflow-x-hidden bg-black/45 backdrop-blur-md sm:items-center sm:p-6" onClick={onClose}>
-      <div className="max-h-[92vh] w-full max-w-2xl overflow-x-hidden overflow-y-auto" onClick={(event) => event.stopPropagation()}>
-        <GlassCard className="flex w-full flex-col gap-4 p-6">
+      <div className="w-full max-w-2xl" onClick={(event) => event.stopPropagation()}>
+        <GlassCard material="tinted" className="flex w-full flex-col gap-4 bg-white/95 p-6 text-neutral-900 dark:bg-neutral-900/95 dark:text-white">
           <div className="flex items-start justify-between gap-4">
             <div>
               <div className="text-[10px] font-bold uppercase tracking-[0.18em] opacity-60">Calendar trip</div>
@@ -2307,6 +2292,9 @@ function DutyDialog({ initial, create, roster, nextDuty, onClose, onSaved, notif
             </div>
             <GlassButton size="sm" onClick={onClose}>Close</GlassButton>
           </div>
+          {initial?.uncertain && (
+            <p className="rounded-xl bg-amber-400/15 px-3 py-2 text-xs text-amber-900 dark:text-amber-100">This duty may have been misread — double-check the dates and the duty code.</p>
+          )}
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="flex flex-col gap-1.5 rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
               <FieldLabel>Start date</FieldLabel>
@@ -2331,7 +2319,7 @@ function DutyDialog({ initial, create, roster, nextDuty, onClose, onSaved, notif
             <GlassButton size="sm" onClick={save} disabled={busy}>{busy ? "Saving…" : "Save trip"}</GlassButton>
             {initial && (
               <>
-                <GlassButton size="sm" onClick={toggleSelect}>{initial.selected ? "Unselect outgoing" : "Select as outgoing"}</GlassButton>
+                <GlassButton size="sm" onClick={toggleSelect}>{initial.selected ? "Stop offering this trip" : "Offer this trip for swap"}</GlassButton>
                 <GlassButton size="sm" onClick={remove} disabled={busy}>Delete trip</GlassButton>
               </>
             )}
@@ -2352,28 +2340,40 @@ function DutyDialog({ initial, create, roster, nextDuty, onClose, onSaved, notif
   );
 }
 
+const SHARE_ROLES = [
+  { value: "partner", label: "Partner" },
+  { value: "children", label: "Children" },
+  { value: "friend", label: "Friend" },
+  { value: "family", label: "Family" }
+];
+
 function ShareDialog({ sourceId, initial, onClose, notify }: { sourceId: string | null; initial: RosterShareSettings; onClose: () => void; notify: (message: string) => void }) {
-  const [contacts, setContacts] = useState<{ email: string; role: string }[]>(
-    initial?.contacts?.length ? initial.contacts : [{ email: "", role: "partner" }]
-  );
-  const [gender, setGender] = useState(initial?.gender || "");
+  const [contacts, setContacts] = useState<{ email: string; role: string }[]>(initial?.contacts?.length ? initial.contacts : [{ email: "", role: "partner" }]);
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
+
+  const updateContact = (index: number, patch: Partial<{ email: string; role: string }>) => {
+    setContacts((prev) => prev.map((entry, entryIndex) => (entryIndex === index ? { ...entry, ...patch } : entry)));
+  };
 
   const share = async () => {
     setStatus("");
     const normalized = contacts
       .map((contact) => ({ email: contact.email.trim().toLowerCase(), role: contact.role }))
       .filter((contact) => contact.email);
-    if (!normalized.length) { setStatus("Add at least one email."); return; }
+    if (!normalized.length) {
+      setStatus("Add at least one email.");
+      throw new Error("no_recipients");
+    }
     setBusy(true);
     try {
-      await api("/api/my-roster/share", { method: "POST", body: { contacts: normalized, gender: gender || null, sourceId: sourceId ? Number(sourceId) : null } });
+      await api("/api/my-roster/share", { method: "POST", body: { contacts: normalized, gender: null, sourceId: sourceId ? Number(sourceId) : null } });
       notify("Roster shared by email.");
       onClose();
     } catch (error) {
       const code = (error as Error).message;
       setStatus(code === "membership_required" ? "Sharing is a membership feature." : code === "email_not_configured" ? "Email is not configured yet." : code === "invalid_role" ? "Choose a valid relationship." : "Could not share the roster.");
+      throw error;
     } finally {
       setBusy(false);
     }
@@ -2381,8 +2381,8 @@ function ShareDialog({ sourceId, initial, onClose, notify }: { sourceId: string 
 
   return (
     <div className="fixed inset-0 z-40 flex items-end justify-center overflow-x-hidden bg-black/45 backdrop-blur-md sm:items-center sm:p-6" onClick={onClose}>
-      <div className="max-h-[92vh] w-full max-w-xl overflow-x-hidden overflow-y-auto" onClick={(event) => event.stopPropagation()}>
-        <GlassCard className="flex w-full flex-col gap-4 p-6">
+      <div className="w-full max-w-xl" onClick={(event) => event.stopPropagation()}>
+        <GlassCard material="tinted" className="flex w-full flex-col gap-4 bg-white/95 p-6 text-neutral-900 dark:bg-neutral-900/95 dark:text-white">
           <div className="flex items-start justify-between gap-4">
             <div>
               <div className="text-[10px] font-bold uppercase tracking-[0.18em] opacity-60">Share</div>
@@ -2392,46 +2392,101 @@ function ShareDialog({ sourceId, initial, onClose, notify }: { sourceId: string 
           </div>
           <div className="flex flex-col gap-2">
             {contacts.map((contact, index) => (
-              <div key={index} className="flex flex-wrap items-center gap-2 rounded-2xl border border-black/10 bg-white/55 p-2.5 dark:border-white/10 dark:bg-white/[0.05]">
+              <div key={index} className="flex items-center gap-2">
                 <input
-                  className={`${inputClass} min-w-40 flex-1`}
+                  type="search"
+                  className={`${inputClass} h-11 flex-1 rounded-full`}
                   value={contact.email}
-                  onChange={(event) => setContacts((prev) => prev.map((entry, entryIndex) => entryIndex === index ? { ...entry, email: event.target.value } : entry))}
-                  placeholder="email@example.com"
-                  type="email"
+                  onChange={(event) => updateContact(index, { email: event.target.value })}
+                  placeholder="Add an email address"
                 />
-                <select
-                  className="rounded-xl border border-black/10 bg-white/80 px-2 py-2 text-xs font-semibold dark:border-white/10 dark:bg-white/10 dark:text-white"
-                  value={contact.role}
-                  onChange={(event) => setContacts((prev) => prev.map((entry, entryIndex) => entryIndex === index ? { ...entry, role: event.target.value } : entry))}
+                <div className="w-36 shrink-0">
+                  <GlassSelect
+                    label=""
+                    options={SHARE_ROLES}
+                    value={contact.role}
+                    onValueChange={(next) => updateContact(index, { role: next || "partner" })}
+                    className="w-full!"
+                  />
+                </div>
+                <button
+                  type="button"
+                  aria-label="Remove contact"
+                  className="grid size-9 shrink-0 place-items-center rounded-full text-neutral-500 hover:bg-red-500/10 hover:text-red-600"
+                  onClick={() => setContacts((prev) => prev.filter((_, entryIndex) => entryIndex !== index))}
                 >
-                  <option value="partner">Partner</option>
-                  <option value="children">Children</option>
-                  <option value="friend">Friend</option>
-                  <option value="family">Family</option>
-                </select>
-                {contacts.length > 1 && (
-                  <button type="button" className="text-sm font-bold text-neutral-500 hover:text-red-600" onClick={() => setContacts((prev) => prev.filter((_, entryIndex) => entryIndex !== index))}>×</button>
-                )}
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v5M14 11v5" /></svg>
+                </button>
               </div>
             ))}
-            {contacts.length < 5 && (
-              <button type="button" className="self-start text-xs font-semibold underline underline-offset-2" onClick={() => setContacts((prev) => [...prev, { email: "", role: "partner" }])}>Add contact</button>
-            )}
           </div>
-          <label className="flex flex-col gap-1.5">
-            <FieldLabel>How the email is signed</FieldLabel>
-            <select className="rounded-xl border border-black/10 bg-white/80 px-3 py-2 text-sm font-semibold dark:border-white/10 dark:bg-white/10 dark:text-white" value={gender} onChange={(event) => setGender(event.target.value)}>
-              <option value="">Prefer not to say</option>
-              <option value="male">Dad / he</option>
-              <option value="female">Mom / she</option>
-            </select>
-          </label>
-          {status && <p className="text-xs font-medium text-red-600 dark:text-red-300">{status}</p>}
-          <div className="flex justify-end">
-            <GlassButton size="sm" onClick={share} disabled={busy}>{busy ? "Sharing…" : "Share roster by email"}</GlassButton>
+          {contacts.length < 5 && (
+            <GlassButton size="sm" className="mx-auto" onClick={() => setContacts((prev) => [...prev, { email: "", role: "partner" }])}>
+              <span className="text-base leading-none">+</span> Add contact
+            </GlassButton>
+          )}
+          {status && <p className="text-center text-xs font-medium text-red-600 dark:text-red-300">{status}</p>}
+          <div className="mx-auto w-full max-w-xs">
+            <GlassSlideToConfirm
+              size="md"
+              pendingLabel="Sharing"
+              successLabel="Shared"
+              onConfirm={share}
+              fillClassName="bg-[#b8960c] text-[#fff7df]"
+            >
+              Slide to share roster
+            </GlassSlideToConfirm>
           </div>
         </GlassCard>
+      </div>
+    </div>
+  );
+}
+
+function ZoomableImage({ src }: { src: string }) {
+  const [scale, setScale] = useState(1);
+  const [offset, setOffset] = useState({ x: 0, y: 0 });
+  const dragRef = useRef<{ x: number; y: number } | null>(null);
+  const clamp = (value: number) => Math.min(4, Math.max(1, value));
+  return (
+    <div
+      className="relative overflow-hidden rounded-xl bg-black/5"
+      onWheel={(event) => {
+        event.preventDefault();
+        setScale((value) => clamp(value + (event.deltaY < 0 ? 0.25 : -0.25)));
+      }}
+    >
+      <div
+        className="flex max-h-[70vh] items-center justify-center"
+        style={{ transform: `translate(${offset.x}px, ${offset.y}px) scale(${scale})`, transition: dragRef.current ? "none" : "transform 160ms ease" }}
+      >
+        <img
+          src={src}
+          alt="Uploaded roster"
+          draggable={false}
+          className="max-h-[70vh] w-auto select-none rounded-xl"
+          onPointerDown={(event) => {
+            (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+            dragRef.current = { x: event.clientX - offset.x, y: event.clientY - offset.y };
+          }}
+          onPointerMove={(event) => {
+            if (!dragRef.current) return;
+            setOffset({ x: event.clientX - dragRef.current.x, y: event.clientY - dragRef.current.y });
+          }}
+          onPointerUp={(event) => {
+            dragRef.current = null;
+            (event.currentTarget as HTMLElement).releasePointerCapture(event.pointerId);
+          }}
+          onDoubleClick={() => {
+            setScale((value) => (value > 1 ? 1 : 2));
+            setOffset({ x: 0, y: 0 });
+          }}
+        />
+      </div>
+      <div className="absolute bottom-2 right-2 flex items-center gap-1 rounded-full bg-black/60 p-1 text-white backdrop-blur">
+        <button type="button" className="grid size-7 place-items-center rounded-full hover:bg-white/15" onClick={() => setScale((value) => clamp(value - 0.3))} aria-label="Zoom out">−</button>
+        <button type="button" className="rounded-full px-2 py-1 text-[11px] font-semibold hover:bg-white/15" onClick={() => { setScale(1); setOffset({ x: 0, y: 0 }); }}>Reset</button>
+        <button type="button" className="grid size-7 place-items-center rounded-full hover:bg-white/15" onClick={() => setScale((value) => clamp(value + 0.3))} aria-label="Zoom in">+</button>
       </div>
     </div>
   );
@@ -2453,6 +2508,8 @@ function RosterView({ demo }: { demo: boolean }) {
   const [creating, setCreating] = useState<{ sourceId: string; iso: string } | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
   const [imageOpen, setImageOpen] = useState(false);
+  const [slideDir, setSlideDir] = useState(0);
+  const touchStart = useRef<{ x: number; y: number } | null>(null);
   const fileInput = useRef<HTMLInputElement | null>(null);
 
   const refresh = useCallback(async () => {
@@ -2495,6 +2552,7 @@ function RosterView({ demo }: { demo: boolean }) {
     return [...set].sort();
   }, [duties]);
   const latest = useMemo(() => rosters.filter((roster) => !roster.archived)[0] || rosters[0] || null, [rosters]);
+  const partialCount = useMemo(() => rosters.flatMap((roster) => roster.duties || []).filter((duty) => !duty.startDate).length, [rosters]);
 
   useEffect(() => {
     if (!months.length) {
@@ -2583,6 +2641,7 @@ function RosterView({ demo }: { demo: boolean }) {
     if (!calendarMonth || !months.length) return;
     const index = months.indexOf(calendarMonth);
     const next = months[Math.max(0, Math.min(months.length - 1, index + amount))];
+    setSlideDir(amount > 0 ? 1 : -1);
     setCalendarMonth(next);
   };
 
@@ -2642,13 +2701,13 @@ function RosterView({ demo }: { demo: boolean }) {
 
         {file && (
           <div className="flex flex-col items-center gap-2">
-            <div className="w-full max-w-md">
+            <div className="w-full max-w-xs">
               <GlassSlideToConfirm
                 size="md"
                 pendingLabel="Uploading"
                 successLabel="Uploaded"
                 onConfirm={upload}
-                fillClassName="bg-[#2f8fa1] text-white"
+                fillClassName="bg-[#b8960c] text-[#fff7df]"
               >
                 Slide to upload roster
               </GlassSlideToConfirm>
@@ -2658,7 +2717,7 @@ function RosterView({ demo }: { demo: boolean }) {
 
         {(uploading || uploadStatus) && (
           <div className="flex flex-col items-center gap-2">
-            <div className="progress-track relative h-1.5 w-full max-w-md overflow-hidden rounded-full bg-black/10 dark:bg-white/10">
+            <div className="progress-track relative h-1.5 w-full max-w-xs overflow-hidden rounded-full bg-black/10 dark:bg-white/10">
               {uploading && <span className="progress-indeterminate" />}
             </div>
             <span className="text-center text-xs text-neutral-500 dark:text-neutral-400">{uploadStatus}</span>
@@ -2676,43 +2735,72 @@ function RosterView({ demo }: { demo: boolean }) {
         </GlassCard>
       )}
 
-      <GlassCard className="flex flex-col gap-3 p-5 shadow-[0_22px_44px_-34px_rgba(10,40,54,0.6)]">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <div className="text-lg font-bold tracking-tight text-neutral-900 dark:text-white">Monthly calendar</div>
-            <div className="text-xs text-neutral-500 dark:text-neutral-400">Tap a trip to edit; changes save instantly.</div>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {rosterImage && (
-              <button type="button" onClick={() => setImageOpen(true)} className="overflow-hidden rounded-xl ring-1 ring-black/10 dark:ring-white/10" aria-label="View roster image">
-                <img src={rosterImage} alt="" className="h-10 w-8 object-cover" />
-              </button>
-            )}
+      <GlassCard className="relative flex flex-col gap-2 p-5 shadow-[0_22px_44px_-34px_rgba(10,40,54,0.6)]">
+        {rosterImage && (
+          <button type="button" onClick={() => setImageOpen(true)} aria-label="Expand roster image" className="absolute right-4 top-4 z-10 overflow-hidden rounded-xl ring-1 ring-black/10 dark:ring-white/10">
+            <img src={rosterImage} alt="" className="h-12 w-9 object-cover" />
+            <span className="absolute inset-0 grid place-items-center bg-black/25 text-white">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 3H3v6M3 3l7 7M15 21h6v-6M21 21l-7-7" /></svg>
+            </span>
+          </button>
+        )}
+        <div className="pr-16">
+          <div className="text-lg font-bold tracking-tight text-neutral-900 dark:text-white">Monthly calendar</div>
+          <div className="text-xs text-neutral-500 dark:text-neutral-400">Tap a trip to edit; changes save instantly.</div>
+        </div>
+        <div className="mt-1 flex flex-col items-center gap-1.5">
+          <div className="flex items-center gap-2">
             <GlassButton size="sm" onClick={() => shiftMonth(-1)} disabled={!calendarMonth || months.indexOf(calendarMonth) <= 0} aria-label="Previous month">←</GlassButton>
             <span className="min-w-32 text-center text-sm font-semibold tabular-nums text-neutral-800 dark:text-neutral-100">{calendarMonth ? rosterMonthLabel(calendarMonth) : "No dated duties"}</span>
             <GlassButton size="sm" onClick={() => shiftMonth(1)} disabled={!calendarMonth || months.indexOf(calendarMonth) >= months.length - 1} aria-label="Next month">→</GlassButton>
-            <GlassButton size="sm" onClick={() => setSplitMode((value) => !value)}>{splitMode ? "Done splitting" : "Split trips"}</GlassButton>
+          </div>
+          <div className="flex items-center gap-2">
             <GlassButton size="sm" onClick={() => setShareOpen(true)} disabled={!shareSourceId}>Share roster</GlassButton>
+            <GlassButton size="sm" onClick={() => setSplitMode((value) => !value)}>{splitMode ? "Done splitting" : "Split trips"}</GlassButton>
           </div>
         </div>
-        {splitMode && <p className="rounded-xl bg-amber-400/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-100">Tap the scissors between two days to split a merged trip there.</p>}
+        {splitMode && <p className="rounded-xl bg-amber-400/10 px-3 py-2 text-center text-xs text-amber-900 dark:text-amber-100">Tap the scissors between two days to split a merged trip there.</p>}
         {calendarMonth ? (
-          <RosterCalendar
-            monthKey={calendarMonth}
-            duties={duties}
-            splitMode={splitMode}
-            onEdit={(duty) => setEditing({ duty, roster: rosters.find((entry) => entry.sourceId === duty.sourceId) || null })}
-            onCreate={(iso) => {
-              const sourceId = sourceForDate(rosters, iso);
-              if (!sourceId) { notify("Upload a roster first."); return; }
-              setCreating({ sourceId, iso });
+          <div
+            className="cal-swipe -mx-1 mt-1"
+            onTouchStart={(event) => {
+              const touch = event.touches[0];
+              touchStart.current = { x: touch.clientX, y: touch.clientY };
             }}
-            onSplit={splitDate}
-          />
+            onTouchEnd={(event) => {
+              const startPoint = touchStart.current;
+              touchStart.current = null;
+              if (!startPoint) return;
+              const touch = event.changedTouches[0];
+              const dx = touch.clientX - startPoint.x;
+              const dy = touch.clientY - startPoint.y;
+              if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy)) shiftMonth(dx < 0 ? 1 : -1);
+            }}
+          >
+            <div key={`${calendarMonth}-${slideDir}`} className={slideDir > 0 ? "cal-slide-left" : slideDir < 0 ? "cal-slide-right" : ""}>
+              <RosterCalendar
+                monthKey={calendarMonth}
+                duties={duties}
+                splitMode={splitMode}
+                onEdit={(duty) => setEditing({ duty, roster: rosters.find((entry) => entry.sourceId === duty.sourceId) || null })}
+                onCreate={(iso) => {
+                  const sourceId = sourceForDate(rosters, iso);
+                  if (!sourceId) { notify("Upload a roster first."); return; }
+                  setCreating({ sourceId, iso });
+                }}
+                onSplit={splitDate}
+              />
+            </div>
+          </div>
         ) : (
           <div className="rounded-xl border border-dashed border-black/10 p-6 text-center text-xs text-neutral-500 dark:border-white/10 dark:text-neutral-400">
             {loading ? "Loading your roster…" : "Upload a roster with visible dates to build the monthly calendar."}
           </div>
+        )}
+        {partialCount > 0 && (
+          <p className="text-center text-xs text-amber-700 dark:text-amber-200">
+            {partialCount} dut{partialCount === 1 ? "y" : "ies"} still need a date — open the editor to fix {partialCount === 1 ? "it" : "them"}.
+          </p>
         )}
       </GlassCard>
 
@@ -2743,9 +2831,7 @@ function RosterView({ demo }: { demo: boolean }) {
         <GlassDialog open={imageOpen} onOpenChange={setImageOpen}>
           <GlassDialogContent className="max-w-3xl!">
             <GlassDialogTitle>Roster image</GlassDialogTitle>
-            <div className="max-h-[70vh] overflow-auto">
-              <img src={rosterImage} alt="Uploaded roster" className="w-full rounded-xl" />
-            </div>
+            <ZoomableImage src={rosterImage} />
             <GlassDialogFooter>
               <GlassDialogClose variant="solid" className="bg-[#0b0b0d]! text-amber-200! focus-visible:ring-0! focus-visible:ring-offset-0!">Close</GlassDialogClose>
             </GlassDialogFooter>
@@ -2761,6 +2847,7 @@ function HeaderControls({ user, demo }: { user: User; demo: boolean }) {
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [unread, setUnread] = useState(0);
   const [open, setOpen] = useState(false);
+  const [exiting, setExiting] = useState<Set<number>>(new Set());
   const [dismissedNotifications, setDismissedNotifications] = useState<Set<number>>(() => {
     try {
       return new Set(JSON.parse(localStorage.getItem("crewsouk_notif_dismissed") || "[]"));
@@ -2834,11 +2921,46 @@ function HeaderControls({ user, demo }: { user: User; demo: boolean }) {
     if (demo) return;
     try {
       await api("/api/notifications/read-all", { method: "POST" });
-      setUnread(0);
-      setNotifications((prev) => prev.map((item) => ({ ...item, read_at: item.read_at || new Date().toISOString() })));
     } catch {
       // ignore
     }
+    const visible = notifications.filter((item) => !dismissedNotifications.has(item.id));
+    if (!visible.length) {
+      setUnread(0);
+      return;
+    }
+    const step = Math.max(20, Math.min(140, 420 / visible.length));
+    visible.forEach((item, index) => {
+      window.setTimeout(() => beginExit(item.id), index * step);
+    });
+    const total = Math.max(0, (visible.length - 1) * step) + 280;
+    window.setTimeout(() => {
+      setNotifications((prev) => prev.filter((item) => !visible.some((entry) => entry.id === item.id)));
+      persistDismissed(visible.map((item) => item.id));
+      setExiting(new Set());
+      setUnread(0);
+    }, total);
+  };
+
+  const beginExit = (id: number) => {
+    setExiting((prev) => {
+      const next = new Set(prev);
+      next.add(id);
+      return next;
+    });
+  };
+
+  const persistDismissed = (ids: number[]) => {
+    setDismissedNotifications((prev) => {
+      const next = new Set(prev);
+      ids.forEach((id) => next.add(id));
+      try {
+        localStorage.setItem("crewsouk_notif_dismissed", JSON.stringify([...next]));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
   };
 
   const dismissNotification = async (item: NotificationItem) => {
@@ -2849,17 +2971,17 @@ function HeaderControls({ user, demo }: { user: User; demo: boolean }) {
         // ignore
       }
     }
-    setDismissedNotifications((prev) => {
-      const next = new Set(prev);
-      next.add(item.id);
-      try {
-        localStorage.setItem("crewsouk_notif_dismissed", JSON.stringify([...next]));
-      } catch {
-        // ignore
-      }
-      return next;
-    });
+    beginExit(item.id);
     if (!item.read_at) setUnread((value) => Math.max(0, value - 1));
+    window.setTimeout(() => {
+      setNotifications((prev) => prev.filter((entry) => entry.id !== item.id));
+      setExiting((prev) => {
+        const next = new Set(prev);
+        next.delete(item.id);
+        return next;
+      });
+      persistDismissed([item.id]);
+    }, 260);
   };
 
   const openItem = async (item: NotificationItem) => {
@@ -2897,7 +3019,7 @@ function HeaderControls({ user, demo }: { user: User; demo: boolean }) {
                 <button type="button" onClick={markAll} className="text-[11px] font-semibold underline underline-offset-2">Mark all read</button>
               </div>
               {notifications.length === 0 && <p className="text-xs text-neutral-500 dark:text-neutral-400">Nothing yet.</p>}
-              <div className="flex max-h-80 flex-col gap-1 overflow-y-auto">
+              <div className="no-scrollbar flex max-h-80 flex-col gap-1 overflow-y-auto">
                 {notifications
                   .filter((item) => !dismissedNotifications.has(item.id))
                   .map((item) => (
@@ -2912,7 +3034,7 @@ function HeaderControls({ user, demo }: { user: User; demo: boolean }) {
                           openItem(item);
                         }
                       }}
-                      className={`relative flex cursor-pointer flex-col items-start gap-0.5 rounded-xl border border-white/60 bg-white/90 px-3 py-2 pr-9 text-left shadow-sm dark:border-white/10 dark:bg-neutral-900/90 ${item.read_at ? "opacity-70" : ""}`}
+                      className={`notif-item relative flex cursor-pointer flex-col items-start gap-0.5 rounded-xl border border-white/60 bg-white/90 px-3 py-2 pr-9 text-left shadow-sm dark:border-white/10 dark:bg-neutral-900/90 ${item.read_at ? "opacity-70" : ""} ${exiting.has(item.id) ? "notif-exit" : ""}`}
                     >
                       <span className="text-xs font-semibold text-neutral-900 dark:text-white">{item.title}</span>
                       {item.body && <span className="line-clamp-2 text-[11px] text-neutral-600 dark:text-neutral-300">{item.body}</span>}
