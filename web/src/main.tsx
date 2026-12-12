@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
+import { createPortal } from "react-dom";
 
 import { GlassButton } from "../../glass/liquid-glass/glass-button";
 import { GlassCard } from "../../glass/liquid-glass/glass-card";
@@ -1364,6 +1365,7 @@ function DateInput({ value, onChange, label }: { value: string; onChange: (value
     window.clearTimeout(doneTimer.current);
     doneTimer.current = window.setTimeout(closeWithPending, 350);
   };
+  useLockBodyScroll(open);
   const weekday = preview
     ? new Date(`${preview}T00:00:00Z`).toLocaleDateString("en-GB", { weekday: "long", day: "2-digit", month: "long", year: "numeric", timeZone: "UTC" })
     : "";
@@ -1378,39 +1380,38 @@ function DateInput({ value, onChange, label }: { value: string; onChange: (value
         <span className={value ? "" : "text-neutral-500 dark:text-neutral-400"}>{value || "DD/MM/YYYY"}</span>
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 opacity-60"><rect x="3" y="4" width="18" height="18" rx="2" /><path d="M16 2v4M8 2v4M3 10h18" /></svg>
       </button>
-      <GlassDialog open={open} onOpenChange={(next) => {
-        setOpen(next);
-        if (!next) {
-          pendingDoneRef.current = false;
-          window.clearTimeout(doneTimer.current);
-        }
-      }}>
-        <GlassDialogContent tint={0.9} className="max-w-xl! bg-white/95 text-neutral-900 dark:bg-neutral-900/95 dark:text-white">
-          <GlassDialogTitle>Choose a date</GlassDialogTitle>
-          <div className="flex flex-col items-center gap-2 py-1">
-            {weekday && <div className="text-sm font-semibold text-neutral-700 dark:text-neutral-200">{weekday}</div>}
-            <div className="glass-reel-wrap flex w-full justify-center overflow-x-auto py-2 [&_[data-reel]]:px-4">
-              <GlassDateReel
-                mode="date"
-                key={reelKey}
-                intro={false}
-                defaultValue={parsed || isoToday()}
-                onValueChange={(next) => {
-                  const iso = String(next || "").slice(0, 10);
-                  if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) {
-                    onChange(`${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`);
-                    setPreview(iso);
-                    if (pendingDoneRef.current) closeWithPending();
-                  }
-                }}
-              />
-            </div>
+      {open && createPortal((
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 backdrop-blur-sm sm:items-center sm:p-6" onClick={closeWithPending}>
+          <div className="w-full max-w-xl" onClick={(event) => event.stopPropagation()}>
+            <GlassCard material="tinted" className="flex w-full flex-col gap-3 bg-white p-5 text-neutral-900 dark:bg-neutral-900 dark:text-white">
+              <div className="flex items-center justify-between">
+                <div className="text-lg font-bold tracking-tight">Choose a date</div>
+                <button type="button" onClick={closeWithPending} className="grid size-8 place-items-center rounded-full border border-black/10 bg-white/80 text-neutral-600 hover:bg-white dark:border-white/15 dark:bg-white/10 dark:text-neutral-200">×</button>
+              </div>
+              {weekday && <div className="text-center text-sm font-semibold text-neutral-700 dark:text-neutral-200">{weekday}</div>}
+              <div className="glass-reel-wrap flex w-full justify-center overflow-x-auto py-2 [&_[data-reel]]:px-4">
+                <GlassDateReel
+                  mode="date"
+                  key={reelKey}
+                  intro={false}
+                  defaultValue={parsed || isoToday()}
+                  onValueChange={(next) => {
+                    const iso = String(next || "").slice(0, 10);
+                    if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) {
+                      onChange(`${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`);
+                      setPreview(iso);
+                      if (pendingDoneRef.current) closeWithPending();
+                    }
+                  }}
+                />
+              </div>
+              <div className="flex justify-end">
+                <button type="button" onClick={done} className="inline-flex items-center justify-center rounded-full border border-[#b8960c]/40 bg-[#f3d488] px-3.5 py-2 text-sm font-semibold text-[#3d2c00] shadow-sm hover:bg-[#f7dfa3]">Done</button>
+              </div>
+            </GlassCard>
           </div>
-          <GlassDialogFooter>
-            <button type="button" onClick={done} className="inline-flex items-center justify-center rounded-full border border-[#b8960c]/40 bg-[#f3d488] px-3.5 py-2 text-sm font-semibold text-[#3d2c00] shadow-sm hover:bg-[#f7dfa3]">Done</button>
-          </GlassDialogFooter>
-        </GlassDialogContent>
-      </GlassDialog>
+        </div>
+      ), document.body)}
     </div>
   );
 }
@@ -1781,11 +1782,11 @@ function MarketView({ demo, onOpenRoster, initialFreeze }: { demo: boolean; onOp
           <FilterDropdown label="Matches" value={filters.match} onChange={(next) => set("match", next || "")} options={[{ value: "", label: "All" }, { value: "fit", label: "Perfect match" }, { value: "possible", label: "Possible match" }, { value: "conflict", label: "Conflicts" }]} />
           <div className="flex flex-col gap-2 rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
             <div className="flex items-center gap-2">
-              <span className="inline-flex shrink-0 scale-[0.8] items-center"><Checkbox size="sm" label="" theme="light" checked={filters.compensation} onChange={(checked) => set("compensation", checked)} color="#2f8fa1" /></span>
+              <Checkbox size="sm" label="" theme="light" checked={filters.compensation} onChange={(checked) => set("compensation", checked)} color="#2f8fa1" />
               <span className="text-sm font-medium text-neutral-700 dark:text-neutral-300">Compensation offered</span>
             </div>
             <div className="flex items-center gap-2">
-              <span className="inline-flex shrink-0 scale-[0.8] items-center"><Checkbox size="sm" label="" theme="light" checked={filters.safetyPilot} onChange={(checked) => set("safetyPilot", checked)} color="#2f8fa1" /></span>
+              <Checkbox size="sm" label="" theme="light" checked={filters.safetyPilot} onChange={(checked) => set("safetyPilot", checked)} color="#2f8fa1" />
               <span className="text-sm font-medium text-neutral-700 dark:text-neutral-300">Safety pilot</span>
             </div>
           </div>
@@ -1871,7 +1872,7 @@ function MarketView({ demo, onOpenRoster, initialFreeze }: { demo: boolean; onOp
               <FieldLabel>To</FieldLabel>
               <DateInput value={watchTo} onChange={setWatchTo} label="Watch end date" />
             </label>
-            <div className="flex items-end rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
+            <div className="flex items-center justify-center rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
               <GlassButton type="submit">Add watch</GlassButton>
             </div>
             <div className="col-span-2 flex flex-wrap gap-3 rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05] md:col-span-4">
