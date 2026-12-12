@@ -1385,7 +1385,7 @@ function useLockBodyScroll(active: boolean) {
 function DateInput({ value, onChange, label }: { value: string; onChange: (value: string) => void; label: string }) {
   const [open, setOpen] = useState(() => new URLSearchParams(location.search).has("dateopen") && label === "Start date in DD/MM/YYYY format");
   const [reelKey, setReelKey] = useState(0);
-  const [pendingDone, setPendingDone] = useState(false);
+  const pendingDoneRef = useRef(false);
   const doneTimer = useRef(0);
   const parsed = parseDmy(value).iso;
   const [preview, setPreview] = useState<string | null>(parsed || isoToday());
@@ -1393,14 +1393,14 @@ function DateInput({ value, onChange, label }: { value: string; onChange: (value
     if (parsed) setPreview(parsed);
   }, [parsed]);
   const closeWithPending = () => {
-    setPendingDone(false);
+    pendingDoneRef.current = false;
     setOpen(false);
     window.clearTimeout(doneTimer.current);
   };
   const done = () => {
-    setPendingDone(true);
+    pendingDoneRef.current = true;
     window.clearTimeout(doneTimer.current);
-    doneTimer.current = window.setTimeout(closeWithPending, 700);
+    doneTimer.current = window.setTimeout(closeWithPending, 350);
   };
   const weekday = preview
     ? new Date(`${preview}T00:00:00Z`).toLocaleDateString("en-GB", { weekday: "long", day: "2-digit", month: "long", year: "numeric", timeZone: "UTC" })
@@ -1419,7 +1419,7 @@ function DateInput({ value, onChange, label }: { value: string; onChange: (value
       <GlassDialog open={open} onOpenChange={(next) => {
         setOpen(next);
         if (!next) {
-          setPendingDone(false);
+          pendingDoneRef.current = false;
           window.clearTimeout(doneTimer.current);
         }
       }}>
@@ -1438,7 +1438,7 @@ function DateInput({ value, onChange, label }: { value: string; onChange: (value
                   if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) {
                     onChange(`${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`);
                     setPreview(iso);
-                    if (pendingDone) closeWithPending();
+                    if (pendingDoneRef.current) closeWithPending();
                   }
                 }}
               />
@@ -1498,7 +1498,7 @@ function CompactFilters({ filters, set, onMore }: { filters: Filters; set: <K ex
   );
 }
 
-function FilterDropdown({ label, value, options, onChange }: { label: string; value: string; options: { value: string; label: string }[]; onChange: (value: string) => void }) {
+function FilterDropdown({ label, value, options, onChange, align = "start" }: { label: string; value: string; options: { value: string; label: string }[]; onChange: (value: string) => void; align?: "start" | "center" | "end" }) {
   const selected = options.find((option) => option.value === value) || options[0];
   return (
     <div className="rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
@@ -1508,7 +1508,7 @@ function FilterDropdown({ label, value, options, onChange }: { label: string; va
           <span className="truncate">{selected?.label ?? "Select"}</span>
           <svg aria-hidden viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="size-4 shrink-0 opacity-60"><path d="m6 9 6 6 6-6" /></svg>
         </GlassDropdownMenuTrigger>
-        <GlassDropdownMenuContent align="start" className="w-max! max-w-[min(26rem,calc(100vw-2rem))] overflow-visible whitespace-nowrap">
+        <GlassDropdownMenuContent align={align} className="w-max! max-w-[min(26rem,calc(100vw-2rem))] overflow-visible whitespace-nowrap">
           {options.map((option) => (
             <GlassDropdownMenuItem key={option.value} onSelect={() => onChange(option.value)} className="h-8! whitespace-nowrap rounded-xl! px-3! text-xs!">
               {option.label}
@@ -2397,7 +2397,7 @@ function DutyDialog({ initial, create, roster, nextDuty, onClose, onSaved, notif
               <FieldLabel>Duty code</FieldLabel>
               <input className={inputClass} value={code} onChange={(event) => setCode(event.target.value.toUpperCase().slice(0, 4))} placeholder="045" maxLength={4} />
             </label>
-            <FilterDropdown label="Category" value={category} options={DUTY_CATEGORIES} onChange={setCategory} />
+            <FilterDropdown label="Category" value={category} options={DUTY_CATEGORIES} onChange={setCategory} align="center" />
             <label className="flex flex-col gap-1.5 rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm sm:col-span-2 dark:border-white/10 dark:bg-white/[0.05]">
               <FieldLabel>Route</FieldLabel>
               <input className={inputClass} value={route} onChange={(event) => setRoute(event.target.value.toUpperCase())} placeholder="GIG-EZE-GIG" />
@@ -2446,10 +2446,19 @@ function ShareDialog({ sourceId, initial, onClose, notify }: { sourceId: string 
   const [contacts, setContacts] = useState<{ email: string; role: string }[]>(initial?.contacts?.length ? initial.contacts : [{ email: "", role: "partner" }]);
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
-  const [focused, setFocused] = useState<number | null>(null);
+  const [revealed, setRevealed] = useState<number | null>(null);
+  const revealTimer = useRef(0);
 
   const updateContact = (index: number, patch: Partial<{ email: string; role: string }>) => {
     setContacts((prev) => prev.map((entry, entryIndex) => (entryIndex === index ? { ...entry, ...patch } : entry)));
+  };
+
+  useEffect(() => () => window.clearTimeout(revealTimer.current), []);
+
+  const focusRow = (index: number) => {
+    window.clearTimeout(revealTimer.current);
+    setRevealed(null);
+    revealTimer.current = window.setTimeout(() => setRevealed(index), 1000);
   };
 
   const share = async () => {
@@ -2494,12 +2503,12 @@ function ShareDialog({ sourceId, initial, onClose, notify }: { sourceId: string 
                   className={`${inputClass} h-11 flex-1 rounded-full`}
                   value={contact.email}
                   onChange={(event) => updateContact(index, { email: event.target.value })}
-                  onFocus={() => setFocused(index)}
+                  onFocus={() => focusRow(index)}
                   placeholder="Add an email address"
                 />
-                {focused === index && (
+                {revealed === index && (
                   <>
-                    <div className="reveal-control w-36 shrink-0" style={{ animationDelay: "1000ms" }}>
+                    <div className="reveal-control w-36 shrink-0" style={{ animationDelay: "0ms" }}>
                       <select
                         className="h-11 w-full rounded-full border border-black/10 bg-white/85 px-3 text-sm font-semibold text-neutral-900 shadow-sm outline-none backdrop-blur dark:border-white/15 dark:bg-white/10 dark:text-white"
                         value={contact.role}
@@ -2512,7 +2521,7 @@ function ShareDialog({ sourceId, initial, onClose, notify }: { sourceId: string 
                       type="button"
                       aria-label="Remove contact"
                       className="reveal-control grid h-11 w-11 shrink-0 place-items-center rounded-full border border-red-300/50 bg-red-400/15 text-red-600 shadow-sm backdrop-blur transition hover:bg-red-400/25 dark:border-red-400/30 dark:bg-red-500/15 dark:text-red-200"
-                      style={{ animationDelay: "1200ms" }}
+                      style={{ animationDelay: "200ms" }}
                       onClick={() => setContacts((prev) => prev.filter((_, entryIndex) => entryIndex !== index))}
                     >
                       <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v5M14 11v5" /></svg>
@@ -2773,7 +2782,7 @@ function RosterView({ demo }: { demo: boolean }) {
     if (!duty.sourceId || !duty.startDate) return null;
     const roster = rosters.find((entry) => entry.sourceId === duty.sourceId);
     return (roster?.duties || [])
-      .filter((entry) => entry.id !== duty.id && entry.startDate && entry.startDate > (duty.startDate as string))
+      .filter((entry) => entry.category === "flight" && entry.id !== duty.id && entry.startDate && entry.startDate > (duty.startDate as string))
       .sort((a, b) => String(a.startDate).localeCompare(String(b.startDate)))[0] as CalendarDuty | undefined || null;
   };
 

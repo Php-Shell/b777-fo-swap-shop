@@ -1511,6 +1511,9 @@ app.post("/api/my-roster/duties/:id/merge", requireAuth, (req, res, next) => {
     if (other.source_id !== duty.source_id) {
       return res.status(400).json({ error: "duties_from_different_rosters" });
     }
+    if (duty.category !== "flight" || other.category !== "flight") {
+      return res.status(400).json({ error: "merge_requires_flights" });
+    }
     if (rejectArchivedRosterDuty(db, other, req.user.id, res)) return;
     const first = String(duty.start_date || "") <= String(other.start_date || "") ? duty : other;
     const last = first.id === duty.id ? other : duty;
