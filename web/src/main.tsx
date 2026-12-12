@@ -4,6 +4,9 @@ import { createRoot } from "react-dom/client";
 import { GlassButton } from "../../glass/liquid-glass/glass-button";
 import { GlassCard } from "../../glass/liquid-glass/glass-card";
 import { GlassTabs, type GlassTabOption } from "../../glass/liquid-glass/glass-tabs";
+import { GlassSelect } from "../../glass/liquid-glass/glass-select";
+import GlassDateReel from "../../glass/liquid-glass/glass-date-reel";
+import { GlassDialog, GlassDialogContent, GlassDialogTitle, GlassDialogFooter, GlassDialogClose } from "../../glass/liquid-glass/glass-dialog";
 
 /* ------------------------------------------------------------------ types */
 
@@ -141,6 +144,8 @@ const DEMO_OFFERS: Offer[] = [
     staffIdKnown: true,
     wantedText: "Looking for a Europe turnaround.",
     conditionsText: "Same fleet preferred.",
+    times: ["09:10", "16:45"],
+    flightCandidates: [{ flightNumber: "772", depTime: "09:10", arrTime: "16:45", depIata: "DXB", arrIata: "CPT", days: ["Mon", "Wed", "Fri"] }],
     postedAt: "2026-12-10T08:00:00.000Z",
     freshness: "2026-12-10T08:00:00.000Z"
   },
@@ -604,30 +609,30 @@ function LayoverPromo() {
     }
   };
   return (
-    <div className="relative overflow-hidden rounded-2xl border border-amber-400/30 bg-[linear-gradient(135deg,#0b0b0d,#1b1508)] px-4 py-3 text-amber-50 shadow-[0_20px_44px_-26px_rgba(0,0,0,0.75)]">
-      <span aria-hidden className="pointer-events-none absolute -right-8 -top-10 size-32 rounded-full bg-amber-400/20 blur-3xl" />
+    <div className="relative overflow-hidden rounded-2xl border border-[#e5d197] border-l-4 border-l-[#b8960c] bg-[linear-gradient(135deg,#fffdf7,#fbf0cf)] px-4 py-3 text-neutral-900 shadow-[0_14px_30px_-24px_rgba(138,105,0,0.65)] dark:border-white/10 dark:border-l-amber-500/70 dark:bg-[linear-gradient(135deg,#241f14,#1a1812)] dark:text-neutral-100">
+      <span aria-hidden className="pointer-events-none absolute -bottom-20 -right-10 size-52 rounded-full border border-dashed border-[#b8960c]/35" />
       <button
         type="button"
         onClick={dismiss}
         aria-label="Dismiss LayoverLoop promotion"
-        className="absolute right-2.5 top-2.5 grid size-6 place-items-center rounded-full border border-amber-400/25 bg-black/40 text-amber-200"
+        className="absolute right-2.5 top-2.5 grid size-6 place-items-center rounded-full border border-[#b8960c]/25 bg-white/70 text-[#6b4f00] dark:bg-white/10 dark:text-amber-200"
       >
         ×
       </button>
       <div className="relative flex flex-wrap items-center gap-x-3 gap-y-1.5">
-        <span className="text-[10px] font-bold uppercase tracking-[0.18em] text-amber-400/80">From the crew behind this market</span>
-        <span className="font-serif text-lg font-semibold tracking-tight text-amber-100">
-          Layover<span className="text-amber-400">Loop</span>
+        <span className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#8a6900] dark:text-amber-200/80">From the crew behind this market</span>
+        <span className="font-serif text-lg font-semibold tracking-tight text-neutral-900 dark:text-white">
+          Layover<span className="text-[#b8960c] dark:text-amber-400">Loop</span>
         </span>
-        <span className="text-sm text-amber-50/80">Your next favorite layover app.</span>
-        <span className="hidden text-[10px] font-medium uppercase tracking-wider text-amber-200/50 sm:inline">Free · Anonymous · No AI</span>
+        <span className="text-sm font-semibold text-neutral-800 dark:text-neutral-200">Your next favorite layover app.</span>
+        <span className="hidden text-[10px] font-medium uppercase tracking-wider text-[#8a6900]/70 sm:inline dark:text-amber-200/50">Free · Anonymous · No AI</span>
         <a
           href="https://layoverloop.app/download"
           target="_blank"
           rel="noopener"
-          className="ml-auto rounded-full bg-[linear-gradient(180deg,#f7cf6b,#d8b45a)] px-3.5 py-1.5 text-xs font-bold text-[#3d2c00]"
+          className="ml-auto rounded-full bg-[#0b0b0d] px-3.5 py-1.5 text-xs font-bold text-amber-200 shadow-sm"
         >
-          Download
+          Download for free
         </a>
       </div>
     </div>
@@ -844,17 +849,23 @@ function OfferCard({ offer, onOpen }: { offer: Offer; onOpen: (id: number) => vo
 
       <CardMeta offer={offer} />
 
+      {(Boolean(match.hasRoster) || showCompare || Boolean(match.reason)) && (
       <div className="flex flex-col gap-2 border-t border-black/10 pt-2 dark:border-white/10">
-        <div className="flex flex-wrap gap-2">
-          {fitChip("Date fit", match.dateFit, match.dateFitStatus)}
-          {hasWanted && fitChip("Requested duty", match.reciprocalFit, match.reciprocalFitStatus)}
-        </div>
-        <MatchFactors factors={match.factors} />
+        {Boolean(match.hasRoster) && (
+          <>
+            <div className="flex flex-wrap gap-2">
+              {fitChip("Date fit", match.dateFit, match.dateFitStatus)}
+              {hasWanted && fitChip("Requested duty", match.reciprocalFit, match.reciprocalFitStatus)}
+            </div>
+            <MatchFactors factors={match.factors} />
+          </>
+        )}
         {showCompare && <ComparePreview preview={match.calendarPreview} compact />}
         {match.reason && !(match.factors && match.factors.length) && (
           <div className="text-xs text-neutral-600 dark:text-neutral-300">{match.reason}</div>
         )}
       </div>
+      )}
 
       <MutualMatches offer={offer} onOpen={onOpen} />
 
@@ -873,6 +884,113 @@ function OfferCard({ offer, onOpen }: { offer: Offer; onOpen: (id: number) => vo
 }
 
 /* ------------------------------------------------------------- detail */
+
+function FlightClock({ dep, arr }: { dep: string; arr: string }) {
+  const ref = useRef<HTMLCanvasElement | null>(null);
+  useEffect(() => {
+    const canvas = ref.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    const dark = document.documentElement.dataset.theme === "dark";
+    const ink = dark ? "rgba(255,255,255,0.9)" : "rgba(16,34,46,0.88)";
+    const muted = dark ? "rgba(255,255,255,0.4)" : "rgba(16,34,46,0.32)";
+    const face = dark ? "rgba(255,255,255,0.06)" : "rgba(255,255,255,0.55)";
+    const edge = dark ? "rgba(255,255,255,0.16)" : "rgba(16,34,46,0.12)";
+    const brand = "#2f8fa1";
+    const gold = "#e6b23c";
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const size = 220;
+    canvas.width = size * dpr;
+    canvas.height = size * dpr;
+    canvas.style.width = `${size}px`;
+    canvas.style.height = `${size}px`;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, size, size);
+    const cx = size / 2;
+    const cy = size / 2;
+    const r = size / 2 - 14;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fillStyle = face;
+    ctx.fill();
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = edge;
+    ctx.stroke();
+    for (let i = 0; i < 24; i += 1) {
+      const angle = (i / 24) * Math.PI * 2 - Math.PI / 2;
+      const major = i % 6 === 0;
+      const outer = r - 4;
+      const inner = r - (major ? 16 : 9);
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(angle) * outer, cy + Math.sin(angle) * outer);
+      ctx.lineTo(cx + Math.cos(angle) * inner, cy + Math.sin(angle) * inner);
+      ctx.lineWidth = major ? 2.4 : 1.1;
+      ctx.strokeStyle = major ? ink : muted;
+      ctx.stroke();
+      if (major) {
+        ctx.font = "600 10px ui-sans-serif, system-ui, sans-serif";
+        ctx.fillStyle = ink;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(String(i), cx + Math.cos(angle) * (r - 28), cy + Math.sin(angle) * (r - 28));
+      }
+    }
+    const toMin = (value: string) => {
+      const match = /^(\d{1,2}):(\d{2})$/.exec(value || "");
+      return match ? (Number(match[1]) * 60 + Number(match[2])) % 1440 : null;
+    };
+    const d = toMin(dep);
+    const a = toMin(arr);
+    if (d !== null && a !== null) {
+      let diff = (a - d + 1440) % 1440;
+      if (diff === 0) diff = 1440;
+      const startAngle = (d / 1440) * Math.PI * 2 - Math.PI / 2;
+      const endAngle = (a / 1440) * Math.PI * 2 - Math.PI / 2;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r - 20, startAngle, endAngle, false);
+      ctx.lineWidth = 7;
+      ctx.lineCap = "round";
+      ctx.strokeStyle = gold;
+      ctx.stroke();
+      const arrow = (angle: number, color: string) => {
+        const rr = r - 20;
+        const x = cx + Math.cos(angle) * rr;
+        const y = cy + Math.sin(angle) * rr;
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(angle + Math.PI / 2);
+        ctx.beginPath();
+        ctx.moveTo(0, -6);
+        ctx.lineTo(5, 5);
+        ctx.lineTo(-5, 5);
+        ctx.closePath();
+        ctx.fillStyle = color;
+        ctx.fill();
+        ctx.restore();
+      };
+      arrow(startAngle, brand);
+      arrow(endAngle, gold);
+      const hours = Math.floor(diff / 60);
+      const minutes = diff % 60;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.font = "700 22px ui-sans-serif, system-ui, sans-serif";
+      ctx.fillStyle = ink;
+      ctx.fillText(`${hours}h ${String(minutes).padStart(2, "0")}m`, cx, cy + 2);
+      ctx.font = "600 10px ui-sans-serif, system-ui, sans-serif";
+      ctx.fillStyle = muted;
+      ctx.fillText(`${dep} → ${arr}`, cx, cy + 22);
+    } else {
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.font = "600 12px ui-sans-serif, system-ui, sans-serif";
+      ctx.fillStyle = muted;
+      ctx.fillText("Times not stated", cx, cy);
+    }
+  }, [dep, arr]);
+  return <canvas ref={ref} className="rounded-full" role="img" aria-label={`Departure ${dep}, arrival ${arr}`} />;
+}
 
 function OfferDetailModal({ offerId, demo, onClose, onOpen }: { offerId: number; demo: boolean; onClose: () => void; onOpen: (id: number) => void }) {
   const [offer, setOffer] = useState<Offer | null>(null);
@@ -981,31 +1099,61 @@ function OfferDetailModal({ offerId, demo, onClose, onOpen }: { offerId: number;
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <DetailField label="Wanted" value={wantedDisplayText(offer) || "Not stated"} wide />
-                <div className="col-span-2 flex flex-col gap-1 rounded-2xl border border-black/10 bg-white/60 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
-                  <h5 className="text-[10px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">Times</h5>
+                <div className="col-span-2 rounded-2xl border border-black/10 bg-white/60 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
+                  <h5 className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-neutral-700 dark:text-neutral-200">
+                    <span className="size-1.5 rounded-full bg-amber-500" />
+                    Times
+                  </h5>
                   {times.length ? (
-                    <>
-                      {times.map((candidate, index) => (
-                        <div key={index} className="text-sm text-neutral-800 dark:text-neutral-100">
-                          {candidate.flightNumber ? `EK${String(candidate.flightNumber).replace(/^EK/i, "")}` : "Flight"} · {candidate.depTime || "?"}–{candidate.arrTime || "?"}
-                          {candidate.depIata ? ` · ${candidate.depIata}→${candidate.arrIata}` : ""}
-                          {candidate.days?.length ? ` · ${candidate.days.join(", ")}` : ""}
-                        </div>
-                      ))}
-                      {sourceTimes && <p className="text-xs text-neutral-500 dark:text-neutral-400">Posted times: {sourceTimes}</p>}
-                      {offer.flightNote && <p className="text-xs text-neutral-500 dark:text-neutral-400">{offer.flightNote}</p>}
-                    </>
+                    <div className="mt-2 grid gap-3 md:grid-cols-[minmax(0,1fr)_auto]">
+                      <div className="flex flex-col gap-2">
+                        {times.map((candidate, index) => {
+                          const dayRows = candidate.days?.length ? candidate.days : [formatRange(offer!.startDate, offer!.endDate)];
+                          return (
+                            <div key={index} className="flex flex-col gap-1.5 rounded-xl border border-black/10 bg-white/60 p-2.5 dark:border-white/10 dark:bg-white/[0.04]">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-xs font-bold text-neutral-900 dark:text-white">
+                                  {candidate.flightNumber ? `EK${String(candidate.flightNumber).replace(/^EK/i, "")}` : "Flight"}
+                                </span>
+                                {candidate.depIata && (
+                                  <span className="text-[10px] font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+                                    {candidate.depIata} → {candidate.arrIata}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="flex flex-col">
+                                {dayRows.map((day, dayIndex) => (
+                                  <div key={`${day}-${dayIndex}`} className="flex items-center gap-2 py-1 text-xs text-neutral-700 dark:text-neutral-200">
+                                    <span className="size-1.5 rounded-full bg-amber-500" />
+                                    <span className="w-16 font-semibold">{day}</span>
+                                    <span className="font-semibold tabular-nums">{candidate.depTime || "?"}</span>
+                                    <span className="text-neutral-400">→</span>
+                                    <span className="font-semibold tabular-nums">{candidate.arrTime || "?"}</span>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          );
+                        })}
+                        {sourceTimes && <p className="text-xs text-neutral-500 dark:text-neutral-400">Posted times: {sourceTimes}</p>}
+                        {offer!.flightNote && <p className="text-xs text-neutral-500 dark:text-neutral-400">{offer!.flightNote}</p>}
+                      </div>
+                      <div className="flex flex-col items-center justify-center gap-1">
+                        {times[0]?.depTime && times[0]?.arrTime ? <FlightClock dep={times[0].depTime} arr={times[0].arrTime} /> : null}
+                        <span className="text-[10px] font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">Local times</span>
+                      </div>
+                    </div>
                   ) : sourceTimes ? (
-                    <div className="text-sm text-neutral-800 dark:text-neutral-100">{sourceTimes}</div>
+                    <div className="mt-2 text-sm text-neutral-800 dark:text-neutral-100">{sourceTimes}</div>
                   ) : (
-                    <div className="text-sm text-neutral-800 dark:text-neutral-100">Not stated</div>
+                    <div className="mt-2 text-sm text-neutral-600 dark:text-neutral-300">Not stated</div>
                   )}
                 </div>
                 <DetailField label="Compensation" value={offer.compensation ? "Offered" : "Not stated"} />
                 <DetailField label="Safety pilot" value={offer.safetyPilot ? "Yes (-A)" : "No"} />
                 <DetailField label="Staff ID" value={offer.staffIdMasked || "Not shown"} />
                 <DetailField label="Posted in group" value={formatPostedAt(offer.postedAt)} wide />
-                <DetailField label="Expires" value={`${expiryCountdown(offer.expiresAt) || "—"} · ${formatDateTime(offer.expiresAt)}`} />
+                <DetailField label="Expires" value={`${expiryCountdown(offer.expiresAt) || "—"} · ${formatDateTime(offer.expiresAt)}`} wide />
                 <DetailField label="Conditions" value={offer.conditionsText || "None stated"} wide />
               </div>
               {offer.posterNote && (
@@ -1015,15 +1163,21 @@ function OfferDetailModal({ offerId, demo, onClose, onOpen }: { offerId: number;
                 </div>
               )}
               {offer.layoverCities?.length ? <LayoverLine cities={offer.layoverCities} /> : null}
+              {(Boolean(match.hasRoster) || Boolean(match.calendarPreview?.days?.length) || Boolean(match.reason)) && (
               <div className="flex flex-col gap-2 rounded-2xl border border-black/10 bg-black/[0.03] p-3 dark:border-white/10 dark:bg-white/[0.04]">
-                <div className="flex flex-wrap gap-2">
-                  {fitChip("Date fit", match.dateFit, match.dateFitStatus)}
-                  {(offer.wantedText || offer.wantedRoutes?.length || offer.wantedTypes?.length) && fitChip("Requested duty", match.reciprocalFit, match.reciprocalFitStatus)}
-                </div>
-                <MatchFactors factors={match.factors} />
+                {Boolean(match.hasRoster) && (
+                  <>
+                    <div className="flex flex-wrap gap-2">
+                      {fitChip("Date fit", match.dateFit, match.dateFitStatus)}
+                      {(offer.wantedText || offer.wantedRoutes?.length || offer.wantedTypes?.length) && fitChip("Requested duty", match.reciprocalFit, match.reciprocalFitStatus)}
+                    </div>
+                    <MatchFactors factors={match.factors} />
+                  </>
+                )}
                 <ComparePreview preview={match.calendarPreview} />
                 {match.reason && !(match.factors && match.factors.length) && <div className="text-xs text-neutral-600 dark:text-neutral-300">{match.reason}</div>}
               </div>
+              )}
               <MutualMatches offer={offer} onOpen={onOpen} />
               <p className="text-[11px] leading-relaxed text-neutral-500 dark:text-neutral-400">
                 Informational only. Verify dates, duty codes and approvals with the operator and your airline. This tool never approves a swap.
@@ -1040,8 +1194,11 @@ function DetailField({ label, value, wide }: { label: string; value: string; wid
   return (
     <div className={wide ? "col-span-2" : ""}>
       <div className="flex h-full flex-col gap-1 rounded-2xl border border-black/10 bg-white/60 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
-        <h5 className="text-[10px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">{label}</h5>
-        <p className="text-sm text-neutral-900 dark:text-neutral-50">{value}</p>
+        <h5 className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-neutral-700 dark:text-neutral-200">
+          <span className="size-1.5 rounded-full bg-amber-500" />
+          {label}
+        </h5>
+        <p className="text-sm font-medium text-neutral-900 dark:text-neutral-50">{value}</p>
       </div>
     </div>
   );
@@ -1103,53 +1260,9 @@ function FieldLabel({ children, info }: { children: ReactNode; info?: string }) 
 
 const isoToday = () => new Date().toISOString().slice(0, 10);
 
-function CalendarPopover({ value, onSelect, onClose }: { value: string; onSelect: (iso: string) => void; onClose: () => void }) {
-  const parsed = parseDmy(value).iso;
-  const initial = parsed ? new Date(`${parsed}T00:00:00Z`) : new Date();
-  const [month, setMonth] = useState(new Date(Date.UTC(initial.getUTCFullYear(), initial.getUTCMonth(), 1)));
-  const year = month.getUTCFullYear();
-  const monthIndex = month.getUTCMonth();
-  const firstDay = (new Date(Date.UTC(year, monthIndex, 1)).getUTCDay() + 6) % 7;
-  const daysInMonth = new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate();
-  const cells: (number | null)[] = [...Array(firstDay).fill(null), ...Array.from({ length: daysInMonth }, (_, index) => index + 1)];
-  while (cells.length % 7) cells.push(null);
-  const iso = (day: number) => `${year}-${pad(monthIndex + 1)}-${pad(day)}`;
-  return (
-    <div className="absolute right-0 top-full z-50 mt-1 w-64 rounded-2xl border border-black/10 bg-white p-3 text-neutral-900 shadow-2xl dark:border-white/10 dark:bg-neutral-900 dark:text-white">
-      <div className="mb-2 flex items-center justify-between">
-        <button type="button" className="rounded-full px-2 py-1 hover:bg-black/5 dark:hover:bg-white/10" onClick={() => setMonth(new Date(Date.UTC(year, monthIndex - 1, 1)))}>‹</button>
-        <span className="text-sm font-semibold">{month.toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" })}</span>
-        <button type="button" className="rounded-full px-2 py-1 hover:bg-black/5 dark:hover:bg-white/10" onClick={() => setMonth(new Date(Date.UTC(year, monthIndex + 1, 1)))}>›</button>
-      </div>
-      <div className="grid grid-cols-7 gap-1 text-center text-[10px] font-bold uppercase text-neutral-500 dark:text-neutral-400">
-        {["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"].map((day) => <span key={day}>{day}</span>)}
-      </div>
-      <div className="mt-1 grid grid-cols-7 gap-1">
-        {cells.map((day, index) =>
-          day ? (
-            <button
-              key={index}
-              type="button"
-              onClick={() => onSelect(iso(day))}
-              className={`rounded-md py-1 text-sm ${parsed === iso(day) ? "bg-emerald-500 text-white" : "hover:bg-black/5 dark:hover:bg-white/10"}`}
-            >
-              {day}
-            </button>
-          ) : (
-            <span key={index} />
-          )
-        )}
-      </div>
-      <div className="mt-2 flex justify-between">
-        <button type="button" className="text-xs font-semibold underline underline-offset-2" onClick={() => onSelect(isoToday())}>Today</button>
-        <button type="button" className="text-xs font-semibold underline underline-offset-2" onClick={onClose}>Close</button>
-      </div>
-    </div>
-  );
-}
-
 function DateInput({ value, onChange, label }: { value: string; onChange: (value: string) => void; label: string }) {
   const [open, setOpen] = useState(false);
+  const parsed = parseDmy(value).iso;
   return (
     <div className="relative min-w-0 flex-1">
       <input
@@ -1161,19 +1274,27 @@ function DateInput({ value, onChange, label }: { value: string; onChange: (value
         inputMode="numeric"
         aria-label={label}
       />
-      <button type="button" onClick={() => setOpen((v) => !v)} aria-label={`Open calendar for ${label}`} className="absolute right-2 top-1/2 -translate-y-1/2 text-neutral-500 hover:text-neutral-800 dark:text-neutral-400">
+      <button type="button" onClick={() => setOpen(true)} aria-label={`Open calendar for ${label}`} className="absolute right-2 top-1/2 -translate-y-1/2 text-neutral-500 hover:text-neutral-800 dark:text-neutral-400">
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" /><path d="M16 2v4M8 2v4M3 10h18" /></svg>
       </button>
-      {open && (
-        <CalendarPopover
-          value={value}
-          onSelect={(iso) => {
-            onChange(`${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`);
-            setOpen(false);
-          }}
-          onClose={() => setOpen(false)}
-        />
-      )}
+      <GlassDialog open={open} onOpenChange={setOpen}>
+        <GlassDialogContent className="max-w-lg!">
+          <GlassDialogTitle>Choose a date</GlassDialogTitle>
+          <div className="flex justify-center overflow-x-auto py-2">
+            <GlassDateReel
+              mode="date"
+              value={parsed || undefined}
+              onValueChange={(next) => {
+                const iso = String(next || "").slice(0, 10);
+                if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) onChange(`${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`);
+              }}
+            />
+          </div>
+          <GlassDialogFooter>
+            <GlassDialogClose variant="solid">Done</GlassDialogClose>
+          </GlassDialogFooter>
+        </GlassDialogContent>
+      </GlassDialog>
     </div>
   );
 }
@@ -1488,22 +1609,24 @@ function MarketView({ demo }: { demo: boolean }) {
             <FieldLabel info="Matches any airport code in the offer's ordered route. Use a 3-letter code such as FRA.">Destination</FieldLabel>
             <input className={inputClass} value={filters.destination} onChange={(event) => set("destination", event.target.value.toUpperCase().replace(/[^A-Z]/g, "").slice(0, 3))} placeholder="e.g. FRA" maxLength={3} />
           </label>
-          <label className="flex flex-col gap-1.5 rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
-            <FieldLabel info="Open offers shows every active approved offer. Expiring soon keeps duties that start within the next 72 hours.">Status</FieldLabel>
-            <select className={inputClass} value={filters.status} onChange={(event) => set("status", event.target.value)}>
-              <option value="active">Open offers</option>
-              <option value="expiring">Expiring soon (&lt;72h)</option>
-            </select>
-          </label>
-          <label className="flex flex-col gap-1.5 rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
-            <FieldLabel info="Fits means both the date check and the poster's request check pass. Possible means information is missing. Conflict means a known clash.">Matches</FieldLabel>
-            <select className={inputClass} value={filters.match} onChange={(event) => set("match", event.target.value)}>
-              <option value="">All matches</option>
-              <option value="fit">Fits known dates and request</option>
-              <option value="possible">Possible — upload or check your roster</option>
-              <option value="conflict">Conflict</option>
-            </select>
-          </label>
+          <div className="rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
+            <GlassSelect
+              label={<span className="text-[11px] font-bold uppercase tracking-wider text-neutral-700 dark:text-neutral-200">Status</span>}
+              options={[{ value: "active", label: "Open offers" }, { value: "expiring", label: "Expiring soon (<72h)" }]}
+              value={filters.status}
+              onValueChange={(next) => set("status", next || "active")}
+              className="w-full!"
+            />
+          </div>
+          <div className="rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
+            <GlassSelect
+              label={<span className="text-[11px] font-bold uppercase tracking-wider text-neutral-700 dark:text-neutral-200">Matches</span>}
+              options={[{ value: "", label: "All matches" }, { value: "fit", label: "Fits known dates and request" }, { value: "possible", label: "Possible — upload or check your roster" }, { value: "conflict", label: "Conflict" }]}
+              value={filters.match}
+              onValueChange={(next) => set("match", next || "")}
+              className="w-full!"
+            />
+          </div>
           <div className="flex flex-col gap-2 rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
             <label className="flex items-center gap-2 text-sm font-medium text-neutral-700 dark:text-neutral-300">
               <input type="checkbox" checked={filters.compensation} onChange={(event) => set("compensation", event.target.checked)} />
@@ -1514,33 +1637,33 @@ function MarketView({ demo }: { demo: boolean }) {
               Safety pilot
             </label>
           </div>
-          <label className="flex flex-col gap-1.5 rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
-            <FieldLabel>Continent</FieldLabel>
-            <select className={inputClass} value={filters.continent} onChange={(event) => set("continent", event.target.value)}>
-              <option value="">All continents</option>
-              {CONTINENTS.map((name) => (
-                <option key={name} value={name}>{name}</option>
-              ))}
-            </select>
-          </label>
-          <label className="flex flex-col gap-1.5 rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
-            <FieldLabel>Trip type</FieldLabel>
-            <select className={inputClass} value={filters.tripType} onChange={(event) => set("tripType", event.target.value)}>
-              <option value="">All trip types</option>
-              <option value="augmenting">Augmenting</option>
-              <option value="deadheading">Deadheading</option>
-              <option value="standard">Standard</option>
-            </select>
-          </label>
-          <label className="flex flex-col gap-1.5 rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
-            <FieldLabel>Sort</FieldLabel>
-            <select className={inputClass} value={filters.sort} onChange={(event) => set("sort", event.target.value)}>
-              <option value="fresh">Newly posted</option>
-              <option value="added">Newly added</option>
-              <option value="date-asc">Nearest duty first</option>
-              <option value="date-desc">Furthest duty first</option>
-            </select>
-          </label>
+          <div className="rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
+            <GlassSelect
+              label={<span className="text-[11px] font-bold uppercase tracking-wider text-neutral-700 dark:text-neutral-200">Continent</span>}
+              options={[{ value: "", label: "All continents" }, ...CONTINENTS.map((name) => ({ value: name, label: name }))]}
+              value={filters.continent}
+              onValueChange={(next) => set("continent", next || "")}
+              className="w-full!"
+            />
+          </div>
+          <div className="rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
+            <GlassSelect
+              label={<span className="text-[11px] font-bold uppercase tracking-wider text-neutral-700 dark:text-neutral-200">Trip type</span>}
+              options={[{ value: "", label: "All trip types" }, { value: "augmenting", label: "Augmenting" }, { value: "deadheading", label: "Deadheading" }, { value: "standard", label: "Standard" }]}
+              value={filters.tripType}
+              onValueChange={(next) => set("tripType", next || "")}
+              className="w-full!"
+            />
+          </div>
+          <div className="rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
+            <GlassSelect
+              label={<span className="text-[11px] font-bold uppercase tracking-wider text-neutral-700 dark:text-neutral-200">Sort</span>}
+              options={[{ value: "fresh", label: "Newly posted" }, { value: "added", label: "Newly added" }, { value: "date-asc", label: "Nearest duty first" }, { value: "date-desc", label: "Furthest duty first" }]}
+              value={filters.sort}
+              onValueChange={(next) => set("sort", next || "fresh")}
+              className="w-full!"
+            />
+          </div>
           <div className="col-span-2 flex items-end justify-end md:col-span-4">
             <button type="button" className="text-sm font-semibold text-neutral-600 underline-offset-4 hover:underline dark:text-neutral-300" onClick={() => setFilters(DEFAULT_FILTERS)}>
               Reset filters
