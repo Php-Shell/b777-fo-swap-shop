@@ -233,7 +233,7 @@ const DEMO_OFFERS: Offer[] = [
 
 let csrfToken: string | null = null;
 
-async function api<T>(path: string, options: { method?: string; body?: unknown } = {}): Promise<T> {
+async function api<T>(path: string, options: { method?: string; body?: unknown } = {}, retried = false): Promise<T> {
   const method = options.method || "GET";
   const headers: Record<string, string> = { Accept: "application/json" };
   if (options.body !== undefined) headers["Content-Type"] = "application/json";
@@ -255,6 +255,16 @@ async function api<T>(path: string, options: { method?: string; body?: unknown }
   }
   if (!response.ok) {
     const code = (payload as { error?: string } | null)?.error || `http_${response.status}`;
+    if (code === "invalid_csrf_token" && method !== "GET" && !retried) {
+      const session = await fetch("/api/session", { credentials: "same-origin" })
+        .then((result) => (result.ok ? result.json() : null))
+        .catch(() => null);
+      if (session?.csrfToken) {
+        csrfToken = session.csrfToken;
+        return api<T>(path, options, true);
+      }
+      if (session && !session.user) window.dispatchEvent(new Event("session-expired"));
+    }
     const error = new Error(code) as Error & { status?: number; payload?: unknown };
     error.status = response.status;
     error.payload = payload;
@@ -320,6 +330,7 @@ const AUTH_ERROR_MESSAGES: Record<string, string> = {
   reset_email_unavailable: "This account has no six-digit staff number for an Emirates email.",
   reset_email_failed: "The reset email could not be sent. Try again or share the code privately.",
   invalid_credentials: "Incorrect username or password.",
+  invalid_csrf_token: "Your session was refreshed. Please try again.",
   user_not_found: "Account not found.",
   user_inactive: "That account is inactive.",
   network_error: "Couldn’t reach the server. Check your connection and try again.",
@@ -3215,7 +3226,7 @@ function ShareDialog({ sourceId, initial, onClose, notify, onSaved }: { sourceId
               pendingLabel="Sharing"
               successLabel="Shared"
               onConfirm={share}
-              fillClassName="bg-[#b8960c] text-[#fff7df]"
+              fillClassName="bg-[#f3d488] text-[#3d2c00]"
             >
               Slide to share roster
             </GlassSlideToConfirm>
@@ -3640,7 +3651,7 @@ function RosterView({ demo }: { demo: boolean }) {
                 pendingLabel="Uploading"
                 successLabel="Uploaded"
                 onConfirm={upload}
-                fillClassName="bg-[#b8960c] text-[#fff7df]"
+                fillClassName="bg-[#f3d488] text-[#3d2c00]"
               >
                 Slide to upload roster
               </GlassSlideToConfirm>
@@ -5084,6 +5095,18 @@ function App() {
     };
     window.addEventListener("session-expired", handler);
     return () => window.removeEventListener("session-expired", handler);
+  }, [reloadSession]);
+
+  useEffect(() => {
+    const refresh = () => {
+      if (!document.hidden) void reloadSession();
+    };
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
   }, [reloadSession]);
 
   const user = demo ? { displayName: "Demo crew" } : session?.user || null;

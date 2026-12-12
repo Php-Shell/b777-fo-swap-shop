@@ -26,7 +26,7 @@ export function getCsrfToken() {
   return csrfToken;
 }
 
-async function request(path, { method = "GET", body, form, noCsrf = false, headers = {} } = {}) {
+async function request(path, { method = "GET", body, form, noCsrf = false, headers = {}, __csrfRetried = false } = {}) {
   const isMutation = method !== "GET" && method !== "HEAD";
   if (isMutation) notifyMutationBusy(1);
   try {
@@ -71,6 +71,19 @@ async function request(path, { method = "GET", body, form, noCsrf = false, heade
     }
   }
   if (!response.ok) {
+    if (!__csrfRetried && isMutation && response.status === 403 && payload?.error === "invalid_csrf_token") {
+      try {
+        const session = await fetch("/api/session", { credentials: "same-origin" }).then((result) =>
+          result.ok ? result.json() : null
+        );
+        if (session?.csrfToken) {
+          csrfToken = session.csrfToken;
+          return request(path, { method, body, form, noCsrf, headers, __csrfRetried: true });
+        }
+      } catch {
+        // fall through to the error
+      }
+    }
     if (response.status === 401) {
       window.dispatchEvent(new CustomEvent("session-expired"));
     }
