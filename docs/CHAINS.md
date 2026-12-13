@@ -1,0 +1,251 @@
+# CrewSouk — Swap Chains (two bilateral swaps)
+
+> Focused reference for the **Chains** feature. For the full system, see
+> `docs/ARCHITECTURE.md`.
+>
+> - Product contract: CrewSouk finds a route to a target duty through **two
+>   separate bilateral swaps** on the company platform.
+> - CrewSouk can show interest, assess known constraints, and track
+>   pilot-reported progress.
+> - CrewSouk **cannot** approve either swap, reserve the target, guarantee that
+>   an acquired duty can be swapped again, or undo swap 1 if swap 2 fails.
+
+## 1. The model: two ownership transitions
+
+Swaps are pairwise. A chain is therefore **two swaps with you (the signed-in
+pilot) as the pivot**. Roles are never expressed as A/B/C in the UI or copy.
+
+| State | You hold | P1 holds | P2 holds |
+| --- | --- | --- | --- |
+| Before either swap | Original A | Bridge M | Target T |
+| After swap 1 (you ↔ P1) | M | A | T |
+| After swap 2 (you ↔ P2) | T | A | M |
+
+- **Swap 1** — you ↔ P1: you give A, you receive the **bridge** M.
+- **Swap 2** — you ↔ P2: you give the bridge M, you receive the **target** T.
+- The middle row is a real outcome. The most important sentence on the card is:
+  **“If swap 2 fails, you keep M.”** M is called the **bridge**, never
+  “temporary”.
+- Internally the old cycle search is kept as a candidate generator: the
+  historical `C` is the **bridge holder**, historical `B` is the **target
+  holder**. Only the persistence layer still uses `B`/`C` keys.
+
+## 2. Search
+
+Entry point: anchor on one or more selected roster duties ("What I'll give")
+and a goal ("What I want").
+
+- **Duty instances, not routes** are identities. Two BOM duties on different
+  dates are not interchangeable.
+- Freeze forces the effective date mode to `same` on every uncompleted step.
+- Presets: Europe, Freighter (DWC), United States (by IANA zone), East
+  (Asia + Oceania; Middle East excluded).
+- Blank wanted dates add **no final-date restriction** beyond the two step
+  policies. Explicit target dates and watch constraints still apply to T.
+- The solver returns a candidate with two ordered swaps, all blockers, and a
+  headline; it does not hide direct swaps from Market.
+
+### Date policy (per swap, not across the chain)
+
+- `nearby`: the two duties of a single bilateral swap may differ by at most one
+  roster-calendar day on start and on end.
+- `same`: exact start and end per swap.
+- Consequence: **10 / 11 / 12 Jan passes in nearby** (10↔11 and 11↔12), fails
+  in same/freeze, and fails when an explicit final-date goal excludes the 12th.
+- Net effect is shown (e.g. “Your final duty starts two days later”).
+
+### Per-swap validation
+
+For each swap:
+
+- **Counterpart preference** — P1’s offer accepts A; P2’s offer accepts M
+  (conditional on swap 1).
+- **Your preference** — you are willing to keep M if necessary; T matches your
+  goal/watch.
+- **Roster** — remove A, assess M; then model the intermediate roster
+  (A gone, M held), remove M, assess T. A known overlap with a retained duty is
+  a rejection; missing coverage is unknown. “No visible clash” is not company
+  clearance; off/rest/available is not legal availability.
+- **Dates** — as above.
+- **Counterpart roster** — only that pilot’s available evidence.
+
+## 3. Independent facts: discovery, intent, progress
+
+These are deliberately separate and never collapsed:
+
+| Layer | Records | Does **not** mean |
+| --- | --- | --- |
+| Discovery evidence | preferences match; dates pass; roster clear/unknown/clash; participants identified | anyone agreed |
+| Intent | you accept the bridge risk; P1/P2 expressed interest in their exact swap | company approval, target reserved, ownership changed |
+| Progress | pilot reports swap 1/2 submitted, completed, or unavailable | CrewSouk verified completion |
+
+States used for grouping (blockers are authoritative):
+
+- `contactable_lead` — both pilots interested, bridge accepted, evidence clear.
+- `needs_bridge_acceptance` — you have not accepted “if swap 2 fails, you keep M”.
+- `needs_your_action` — one or both interest requests still need to be sent.
+- `needs_pilot_confirmation` — waiting on a counterpart.
+- `needs_data_correction` — owner/date/roster coverage unresolved.
+- `not_actionable` — a participant declined or the plan is refused/closed.
+
+Blockers are returned as a list, not one enum. Types include:
+`data`, `bridge_acceptance`, `interest`, `declined`, `bridge_withdrawn`,
+`target_withdrawn`, `listing_closed`, `original_changed`, `target_changed`,
+`bridge_reported`, `bridge_changed`, `bridge_ambiguous`, `roster_conflict`,
+`roster_coverage_unknown`, `dates`, `plan_stale`.
+
+## 4. Durable plans
+
+A **plan** is created when the pilot saves, accepts the bridge, requests
+interest, or starts tracking. Discovery stays read-only.
+
+Table `chain_plans` (`src/migrations/054_chain_plans.sql`):
+
+- pivot and counterpart identities;
+- versioned snapshots of A, M, T and ordered step definitions;
+- bridge acceptance (actor + timestamp);
+- per-step counterpart interest (separate from progress);
+- per-step reported progress;
+- `phase`, `version`, `history_json`, `created_at`/`updated_at`.
+
+Phases: `planning`, `swap1_submitted`, `swap1_completed`, `swap2_completed`,
+`blocked`. A **swap 2 submission** is recorded in `payload.progress` while the
+phase stays `swap1_completed`.
+
+### Phase-aware revalidation
+
+Saved plans are validated **directly from their exact saved duty/offer
+instances**, never rediscovered through search/ranking/limits.
+
+- **Planning / swap 1 submitted** — revalidate both offers, both proposed
+  swaps, current freeze, access, and fingerprints. A closed listing after
+  submission is `listing_closed` / outcome unknown, not success or failure.
+- **Swap 1 completed** — stop requiring P1’s original offer or A. Bind the
+  acquired bridge to the roster and revalidate the remaining swap:
+  - target listing active; if closed after swap 2 submission →
+    `listing_closed` / outcome unknown;
+  - acquired bridge binding by route + dates + flight + times;
+    **same flight number on another date cannot stand in**;
+  - latest roster minus the acquired bridge is re-assessed for **target**
+    conflicts/coverage (not just the bridge);
+  - freeze and swap-2 declines.
+- **Failed swap 2** — preserve swap 1: “You reported acquiring M. T is no
+  longer available. No second swap has been completed.”
+- **Swap 2 completed** — close; label pilot-reported unless independently
+  verified.
+
+Reported vs matched is explicit:
+
+- “You reported receiving M. Your uploaded roster hasn’t shown it yet.”
+- “M matched on your updated roster.”
+- If a newer roster conflicts with the report, the pilot is asked to resolve it.
+
+### Current staff visibility
+
+Snapshots keep historical duty data, but raw staff numbers are stored
+server-side and **masked at read time using the caller’s current verified
+status** — plan details, copy text, and confirmation views. A visibility
+decision at creation is not permanent authorization.
+
+### Fingerprints and retries
+
+- The chain fingerprint includes `semantics: "two-swap-v1"`, so confirmations
+  obtained under the old three-way presentation do not become new conditional
+  consent.
+- Pair fingerprints include duty times and offer status; same IDs with changed
+  timings expire the affected evidence.
+- Plan writes are versioned and idempotent; stale versions are rejected.
+
+## 5. Interest, confirmations and notifications
+
+- “Ask P1/P2” sends: “Staff X is interested in your **BOM** duty for their
+  **HKT** in exchange. Would you accept this swap?”
+- Swap 2 is explicitly **conditional**: “they don’t hold the bridge duty yet.”
+- Delivered to web push, Telegram (mirrored), and the notification center.
+- The notification center (React) and classic inbox render **Yes / No** inline.
+  The answer writes the single confirmation record, so plan interest and every
+  view agree. Telegram carries text + link; the link opens the same Yes/No
+  confirmation.
+- Recipients only; staff numbers respect current visibility.
+
+## 6. API
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| POST | `/api/chains` | search / candidate generation |
+| POST | `/api/chains/copy` | revalidate and copy a search result |
+| POST | `/api/chains/request-confirmation` | ask a counterpart (interest) |
+| GET | `/api/chains/confirmations/:id` | recipient-only confirmation |
+| POST | `/api/chains/confirmations/:id/confirm` \| `decline` | answer |
+| POST | `/api/chains/plans` | create/refresh a durable plan |
+| GET | `/api/chains/plans` | list the pilot’s plans |
+| GET | `/api/chains/plans/:id` | load a plan with revalidation |
+| POST | `/api/chains/plans/:id/copy` | current visibility-aware copy |
+| POST | `/api/chains/plans/:id/bridge` | accept/refuse the bridge risk |
+| POST | `/api/chains/plans/:id/interest` | record per-step interest |
+| POST | `/api/chains/plans/:id/progress` | record submitted/completed/unavailable |
+
+## 7. UI
+
+- Primary visual: **double-rope** diagram. Gold rope = swap 1, teal rope =
+  swap 2. Animated destination tokens show what you give (outgoing), the
+  bridge handoff, and the target return. “YOU” sits in the middle and is the
+  pivot.
+- Two ordered swap cards beneath: “You give / You get” with route, dates,
+  roster result and interest.
+- Distinct actions: “I’m willing to keep BOM”, “Ask P1 about swap 1”, “Ask P2
+  about swap 2”, then “Record swap 1/2 as submitted”, “completed”, or “Mark
+  swap 2 unavailable”.
+- Exit: once the bridge is bound, “Find another swap for my BOM duty” anchors a
+  fresh search on that specific roster instance, prefills the original target
+  goal, and keeps the old plan/history; no old P2 interest carries forward.
+- A new search **clears the Active plans section** so stale plan cards never
+  sit next to fresh results; the animated empty card or the new results replace
+  them. Active plans load on first entry / reload as a resume aid, not after a
+  search.
+- Reduced motion disables the rope particles and pulsing badges.
+
+## 8. Files
+
+- `src/chains.js` — candidate generation, per-swap dates, roster assessor,
+  snapshots, fingerprints, copy text.
+- `src/chainPlans.js` — durable plans, transitions, direct phase-aware
+  revalidation, current-visibility presentation, plan copy.
+- `src/server.js` — chain and plan endpoints, confirmations, notifications.
+- `src/notifications.js` — notifications with action metadata.
+- `src/migrations/052_chain_confirmations.sql`,
+  `053_chain_confirmation_params.sql`, `054_chain_plans.sql`,
+  `055_notification_action.sql`.
+- `public/classic.html`, `public/js/chains.js`, `public/styles.css` — chains UI.
+- `public/js/inbox.js` — classic notification center inline Yes/No.
+- `web/src/main.tsx` — React notification center inline Yes/No and install
+  banner.
+- `tests/chains.test.js` — the chain/plan regression suite.
+
+## 9. Tests (19 chain tests)
+
+Covered:
+
+- per-swap date policy; canonical two bilateral swaps;
+- 10/11/12 nearby vs same/freeze/explicit target date;
+- month-boundary coverage; bridge vs target roster clashes; unknown coverage;
+- bridge unanswered vs refused; no premature ownership; idempotent transitions;
+- swap 1 survives offer loss and binds the acquired bridge;
+- failed swap 2 keeps swap 1; freeze after swap 1; stale identity (same flight
+  other date, changed timings);
+- after swap 1, a new sim conflicting with the target blocks swap 2;
+- after swap 1, missing target coverage is unknown;
+- listing closed after swap 1 / swap 2 submission is outcome-unknown and
+  progress can still be recorded;
+- saved-plan validation independent of the search result set;
+- current staff-visibility masking in plan details and copy.
+
+## 10. Deliberate limits
+
+- Progress is **pilot-reported**; CrewSouk does not independently verify
+  completion.
+- A direct A↔T swap stays in Market; the chain is an alternative, not a
+  replacement.
+- Telegram interest messages carry a link, not inline buttons.
+- Plan-list revalidation is direct; discovery still runs a candidate search.
+- No execution order or company-approval guarantee is implied anywhere.

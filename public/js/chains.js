@@ -35,6 +35,7 @@ let loading = false;
 let lastResults = [];
 let lastPending = [];
 let lastPlans = [];
+let planLoadToken = 0;
 let lastDiagnostics = null;
 let currentFreeze = null;
 
@@ -732,6 +733,7 @@ async function runSearch(ids, goal, recheck = false) {
   lastMode = mode;
   lastSearch = { dutyIds: selected, goal, mode };
   lastCriteriaSignature = criteriaSignatureFor(selected, goal, mode);
+  clearActivePlans();
   renderLoading();
   updateAnchorHint();
   try {
@@ -1108,10 +1110,22 @@ async function loadConfirmationFromUrl() {
   }
 }
 
+function clearActivePlans() {
+  planLoadToken += 1;
+  lastPlans = [];
+  const box = document.getElementById("chainPlans");
+  if (box) {
+    box.hidden = true;
+    box.innerHTML = "";
+  }
+}
+
 async function loadActivePlans() {
   const box = document.getElementById("chainPlans");
+  const token = planLoadToken;
   try {
     const data = await api.get("/api/chains/plans");
+    if (token !== planLoadToken) return;
     lastPlans = Array.isArray(data?.plans) ? data.plans : [];
     if (!box) return;
     if (!lastPlans.length) {
@@ -1133,7 +1147,9 @@ async function loadActivePlans() {
 export function refreshChains() {
   void loadConfirmationFromUrl();
   void loadMyDuties();
-  void loadActivePlans();
+  // Active plans are a resume aid, not part of a fresh search result. Once a
+  // search has run, leave them cleared until the pilot acts on a plan.
+  if (!searched) void loadActivePlans();
 }
 
 export function initChains() {
