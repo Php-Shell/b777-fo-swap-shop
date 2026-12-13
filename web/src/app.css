@@ -545,3 +545,84 @@ html[data-theme="dark"] .fine-print { color: #9aa6ad; }
     animation: none !important;
   }
 }
+
+/* Chains port: the legacy floating-dots empty card. */
+.chainsv-empty-orbit {
+  position: relative;
+  width: 7rem;
+  height: 5rem;
+  margin-bottom: 0.6rem;
+}
+
+.chainsv-empty-orbit span {
+  position: absolute;
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 50%;
+  background: #c8a45c;
+  box-shadow: 0 0 18px rgba(200, 164, 92, 0.8);
+  animation: chainsv-float 3.2s ease-in-out infinite;
+}
+
+.chainsv-empty-orbit span:nth-child(1) {
+  left: 12%;
+  top: 26%;
+}
+
+.chainsv-empty-orbit span:nth-child(2) {
+  right: 12%;
+  top: 26%;
+  background: #2f93a4;
+  box-shadow: 0 0 18px rgba(47, 147, 164, 0.8);
+  animation-delay: 0.45s;
+}
+
+.chainsv-empty-orbit span:nth-child(3) {
+  left: 48%;
+  bottom: 2%;
+  animation-delay: 0.9s;
+}
+
+.chainsv-empty-orbit::before,
+.chainsv-empty-orbit::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 1px solid rgba(200, 164, 92, 0.22);
+  border-radius: 50%;
+  transform: rotate(-18deg) scaleX(1.25);
+  animation: chainsv-pulse 2.8s ease-in-out infinite;
+}
+
+.chainsv-empty-orbit::after {
+  transform: rotate(28deg) scaleX(1.08);
+  border-color: rgba(47, 147, 164, 0.2);
+}
+
+@keyframes chainsv-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+@keyframes chainsv-pulse {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chainsv-empty-orbit span,
+  .chainsv-empty-orbit::before,
+  .chainsv-empty-orbit::after {
+    animation: none !important;
+  }
+}

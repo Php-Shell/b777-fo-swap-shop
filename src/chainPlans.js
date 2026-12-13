@@ -613,18 +613,20 @@ export function planCopyText(plan) {
         : "Step 2 (swap 2 — target, after swap 1 succeeds)";
     const interest = swap.interest?.status || "not asked";
     const conditional = swap.interest?.conditional ? " (conditional)" : "";
+    const staff = (duty) => duty?.staffNumber || "unknown";
     return [
       heading,
-      `  You give out your ${give.route || "duty"} (${range(give)}${give.dutyCode ? `, duty ${give.dutyCode}` : ""}) in exchange for ${cp.label || "the other pilot"}'s ${get.route || "duty"} (${range(get)}${get.dutyCode ? `, duty ${get.dutyCode}` : ""}).`,
+      `  You (staff ${staff(give)}) give out your ${give.route || "duty"} (${range(give)}${give.dutyCode ? `, duty ${give.dutyCode}` : ""}) in exchange for ${cp.label || "the other pilot"} (staff ${staff(get)})'s ${get.route || "duty"} (${range(get)}${get.dutyCode ? `, duty ${get.dutyCode}` : ""}).`,
       `  Roster: ${swap.roster?.label || "not checked"}`,
       `  Interest: ${interest}${conditional}`
     ].join("\n");
   };
+  const staff = (duty) => duty?.staffNumber || "unknown";
   return [
     "CrewSouk — two-swap plan",
-    `Your target: ${target.route || "target"} (${range(target)}).`,
-    `Your bridge: ${bridge.route || "bridge"} (${range(bridge)}).`,
-    `Your original duty: ${original.route || "your duty"} (${range(original)}).`,
+    `Your target: ${target.route || "target"} (${range(target)}, staff ${staff(target)}).`,
+    `Your bridge: ${bridge.route || "bridge"} (${range(bridge)}, staff ${staff(bridge)}).`,
+    `Your original duty: ${original.route || "your duty"} (${range(original)}, staff ${staff(original)}).`,
     "",
     step(plan.swaps?.[0]),
     "",

@@ -5609,6 +5609,7 @@ function chainPreferenceLabel(status?: string) {
 
 function chainCopyText(chain: any) {
   const range = (duty: any) => chainRange(duty);
+  const staff = (duty: any) => duty?.staffNumber || "unknown";
   const step = (swap: any) => {
     if (!swap) return "";
     const heading =
@@ -5617,16 +5618,16 @@ function chainCopyText(chain: any) {
         : "Step 2 (swap 2 — target, after swap 1 succeeds)";
     return [
       heading,
-      `  You give out your ${swap.youGive?.route || "duty"} (${range(swap.youGive)}) in exchange for ${swap.counterpart?.label || "the other pilot"}'s ${swap.youReceive?.route || "duty"} (${range(swap.youReceive)}).`,
+      `  You (staff ${staff(swap.youGive)}) give out your ${swap.youGive?.route || "duty"} (${range(swap.youGive)}) in exchange for ${swap.counterpart?.label || "the other pilot"} (staff ${staff(swap.youReceive)})'s ${swap.youReceive?.route || "duty"} (${range(swap.youReceive)}).`,
       `  Roster: ${swap.roster?.label || "not checked"}`,
       `  Interest: ${chainInterestLabel(swap.interest?.status)}${swap.interest?.conditional ? " (conditional)" : ""}`
     ].join("\n");
   };
   return [
     "CrewSouk — two-swap plan",
-    `Your target: ${chain.target?.route || "target"} (${range(chain.target)}).`,
-    `Your bridge: ${chain.bridge?.route || "bridge"} (${range(chain.bridge)}).`,
-    `Your original duty: ${chain.original?.route || "your duty"} (${range(chain.original)}).`,
+    `Your target: ${chain.target?.route || "target"} (${range(chain.target)}, staff ${staff(chain.target)}).`,
+    `Your bridge: ${chain.bridge?.route || "bridge"} (${range(chain.bridge)}, staff ${staff(chain.bridge)}).`,
+    `Your original duty: ${chain.original?.route || "your duty"} (${range(chain.original)}, staff ${staff(chain.original)}).`,
     "",
     step(chain.swaps?.[0]),
     "",
@@ -5714,7 +5715,7 @@ function ChainStep({ swap }: { swap: any }) {
   if (!swap) return null;
   const bridge = swap.kind === "bridge";
   return (
-    <div className={`rounded-2xl border p-3 ${bridge ? "border-[#c8a45c]/45 bg-[#c8a45c]/10" : "border-[#2f93a4]/40 bg-[#2f93a4]/10"}`}>
+    <div className="rounded-2xl border border-black/10 bg-white/45 p-3 dark:border-white/10 dark:bg-white/[0.05]">
       <div className="flex items-center gap-2">
         <span className={`grid size-7 shrink-0 place-items-center rounded-full border text-xs font-bold ${bridge ? "border-[#c8a45c] text-[#8a6a1f] dark:text-[#e7c77c]" : "border-[#2f93a4] text-[#1f7a8a] dark:text-[#8fdce6]"}`}>{swap.step}</span>
         <p className="text-xs font-bold text-neutral-900 dark:text-white">
@@ -5728,7 +5729,7 @@ function ChainStep({ swap }: { swap: any }) {
           <span className="text-[11px] text-neutral-500 dark:text-neutral-400">{chainRange(swap.youGive)}</span>
         </div>
         <span className="text-center text-lg text-[#c8a45c] dark:text-[#e7c77c]">⇄</span>
-        <div className={`rounded-xl p-2 ${bridge ? "bg-[#c8a45c]/15" : "bg-[#2f93a4]/15"}`}>
+        <div className="rounded-xl bg-white/55 p-2 dark:bg-white/[0.06]">
           <span className="block text-[9px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">You get</span>
           <strong className="block text-sm text-neutral-900 dark:text-white">{swap.youReceive?.route || "Duty"}</strong>
           <span className="text-[11px] text-neutral-500 dark:text-neutral-400">{chainRange(swap.youReceive)}{bridge ? " · bridge" : ""}</span>
@@ -5741,7 +5742,7 @@ function ChainStep({ swap }: { swap: any }) {
   );
 }
 
-function ChainPlanCard({ chain, onAsk, onCopy, onDismiss, onProgress }: { chain: any; onAsk: (step: number) => void; onCopy: () => void; onDismiss: () => void; onProgress: (step: number, status: string) => void }) {
+function ChainPlanCard({ chain, index, onAsk, onCopy, onDismiss, onProgress }: { chain: any; index: number; onAsk: (step: number) => void; onCopy: () => void; onDismiss: () => void; onProgress: (step: number, status: string) => void }) {
   const title =
     chain.planPhase === "swap1_completed"
       ? "Swap 1 complete — you hold the bridge"
@@ -5777,7 +5778,7 @@ function ChainPlanCard({ chain, onAsk, onCopy, onDismiss, onProgress }: { chain:
       <GlassCard className="flex flex-col gap-3 p-4">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-neutral-500 dark:text-neutral-400">Two-swap plan</p>
+            <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-neutral-500 dark:text-neutral-400">PLAN {String(index + 1).padStart(2, "0")}</p>
             <p className="text-lg font-bold tracking-tight text-neutral-900 dark:text-white">{title}</p>
             <p className="text-[11px] text-neutral-500 dark:text-neutral-400">{chain.dateMode === "same" ? "Same-date swaps" : "Nearby swaps (±1 day each)"} · target {chainRange(chain.target)}</p>
           </div>
@@ -5792,7 +5793,7 @@ function ChainPlanCard({ chain, onAsk, onCopy, onDismiss, onProgress }: { chain:
             <strong className="block text-base text-neutral-900 dark:text-white">{chain.target?.route || "—"}</strong>
             <span className="text-[11px] text-neutral-500 dark:text-neutral-400">{chainRange(chain.target)}</span>
           </div>
-          <div className="rounded-xl border border-[#c8a45c]/35 bg-[#c8a45c]/10 p-2.5">
+          <div className="rounded-xl border border-black/10 bg-white/55 p-2.5 dark:border-white/10 dark:bg-white/[0.05]">
             <span className="block text-[9px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">Your bridge</span>
             <strong className="block text-base text-neutral-900 dark:text-white">{chain.bridge?.route || "—"}</strong>
             <span className="text-[11px] text-neutral-500 dark:text-neutral-400">{chainRange(chain.bridge)}</span>
@@ -5801,13 +5802,13 @@ function ChainPlanCard({ chain, onAsk, onCopy, onDismiss, onProgress }: { chain:
         <ChainRopes chain={chain} />
         <ChainStep swap={s1} />
         <ChainStep swap={s2} />
-        <p className="rounded-xl border border-dashed border-[#c8a45c]/45 bg-[#c8a45c]/10 px-3 py-2 text-xs font-semibold text-[#7a5a14] dark:text-[#e7c77c]">
+        <p className="rounded-xl border border-black/10 border-l-2 border-l-[#c8a45c] bg-white/45 px-3 py-2 text-xs font-semibold text-neutral-700 dark:border-white/10 dark:border-l-[#e7c77c] dark:bg-white/[0.05] dark:text-neutral-200">
           If swap 2 fails, you keep {chain.bridge?.route || "the bridge"}. {chain.netEffect || ""}
         </p>
         {(chain.blockers || []).length > 0 && (
           <div className="grid gap-1.5">
             {(chain.blockers || []).map((blocker: any, index: number) => (
-              <p key={`${blocker.type}-${index}`} className="rounded-lg border-l-2 border-[#c8a45c] bg-white/50 px-2.5 py-1.5 text-[11px] leading-snug text-neutral-700 dark:bg-white/[0.05] dark:text-neutral-300">
+              <p key={`${blocker.type}-${index}`} className="rounded-lg border-l-2 border-[#c8a45c] bg-white/50 px-2.5 py-1.5 text-[11px] leading-snug text-neutral-700 dark:border-l-[#e7c77c] dark:bg-white/[0.05] dark:text-neutral-300">
                 {blocker.message}
               </p>
             ))}
@@ -5826,10 +5827,31 @@ function ChainPlanCard({ chain, onAsk, onCopy, onDismiss, onProgress }: { chain:
           )}
           {chain.planId && !chain.planPhase && <GlassButton size="sm" onClick={() => onProgress(1, "submitted")}>Record swap 1 submitted</GlassButton>}
         </div>
-        <p className="text-[10px] leading-relaxed text-neutral-500 dark:text-neutral-400">
-          Discovery only. Two separate bilateral swaps; CrewSouk cannot approve either or undo swap 1.
-        </p>
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] leading-relaxed text-neutral-500 dark:text-neutral-400">
+          <span>Gold = swap 1 · teal = swap 2</span>
+          <span>Discovery only. Two separate bilateral swaps; CrewSouk cannot approve either or undo swap 1.</span>
+        </div>
       </GlassCard>
+    </div>
+  );
+}
+
+function ChainsEmpty({ searched, mode, reason }: { searched: boolean; mode: "nearby" | "same"; reason?: string }) {
+  return (
+    <div className="flex flex-col items-center rounded-[26px] border border-dashed border-[#c8a45c]/40 bg-white/55 px-6 py-10 text-center shadow-sm dark:bg-white/[0.05]">
+      <div className="chainsv-empty-orbit" aria-hidden="true"><span /><span /><span /></div>
+      <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-neutral-500 dark:text-neutral-400">
+        {searched ? "No bridge plan found" : "Your search"}
+      </p>
+      <h3 className="mt-1 text-2xl font-semibold tracking-tight text-neutral-900 dark:text-white">
+        {searched ? `No ${mode === "same" ? "same-date" : "nearby-date"} chains for this search` : "Anchor a chain on your duty"}
+      </h3>
+      <p className="mt-2 max-w-[34rem] text-sm leading-relaxed text-neutral-600 dark:text-neutral-300">
+        {searched
+          ? reason ||
+            `Try another duty, widen the route or type request, or tick Open to anything. ${mode === "same" ? "Same-date mode requires exact start and end dates." : "Nearby mode allows start and end dates to differ by at most one day across the three duties."}`
+          : "Pick the duty you are willing to give and the target you want. We find a bridge duty you can acquire first, then trade it for your target in a second swap."}
+      </p>
     </div>
   );
 }
@@ -6081,10 +6103,11 @@ function ChainsView({ demo }: { demo: boolean }) {
           </div>
           {response.note && <p className="text-[11px] text-neutral-500 dark:text-neutral-400">{response.note}</p>}
           {plans.length ? (
-            plans.map((chain) => (
+            plans.map((chain, index) => (
               <ChainPlanCard
                 key={chain.id}
                 chain={chain}
+                index={index}
                 onAsk={(step) => void ask(chain, step)}
                 onCopy={() => void copy(chain)}
                 onDismiss={() => void dismiss(chain)}
@@ -6092,13 +6115,11 @@ function ChainsView({ demo }: { demo: boolean }) {
               />
             ))
           ) : (
-            <GlassCard className="p-6 text-sm text-neutral-600 dark:text-neutral-300">{response.diagnostics?.reason || "No bridge plan found. Try another duty, widen the route or type, or tick Open to anything."}</GlassCard>
+            <ChainsEmpty searched mode={response.dateMode === "same" ? "same" : mode} reason={response.diagnostics?.reason} />
           )}
         </div>
       ) : (
-        <GlassCard className="p-6 text-sm leading-relaxed text-neutral-600 dark:text-neutral-300">
-          Pick the duty you are willing to give and what you want. We find a bridge duty you can acquire first, then trade it for your target in a second swap.
-        </GlassCard>
+        <ChainsEmpty searched={false} mode={mode} />
       )}
     </section>
   );

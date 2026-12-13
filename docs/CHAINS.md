@@ -199,11 +199,12 @@ decision at creation is not permanent authorization.
 - Actions: “Ask P1 about swap 1”, “Ask P2 about swap 2”, then “Record swap 1/2
   as submitted”, “completed”, or “Mark swap 2 unavailable”. The bridge risk is
   always stated on the card; there is no separate acceptance button.
-- **Copy plan** produces a long, note-ready text: target/bridge/original duty,
-  “Step 1 … give out your X in exchange for Staff …'s Y”, the roster result,
-  interest status, the bridge-risk line, open items and the discovery
-  disclaimer. It falls back to a textarea copy and to a client-built text if
-  the server copy fails.
+- **Copy plan** produces a long, note-ready text: target/bridge/original duty
+  with the **staff number for every trip** (yours, the bridge pilot and the
+  target pilot), “Step 1 … give out your X in exchange for Staff …'s Y”, the
+  roster result, interest status, the bridge-risk line, open items and the
+  discovery disclaimer. It falls back to a textarea copy and to a client-built
+  text if the server copy fails.
 - Exit: once the bridge is bound, “Find another swap for my BOM duty” anchors a
   fresh search on that specific roster instance, prefills the original target
   goal, and keeps the old plan/history; no old P2 interest carries forward.
@@ -216,7 +217,12 @@ decision at creation is not permanent authorization.
 - Leaving the Chains tab **resets the results and plans** (clean slate). The
   selected duty and criteria stay so you can search again immediately.
 - Uploading a new roster also resets the Chains results and plans.
-- Reduced motion disables the rope particles and pulsing badges.
+- The initial and empty states use the legacy **floating-dots card** (“Your
+  search” / “No bridge plan found” / “Anchor a chain on your duty”) with the
+  same labels, text and pulse/float animations, styled as light/dark glass.
+- Card containers use one neutral glass treatment; gold/teal are reserved for
+  the double-rope and the step badges.
+- Reduced motion disables the rope particles, step pulses and floating dots.
 - **React admin port**: the new app exposes the same search and plan cards to
   the admin (`000000`) under the Chains tab, built with the project's glass
   components and light/dark styles. Switching tabs unmounts it, so the search
