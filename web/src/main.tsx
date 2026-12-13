@@ -5712,7 +5712,8 @@ function App() {
               }}
               options={tabs}
               size="lg"
-              className="!border !border-black/15 !bg-white/95 shadow-md backdrop-blur dark:!border-white/20 dark:!bg-neutral-800/95"
+              className="!w-fit !rounded-[20px] !border !border-black/10 !bg-white/45 shadow-sm backdrop-blur-xl dark:!border-white/15 dark:!bg-neutral-900/45"
+              highlightClassName="bg-white shadow-[0_2px_12px_rgba(10,40,54,0.14)] dark:bg-neutral-700"
             />
           </div>
 
