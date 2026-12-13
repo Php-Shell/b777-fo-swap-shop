@@ -107,6 +107,19 @@ function visibleItems() {
   return items.filter((item) => !item.read && !dismissing.has(item.id));
 }
 
+async function respondChainConfirmation(item, decision, card) {
+  const id = item.action?.confirmationId;
+  if (!id) return;
+  try {
+    await api.post(`/api/chains/confirmations/${id}/${decision}`, {});
+    toast(decision === "confirm" ? "Answer recorded." : "Decline recorded.");
+    dismissItem(currentItem(item), card);
+    refreshInbox();
+  } catch {
+    toast("Could not record your answer.", "error");
+  }
+}
+
 function createCard(item) {
   const kind = toastKind(item);
   const card = el("article", { class: "inbox-toast-card", dataset: { kind } });
@@ -136,6 +149,20 @@ function createCard(item) {
       if (event.target.closest("button")) return;
       openRosterFromNotification(item);
     });
+  }
+  if (item.action?.type === "chain_confirmation") {
+    card.classList.add("is-actionable");
+    const yes = el("button", { class: "inbox-toast-open", type: "button", text: "Yes" });
+    yes.addEventListener("click", (event) => {
+      event.stopPropagation();
+      void respondChainConfirmation(item, "confirm", card);
+    });
+    const no = el("button", { class: "inbox-toast-open", type: "button", text: "No" });
+    no.addEventListener("click", (event) => {
+      event.stopPropagation();
+      void respondChainConfirmation(item, "decline", card);
+    });
+    actions.append(yes, no);
   }
   if (item.kind === "billing") {
     const activate = el("button", {

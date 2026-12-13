@@ -2233,6 +2233,123 @@ function ResetSuccessModal({ onContinue }: { onContinue: () => void }) {
   );
 }
 
+async function enablePushAfterSignup() {
+  try {
+    if (
+      typeof Notification === "undefined" ||
+      !("serviceWorker" in navigator) ||
+      !("PushManager" in window)
+    ) {
+      return;
+    }
+    const info = await api<PushInfo>("/api/push/config").catch(() => null);
+    if (!info?.enabled || !info.publicKey) return;
+    const permission = await Notification.requestPermission();
+    if (permission !== "granted") return;
+    const registration = await navigator.serviceWorker.register("/sw.js", {
+      updateViaCache: "none"
+    });
+    await navigator.serviceWorker.ready;
+    const subscription = await registration.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: urlBase64ToUint8Array(info.publicKey)
+    });
+    await api("/api/push/subscribe", {
+      method: "POST",
+      body: { subscription: subscription.toJSON() }
+    });
+  } catch {
+    // best effort; the Settings toggle can enable it later
+  }
+}
+
+const INSTALL_DISMISS_KEY = "crewsouk_install_dismissed";
+const INSTALL_DISMISS_DAYS = 14;
+
+function InstallBanner() {
+  const [prompt, setPrompt] = useState<any>(null);
+  const [visible, setVisible] = useState(false);
+  const [ios, setIos] = useState(false);
+
+  useEffect(() => {
+    const standalone =
+      window.matchMedia("(display-mode: standalone)").matches ||
+      (window.navigator as any).standalone === true;
+    if (standalone) return;
+    try {
+      const dismissedAt = Number(localStorage.getItem(INSTALL_DISMISS_KEY) || 0);
+      if (dismissedAt && Date.now() - dismissedAt < INSTALL_DISMISS_DAYS * 86_400_000) return;
+    } catch {
+      // ignore
+    }
+    const iosDevice = /iphone|ipad|ipod/i.test(window.navigator.userAgent);
+    setIos(iosDevice);
+    const onPrompt = (event: any) => {
+      event.preventDefault();
+      setPrompt(event);
+      setVisible(true);
+    };
+    window.addEventListener("beforeinstallprompt", onPrompt);
+    if ((window as any).__deferredInstallPrompt) {
+      setPrompt((window as any).__deferredInstallPrompt);
+      setVisible(true);
+    }
+    let timer = 0;
+    if (iosDevice) {
+      timer = window.setTimeout(() => setVisible(true), 1600);
+    }
+    return () => {
+      window.removeEventListener("beforeinstallprompt", onPrompt);
+      if (timer) window.clearTimeout(timer);
+    };
+  }, []);
+
+  if (!visible) return null;
+  const dismiss = () => {
+    try {
+      localStorage.setItem(INSTALL_DISMISS_KEY, String(Date.now()));
+    } catch {
+      // ignore
+    }
+    setVisible(false);
+  };
+  return (
+    <div className="mb-4 flex w-full items-center gap-3 rounded-2xl border border-white/60 bg-white/85 px-4 py-3 shadow-sm backdrop-blur dark:border-white/10 dark:bg-neutral-900/85">
+      <img src="/brand/crewsouk-logo-transparent.png" alt="" className="size-9 shrink-0 object-contain" />
+      <div className="min-w-0 flex-1">
+        <p className="text-xs font-bold text-neutral-900 dark:text-white">Install CrewSouk</p>
+        <p className="text-[11px] leading-snug text-neutral-600 dark:text-neutral-300">
+          {ios ? "Tap Share, then Add to Home Screen." : "Open it full-screen from your home screen."}
+        </p>
+      </div>
+      {!ios && prompt && (
+        <button
+          type="button"
+          onClick={async () => {
+            try {
+              prompt.prompt();
+              await prompt.userChoice;
+            } catch {
+              // ignore
+            }
+            setVisible(false);
+          }}
+          className="shrink-0 rounded-full bg-[#0f3345] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#16465c] dark:bg-[#8fdce6] dark:text-[#06222b]"
+        >
+          Install
+        </button>
+      )}
+      <button
+        type="button"
+        onClick={dismiss}
+        className="shrink-0 rounded-full px-2 py-1 text-[11px] font-semibold text-neutral-500 hover:text-neutral-800 dark:text-neutral-400 dark:hover:text-white"
+      >
+        Not now
+      </button>
+    </div>
+  );
+}
+
 function AuthView({ onAuthenticated, initialError }: { onAuthenticated: () => Promise<void>; initialError?: string }) {
   const notify = useContext(ToastContext);
   const invite = useMemo(() => readInviteLink(), []);
@@ -2409,7 +2526,12 @@ function AuthView({ onAuthenticated, initialError }: { onAuthenticated: () => Pr
       }
       const added = await askBiometric();
       await finish(session);
-      notify(added ? "Crew account created with biometric sign-in." : "Crew account created.");
+      notify(
+        added
+          ? "Crew account created with biometric sign-in. Allow notifications so we can alert you when a swap matches your preferences."
+          : "Crew account created. Allow notifications so we can alert you when a swap matches your preferences."
+      );
+      void enablePushAfterSignup();
     } catch (error) {
       setRegisterError(authErrorText(error));
     } finally {
@@ -2461,8 +2583,9 @@ function AuthView({ onAuthenticated, initialError }: { onAuthenticated: () => Pr
   };
 
   return (
-    <div className="app-bg flex min-h-screen flex-col items-center justify-center px-4 py-10">
+    <div className="app-bg flex min-h-screen flex-col items-center justify-start px-4 pb-10 pt-6">
       <div className="w-full max-w-[28.5rem]">
+        <InstallBanner />
         <GlassCard className="relative flex w-full flex-col gap-3 overflow-hidden p-7">
           <span aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-[linear-gradient(90deg,#0f3345,#2f93a4_55%,#a5791a)] dark:bg-[linear-gradient(90deg,#8fdce6,#d8b45a)]" />
           <button type="button" onClick={toggleTheme} aria-label="Switch theme" title="Switch theme" className={`${TOP_ICON_BUTTON} absolute right-4 top-4`}>
@@ -2615,7 +2738,7 @@ function AuthView({ onAuthenticated, initialError }: { onAuthenticated: () => Pr
   );
 }
 
-type NotificationItem = { id: number; kind: string; title: string; body: string; link?: string | null; read_at?: string | null; created_at?: string };
+type NotificationItem = { id: number; kind: string; title: string; body: string; link?: string | null; action?: { type?: string; confirmationId?: number; step?: number } | null; read_at?: string | null; created_at?: string };
 
 const TOP_ICON_BUTTON = "grid size-10 place-items-center rounded-xl border border-black/10 bg-white/80 text-neutral-600 shadow-sm transition hover:bg-white dark:border-white/15 dark:bg-white/10 dark:text-neutral-200 dark:hover:bg-white/15";
 const INVITE_BUTTON = "inline-flex h-10 items-center gap-2 rounded-xl border border-black/10 bg-white/80 px-2.5 text-neutral-700 shadow-sm transition hover:bg-white dark:border-white/15 dark:bg-white/10 dark:text-neutral-100 dark:hover:bg-white/15";
@@ -3986,6 +4109,18 @@ function HeaderControls({ user, account, demo }: { user: User; account: Settings
     }, 260);
   };
 
+  const respondConfirmation = async (item: NotificationItem, decision: "confirm" | "decline") => {
+    const confirmationId = item.action?.confirmationId;
+    if (!confirmationId) return;
+    try {
+      await api(`/api/chains/confirmations/${confirmationId}/${decision}`, { method: "POST" });
+      notify(decision === "confirm" ? "Answer recorded for this swap." : "Decline recorded.");
+      loadNotifications();
+    } catch {
+      notify("Could not record your answer.");
+    }
+  };
+
   const openItem = async (item: NotificationItem) => {
     if (!demo) {
       try {
@@ -4053,6 +4188,30 @@ function HeaderControls({ user, account, demo }: { user: User; account: Settings
                     >
                       <span className="text-xs font-semibold text-neutral-900 dark:text-white">{item.title}</span>
                       {item.body && <span className="line-clamp-2 text-[11px] text-neutral-600 dark:text-neutral-300">{item.body}</span>}
+                      {item.action?.type === "chain_confirmation" && (
+                        <span className="mt-1 flex gap-1.5">
+                          <button
+                            type="button"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              void respondConfirmation(item, "confirm");
+                            }}
+                            className="rounded-full bg-[#c8a45c] px-3 py-1 text-[11px] font-bold text-white hover:bg-[#a9883f]"
+                          >
+                            Yes
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              void respondConfirmation(item, "decline");
+                            }}
+                            className="rounded-full border border-neutral-300 px-3 py-1 text-[11px] font-semibold text-neutral-600 hover:bg-neutral-100 dark:border-white/15 dark:text-neutral-300 dark:hover:bg-white/10"
+                          >
+                            No
+                          </button>
+                        </span>
+                      )}
                       <span className="text-[10px] text-neutral-500 dark:text-neutral-400">{relativeTime(item.created_at)}</span>
                       <button
                         type="button"
@@ -5180,6 +5339,7 @@ function App() {
     <ToastContext.Provider value={notify}>
       <div className="app-bg min-h-screen">
         <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-8 sm:px-6">
+          <InstallBanner />
           <header className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex min-w-0 items-center gap-2.5">
               <img src="/brand/crewsouk-logo-transparent.png" alt="CrewSouk" className="size-10 object-contain" />

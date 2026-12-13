@@ -15,6 +15,8 @@ const { buildChains, datesModeOk, datesSwapOk, pairFingerprintFor } = await impo
 );
 const {
   getPlanRow,
+  planCopyText,
+  presentPlan,
   recordProgress,
   revalidatePlan,
   setBridgeAcceptance,
@@ -622,8 +624,8 @@ test("swap 1 completion survives offer loss and binds the acquired bridge", () =
     verified: true,
     now: nearbyNow
   });
-  assert.equal(beforeBinding.status, "changed");
-  assert.ok(beforeBinding.blockers.some((blocker) => blocker.type === "bridge_unbound"));
+  assert.equal(beforeBinding.status, "ok");
+  assert.ok(beforeBinding.blockers.some((blocker) => blocker.type === "bridge_reported"));
 
   // The acquired bridge arrives as a new roster row.
   insertDuty({
@@ -678,8 +680,8 @@ test("a failed second swap keeps swap 1 and reports the bridge", () => {
     verified: true,
     now: nearbyNow
   });
-  assert.equal(revalidation.status, "swap2_blocked");
-  assert.ok(revalidation.blockers.some((blocker) => blocker.type === "target_gone"));
+  assert.equal(revalidation.status, "blocked");
+  assert.ok(revalidation.blockers.some((blocker) => blocker.type === "target_withdrawn"));
   assert.equal(getPlanRow(db, plan.id, a).phase, "swap1_completed");
   assert.equal(getPlanRow(db, plan.id, a).payload.bridge.route, "DXB–NRT");
 });
@@ -717,7 +719,7 @@ test("a freeze after swap 1 blocks the remaining swap", () => {
     verified: true,
     now: freezeNow
   });
-  assert.equal(revalidation.status, "swap2_blocked");
+  assert.equal(revalidation.status, "changed");
   assert.ok(revalidation.blockers.some((blocker) => blocker.type === "dates"));
 });
 
@@ -755,7 +757,7 @@ test("stale bridge identity cannot silently rebind", () => {
     verified: true,
     now: nearbyNow
   });
-  assert.ok(sameNumberOtherDate.blockers.some((blocker) => blocker.type === "bridge_unbound"));
+  assert.ok(sameNumberOtherDate.blockers.some((blocker) => blocker.type === "bridge_reported"));
 
   // Matching row but changed timings: reassess.
   const bound = insertDuty({
@@ -805,4 +807,189 @@ test("plan transitions are idempotent", () => {
   const p2 = recordProgress(db, plan.id, a, 1, "completed", "pilot_reported", null).plan;
   assert.equal(p1.phase, "swap1_completed");
   assert.equal(p2.version, p1.version);
+});
+
+function prepareAfterSwap1() {
+  const db = getDb();
+  const seeded = seedChain();
+  const { a, rosterSource, bDuty, cDuty } = seeded;
+  // A 15–17, bridge 16–18, target 17–19.
+  db.prepare("UPDATE duties SET start_date='2026-12-16', end_date='2026-12-18' WHERE id=?").run(cDuty);
+  db.prepare("UPDATE duties SET start_date='2026-12-17', end_date='2026-12-19' WHERE id=?").run(bDuty);
+  const admin = adminFor(db, a);
+  const duty = rosterDutyId(db, a);
+  const chain = pickChain(
+    buildChains(db, admin, {
+      dutyIds: [duty],
+      goalInput: { routes: ["HKG"] },
+      mode: "nearby",
+      verified: true,
+      now: nearbyNow
+    })
+  );
+  const bridge = chain.bridge;
+  const plan = upsertPlanFromChain(db, a, chain, {
+    mode: "nearby",
+    goal: { routes: ["HKG"] },
+    dutyIds: [duty]
+  });
+  recordProgress(db, plan.id, a, 1, "completed", "pilot_reported", null);
+  db.prepare("UPDATE offers SET status='withdrawn' WHERE duty_id=?").run(cDuty);
+  db.prepare("UPDATE duties SET removed=1 WHERE id=?").run(duty);
+  const acquired = insertDuty({
+    sourceId: rosterSource,
+    ownerId: a,
+    key: "bridge-acquired",
+    kind: "roster_duty",
+    route: bridge.route,
+    codes: bridge.routeCodes,
+    start: bridge.startDate,
+    end: bridge.endDate
+  });
+  db.prepare("UPDATE duties SET duty_code=? WHERE id=?").run(bridge.dutyCode, acquired);
+  return { ...seeded, admin, duty, chain, plan, bridge, acquiredId: acquired };
+}
+
+test("after swap 1, a new sim that conflicts with the target blocks swap 2", () => {
+  const db = getDb();
+  const { a, rosterSource, plan, administered } = (() => {
+    const ctx = prepareAfterSwap1();
+    return { ...ctx, administered: ctx.admin };
+  })();
+  // Sim on the target (19 Dec) but not the bridge (16–18).
+  insertDuty({
+    sourceId: rosterSource,
+    ownerId: a,
+    key: "target-sim",
+    kind: "roster_duty",
+    category: "sim",
+    route: null,
+    codes: [],
+    start: "2026-12-19",
+    end: "2026-12-19"
+  });
+  const revalidation = revalidatePlan(db, getPlanRow(db, plan.id, a), administered, {
+    verified: true,
+    now: nearbyNow
+  });
+  assert.equal(revalidation.status, "changed");
+  assert.ok(
+    revalidation.blockers.some(
+      (blocker) => blocker.type === "roster_conflict" && blocker.step === 2
+    )
+  );
+  assert.equal(getPlanRow(db, plan.id, a).phase, "swap1_completed");
+});
+
+test("after swap 1, missing target coverage is unknown, not clear", () => {
+  const db = getDb();
+  const { a, rosterSource, plan, admin } = prepareAfterSwap1();
+  db.prepare("UPDATE personal_rosters SET coverage_end='2026-12-18' WHERE source_id=?").run(
+    rosterSource
+  );
+  const revalidation = revalidatePlan(db, getPlanRow(db, plan.id, a), admin, {
+    verified: true,
+    now: nearbyNow
+  });
+  assert.equal(revalidation.status, "changed");
+  assert.ok(
+    revalidation.blockers.some(
+      (blocker) => blocker.type === "roster_coverage_unknown" && blocker.step === 2
+    )
+  );
+});
+
+test("a listing that closes after submission is outcome-unknown, and progress can still be recorded", () => {
+  const db = getDb();
+  const { a, bDuty, plan, admin } = prepareAfterSwap1();
+  recordProgress(db, plan.id, a, 2, "submitted", "pilot_reported", null);
+  let current = getPlanRow(db, plan.id, a);
+  assert.equal(current.phase, "swap1_completed");
+  assert.equal(current.payload.progress.swap2.status, "submitted");
+
+  db.prepare("UPDATE offers SET status='withdrawn' WHERE duty_id=?").run(bDuty);
+  const revalidation = revalidatePlan(db, current, admin, { verified: true, now: nearbyNow });
+  assert.equal(revalidation.status, "outcome_unknown");
+  assert.ok(revalidation.blockers.some((blocker) => blocker.type === "listing_closed"));
+
+  const recorded = recordProgress(db, plan.id, a, 2, "completed", "pilot_reported", null);
+  assert.equal(recorded.plan.phase, "swap2_completed");
+});
+
+test("a bridge listing that closes after swap 1 submission is outcome-unknown", () => {
+  const db = getDb();
+  const { a, cDuty } = (() => {
+    const ctx = seedChain();
+    return { ...ctx };
+  })();
+  const admin = adminFor(db, a);
+  const duty = rosterDutyId(db, a);
+  const chain = pickChain(
+    buildChains(db, admin, { dutyIds: [duty], goalInput: { routes: ["HKG"] }, mode: "nearby", verified: true, now: nearbyNow })
+  );
+  const plan = upsertPlanFromChain(db, a, chain, {
+    mode: "nearby",
+    goal: { routes: ["HKG"] },
+    dutyIds: [duty]
+  });
+  recordProgress(db, plan.id, a, 1, "submitted", "pilot_reported", null);
+  db.prepare("UPDATE offers SET status='withdrawn' WHERE duty_id=?").run(cDuty);
+  const revalidation = revalidatePlan(db, getPlanRow(db, plan.id, a), admin, {
+    verified: true,
+    now: nearbyNow
+  });
+  assert.equal(revalidation.status, "outcome_unknown");
+  assert.ok(
+    revalidation.blockers.some(
+      (blocker) => blocker.type === "listing_closed" && blocker.step === 1
+    )
+  );
+  const recorded = recordProgress(db, plan.id, a, 1, "completed", "pilot_reported", null);
+  assert.equal(recorded.plan.phase, "swap1_completed");
+});
+
+test("saved-plan validation does not depend on the search result set", () => {
+  const db = getDb();
+  const { a } = seedChain();
+  const admin = adminFor(db, a);
+  const duty = rosterDutyId(db, a);
+  const chain = pickChain(
+    buildChains(db, admin, { dutyIds: [duty], goalInput: { routes: ["HKG"] }, mode: "nearby", verified: true, now: nearbyNow })
+  );
+  const plan = upsertPlanFromChain(db, a, chain, {
+    mode: "nearby",
+    goal: { routes: ["HKG"] },
+    dutyIds: [duty]
+  });
+  // Deselect the anchor so a discovery search would no longer return it.
+  db.prepare("UPDATE duties SET selected = 0 WHERE id = ?").run(duty);
+  const revalidation = revalidatePlan(db, getPlanRow(db, plan.id, a), admin, {
+    verified: true,
+    now: nearbyNow
+  });
+  assert.notEqual(revalidation.status, "changed");
+  assert.equal(revalidation.blockers.some((blocker) => blocker.type === "plan_stale"), false);
+});
+
+test("plan details and copy use current staff visibility, not creation-time visibility", () => {
+  const db = getDb();
+  const { a } = seedChain();
+  const admin = adminFor(db, a);
+  const duty = rosterDutyId(db, a);
+  const chain = pickChain(
+    buildChains(db, admin, { dutyIds: [duty], goalInput: { routes: ["HKG"] }, mode: "nearby", verified: true, now: nearbyNow })
+  );
+  const plan = upsertPlanFromChain(db, a, chain, {
+    mode: "nearby",
+    goal: { routes: ["HKG"] },
+    dutyIds: [duty]
+  });
+  const visible = presentPlan(plan, { verified: true });
+  assert.ok(visible.swaps[0].counterpart.label.includes("444444"));
+
+  const masked = presentPlan(plan, { verified: false });
+  assert.equal(masked.swaps[0].counterpart.label.includes("444444"), false);
+  assert.ok(masked.swaps[0].counterpart.label.includes("•"));
+  assert.equal(planCopyText(masked).includes("444444"), false);
+  assert.ok(plan.history || plan.phase);
 });

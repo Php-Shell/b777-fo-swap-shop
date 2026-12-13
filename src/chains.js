@@ -468,7 +468,7 @@ function isProtectedDuty(duty) {
   );
 }
 
-function assessIncomingAgainstRoster({
+export function assessIncomingAgainstRoster({
   remaining,
   removeId,
   incoming,

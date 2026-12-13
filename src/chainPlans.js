@@ -1,6 +1,7 @@
 import { nowIso } from "./db.js";
-import { buildChains, datesSwapOk } from "./chains.js";
+import { assessIncomingAgainstRoster, datesSwapOk } from "./chains.js";
 import { freezeStatus } from "./freeze.js";
+import { maskStaffId } from "./pipeline/staffIds.js";
 
 function parseJson(value, fallback) {
   try {
@@ -39,23 +40,95 @@ function rowMatchesSnapshot(snapshot, row) {
   );
 }
 
-function planPayload(chain, { mode, goal, dutyIds }) {
+// Store raw staff server-side and decide visibility at read time. A snapshot's
+// staff-visibility at creation is historical, not permanent authorization.
+function rawStaffFor(db, snapshot) {
+  if (!snapshot) return null;
+  if (snapshot.ownerId) {
+    const user = db.prepare("SELECT staff_number FROM users WHERE id = ?").get(snapshot.ownerId);
+    if (user?.staff_number) return String(user.staff_number);
+  }
+  if (snapshot.offerId) {
+    const row = db
+      .prepare(
+        `SELECT si.normalized_value AS staff FROM offers o
+         LEFT JOIN staff_ids si ON si.id = o.staff_id_id WHERE o.id = ?`
+      )
+      .get(snapshot.offerId);
+    if (row?.staff) return String(row.staff);
+  }
+  return snapshot.staffNumberRaw || snapshot.staffNumber || null;
+}
+
+function withRawStaff(db, snapshot) {
+  if (!snapshot) return null;
+  return { ...snapshot, staffNumberRaw: rawStaffFor(db, snapshot) };
+}
+
+function presentSnapshot(snapshot, verified, { self = false } = {}) {
+  if (!snapshot) return null;
+  const raw = snapshot.staffNumberRaw || null;
+  const known = Boolean(raw) || Boolean(snapshot.staffKnown);
+  const visible = Boolean(verified);
+  const staff = known && raw ? (visible ? raw : maskStaffId(raw)) : null;
+  const { staffNumberRaw, ...rest } = snapshot;
+  return {
+    ...rest,
+    staffKnown: known,
+    staffVisible: Boolean(known && visible),
+    staffNumber: staff,
+    label: self || snapshot.role === "original" ? "You" : known ? `Staff ${staff}` : "Another pilot"
+  };
+}
+
+function presentCounterpart(counterpart, verified) {
+  if (!counterpart) return null;
+  const raw = counterpart.staffNumberRaw || null;
+  const known = Boolean(raw) || Boolean(counterpart.staffKnown);
+  const visible = Boolean(verified);
+  const staff = known && raw ? (visible ? raw : maskStaffId(raw)) : null;
+  const { staffNumberRaw, ...rest } = counterpart;
+  return {
+    ...rest,
+    staffKnown: known,
+    staffVisible: Boolean(known && visible),
+    staffNumber: staff,
+    label: known ? `Staff ${staff}` : "Another pilot"
+  };
+}
+
+function formatRange(start, end) {
+  if (!start) return "date TBC";
+  if (!end || end === start) return start;
+  return `${start} → ${end}`;
+}
+
+function planPayload(db, chain, { mode, goal, dutyIds }) {
   return {
     chainId: chain.chainId,
     fingerprint: chain.fingerprint,
     mode,
     goal: goal || {},
     dutyIds: Array.isArray(dutyIds) ? dutyIds : [],
-    original: chain.original,
-    bridge: chain.bridge,
-    target: chain.target,
+    original: withRawStaff(db, chain.original),
+    bridge: withRawStaff(db, chain.bridge),
+    target: withRawStaff(db, chain.target),
     netEffect: chain.netEffect || null,
     swaps: (chain.swaps || []).map((swap) => ({
       step: swap.step,
       kind: swap.kind,
-      counterpart: swap.counterpart,
-      youGive: swap.youGive,
-      youReceive: swap.youReceive,
+      counterpart: swap.counterpart
+        ? {
+            ...swap.counterpart,
+            staffNumberRaw: rawStaffFor(db, {
+              ownerId: swap.counterpart.userId,
+              offerId: swap.counterpart.offerId,
+              staffNumber: swap.counterpart.staffNumber
+            })
+          }
+        : null,
+      youGive: withRawStaff(db, swap.youGive),
+      youReceive: withRawStaff(db, swap.youReceive),
       preference: swap.preference,
       dates: swap.dates,
       roster: swap.roster
@@ -101,7 +174,7 @@ export function findPlan(db, userId, chainId, fingerprint) {
 
 export function upsertPlanFromChain(db, userId, chain, { mode, goal, dutyIds }) {
   const timestamp = nowIso();
-  const payload = planPayload(chain, { mode, goal, dutyIds });
+  const payload = planPayload(db, chain, { mode, goal, dutyIds });
   const existing = findPlan(db, userId, chain.chainId, chain.fingerprint);
   if (existing) {
     db.prepare(
@@ -148,11 +221,7 @@ export function setBridgeAcceptance(db, id, userId, decision, expectedVersion) {
   return { plan: getPlanRow(db, plan.id, userId) };
 }
 
-const INTEREST_NEXT = {
-  request: "requested",
-  interested: "interested",
-  decline: "declined"
-};
+const INTEREST_NEXT = { request: "requested", interested: "interested", decline: "declined" };
 
 export function setInterest(db, id, userId, step, action, expectedVersion) {
   const plan = getPlanRow(db, id, userId);
@@ -192,7 +261,7 @@ export function recordProgress(db, id, userId, step, status, source, expectedVer
   }
   const map = PROGRESS_PHASES[Number(step)];
   const nextPhase = map?.[status];
-  if (!nextPhase) return { error: "invalid_action", plan };
+  if (!nextPhase && status !== "submitted") return { error: "invalid_action", plan };
   const progress = plan.payload.progress || {};
   const key = `swap${step}`;
   if (progress[key]?.status === status) return { plan };
@@ -203,25 +272,84 @@ export function recordProgress(db, id, userId, step, status, source, expectedVer
       [key]: { status, source: source || "pilot_reported", at: nowIso() }
     }
   };
+  // A submitted swap 2 keeps the phase at swap1_completed but records the
+  // submission, so a later listing close is reported as outcome-unknown.
+  const phase = nextPhase || plan.phase;
   db.prepare(
-    `UPDATE chain_plans SET payload_json = ?, phase = ?, version = version + 1, updated_at = ?
-     WHERE id = ?`
-  ).run(JSON.stringify(payload), nextPhase, nowIso(), plan.id);
-  pushHistory(db, plan, { action: `progress_${step}_${status}`, actor: userId, source: source || "pilot_reported" });
+    "UPDATE chain_plans SET payload_json = ?, phase = ?, version = version + 1, updated_at = ? WHERE id = ?"
+  ).run(JSON.stringify(payload), phase, nowIso(), plan.id);
+  pushHistory(db, plan, {
+    action: `progress_${step}_${status}`,
+    actor: userId,
+    source: source || "pilot_reported"
+  });
   return { plan: getPlanRow(db, plan.id, userId) };
+}
+
+function latestRoster(db, userId) {
+  const roster = db
+    .prepare(
+      `SELECT * FROM personal_rosters
+       WHERE user_id = ? AND status <> 'deleted'
+       ORDER BY created_at DESC, id DESC LIMIT 1`
+    )
+    .get(userId);
+  if (!roster) return { roster: null, duties: [] };
+  const duties = db
+    .prepare(
+      `SELECT id, category, route, duty_code, start_date, end_date, date_precision,
+              uncertain, times_json
+       FROM duties WHERE source_id = ? AND kind = 'roster_duty' AND removed = 0`
+    )
+    .all(roster.source_id);
+  return { roster, duties };
+}
+
+function assessRoster(db, userId, { removeDutyId, incoming }) {
+  const { roster, duties } = latestRoster(db, userId);
+  if (!roster) {
+    return { status: "unknown", reasons: ["No uploaded roster is available."] };
+  }
+  return assessIncomingAgainstRoster({
+    remaining: duties,
+    removeId: removeDutyId,
+    incoming: { startDate: incoming.startDate, endDate: incoming.endDate },
+    coverage: {
+      rosterMonth: roster.roster_month,
+      coverageStart: roster.coverage_start,
+      coverageEnd: roster.coverage_end
+    },
+    selectedUncertain: false,
+    selectedPrecision: null
+  });
+}
+
+function loadOfferDuty(db, snapshot) {
+  const offer = snapshot?.offerId
+    ? db
+        .prepare("SELECT id, status, updated_at FROM offers WHERE id = ?")
+        .get(snapshot.offerId)
+    : null;
+  const duty = snapshot?.dutyId
+    ? db
+        .prepare(
+          `SELECT id, route, start_date, end_date, duty_code, times_json, date_precision,
+                  removed, owner_user_id
+           FROM duties WHERE id = ?`
+        )
+        .get(snapshot.dutyId)
+    : null;
+  return { offer, duty };
 }
 
 function bindAcquiredDuty(db, userId, snapshot) {
   if (!snapshot?.startDate || !snapshot?.endDate) return { status: "missing" };
-  const rows = db
-    .prepare(
-      `SELECT d.id, d.route, d.start_date, d.end_date, d.duty_code, d.times_json
-       FROM duties d
-       JOIN personal_rosters pr ON pr.source_id = d.source_id
-       WHERE pr.user_id = ? AND d.kind = 'roster_duty' AND d.removed = 0
-         AND d.start_date = ? AND d.end_date = ?`
-    )
-    .all(userId, snapshot.startDate, snapshot.endDate);
+  const { duties } = latestRoster(db, userId);
+  const rows = duties.filter(
+    (row) =>
+      String(row.start_date || "") === String(snapshot.startDate) &&
+      String(row.end_date || "") === String(snapshot.endDate)
+  );
   const base = rows.filter(
     (row) =>
       String(snapshot.route || "") === String(row.route || "") &&
@@ -231,183 +359,211 @@ function bindAcquiredDuty(db, userId, snapshot) {
   const exact = base.filter((row) => rowMatchesSnapshot(snapshot, row));
   if (exact.length === 1) return { status: "bound", row: exact[0] };
   if (exact.length > 1) return { status: "ambiguous", rows: exact };
-  // Row(s) with the same route and flight number but different timings/dates.
   return { status: "changed", rows: base };
 }
 
+function rosterBlockerMessage(result, step) {
+  const reason = result.reasons?.[0] || "";
+  if (result.status === "conflict") {
+    return `Your latest roster shows a conflict on swap ${step}${reason ? `: ${reason}` : "."}`;
+  }
+  return `Target-date coverage is unclear on swap ${step}${reason ? `: ${reason}` : "."}`;
+}
+
 /**
- * Phase-aware revalidation. Discovery/planning re-runs the search; after swap 1
- * is reported complete we stop requiring the original offers and instead bind
- * the acquired bridge to the roster and re-check the remaining swap.
+ * Validate the exact saved two swaps directly. This never rediscoveries the
+ * chain through search/ranking; it loads the saved duty/offer instances.
  */
 export function revalidatePlan(db, plan, user, { verified = false, now = new Date() } = {}) {
   const payload = plan.payload || {};
+  const interests = payload.interests || {};
+  const progress = payload.progress || {};
   const blockers = [];
-  let status = "ok";
+  const states = { swap1: "ok", swap2: "ok", bridgeHold: "unknown" };
 
   if (plan.phase === "swap2_completed") {
-    return { status: "complete", blockers, plan };
+    return { status: "complete", blockers, states, plan };
   }
   if (plan.phase === "blocked") {
-    return { status: "blocked", blockers, plan };
+    return { status: "blocked", blockers, states, plan };
   }
 
-  if (plan.phase === "planning" || plan.phase === "swap1_submitted") {
-    const result = buildChains(db, user, {
-      dutyIds: payload.dutyIds || [],
-      goalInput: payload.goal || {},
-      mode: payload.mode,
-      verified,
-      now
-    });
-    const chain = [...(result.results || []), ...(result.pending || [])].find(
-      (item) => item.chainId === payload.chainId && item.fingerprint === payload.fingerprint
-    );
-    if (!chain) {
-      return {
-        status: "changed",
-        chain: null,
-        blockers: [
-          {
-            type: "plan_stale",
-            message: "The offers in this plan changed. Start a new search."
-          }
-        ],
-        plan
-      };
-    }
-    if (
-      plan.phase === "planning" &&
-      (!samePlannedDuty(payload.bridge, chain.bridge) ||
-        !samePlannedDuty(payload.target, chain.target))
-    ) {
-      return {
-        status: "changed",
-        chain,
-        blockers: [
-          { type: "plan_stale", message: "A duty in this plan changed. Review the new version." }
-        ],
-        plan
-      };
-    }
-    return { status: "ok", chain, blockers: chain.blockers || [], plan };
-  }
-
-  // swap1_completed: the acquired bridge is real; validate only the remainder.
-  if (payload.interests?.swap2?.status === "declined") {
-    return {
-      status: "swap2_blocked",
-      blockers: [
-        { type: "declined", step: 2, message: "The target pilot declined swap 2." }
-      ],
-      plan
-    };
-  }
   const freeze = freezeStatus(db, now);
   const effectiveMode = freeze.active ? "same" : plan.mode;
-  const targetOffer = payload.target?.offerId
-    ? db
-        .prepare(
-          `SELECT o.status, d.id AS duty_id, d.route, d.start_date, d.end_date, d.duty_code, d.times_json
-           FROM offers o JOIN duties d ON d.id = o.duty_id WHERE o.id = ?`
-        )
-        .get(payload.target.offerId)
-    : null;
-  if (!targetOffer || targetOffer.status !== "active") {
-    return {
-      status: "swap2_blocked",
-      blockers: [
-        { type: "target_gone", step: 2, message: "The target duty is no longer available." }
-      ],
-      plan
-    };
+  const swap1Submitted = plan.phase === "swap1_submitted" || progress.swap1?.status === "submitted";
+  const swap2Submitted = progress.swap2?.status === "submitted";
+
+  const originalLive = loadOfferDuty(db, payload.original);
+  const bridgeLive = loadOfferDuty(db, payload.bridge);
+  const targetLive = loadOfferDuty(db, payload.target);
+
+  if (plan.phase === "planning" || plan.phase === "swap1_submitted") {
+    if (!bridgeLive.offer || bridgeLive.offer.status !== "active") {
+      states.swap1 = "closed";
+      blockers.push(
+        swap1Submitted
+          ? {
+              type: "listing_closed",
+              step: 1,
+              message: "Bridge listing closed; swap 1 outcome unknown. Record what actually happened."
+            }
+          : {
+              type: "bridge_withdrawn",
+              step: 1,
+              message: "The bridge listing is no longer available."
+            }
+      );
+    }
+    if (!swap1Submitted && (!originalLive.duty || originalLive.duty.removed)) {
+      states.swap1 = "closed";
+      blockers.push({
+        type: "original_changed",
+        step: 1,
+        message: "Your original duty changed or was removed; start a new search."
+      });
+    }
+    if (!datesSwapOk(payload.original, payload.bridge, effectiveMode)) {
+      blockers.push({
+        type: "dates",
+        step: 1,
+        message: "Swap 1 no longer meets the date policy."
+      });
+    }
+    const roster1 = assessRoster(db, user.id, {
+      removeDutyId: payload.original.dutyId,
+      incoming: payload.bridge
+    });
+    if (roster1.status !== "no_visible_clash") {
+      blockers.push({
+        type: roster1.status === "conflict" ? "roster_conflict" : "roster_coverage_unknown",
+        step: 1,
+        message: rosterBlockerMessage(roster1, 1)
+      });
+    }
+    const roster2 = assessRoster(db, user.id, {
+      removeDutyId: payload.original.dutyId,
+      incoming: payload.target
+    });
+    if (roster2.status !== "no_visible_clash") {
+      blockers.push({
+        type: roster2.status === "conflict" ? "roster_conflict" : "roster_coverage_unknown",
+        step: 2,
+        message: rosterBlockerMessage(roster2, 2)
+      });
+    }
+    if (!datesSwapOk(payload.bridge, payload.target, effectiveMode)) {
+      blockers.push({
+        type: "dates",
+        step: 2,
+        message: "Swap 2 no longer meets the date policy."
+      });
+    }
   }
-  if (!rowMatchesSnapshot(payload.target, targetOffer)) {
-    return {
-      status: "changed",
-      blockers: [
-        { type: "target_changed", step: 2, message: "The target duty changed; reassess swap 2." }
-      ],
-      plan
-    };
-  }
-  const binding = bindAcquiredDuty(db, user.id, payload.bridge);
-  if (binding.status === "ambiguous") {
-    return {
-      status: "changed",
-      blockers: [
-        {
-          type: "bridge_ambiguous",
+
+  if (plan.phase === "swap1_completed") {
+    if (!targetLive.offer || targetLive.offer.status !== "active") {
+      states.swap2 = "closed";
+      blockers.push(
+        swap2Submitted
+          ? {
+              type: "listing_closed",
+              step: 2,
+              message: "Target listing closed; swap 2 outcome unknown. Record what actually happened."
+            }
+          : {
+              type: "target_withdrawn",
+              step: 2,
+              message: "The target listing is no longer available."
+            }
+      );
+    } else if (targetLive.duty && !rowMatchesSnapshot(payload.target, targetLive.duty)) {
+      states.swap2 = "changed";
+      blockers.push({
+        type: "target_changed",
+        step: 2,
+        message: "The target duty changed; reassess swap 2."
+      });
+    }
+
+    const binding = bindAcquiredDuty(db, user.id, payload.bridge);
+    if (binding.status === "bound") {
+      states.bridgeHold = "matched";
+      states.bridgeRosterDutyId = binding.row.id;
+      const rosterForTarget = assessRoster(db, user.id, {
+        removeDutyId: binding.row.id,
+        incoming: payload.target
+      });
+      if (rosterForTarget.status !== "no_visible_clash") {
+        blockers.push({
+          type:
+            rosterForTarget.status === "conflict" ? "roster_conflict" : "roster_coverage_unknown",
           step: 2,
-          message: "Two roster rows could be the bridge. Identify which one you hold."
-        }
-      ],
-      plan
-    };
+          message: rosterBlockerMessage(rosterForTarget, 2)
+        });
+      }
+    } else if (binding.status === "missing") {
+      states.bridgeHold = "reported_only";
+      blockers.push({
+        type: "bridge_reported",
+        step: 2,
+        message: `You reported receiving ${payload.bridge.route}. Your uploaded roster hasn't shown it yet.`
+      });
+    } else if (binding.status === "ambiguous") {
+      states.bridgeHold = "ambiguous";
+      blockers.push({
+        type: "bridge_ambiguous",
+        step: 2,
+        message: `Two roster rows could be ${payload.bridge.route}. Identify which one you hold.`
+      });
+    } else {
+      states.bridgeHold = "conflict";
+      blockers.push({
+        type: "bridge_changed",
+        step: 2,
+        message: `Your report says you hold ${payload.bridge.route}, but the roster row changed. Resolve which is right.`
+      });
+    }
+
+    if (!datesSwapOk(payload.bridge, payload.target, effectiveMode)) {
+      blockers.push({
+        type: "dates",
+        step: 2,
+        message: "Swap 2 no longer meets the date policy."
+      });
+    }
   }
-  if (binding.status === "missing") {
-    return {
-      status: "changed",
-      blockers: [
-        {
-          type: "bridge_unbound",
-          step: 2,
-          message: "Your acquired bridge is not on your uploaded roster yet."
-        }
-      ],
-      plan
-    };
+
+  if (interests.swap1?.status === "declined") {
+    blockers.push({ type: "declined", step: 1, message: "The bridge pilot declined swap 1." });
+    states.swap1 = "declined";
   }
-  if (binding.status === "changed") {
-    return {
-      status: "changed",
-      blockers: [
-        {
-          type: "bridge_changed",
-          step: 2,
-          message: "The bridge changed on your roster; reassess swap 2."
-        }
-      ],
-      plan
-    };
+  if (interests.swap2?.status === "declined") {
+    blockers.push({ type: "declined", step: 2, message: "The target pilot declined swap 2." });
+    states.swap2 = "declined";
   }
-  if (binding.status === "bound" && !rowMatchesSnapshot(payload.bridge, binding.row)) {
-    return {
-      status: "changed",
-      blockers: [
-        { type: "bridge_changed", step: 2, message: "The bridge changed on your roster; reassess swap 2." }
-      ],
-      plan
-    };
-  }
-  if (!datesSwapOk(payload.bridge, payload.target, effectiveMode)) {
-    return {
-      status: "swap2_blocked",
-      blockers: [
-        {
-          type: "dates",
-          step: 2,
-          message: "Swap 2 no longer meets the date policy."
-        }
-      ],
-      plan
-    };
-  }
-  return { status: "ok", blockers, plan };
+
+  const hard = blockers.some((blocker) =>
+    ["declined", "target_withdrawn", "bridge_withdrawn", "original_changed"].includes(blocker.type)
+  );
+  const listing = blockers.some((blocker) => blocker.type === "listing_closed");
+  const changed = blockers.some((blocker) =>
+    [
+      "roster_conflict",
+      "roster_coverage_unknown",
+      "target_changed",
+      "bridge_changed",
+      "bridge_ambiguous",
+      "dates"
+    ].includes(blocker.type)
+  );
+  const status = listing ? "outcome_unknown" : hard ? "blocked" : changed ? "changed" : "ok";
+  return { status, blockers, states, plan };
 }
 
 export function presentPlan(plan, { verified = false, revalidation = null } = {}) {
   if (!plan) return null;
   const payload = plan.payload || {};
-  const mask = (snapshot) => {
-    if (!snapshot) return null;
-    if (!snapshot.staffKnown || snapshot.staffVisible || verified) return snapshot;
-    return {
-      ...snapshot,
-      staffNumber: snapshot.staffNumber,
-      label: snapshot.label
-    };
-  };
+  const states = revalidation?.states || {};
   return {
     id: plan.id,
     chainId: plan.chainId,
@@ -419,22 +575,45 @@ export function presentPlan(plan, { verified = false, revalidation = null } = {}
     version: plan.version,
     bridgeAcceptance: plan.bridgeAcceptance,
     bridgeAcceptedAt: plan.bridgeAcceptedAt,
-    original: mask(payload.original),
-    bridge: mask(payload.bridge),
-    target: mask(payload.target),
+    original: presentSnapshot(payload.original, verified, { self: true }),
+    bridge: presentSnapshot(payload.bridge, verified),
+    target: presentSnapshot(payload.target, verified),
     swaps: (payload.swaps || []).map((swap) => ({
       ...swap,
-      counterpart: swap.counterpart,
-      youGive: mask(swap.youGive),
-      youReceive: mask(swap.youReceive)
+      counterpart: presentCounterpart(swap.counterpart, verified),
+      youGive: presentSnapshot(swap.youGive, verified, { self: swap.youGive?.role === "original" }),
+      youReceive: presentSnapshot(swap.youReceive, verified)
     })),
     interests: payload.interests || {},
     progress: payload.progress || {},
     netEffect: payload.netEffect || null,
     history: plan.history || [],
     blockers: revalidation?.blockers || [],
+    bridgeHoldState: states.bridgeHold || "unknown",
+    bridgeRosterDutyId: states.bridgeRosterDutyId || null,
     revalidationStatus: revalidation?.status || "unknown",
     createdAt: plan.createdAt,
     updatedAt: plan.updatedAt
   };
+}
+
+export function planCopyText(plan) {
+  const bridge = plan.bridge || {};
+  const target = plan.target || {};
+  const line = (swap) =>
+    swap
+      ? `Swap ${swap.step} — you ↔ ${swap.counterpart?.label || "pilot"}: give ${swap.youGive?.route || "duty"} (${formatRange(swap.youGive?.startDate, swap.youGive?.endDate)}), receive ${swap.youReceive?.route || "duty"} (${formatRange(swap.youReceive?.startDate, swap.youReceive?.endDate)}).`
+      : "";
+  return [
+    "CrewSouk two-swap plan",
+    `Your target: ${target.route || "target"} (${formatRange(target.startDate, target.endDate)}). Your bridge: ${bridge.route || "bridge"} (${formatRange(bridge.startDate, bridge.endDate)}).`,
+    line(plan.swaps?.[0]),
+    line(plan.swaps?.[1]),
+    `If swap 2 fails, you keep ${bridge.route || "the bridge"}. ${plan.netEffect || ""}`.trim(),
+    ...(plan.blockers || []).map((blocker) => `Open: ${blocker.message}`),
+    "",
+    "Discovery only. Each swap is a separate bilateral exchange on the company platform."
+  ]
+    .filter(Boolean)
+    .join("\n");
 }

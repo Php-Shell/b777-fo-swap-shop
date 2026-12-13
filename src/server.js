@@ -55,6 +55,7 @@ import { buildChains, pairFingerprintFor } from "./chains.js";
 import {
   findPlan,
   getPlanRow,
+  planCopyText,
   presentPlan,
   recordProgress,
   revalidatePlan,
@@ -910,17 +911,17 @@ app.post("/api/chains/request-confirmation", requireAuth, async (req, res, next)
       .get(req.user.id);
     try {
       const conditional = role === "B";
+      const requesterLabel = `Staff ${requester?.staff_number || req.user.id}`;
       createNotification(db, {
         userId: pair.userId,
         kind: "chain",
-        title: conditional
-          ? "Conditional interest in a two-swap chain"
-          : "A two-swap chain needs your interest",
+        title: conditional ? "Would you take this duty in a later swap?" : "Would you accept this swap?",
         body: conditional
-          ? `Staff ${requester?.staff_number || req.user.id} asks whether you would take ${pair.give.route || "their target duty"} in a LATER swap. They do not hold the bridge duty yet, so this is conditional: give ${pair.give.route || "a duty"} (${pair.give.startDate || "?"} → ${pair.give.endDate || "?"}), receive ${pair.receive.route || "a duty"} (${pair.receive.startDate || "?"} → ${pair.receive.endDate || "?"}).`
-          : `Staff ${requester?.staff_number || req.user.id} asks you to confirm a bilateral swap: give ${pair.give.route || "a duty"} (${pair.give.startDate || "?"} → ${pair.give.endDate || "?"}), receive ${pair.receive.route || "a duty"} (${pair.receive.startDate || "?"} → ${pair.receive.endDate || "?"}).`,
+          ? `${requesterLabel} is interested in your ${pair.give.route || "duty"} (${pair.give.startDate || "?"} → ${pair.give.endDate || "?"}) for their ${pair.receive.route || "duty"} in a later, conditional swap — they don't hold the bridge duty yet.`
+          : `${requesterLabel} is interested in your ${pair.give.route || "duty"} (${pair.give.startDate || "?"} → ${pair.give.endDate || "?"}) for their ${pair.receive.route || "duty"} (${pair.receive.startDate || "?"} → ${pair.receive.endDate || "?"}) in exchange.`,
         link: appUrl(`/app/?chainConfirm=${row.id}#chains`),
         dedupeKey: `chain-confirm:${row.id}`,
+        action: { type: "chain_confirmation", confirmationId: row.id, step: role === "C" ? 1 : 2 },
         mirror: false,
         push: true
       });
@@ -1186,6 +1187,20 @@ app.get("/api/chains/plans/:id", requireAuth, (req, res, next) => {
     if (!plan) return res.status(404).json({ error: "plan_not_found" });
     const verified = isVerifiedCrew(db, req.user.id) || req.user.role === "admin";
     res.json(planRevalidation(db, plan, req.user, { verified, now: new Date() }));
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/chains/plans/:id/copy", requireAuth, (req, res, next) => {
+  try {
+    const db = getDb();
+    const plan = getPlanRow(db, req.params.id, req.user.id);
+    if (!plan) return res.status(404).json({ error: "plan_not_found" });
+    const verified = isVerifiedCrew(db, req.user.id) || req.user.role === "admin";
+    const revalidation = revalidatePlan(db, plan, req.user, { verified, now: new Date() });
+    const presented = presentPlan(plan, { verified, revalidation });
+    res.json({ copyText: planCopyText(presented), revalidation: { status: revalidation.status } });
   } catch (error) {
     next(error);
   }

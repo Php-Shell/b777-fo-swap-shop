@@ -15,6 +15,7 @@ function serialize(row) {
     title: row.title,
     body: row.body || "",
     link: row.link || null,
+    action: row.action_json ? (() => { try { return JSON.parse(row.action_json); } catch { return null; } })() : null,
     read: Boolean(row.read_at),
     createdAt: row.created_at
   };
@@ -24,7 +25,7 @@ export function listNotifications(userId, { limit = MAX_LIST } = {}) {
   const db = getDb();
   const rows = db
     .prepare(
-      `SELECT id, kind, title, body, link, read_at, created_at
+      `SELECT id, kind, title, body, link, action_json, read_at, created_at
        FROM notifications
        WHERE user_id = ? AND kind <> 'review'
        ORDER BY (read_at IS NULL) DESC, created_at DESC, id DESC
@@ -87,6 +88,7 @@ export function createNotification(
     body = "",
     link = null,
     dedupeKey = null,
+    action = null,
     mirror = true,
     push = true
   } = {}
@@ -102,10 +104,19 @@ export function createNotification(
     inserted = db
       .prepare(
         `INSERT OR IGNORE INTO notifications
-          (user_id, kind, title, body, link, dedupe_key, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`
+          (user_id, kind, title, body, link, dedupe_key, action_json, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
       )
-      .run(userId, kind, title, body, link, dedupeKey, nowIso());
+      .run(
+        userId,
+        kind,
+        title,
+        body,
+        link,
+        dedupeKey,
+        action ? JSON.stringify(action) : null,
+        nowIso()
+      );
   } catch (error) {
     log.warn("notification_insert_failed", { userId, code: error.code || error.name });
     return null;
@@ -117,7 +128,8 @@ export function createNotification(
     kind,
     title,
     body,
-    link
+    link,
+    action
   });
   if (mirror) {
     void mirrorToTelegram(db, userId, { title, body, link }).catch((error) => {

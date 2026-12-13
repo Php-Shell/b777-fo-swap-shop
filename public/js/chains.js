@@ -451,12 +451,22 @@ function actionButtons(result) {
       `<button class="chain-action" type="button" data-progress-step="1" data-progress-status="completed" ${planAttrs}>Record swap 1 as completed</button>`
     );
   } else if (result.planId && result.planPhase === "swap1_completed") {
+    if (result.progress?.swap2?.status !== "submitted") {
+      buttons.push(
+        `<button class="chain-action chain-action--quiet" type="button" data-progress-step="2" data-progress-status="submitted" ${planAttrs}>Record swap 2 as submitted</button>`
+      );
+    }
     buttons.push(
       `<button class="chain-action" type="button" data-progress-step="2" data-progress-status="completed" ${planAttrs}>Record swap 2 as completed</button>`
     );
     buttons.push(
       `<button class="chain-action chain-action--quiet" type="button" data-progress-step="2" data-progress-status="unavailable" ${planAttrs}>Mark swap 2 unavailable</button>`
     );
+    if (result.bridgeRosterDutyId || result.bridgeHoldState === "matched") {
+      buttons.push(
+        `<button class="chain-action" type="button" data-anchor-bridge ${planAttrs}>Find another swap for my ${escapeHtml(result.bridge?.route || "bridge")} duty</button>`
+      );
+    }
   } else if (result.planId) {
     buttons.push(
       `<button class="chain-action chain-action--quiet" type="button" data-progress-step="1" data-progress-status="submitted" ${planAttrs}>Record swap 1 as submitted</button>`
@@ -479,6 +489,7 @@ function routeTag(snapshot) {
 function doubleRopeVisual(result, index) {
   const b = result.bridge || {};
   const t = result.target || {};
+  const o = result.original || {};
   const p1 = result.swaps?.[0]?.counterpart || {};
   const p2 = result.swaps?.[1]?.counterpart || {};
   const id = `rope-${index}`;
@@ -508,14 +519,19 @@ function doubleRopeVisual(result, index) {
           <text text-anchor="middle" dominant-baseline="central">${tag(t)}</text>
           <animateMotion dur="7s" begin="0.8s" repeatCount="indefinite" keyPoints="1;0" keyTimes="0;1" calcMode="linear"><mpath href="#${id}-r2a" /></animateMotion>
         </g>
+        <g class="rope-token rope-token--outgoing">
+          <circle r="14" />
+          <text text-anchor="middle" dominant-baseline="central">${tag(o)}</text>
+          <animateMotion dur="7s" begin="1.6s" repeatCount="indefinite" keyPoints="1;0" keyTimes="0;1" calcMode="linear"><mpath href="#${id}-r1a" /></animateMotion>
+        </g>
         <g class="rope-token rope-token--handoff">
           <circle r="12" />
           <text text-anchor="middle" dominant-baseline="central">${tag(b)}</text>
           <animateMotion dur="7s" begin="3.5s" repeatCount="indefinite" keyPoints="0;1" keyTimes="0;1" calcMode="linear"><mpath href="#${id}-r2a" /></animateMotion>
         </g>
-        <g class="rope-anchor rope-anchor--you"><circle cx="150" cy="210" r="26" /><text x="150" y="210" text-anchor="middle" dominant-baseline="central">YOU</text></g>
-        <g class="rope-anchor rope-anchor--p1"><circle cx="505" cy="92" r="24" /><text x="505" y="92" text-anchor="middle" dominant-baseline="central">P1</text></g>
-        <g class="rope-anchor rope-anchor--p2"><circle cx="505" cy="328" r="24" /><text x="505" y="328" text-anchor="middle" dominant-baseline="central">P2</text></g>
+        <g class="rope-anchor rope-anchor--you"><circle cx="150" cy="210" r="34" /><text x="150" y="210" text-anchor="middle" dominant-baseline="central">YOU</text></g>
+        <g class="rope-anchor rope-anchor--p1"><circle cx="505" cy="92" r="26" /><text x="505" y="92" text-anchor="middle" dominant-baseline="central">P1</text></g>
+        <g class="rope-anchor rope-anchor--p2"><circle cx="505" cy="328" r="26" /><text x="505" y="328" text-anchor="middle" dominant-baseline="central">P2</text></g>
         <text class="rope-label rope-label--bridge" x="322" y="70" text-anchor="middle">SWAP 1 · ${escapeHtml(p1.label || "bridge pilot")}</text>
         <text class="rope-label rope-label--target" x="322" y="382" text-anchor="middle">SWAP 2 · ${escapeHtml(p2.label || "target pilot")}</text>
       </svg>
@@ -549,6 +565,8 @@ function planToCard(plan) {
     bridgeAcceptance: plan.bridgeAcceptance || "unknown",
     netEffect: plan.netEffect,
     progress: plan.progress || {},
+    bridgeRosterDutyId: plan.bridgeRosterDutyId || null,
+    bridgeHoldState: plan.bridgeHoldState || "unknown",
     state:
       phase === "swap2_completed"
         ? "contactable_lead"
@@ -797,31 +815,38 @@ async function requestConfirmation(resultId, role) {
 
 async function copyChainFresh(resultId) {
   const result = cardFor(resultId);
-  const search = result?.search || lastSearch;
-  if (!result || !search) return;
+  if (!result) return;
   try {
-    const data = await api.post("/api/chains/copy", {
-      chainId: result.chainId,
-      fingerprint: result.fingerprint,
-      dutyIds: search.dutyIds,
-      goal: search.goal,
-      mode: search.mode
-    });
-    const text = data?.chain?.copyText;
+    let text = null;
+    if (result.planId) {
+      const data = await api.post(`/api/chains/plans/${result.planId}/copy`, {});
+      text = data?.copyText || null;
+    } else {
+      const search = result.search || lastSearch;
+      if (!search) return;
+      const data = await api.post("/api/chains/copy", {
+        chainId: result.chainId,
+        fingerprint: result.fingerprint,
+        dutyIds: search.dutyIds,
+        goal: search.goal,
+        mode: search.mode
+      });
+      text = data?.chain?.copyText || null;
+    }
     if (!text) throw new Error("empty_copy");
     await navigator.clipboard.writeText(text).then(
-      () => toast("Chain re-checked and copied."),
+      () => toast("Plan re-checked and copied."),
       () => toast("Could not copy. Select it manually.")
     );
   } catch (error) {
     toast(
       error?.message === "chain_changed"
-        ? "This chain changed since it was shown. Search again."
+        ? "This plan changed since it was shown. Search again."
         : error?.message === "not_actionable"
-          ? "This chain is no longer actionable."
+          ? "This plan is no longer actionable."
           : error?.status === 402
-            ? "Activate your membership to copy chains."
-            : "Could not re-check this chain. Search again before copying."
+            ? "Activate your membership to copy plans."
+            : "Could not re-check this plan. Try again before copying."
     );
   }
 }
@@ -915,6 +940,61 @@ async function recordProgress(resultId, step, status) {
     await loadActivePlans();
   } catch {
     toast("Could not record progress.");
+  }
+}
+
+function prefillGoalForm(goal) {
+  const open = document.getElementById("chainGoalOpen");
+  if (open) open.checked = Boolean(goal?.open);
+  const route = document.getElementById("chainGoalRoute");
+  if (route) route.value = (goal?.routes?.[0] || "").slice(0, 3);
+  const from = document.getElementById("chainGoalFrom");
+  const to = document.getElementById("chainGoalTo");
+  const range = goal?.dates?.[0];
+  if (from) from.value = range?.start || "";
+  if (to) to.value = range?.end || "";
+  for (const [id, type] of [
+    ["chainGoalEurope", "EUROPE"],
+    ["chainGoalFreighter", "FREIGHTER"],
+    ["chainGoalUnitedStates", "UNITED_STATES"],
+    ["chainGoalEast", "EAST"]
+  ]) {
+    const chip = document.getElementById(id);
+    if (chip) chip.checked = Boolean(goal?.types?.includes(type));
+  }
+  if (open) open.dispatchEvent(new Event("change", { bubbles: true }));
+}
+
+async function findAnotherSwap(resultId) {
+  const result = cardFor(resultId);
+  if (!result) return;
+  let dutyId = result.bridgeRosterDutyId || null;
+  if (!dutyId && result.planId) {
+    try {
+      const data = await api.get(`/api/chains/plans/${result.planId}`);
+      dutyId = data?.plan?.bridgeRosterDutyId || null;
+    } catch {
+      dutyId = null;
+    }
+  }
+  if (!dutyId) {
+    toast("Your bridge isn't on your uploaded roster yet. Update the roster, then try again.");
+    return;
+  }
+  const search = result.search || lastSearch;
+  const goal = search?.goal || {};
+  try {
+    desiredIds = [Number(dutyId)];
+    await api.post(`/api/my-roster/duties/${dutyId}/select`, { selected: true });
+    await loadMyDuties({ force: true });
+    prefillGoalForm(goal);
+    desiredIds = [Number(dutyId)];
+    renderMyDuties();
+    await runSearch([Number(dutyId)], goal);
+    toast("Anchored on your bridge duty. Looking for a new path to your original target.");
+    document.getElementById("chainsList")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  } catch {
+    toast("Could not start a new search from your bridge duty.");
   }
 }
 
@@ -1116,6 +1196,11 @@ export function initChains() {
         Number(progress.dataset.progressStep),
         progress.dataset.progressStatus
       );
+      return;
+    }
+    const anchorBridge = event.target.closest("[data-anchor-bridge]");
+    if (anchorBridge) {
+      void findAnotherSwap(cardId);
       return;
     }
     const request = event.target.closest("[data-request-confirm]");
