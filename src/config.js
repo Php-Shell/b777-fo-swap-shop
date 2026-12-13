@@ -120,7 +120,7 @@ export const config = {
   polarWebhookSecret: process.env.POLAR_WEBHOOK_SECRET || "",
   polarProductId: process.env.POLAR_PRODUCT_ID || "",
   polarProductIdMonthly: process.env.POLAR_PRODUCT_ID_MONTHLY || process.env.POLAR_PRODUCT_ID || "",
-  polarProductIdYearly: process.env.POLAR_PRODUCT_ID_YEARLY || "",
+  polarProductIdYearly: process.env.POLAR_PRODUCT_ID_YEARLY || "1c43a85b-345f-47d8-92a9-5beb0eef6239",
   polarSandbox,
   polarApiBase: polarSandbox
     ? "https://sandbox-api.polar.sh/v1"

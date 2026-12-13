@@ -383,7 +383,7 @@ test("canonical sequence is exactly two bilateral swaps", () => {
   assert.equal(chain.bridge.route, "DXB–NRT");
   assert.equal(chain.target.route, "DXB–HKG");
   assert.equal(chain.netEffect, "Your final duty starts on the same day.");
-  assert.equal(chain.state, "needs_bridge_acceptance");
+  assert.equal(chain.state, "needs_your_action");
 });
 
 test("date drift 10/11/12 passes nearby, fails same/freeze/explicit target dates", () => {
@@ -541,39 +541,19 @@ test("unknown roster coverage becomes a data blocker, not a lead", () => {
   assert.ok(chain.blockers.some((blocker) => blocker.type === "data"));
 });
 
-test("bridge unanswered and bridge refused differ", () => {
+test("there is no bridge-acceptance gate; plans go straight to asking", () => {
   const db = getDb();
   const { a } = seedChain();
   const admin = adminFor(db, a);
   const duty = rosterDutyId(db, a);
-  const result = buildChains(db, admin, {
-    dutyIds: [duty],
-    goalInput: { routes: ["HKG"] },
-    mode: "nearby",
-    verified: true,
-    now: nearbyNow
-  });
-  const chain = pickChain(result);
-  let plan = upsertPlanFromChain(db, a, chain, {
-    mode: "nearby",
-    goal: { routes: ["HKG"] },
-    dutyIds: [duty]
-  });
-  let built = pickChain(
+  const chain = pickChain(
     buildChains(db, admin, { dutyIds: [duty], goalInput: { routes: ["HKG"] }, mode: "nearby", verified: true, now: nearbyNow })
   );
-  assert.equal(built.bridgeAcceptance, "unknown");
-  assert.ok(built.blockers.some((blocker) => blocker.type === "bridge_acceptance"));
-  assert.notEqual(built.state, "not_actionable");
-
-  setBridgeAcceptance(db, plan.id, a, "refuse", null);
-  built = pickChain(
-    buildChains(db, admin, { dutyIds: [duty], goalInput: { routes: ["HKG"] }, mode: "nearby", verified: true, now: nearbyNow })
-  );
-  assert.equal(built.bridgeAcceptance, "refused");
-  assert.equal(built.state, "not_actionable");
+  assert.equal(chain.state, "needs_your_action");
+  assert.equal(chain.blockers.some((blocker) => blocker.type === "bridge_acceptance"), false);
+  assert.ok(chain.blockers.some((blocker) => blocker.type === "interest"));
+  assert.ok(chain.copyText.includes("If swap 2 fails, you keep"));
 });
-
 test("interest and submission do not mark you as holding the bridge", () => {
   const db = getDb();
   const { a } = seedChain();

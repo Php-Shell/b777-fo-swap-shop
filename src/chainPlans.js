@@ -598,22 +598,43 @@ export function presentPlan(plan, { verified = false, revalidation = null } = {}
 }
 
 export function planCopyText(plan) {
+  const original = plan.original || {};
   const bridge = plan.bridge || {};
   const target = plan.target || {};
-  const line = (swap) =>
-    swap
-      ? `Swap ${swap.step} — you ↔ ${swap.counterpart?.label || "pilot"}: give ${swap.youGive?.route || "duty"} (${formatRange(swap.youGive?.startDate, swap.youGive?.endDate)}), receive ${swap.youReceive?.route || "duty"} (${formatRange(swap.youReceive?.startDate, swap.youReceive?.endDate)}).`
-      : "";
+  const range = (duty) => formatRange(duty?.startDate, duty?.endDate);
+  const step = (swap) => {
+    if (!swap) return "";
+    const cp = swap.counterpart || {};
+    const give = swap.youGive || {};
+    const get = swap.youReceive || {};
+    const heading =
+      swap.step === 1
+        ? "Step 1 (swap 1 — bridge)"
+        : "Step 2 (swap 2 — target, after swap 1 succeeds)";
+    const interest = swap.interest?.status || "not asked";
+    const conditional = swap.interest?.conditional ? " (conditional)" : "";
+    return [
+      heading,
+      `  You give out your ${give.route || "duty"} (${range(give)}${give.dutyCode ? `, duty ${give.dutyCode}` : ""}) in exchange for ${cp.label || "the other pilot"}'s ${get.route || "duty"} (${range(get)}${get.dutyCode ? `, duty ${get.dutyCode}` : ""}).`,
+      `  Roster: ${swap.roster?.label || "not checked"}`,
+      `  Interest: ${interest}${conditional}`
+    ].join("\n");
+  };
   return [
-    "CrewSouk two-swap plan",
-    `Your target: ${target.route || "target"} (${formatRange(target.startDate, target.endDate)}). Your bridge: ${bridge.route || "bridge"} (${formatRange(bridge.startDate, bridge.endDate)}).`,
-    line(plan.swaps?.[0]),
-    line(plan.swaps?.[1]),
-    `If swap 2 fails, you keep ${bridge.route || "the bridge"}. ${plan.netEffect || ""}`.trim(),
-    ...(plan.blockers || []).map((blocker) => `Open: ${blocker.message}`),
+    "CrewSouk — two-swap plan",
+    `Your target: ${target.route || "target"} (${range(target)}).`,
+    `Your bridge: ${bridge.route || "bridge"} (${range(bridge)}).`,
+    `Your original duty: ${original.route || "your duty"} (${range(original)}).`,
     "",
-    "Discovery only. Each swap is a separate bilateral exchange on the company platform."
-  ]
-    .filter(Boolean)
-    .join("\n");
+    step(plan.swaps?.[0]),
+    "",
+    step(plan.swaps?.[1]),
+    "",
+    `If swap 2 fails, you keep ${bridge.route || "the bridge"}. ${plan.netEffect || ""}`.trim(),
+    ...(plan.blockers?.length
+      ? ["", "Open items:", ...plan.blockers.map((blocker) => `- ${blocker.message}`)]
+      : []),
+    "",
+    "Discovery only. Each swap is a separate bilateral exchange on the company platform. CrewSouk does not approve either swap, reserve the target, or guarantee the second swap."
+  ].join("\n");
 }

@@ -849,30 +849,46 @@ function loadPlanState(db, userId, chainId, fingerprint) {
   }
 }
 
-function swapLine(step) {
-  if (!step) return "";
-  const give = step.youGive || {};
-  const receive = step.youReceive || {};
-  const cp = step.counterpart || {};
-  const prefix = step.step === 1 ? "Swap 1" : "Swap 2 (after swap 1 succeeds)";
-  return `${prefix} — you ↔ ${cp.label || "counterpart"}: give ${give.route || "a duty"} (${rangeLabel(give.startDate, give.endDate)}), receive ${receive.route || "a duty"} (${rangeLabel(receive.startDate, receive.endDate)}).`;
+function swapDetail(swap) {
+  if (!swap) return "";
+  const cp = swap.counterpart || {};
+  const give = swap.youGive || {};
+  const get = swap.youReceive || {};
+  const range = (duty) => rangeLabel(duty?.startDate, duty?.endDate);
+  const heading =
+    swap.step === 1
+      ? "Step 1 (swap 1 — bridge)"
+      : "Step 2 (swap 2 — target, after swap 1 succeeds)";
+  const interest = swap.interest?.status || "not asked";
+  const conditional = swap.interest?.conditional ? " (conditional)" : "";
+  return [
+    heading,
+    `  You give out your ${give.route || "duty"} (${range(give)}${give.dutyCode ? `, duty ${give.dutyCode}` : ""}) in exchange for ${cp.label || "the other pilot"}'s ${get.route || "duty"} (${range(get)}${get.dutyCode ? `, duty ${get.dutyCode}` : ""}).`,
+    `  Roster: ${swap.roster?.label || "not checked"}`,
+    `  Interest: ${interest}${conditional}`
+  ].join("\n");
 }
 
 function copyText(result) {
+  const original = result.original || {};
   const bridge = result.bridge || {};
   const target = result.target || {};
-  const lines = [
-    `CrewSouk two-swap plan via ${result.dateMode === "same" ? "same-date" : "nearby-date"} policy`,
-    `Your target: ${target.route || "target duty"} (${rangeLabel(target.startDate, target.endDate)}). Your bridge: ${bridge.route || "bridge duty"} (${rangeLabel(bridge.startDate, bridge.endDate)}).`,
-    swapLine(result.swaps?.[0]),
-    swapLine(result.swaps?.[1]),
-    `If swap 2 fails, you keep ${bridge.route || "the bridge duty"}. ${result.netEffect || ""}`.trim(),
-    `Your roster: ${result.swaps?.[0]?.roster?.label || "roster needs a check."}`,
-    ...(result.blockers || []).map((blocker) => `Open: ${blocker.message}`),
+  const range = (duty) => rangeLabel(duty?.startDate, duty?.endDate);
+  return [
+    "CrewSouk — two-swap plan",
+    `Your target: ${target.route || "target"} (${range(target)}).`,
+    `Your bridge: ${bridge.route || "bridge"} (${range(bridge)}).`,
+    `Your original duty: ${original.route || "your duty"} (${range(original)}).`,
+    "",
+    ...(result.swaps || []).map(swapDetail),
+    "",
+    `If swap 2 fails, you keep ${bridge.route || "the bridge"}. ${result.netEffect || ""}`.trim(),
+    ...(result.blockers?.length
+      ? ["", "Open items:", ...result.blockers.map((blocker) => `- ${blocker.message}`)]
+      : []),
     "",
     "Discovery only. Each swap is a separate bilateral exchange on the company platform. CrewSouk does not approve either swap, reserve the target, or guarantee the second swap."
-  ];
-  return lines.filter(Boolean).join("\n");
+  ].join("\n");
 }
 
 export function buildChains(
@@ -1271,20 +1287,6 @@ export function buildChains(
             action: "none"
           });
         }
-        if (effectiveBridgeAcceptance === "refused") {
-          blockers.push({
-            type: "declined",
-            step: 0,
-            message: "You refused the bridge risk for this plan.",
-            action: "none"
-          });
-        } else if (effectiveBridgeAcceptance !== "accepted") {
-          blockers.push({
-            type: "bridge_acceptance",
-            message: `You need to accept the bridge risk: if swap 2 fails, you keep ${bridgeHolder.route || "the bridge duty"}.`,
-            action: "accept_bridge"
-          });
-        }
         if (interest1 !== "interested" && interest1 !== "requested" && interest1 !== "declined") {
           blockers.push({
             type: "interest",
@@ -1314,7 +1316,6 @@ export function buildChains(
         let state;
         if (declined) state = "not_actionable";
         else if (hasData) state = "needs_data_correction";
-        else if (effectiveBridgeAcceptance !== "accepted") state = "needs_bridge_acceptance";
         else if (blockers.some((blocker) => blocker.type === "interest")) state = "needs_your_action";
         else if (waiting) state = "needs_pilot_confirmation";
         else state = "contactable_lead";
@@ -1375,7 +1376,6 @@ export function buildChains(
           e3.weight +
           (swap1Roster.status === "no_visible_clash" ? 1 : 0) +
           (swap2Roster.status === "no_visible_clash" ? 1 : 0) +
-          (effectiveBridgeAcceptance === "accepted" ? 1 : 0) +
           (interest1 === "interested" ? 1 : 0) +
           (interest2 === "interested" ? 1 : 0) +
           (state === "contactable_lead" ? 2 : 0);

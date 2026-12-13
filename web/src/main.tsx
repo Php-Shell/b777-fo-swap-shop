@@ -35,6 +35,30 @@ function playSuccessSweep(host: Element | null, after?: () => void) {
   if (!played) change();
 }
 
+/** Start the sweep while `work` runs; run `during` when it lands, `after` once the band is over. */
+function playWorkSweep(
+  host: Element | null,
+  work: Promise<unknown>,
+  during?: () => void,
+  after?: () => void
+) {
+  const change = () => {
+    flushSync(() => {
+      during?.();
+    });
+  };
+  if (!host) {
+    work.then(change, () => {});
+    work.then(() => window.setTimeout(() => after?.(), 400), () => {});
+    return work;
+  }
+  const from = sweepFrom(host, "center");
+  const played = sweepPage({ ...from, colors: SWEEP_GREEN, work, change });
+  if (!played) work.then(change, () => {});
+  work.then(() => window.setTimeout(() => after?.(), played ? 3100 : 400), () => {});
+  return work;
+}
+
 /* ------------------------------------------------------------------ types */
 
 type User = { displayName?: string | null; username?: string | null; role?: string | null } | null;
@@ -1675,6 +1699,7 @@ function MarketView({ demo, onOpenRoster, initialFreeze }: { demo: boolean; onOp
   const [freeze, setFreeze] = useState<Freeze>(() => initialFreeze ?? (new URLSearchParams(location.search).has("freeze") ? { active: true, startAt: new Date().toISOString() } : null));
   const [locked, setLocked] = useState(false);
   const [lockedCount, setLockedCount] = useState(0);
+  const [teaser, setTeaser] = useState<{ dutyCode?: string; route?: string; startDate?: string; endDate?: string }[]>([]);
   const [savedSearch, setSavedSearch] = useState<SavedSearch | null>(() => {
     try {
       const raw = localStorage.getItem(SAVED_SEARCH_KEY);
@@ -1727,6 +1752,7 @@ function MarketView({ demo, onOpenRoster, initialFreeze }: { demo: boolean; onOp
           setFreeze(payload.freeze || null);
           setLocked(Boolean(payload.locked));
           setLockedCount(payload.lockedCount || 0);
+          setTeaser(payload.teaser || []);
         }
       })
       .catch(() => {
@@ -1913,6 +1939,20 @@ function MarketView({ demo, onOpenRoster, initialFreeze }: { demo: boolean; onOp
       </div>
       <LayoverPromo />
       {freeze?.active ? <FreezeBanner freeze={freeze} /> : null}
+      {locked && teaser.length > 0 && (
+        <div className="relative">
+          <div className="pointer-events-none grid grid-cols-1 gap-3 opacity-50 blur-[3px] select-none sm:grid-cols-2 lg:grid-cols-4">
+            {teaser.map((item, index) => (
+              <GlassCard key={`${item.dutyCode || "duty"}-${index}`} className="p-4">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">{item.dutyCode || "Duty"}</div>
+                <div className="mt-1 text-lg font-bold text-neutral-900 dark:text-white">{item.route || "Route"}</div>
+                <div className="text-xs text-neutral-500 dark:text-neutral-400">{item.startDate} → {item.endDate}</div>
+              </GlassCard>
+            ))}
+          </div>
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-transparent via-white/20 to-white/50 dark:to-neutral-950/60" />
+        </div>
+      )}
       {locked && (
         <GlassCard className="flex flex-wrap items-center justify-between gap-3 p-4">
           <div>
@@ -3603,6 +3643,7 @@ function RosterView({ demo }: { demo: boolean }) {
   const touchStart = useRef<{ x: number; y: number } | null>(null);
   const fileInput = useRef<HTMLInputElement | null>(null);
   const uploadRef = useRef<HTMLDivElement | null>(null);
+  const calendarRef = useRef<HTMLDivElement | null>(null);
   const [undoStack, setUndoStack] = useState<{ id: number; label: string; run: () => Promise<void> }[]>([]);
 
   const refresh = useCallback(async () => {
@@ -3686,51 +3727,68 @@ function RosterView({ demo }: { demo: boolean }) {
     if (fileInput.current) fileInput.current.value = "";
   };
 
-  const upload = async () => {
-    if (!file) { notify("Choose a roster image first."); throw new Error("image_required"); }
-    if (demo) { notify("Upload is disabled in the design preview."); return; }
+  const upload = () => {
+    if (!file) {
+      notify("Choose a roster image first.");
+      return Promise.reject(new Error("image_required"));
+    }
+    if (demo) {
+      notify("Upload is disabled in the design preview.");
+      return Promise.resolve();
+    }
     setUploading(true);
     setUploadStatus("Uploading…");
-    try {
-      const data = await uploadRosterImage(file, "auto", () => {});
-      setUploadStatus("Reading your roster — finding flights, rest days and SIM sessions…");
-      const startedAt = Date.now();
-      let finalRoster: Roster | null = null;
-      while (Date.now() - startedAt < 180000) {
-        await new Promise((resolve) => setTimeout(resolve, 1500));
-        const payload = await api<{ rosters: Roster[]; share?: RosterShareSettings }>("/api/my-roster");
-        setRosters(payload.rosters || []);
-        setShareSettings(payload.share || null);
-        const match = (payload.rosters || []).find((roster) => roster.sourceId === data.sourceId);
-        if (match && !["queued", "processing"].includes(match.status)) {
-          finalRoster = match;
-          break;
+    let outcome: Roster | null = null;
+    const work = (async () => {
+      try {
+        const data = await uploadRosterImage(file, "auto", () => {});
+        setUploadStatus("Reading your roster — finding flights, rest days and SIM sessions…");
+        const startedAt = Date.now();
+        while (Date.now() - startedAt < 180000) {
+          await new Promise((resolve) => setTimeout(resolve, 1500));
+          const payload = await api<{ rosters: Roster[]; share?: RosterShareSettings }>("/api/my-roster");
+          setRosters(payload.rosters || []);
+          setShareSettings(payload.share || null);
+          const match = (payload.rosters || []).find((roster) => roster.sourceId === data.sourceId);
+          if (match && !["queued", "processing"].includes(match.status)) {
+            outcome = match;
+            break;
+          }
         }
+        clearFile();
+        return outcome;
+      } catch (error) {
+        setUploadStatus("Upload failed.");
+        notify("Could not upload the roster.");
+        throw error;
+      } finally {
+        setUploading(false);
       }
-      if (finalRoster) {
-        if (finalRoster.status === "parsed") {
-          playSuccessSweep(uploadRef.current, () => {
-            setUploadStatus("Roster ready.");
-            notify("Roster processed successfully.");
-          });
-        } else {
-          setUploadStatus(finalRoster.status === "error" ? "Roster could not be read." : "Roster needs a quick review.");
-          if (finalRoster.status === "error") notify("Roster failed — try a clearer image.");
-          else notify("Roster processed — check the calendar.");
+    })();
+    return playWorkSweep(
+      uploadRef.current,
+      work,
+      () => {
+        if (!outcome) {
+          setUploadStatus("Still processing — check back soon.");
+          return;
         }
-      } else {
-        setUploadStatus("Still processing — check back soon.");
+        setUploadStatus(
+          outcome.status === "parsed"
+            ? "Roster ready."
+            : outcome.status === "error"
+              ? "Roster could not be read."
+              : "Roster needs a quick review."
+        );
+        if (outcome.status === "parsed") notify("Roster processed successfully.");
+        else if (outcome.status === "error") notify("Roster failed — try a clearer image.");
+        else notify("Roster processed — check the calendar.");
+      },
+      () => {
+        if (outcome) calendarRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
       }
-      clearFile();
-    } catch (error) {
-      setUploadStatus("Upload failed.");
-      notify("Could not upload the roster.");
-      throw error;
-    } finally {
-      setUploading(false);
-    }
+    );
   };
-
   const splitDate = (duty: CalendarDuty, nextIso: string) => {
     void (async () => {
       try {
@@ -3881,6 +3939,7 @@ function RosterView({ demo }: { demo: boolean }) {
         {splitMode && <p className="rounded-xl bg-amber-400/10 px-3 py-2 text-center text-xs text-amber-900 dark:text-amber-100">Tap the scissors between two days to split a merged trip there.</p>}
         {calendarMonth ? (
           <div
+            ref={calendarRef}
             className="cal-swipe -mx-1 mt-1"
             onTouchStart={(event) => {
               const touch = event.touches[0];
@@ -4456,7 +4515,7 @@ function MembershipHero({ variant, badge, status, title, dateA, dateB, price, ac
   );
 }
 
-function MembershipCard({ billing, onActivate, onManage, onRefresh }: { billing: BillingInfo | null; onActivate: () => void; onManage: () => void; onRefresh: () => void }) {
+function MembershipCard({ billing, onActivate, onManage, onCancel, onRefresh }: { billing: BillingInfo | null; onActivate: () => void; onManage: () => void; onCancel: () => void; onRefresh: () => void }) {
   const state = billing?.state;
   const localPrice = formatLocalPrice(billing, "month");
   const yearlyPrice = formatLocalPrice(billing, "year");
@@ -4488,7 +4547,12 @@ function MembershipCard({ billing, onActivate, onManage, onRefresh }: { billing:
         title="You’re a member"
         dateA={{ label: "Member since", value: membershipDate(billing?.memberSince) }}
         dateB={{ label: "Active until", value: membershipDate(billing?.activeUntil) }}
-        action={<DialogButton onClick={onManage}>Manage billing</DialogButton>}
+        action={
+          <div className="flex flex-wrap gap-2">
+            <DialogButton onClick={onManage}>Manage billing</DialogButton>
+            <DialogButton onClick={onCancel}>Cancel membership</DialogButton>
+          </div>
+        }
       />
     );
   }
@@ -4800,9 +4864,13 @@ function BillingModal({ billing, demo, onClose, onBilling, onManage, notify }: {
               </div>
               <div className="flex flex-col gap-3 bg-white p-6 dark:bg-neutral-900">
                 <span className="inline-flex w-fit rounded-full border border-[#c8a45c]/55 bg-[#f6ead0]/70 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-[#7a5a14] dark:border-[#c8a45c]/40 dark:bg-[#c8a45c]/15 dark:text-[#e7c77c]">{pill}</span>
+                <div className="flex items-center gap-2 rounded-xl border border-[#c8a45c]/45 bg-[#f6ead0]/60 px-3 py-2 text-[11px] font-bold text-[#7a5a14] dark:border-[#c8a45c]/35 dark:bg-[#c8a45c]/15 dark:text-[#e7c77c]">
+                  <span className="rounded-full bg-[#c8a45c] px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-white">4 months free</span>
+                  Yearly is the best value — {yearlyPrice}/year.
+                </div>
                 <div className="flex w-fit items-center gap-1 rounded-full border border-black/10 bg-black/[0.03] p-1 text-[11px] font-bold dark:border-white/10 dark:bg-white/[0.06]">
                   <button type="button" onClick={() => setInterval("month")} className={`rounded-full px-3 py-1 transition ${interval === "month" ? "bg-white text-neutral-900 shadow-sm dark:bg-white/15 dark:text-white" : "text-neutral-500 dark:text-neutral-400"}`}>Monthly</button>
-                  <button type="button" onClick={() => yearConfigured && setInterval("year")} disabled={!yearConfigured} title={yearConfigured ? undefined : "Yearly checkout is not configured yet."} className={`flex items-center gap-1 rounded-full px-3 py-1 transition disabled:cursor-not-allowed disabled:opacity-50 ${interval === "year" ? "bg-white text-neutral-900 shadow-sm dark:bg-white/15 dark:text-white" : "text-neutral-500 dark:text-neutral-400"}`}>Yearly <span className="rounded-full bg-[#c8a45c]/20 px-1.5 py-0.5 text-[9px] font-bold text-[#7a5a14] dark:text-[#e7c77c]">4 months free</span></button>
+                  <button type="button" onClick={() => yearConfigured && setInterval("year")} disabled={!yearConfigured} title={yearConfigured ? undefined : "Yearly checkout is not configured yet."} className={`flex items-center gap-1 rounded-full px-3 py-1 transition disabled:cursor-not-allowed disabled:opacity-50 ${interval === "year" ? "bg-white text-neutral-900 shadow-sm dark:bg-white/15 dark:text-white" : "text-neutral-500 dark:text-neutral-400"}`}>Yearly <span className="rounded-full bg-[#c8a45c] px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-white">4 months free</span></button>
                 </div>
                 <p className="text-3xl font-bold tracking-tight text-neutral-900 dark:text-white">{interval === "year" ? yearlyPrice : monthlyPrice}<span className="ml-1 text-sm font-semibold text-neutral-500 dark:text-neutral-400">/ {interval === "year" ? "year" : "month"}</span></p>
                 {interval === "year" && yearlyMonthly && <p className="-mt-2 text-xs text-neutral-500 dark:text-neutral-400">≈ {yearlyMonthly}/month · 4 months free vs monthly</p>}
@@ -4846,6 +4914,116 @@ function BillingModal({ billing, demo, onClose, onBilling, onManage, notify }: {
   );
 }
 
+function CancelMembershipModal({ billing, demo, onClose, notify }: { billing: BillingInfo | null; demo: boolean; onClose: () => void; notify: (message: string) => void }) {
+  useLockBodyScroll(true);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    const handler = (event: KeyboardEvent) => event.key === "Escape" && onClose();
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [onClose]);
+  const openPortal = async () => {
+    if (demo) {
+      notify("Design preview — billing is disabled.");
+      return;
+    }
+    setError("");
+    try {
+      const result = await api<{ url?: string }>("/api/billing/portal", {
+        method: "POST",
+        body: { intent: "cancel" }
+      });
+      if (!result?.url) throw new Error("portal_creation_failed");
+      window.location.assign(result.url);
+    } catch {
+      setError("Could not open your Polar account. Try again.");
+      throw new Error("portal_failed");
+    }
+  };
+  return (
+    <div className="fixed inset-0 z-[70] flex items-center justify-center overflow-y-auto bg-black/60 p-3 backdrop-blur-md sm:p-6" onClick={onClose}>
+      <div className="my-auto w-full max-w-4xl" onClick={(event) => event.stopPropagation()}>
+        <GlassCard material="tinted" className="relative max-h-[90vh] w-full overflow-y-auto rounded-3xl bg-white p-0 text-neutral-900 dark:bg-neutral-900 dark:text-white">
+          <button type="button" onClick={onClose} aria-label="Close" className="absolute right-3 top-3 z-10 grid size-9 place-items-center rounded-full border border-black/10 bg-white/80 text-neutral-500 shadow-sm backdrop-blur transition hover:text-neutral-900 dark:border-white/15 dark:bg-white/10 dark:text-neutral-300 dark:hover:text-white">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round"><path d="m6 6 12 12M18 6 6 18" /></svg>
+          </button>
+          <div className="grid grid-cols-1 md:grid-cols-2">
+            <div className="relative flex flex-col gap-3 p-6 text-[#f7f2e8]" style={{ background: "radial-gradient(circle at 14% 8%, rgba(200,164,92,0.18), transparent 34%), radial-gradient(circle at 92% 88%, rgba(36,120,120,0.24), transparent 42%), linear-gradient(150deg, #04222c, #0a3a44)" }}>
+              <div className="flex items-center gap-2 font-bold tracking-tight">
+                <img src="/brand/crewsouk-logo-transparent.png" alt="" className="size-9 rounded-lg bg-[#f7f2e8] object-contain p-0.5" />
+                <span>CrewSouk</span>
+              </div>
+              <p className="mt-1 text-[10px] font-bold uppercase tracking-[0.2em] text-[#c8a45c]">CrewSouk Membership</p>
+              <h2 className="text-3xl font-normal leading-[1.05] tracking-tight" style={{ fontFamily: "Georgia, 'Times New Roman', serif" }}>Before you go.</h2>
+              <p className="text-xs leading-relaxed text-[#f7f2e8]/70">Here is what a membership keeps open for you.</p>
+              <ul className="mt-1 flex list-none flex-col gap-2.5 p-0">
+                {BILLING_BENEFITS.map(([number, heading, copy]) => (
+                  <li key={number} className="grid grid-cols-[1.55rem_1fr] items-start gap-2.5">
+                    <span className="pt-0.5 text-xs text-[#c8a45c]" style={{ fontFamily: "Georgia, 'Times New Roman', serif" }}>{number}</span>
+                    <div>
+                      <strong className="block text-xs font-bold text-[#f7f2e8]">{heading}</strong>
+                      <p className="mt-0.5 text-[11px] leading-snug text-[#f7f2e8]/60">{copy}</p>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-2 border-t border-[#c8a45c]/25 pt-2 text-[11px] italic text-[#f7f2e8]/50">Your roster and history stay saved.</p>
+            </div>
+            <div className="flex flex-col gap-3 bg-white p-6 dark:bg-neutral-900">
+              <span className="inline-flex w-fit rounded-full border border-[#c8a45c]/55 bg-[#f6ead0]/70 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-[#7a5a14] dark:border-[#c8a45c]/40 dark:bg-[#c8a45c]/15 dark:text-[#e7c77c]">Membership active</span>
+              <h3 className="text-2xl font-bold tracking-tight">Cancel your membership</h3>
+              <p className="text-sm leading-relaxed text-neutral-600 dark:text-neutral-300">
+                You'll keep access until {membershipDate(billing?.activeUntil)}. Cancelling happens in your Polar account — slide below to open it.
+              </p>
+              <GlassSlideToConfirm
+                size="md"
+                pendingLabel="Opening Polar…"
+                successLabel="Polar open"
+                errorLabel="Try again"
+                resetAfter={2500}
+                onConfirm={openPortal}
+                fillClassName="bg-[#f3d488] text-[#3d2c00]"
+                className="w-full"
+              >
+                Slide to open your Polar account
+              </GlassSlideToConfirm>
+              <DialogButton className="h-11 w-full justify-center text-sm" onClick={onClose}>Keep my membership</DialogButton>
+              {error && <p className="text-xs font-medium text-red-600 dark:text-red-300" role="alert">{error}</p>}
+              <p className="text-[11px] leading-relaxed text-neutral-500 dark:text-neutral-400">
+                Changed your mind? You're welcome back anytime — rejoin in one tap and everything is still here.
+              </p>
+            </div>
+          </div>
+        </GlassCard>
+      </div>
+    </div>
+  );
+}
+
+function CanceledNotice({ onClose, onRejoin }: { onClose: () => void; onRejoin: () => void }) {
+  useLockBodyScroll(true);
+  return (
+    <div className="fixed inset-0 z-[75] flex items-center justify-center bg-black/60 p-4 backdrop-blur-md" onClick={onClose}>
+      <div className="w-full max-w-md" onClick={(event) => event.stopPropagation()}>
+        <GlassCard material="tinted" className="bg-white p-7 text-center text-neutral-900 dark:bg-neutral-900 dark:text-white">
+          <div className="mx-auto grid size-16 place-items-center rounded-full bg-[#c8a45c]/15 text-[#8a6a1f] dark:text-[#e7c77c]">
+            <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8Z" /></svg>
+          </div>
+          <p className="mt-3 text-[10px] font-bold uppercase tracking-[0.18em] text-neutral-500 dark:text-neutral-400">Membership cancelled</p>
+          <h2 className="mt-1 text-2xl font-bold tracking-tight">We're sad to see you go.</h2>
+          <p className="mt-2 text-sm leading-relaxed text-neutral-600 dark:text-neutral-300">
+            Your roster, matches and saved searches stay exactly where they are. If your paid period has ended, the Market is now in read-only preview. You can rejoin anytime.
+          </p>
+          <div className="mt-4 flex flex-col gap-2">
+            <DialogButton tone="gold" className="h-11 justify-center" onClick={onRejoin}>Rejoin membership</DialogButton>
+            <DialogButton className="h-11 justify-center" onClick={onClose}>Continue in preview</DialogButton>
+          </div>
+        </GlassCard>
+      </div>
+    </div>
+  );
+}
+
 function SettingsView({ demo, session }: { demo: boolean; session: Session | null }) {
   const notify = useContext(ToastContext);
   const [loading, setLoading] = useState(!demo);
@@ -4853,6 +5031,10 @@ function SettingsView({ demo, session }: { demo: boolean; session: Session | nul
   const [share, setShare] = useState<RosterShareSettings>(demo ? { gender: "", contacts: [] } : null);
   const [billing, setBilling] = useState<BillingInfo | null>(demo ? DEMO_BILLING : session?.billing || null);
   const [billingOpen, setBillingOpen] = useState(false);
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const [canceledNotice, setCanceledNotice] = useState(
+    () => new URLSearchParams(window.location.search).get("canceled") === "1"
+  );
   const [devices, setDevices] = useState<DeviceInfo[]>(demo ? DEMO_DEVICES : []);
   const [telegram, setTelegram] = useState<TelegramInfo | null>(demo ? { configured: true, linked: false, botUsername: "CrewSoukBot" } : null);
   const [pushInfo, setPushInfo] = useState<PushInfo | null>(null);
@@ -4988,6 +5170,22 @@ function SettingsView({ demo, session }: { demo: boolean; session: Session | nul
   };
 
   const openBilling = () => setBillingOpen(true);
+  useEffect(() => {
+    if (!canceledNotice) return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete("canceled");
+    window.history.replaceState({}, "", `${url.pathname}${url.search}${url.hash}`);
+    const timer = window.setTimeout(() => {
+      if (demo) return;
+      api<{ billing: BillingInfo }>("/api/billing/refresh", { method: "POST", body: {} })
+        .then((result) => {
+          if (result?.billing) setBilling(result.billing);
+        })
+        .catch(() => {});
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [canceledNotice, demo]);
+
   const manage = async () => {
     if (demo) { notify("Design preview — billing is disabled."); return; }
     try {
@@ -5171,7 +5369,7 @@ function SettingsView({ demo, session }: { demo: boolean; session: Session | nul
         </div>
       </div>
 
-      <MembershipCard billing={billing} onActivate={openBilling} onManage={manage} onRefresh={refreshBilling} />
+      <MembershipCard billing={billing} onActivate={openBilling} onManage={manage} onCancel={() => setCancelOpen(true)} onRefresh={refreshBilling} />
 
       <SettingsSection eyebrow="Crew verification" title="Your crew profile" subtitle="Your staff number and how you appear on shared rosters.">
         <div className="rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
@@ -5298,6 +5496,23 @@ function SettingsView({ demo, session }: { demo: boolean; session: Session | nul
           onBilling={(next) => setBilling(next)}
           onManage={manage}
           notify={notify}
+        />
+      )}
+      {cancelOpen && (
+        <CancelMembershipModal
+          billing={billing}
+          demo={demo}
+          onClose={() => setCancelOpen(false)}
+          notify={notify}
+        />
+      )}
+      {canceledNotice && (
+        <CanceledNotice
+          onClose={() => setCanceledNotice(false)}
+          onRejoin={() => {
+            setCanceledNotice(false);
+            setBillingOpen(true);
+          }}
         />
       )}
     </section>

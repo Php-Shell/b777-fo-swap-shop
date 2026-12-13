@@ -580,7 +580,7 @@ export async function refreshFromPolar(db, user) {
   return getBillingAccess(db, user, { startTrial: false });
 }
 
-export async function createPortalSession(db, user) {
+export async function createPortalSession(db, user, { returnUrl } = {}) {
   if (!billingConfigured()) {
     throw Object.assign(new Error("billing_not_configured"), { code: "billing_not_configured" });
   }
@@ -589,7 +589,8 @@ export async function createPortalSession(db, user) {
     method: "POST",
     body: JSON.stringify({
       external_customer_id: externalCustomerId(user),
-      return_url: `${config.appPublicUrl.replace(/\/$/, "")}/#membership`
+      return_url:
+        returnUrl || `${config.appPublicUrl.replace(/\/$/, "")}/#membership`
     })
   });
   if (!session?.customer_portal_url) {

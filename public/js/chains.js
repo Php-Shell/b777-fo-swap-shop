@@ -430,11 +430,6 @@ function blockersBlock(result) {
 function actionButtons(result) {
   const buttons = [];
   const planAttrs = `data-plan-id="${result.planId ?? ""}" data-version="${result.planVersion ?? ""}"`;
-  if (result.bridgeAcceptance !== "accepted" && result.bridgeAcceptance !== "refused") {
-    buttons.push(
-      `<button class="button primary chain-action" type="button" data-accept-bridge ${planAttrs}>I’m willing to keep ${escapeHtml(result.bridge?.route || "the bridge")}</button>`
-    );
-  }
   const s1 = result.swaps?.[0];
   const s2 = result.swaps?.[1];
   if (s1 && !["interested", "requested", "declined"].includes(s1.interest?.status)) {
@@ -568,12 +563,7 @@ function planToCard(plan) {
     progress: plan.progress || {},
     bridgeRosterDutyId: plan.bridgeRosterDutyId || null,
     bridgeHoldState: plan.bridgeHoldState || "unknown",
-    state:
-      phase === "swap2_completed"
-        ? "contactable_lead"
-        : plan.bridgeAcceptance === "accepted"
-          ? "needs_your_action"
-          : "needs_bridge_acceptance",
+    state: phase === "swap2_completed" ? "contactable_lead" : "needs_your_action",
     canCopy: phase !== "blocked"
   };
 }
@@ -620,14 +610,14 @@ function chainCard(result, index, pending) {
     result.canCopy !== false
       ? `<button class="chain-copy" type="button" data-copy-chain="${escapeHtml(result.id || result.chainId || "")}">Copy plan</button>`
       : "";
-  const deleteButton = result.planId
-    ? `<button class="chain-plan-delete" type="button" data-delete-plan="${result.planId}" aria-label="Delete this plan" title="Delete plan"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>`
-    : "";
+  const cardId = result.id || result.chainId || "";
   const risk = `If swap 2 fails, you keep ${escapeHtml(result.bridge?.route || "the bridge duty")}. ${escapeHtml(
     result.netEffect || ""
   )}`.trim();
   return `
-    <article class="chain-card${pending ? " chain-card--pending" : ""}" data-chain-id="${escapeHtml(result.id || result.chainId || "")}">
+    <div class="chain-card-shell" data-chain-id="${escapeHtml(cardId)}">
+      <button class="chain-plan-delete" type="button" data-dismiss-chain="${escapeHtml(cardId)}" aria-label="Remove this plan" title="Remove"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      <article class="chain-card${pending ? " chain-card--pending" : ""}">
       <div class="chain-top">
         <div class="chain-title">
           <span class="chain-index">PLAN ${String(index + 1).padStart(2, "0")}</span>
@@ -637,7 +627,6 @@ function chainCard(result, index, pending) {
         <div class="chain-actions">
           <span class="chain-score">${scoreLabel}</span>
           ${copyButton}
-          ${deleteButton}
         </div>
       </div>
       <div class="chain-plan-headline">
@@ -653,7 +642,8 @@ function chainCard(result, index, pending) {
         <span class="chain-legend"><span><i class="solid"></i> Gold = swap 1 · teal = swap 2</span></span>
         <span>Discovery only. Two separate bilateral swaps; CrewSouk cannot approve either or undo swap 1.</span>
       </div>
-    </article>
+      </article>
+    </div>
   `;
 }
 
@@ -819,44 +809,102 @@ async function requestConfirmation(resultId, role) {
   }
 }
 
+function clientCopyText(result) {
+  const original = result.original || {};
+  const bridge = result.bridge || {};
+  const target = result.target || {};
+  const range = (duty) => rangeText(duty?.startDate, duty?.endDate);
+  const step = (swap) => {
+    if (!swap) return "";
+    const cp = swap.counterpart || {};
+    const give = swap.youGive || {};
+    const get = swap.youReceive || {};
+    const heading =
+      swap.step === 1
+        ? "Step 1 (swap 1 — bridge)"
+        : "Step 2 (swap 2 — target, after swap 1 succeeds)";
+    const interest = swap.interest?.status || "not asked";
+    const conditional = swap.interest?.conditional ? " (conditional)" : "";
+    return [
+      heading,
+      `  You give out your ${give.route || "duty"} (${range(give)}) in exchange for ${cp.label || "the other pilot"}'s ${get.route || "duty"} (${range(get)}).`,
+      `  Roster: ${swap.roster?.label || "not checked"}`,
+      `  Interest: ${interest}${conditional}`
+    ].join("\n");
+  };
+  return [
+    "CrewSouk — two-swap plan",
+    `Your target: ${target.route || "target"} (${range(target)}).`,
+    `Your bridge: ${bridge.route || "bridge"} (${range(bridge)}).`,
+    `Your original duty: ${original.route || "your duty"} (${range(original)}).`,
+    "",
+    step(result.swaps?.[0]),
+    "",
+    step(result.swaps?.[1]),
+    "",
+    `If swap 2 fails, you keep ${bridge.route || "the bridge"}. ${result.netEffect || ""}`.trim(),
+    ...(result.blockers?.length
+      ? ["", "Open items:", ...result.blockers.map((blocker) => `- ${blocker.message}`)]
+      : []),
+    "",
+    "Discovery only. Each swap is a separate bilateral exchange on the company platform."
+  ].join("\n");
+}
+
+async function copyToClipboard(text) {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // fall through to the textarea fallback
+  }
+  try {
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.setAttribute("readonly", "");
+    area.style.position = "fixed";
+    area.style.top = "-1000px";
+    area.style.opacity = "0";
+    document.body.appendChild(area);
+    area.select();
+    const ok = document.execCommand("copy");
+    area.remove();
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
 async function copyChainFresh(resultId) {
   const result = cardFor(resultId);
   if (!result) return;
+  let text = null;
   try {
-    let text = null;
     if (result.planId) {
       const data = await api.post(`/api/chains/plans/${result.planId}/copy`, {});
       text = data?.copyText || null;
     } else {
       const search = result.search || lastSearch;
-      if (!search) return;
-      const data = await api.post("/api/chains/copy", {
-        chainId: result.chainId,
-        fingerprint: result.fingerprint,
-        dutyIds: search.dutyIds,
-        goal: search.goal,
-        mode: search.mode
-      });
-      text = data?.chain?.copyText || null;
+      if (search) {
+        const data = await api.post("/api/chains/copy", {
+          chainId: result.chainId,
+          fingerprint: result.fingerprint,
+          dutyIds: search.dutyIds,
+          goal: search.goal,
+          mode: search.mode
+        });
+        text = data?.chain?.copyText || null;
+      }
     }
-    if (!text) throw new Error("empty_copy");
-    await navigator.clipboard.writeText(text).then(
-      () => toast("Plan re-checked and copied."),
-      () => toast("Could not copy. Select it manually.")
-    );
-  } catch (error) {
-    toast(
-      error?.message === "chain_changed"
-        ? "This plan changed since it was shown. Search again."
-        : error?.message === "not_actionable"
-          ? "This plan is no longer actionable."
-          : error?.status === 402
-            ? "Activate your membership to copy plans."
-            : "Could not re-check this plan. Try again before copying."
-    );
+  } catch {
+    text = null;
   }
+  if (!text) text = clientCopyText(result);
+  const copied = await copyToClipboard(text);
+  toast(copied ? "Plan copied — paste it into your notes." : "Could not copy. Select the plan text manually.");
 }
-
 async function ensurePlan(result) {
   if (result.planId) return { planId: result.planId, version: result.planVersion };
   if (!lastSearch) throw new Error("no_search");
@@ -874,23 +922,6 @@ function cardFor(resultId) {
   return [...lastResults, ...lastPending, ...lastPlans.map(planToCard)].find(
     (item) => item.id === resultId || item.chainId === resultId
   );
-}
-
-async function acceptBridge(resultId) {
-  const result = cardFor(resultId);
-  if (!result) return;
-  try {
-    const { planId } = await ensurePlan(result);
-    if (!planId) throw new Error("plan_failed");
-    await api.post(`/api/chains/plans/${planId}/bridge`, { decision: "accept" });
-    toast(
-      `You accepted the bridge risk: if swap 2 fails, you keep ${result.bridge?.route || "the bridge"}.`
-    );
-    if (lastSearch) await runSearch(lastSearch.dutyIds, lastSearch.goal, true);
-    await loadActivePlans();
-  } catch {
-    toast("Could not record the bridge acceptance.");
-  }
 }
 
 async function askStep(resultId, step) {
@@ -971,21 +1002,29 @@ function prefillGoalForm(goal) {
   if (open) open.dispatchEvent(new Event("change", { bubbles: true }));
 }
 
-async function deletePlan(resultId) {
+async function dismissCard(resultId) {
   const result = cardFor(resultId);
-  if (!result?.planId) return;
-  if (!window.confirm("Delete this plan? This cannot be undone.")) return;
-  try {
-    await api.del(`/api/chains/plans/${result.planId}`);
-    lastPlans = lastPlans.filter((plan) => Number(plan.id) !== Number(result.planId));
-    toast("Plan deleted.");
-    await loadActivePlans();
-    if (lastSearch) await runSearch(lastSearch.dutyIds, lastSearch.goal, true);
-  } catch {
-    toast("Could not delete this plan.");
+  if (!result) return;
+  if (result.planId) {
+    try {
+      await api.del(`/api/chains/plans/${result.planId}`);
+      lastPlans = lastPlans.filter((plan) => Number(plan.id) !== Number(result.planId));
+    } catch {
+      // still remove it locally
+    }
   }
+  lastResults = lastResults.filter((item) => item.id !== resultId);
+  lastPending = lastPending.filter((item) => item.id !== resultId);
+  for (const node of document.querySelectorAll(".chain-card-shell")) {
+    if (node.dataset.chainId === resultId) {
+      node.remove();
+      break;
+    }
+  }
+  if (result.planId) await loadActivePlans();
+  if (!lastResults.length && !lastPending.length && !lastPlans.length) renderEmpty(true);
+  toast(result.planId ? "Plan removed." : "Removed from this result set.");
 }
-
 async function findAnotherSwap(resultId) {
   const result = cardFor(resultId);
   if (!result) return;
@@ -1207,6 +1246,18 @@ export function initChains() {
       if (control) control.disabled = open;
     }
   });
+  // Presets are mutually exclusive: only one type can be active at a time.
+  const typeIds = ["chainGoalEurope", "chainGoalFreighter", "chainGoalUnitedStates", "chainGoalEast"];
+  for (const typeId of typeIds) {
+    document.getElementById(typeId)?.addEventListener("change", (event) => {
+      if (!event.target.checked) return;
+      for (const otherId of typeIds) {
+        if (otherId === typeId) continue;
+        const other = document.getElementById(otherId);
+        if (other) other.checked = false;
+      }
+    });
+  }
   document.getElementById("chainGoalRoute")?.addEventListener("input", (event) => {
     event.target.value = event.target.value.toUpperCase().replace(/[^A-Z]/g, "").slice(0, 3);
   });
@@ -1214,11 +1265,6 @@ export function initChains() {
   document.getElementById("chainWatch")?.addEventListener("change", applyWatchSelection);
   document.getElementById("chainsList")?.addEventListener("click", (event) => {
     const cardId = event.target.closest("[data-chain-id]")?.dataset.chainId;
-    const accept = event.target.closest("[data-accept-bridge]");
-    if (accept) {
-      void acceptBridge(cardId);
-      return;
-    }
     const ask = event.target.closest("[data-ask-step]");
     if (ask) {
       void askStep(cardId, Number(ask.dataset.askStep));
@@ -1233,9 +1279,9 @@ export function initChains() {
       );
       return;
     }
-    const deletePlanButton = event.target.closest("[data-delete-plan]");
-    if (deletePlanButton) {
-      void deletePlan(cardId);
+    const dismissButton = event.target.closest("[data-dismiss-chain]");
+    if (dismissButton) {
+      void dismissCard(cardId);
       return;
     }
     const anchorBridge = event.target.closest("[data-anchor-bridge]");

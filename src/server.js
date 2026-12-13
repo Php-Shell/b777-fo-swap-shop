@@ -481,7 +481,12 @@ app.post("/api/billing/refresh", requireAuth, async (req, res, next) => {
 
 app.post("/api/billing/portal", requireAuth, async (req, res, next) => {
   try {
-    const portal = await createPortalSession(getDb(), req.user);
+    const portal = await createPortalSession(getDb(), req.user, {
+      returnUrl:
+        req.body?.intent === "cancel"
+          ? `${config.appPublicUrl.replace(/\/$/, "")}/?canceled=1#settings`
+          : undefined
+    });
     res.json(portal);
   } catch (error) {
     if (error.code === "billing_not_configured") {
