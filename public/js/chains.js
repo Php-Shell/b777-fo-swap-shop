@@ -534,6 +534,7 @@ function planToCard(plan) {
     planVersion: plan.version,
     planPhase: phase,
     dateMode: plan.mode,
+    search: { dutyIds: plan.dutyIds || [], goal: plan.goal || {}, mode: plan.mode },
     original: plan.original,
     bridge: plan.bridge,
     target: plan.target,
@@ -795,15 +796,16 @@ async function requestConfirmation(resultId, role) {
 }
 
 async function copyChainFresh(resultId) {
-  const result = [...lastResults, ...lastPending].find((item) => item.id === resultId);
-  if (!result || !lastSearch) return;
+  const result = cardFor(resultId);
+  const search = result?.search || lastSearch;
+  if (!result || !search) return;
   try {
     const data = await api.post("/api/chains/copy", {
       chainId: result.chainId,
       fingerprint: result.fingerprint,
-      dutyIds: lastSearch.dutyIds,
-      goal: lastSearch.goal,
-      mode: lastSearch.mode
+      dutyIds: search.dutyIds,
+      goal: search.goal,
+      mode: search.mode
     });
     const text = data?.chain?.copyText;
     if (!text) throw new Error("empty_copy");
@@ -862,7 +864,8 @@ async function acceptBridge(resultId) {
 
 async function askStep(resultId, step) {
   const result = cardFor(resultId);
-  if (!result || !lastSearch) return;
+  const search = result?.search || lastSearch;
+  if (!result || !search) return;
   try {
     const { planId } = await ensurePlan(result);
     if (!planId) throw new Error("plan_failed");
@@ -870,16 +873,16 @@ async function askStep(resultId, step) {
       chainId: result.chainId,
       fingerprint: result.fingerprint,
       role: step === 1 ? "C" : "B",
-      dutyIds: lastSearch.dutyIds,
-      goal: lastSearch.goal,
-      mode: result.dateMode || lastSearch.mode
+      dutyIds: search.dutyIds,
+      goal: search.goal,
+      mode: result.dateMode || search.mode
     });
     toast(
       step === 2
         ? `Asked ${result.swaps?.[1]?.counterpart?.label || "the target pilot"} — conditional on you getting the bridge first.`
         : `Asked ${result.swaps?.[0]?.counterpart?.label || "the bridge pilot"} about swap 1.`
     );
-    await runSearch(lastSearch.dutyIds, lastSearch.goal, true);
+    if (lastSearch) await runSearch(lastSearch.dutyIds, lastSearch.goal, true);
     await loadActivePlans();
   } catch (error) {
     toast(

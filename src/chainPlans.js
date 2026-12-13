@@ -413,6 +413,8 @@ export function presentPlan(plan, { verified = false, revalidation = null } = {}
     chainId: plan.chainId,
     fingerprint: plan.fingerprint,
     mode: plan.mode,
+    dutyIds: payload.dutyIds || [],
+    goal: payload.goal || {},
     phase: plan.phase,
     version: plan.version,
     bridgeAcceptance: plan.bridgeAcceptance,
