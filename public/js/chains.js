@@ -11,12 +11,17 @@ const ARC_PATHS = {
 };
 
 let myDuties = [];
+let watches = [];
 let lastSelectedIds = [];
 let lastGoal = null;
+let lastMode = "nearby";
+let lastSearch = null;
 let searched = false;
 let loading = false;
 let lastResults = [];
 let lastPending = [];
+let lastDiagnostics = null;
+let currentFreeze = null;
 
 function escapeHtml(value) {
   return String(value ?? "").replace(/[&<>"']/g, (char) => {
@@ -74,12 +79,79 @@ function checkedDutyIds() {
 
 function goalFromForm() {
   const open = Boolean(document.getElementById("chainGoalOpen")?.checked);
-  if (open) return { open: true, routes: [], types: [], text: "" };
   const route = String(document.getElementById("chainGoalRoute")?.value || "").trim().toUpperCase();
   const types = [];
-  if (document.getElementById("chainGoalEurope")?.checked) types.push("EUROPE");
-  if (document.getElementById("chainGoalFreighter")?.checked) types.push("FREIGHTER");
-  return { open: false, routes: /^[A-Z]{3}$/.test(route) ? [route] : [], types, text: "" };
+  if (!open && document.getElementById("chainGoalEurope")?.checked) types.push("EUROPE");
+  if (!open && document.getElementById("chainGoalFreighter")?.checked) types.push("FREIGHTER");
+  const from = String(document.getElementById("chainGoalFrom")?.value || "");
+  const to = String(document.getElementById("chainGoalTo")?.value || "");
+  const dates = from || to ? [{ start: from || to, end: to || from }] : [];
+  return {
+    open,
+    routes: open ? [] : /^[A-Z]{3}$/.test(route) ? [route] : [],
+    types: open ? [] : types,
+    text: "",
+    dates
+  };
+}
+
+function currentMode() {
+  if (currentFreeze?.active) return "same";
+  return document.getElementById("chainGoalMode")?.value === "same" ? "same" : "nearby";
+}
+
+function applyModeUi() {
+  const mode = currentMode();
+  const select = document.getElementById("chainGoalMode");
+  const badge = document.getElementById("chainModeBadge");
+  const note = document.getElementById("chainModeNote");
+  if (select) {
+    select.value = mode;
+    select.disabled = Boolean(currentFreeze?.active);
+  }
+  if (badge) {
+    badge.textContent = mode === "same" ? "Same dates only" : "Nearby ±1 day";
+  }
+  if (note) {
+    note.textContent = currentFreeze?.active
+      ? "Roster freeze is active: same start and end dates are forced. Nearby variance is disabled."
+      : "Start dates and end dates may vary by at most one day across the three duties. If the roster freeze becomes active, same dates are forced.";
+  }
+}
+
+function populateWatches() {
+  const select = document.getElementById("chainWatch");
+  if (!select) return;
+  const current = select.value;
+  select.innerHTML =
+    '<option value="">No watch</option>' +
+    watches
+      .map((watch, index) => {
+        const label = watch.label || `${watch.route || "Any route"}${watch.startDate ? ` · ${watch.startDate}${watch.endDate && watch.endDate !== watch.startDate ? ` → ${watch.endDate}` : ""}` : ""}`;
+        return `<option value="${index}">${escapeHtml(label)}</option>`;
+      })
+      .join("");
+  if (current) select.value = current;
+}
+
+function applyWatchSelection() {
+  const select = document.getElementById("chainWatch");
+  const index = Number(select?.value);
+  const watch = Number.isInteger(index) ? watches[index] : null;
+  if (!watch) return;
+  if (watch.route) {
+    const route = String(watch.route).toUpperCase().match(/[A-Z]{3}/)?.[0] || "";
+    const routeInput = document.getElementById("chainGoalRoute");
+    if (routeInput && route) routeInput.value = route;
+  }
+  const from = document.getElementById("chainGoalFrom");
+  const to = document.getElementById("chainGoalTo");
+  if (from) from.value = watch.startDate || "";
+  if (to) to.value = watch.endDate || "";
+  const freighter = document.getElementById("chainGoalFreighter");
+  if (freighter) freighter.checked = Boolean(watch.freighter);
+  const europe = document.getElementById("chainGoalEurope");
+  if (europe) europe.checked = false;
 }
 
 function updateAnchorHint() {
@@ -138,7 +210,11 @@ async function loadMyDuties() {
   const box = document.getElementById("chainDutyOptions");
   if (box) box.innerHTML = '<p class="chain-anchor-loading">Loading your selected roster duties…</p>';
   try {
-    const data = await api.get("/api/my-roster");
+    const [data, watchData, freezeData] = await Promise.all([
+      api.get("/api/my-roster"),
+      api.get("/api/watchlist").catch(() => null),
+      api.get("/api/freeze").catch(() => null)
+    ]);
     myDuties = [];
     for (const roster of Array.isArray(data?.rosters) ? data.rosters : []) {
       if (roster.archived) continue;
@@ -150,6 +226,10 @@ async function loadMyDuties() {
       }
     }
     myDuties.sort((a, b) => String(a.startDate || "").localeCompare(String(b.startDate || "")));
+    watches = Array.isArray(watchData?.watches) ? watchData.watches : [];
+    currentFreeze = freezeData?.freeze || null;
+    populateWatches();
+    applyModeUi();
     renderMyDuties();
   } catch (error) {
     if (box) {
@@ -162,29 +242,63 @@ async function loadMyDuties() {
 function renderLoading() {
   const list = document.getElementById("chainsList");
   if (!list) return;
+  const mode = currentMode();
   list.innerHTML = `
     <div class="chain-empty chain-loading">
       <div class="chain-loading-orbit" aria-hidden="true"><span></span><span></span><span></span></div>
-      <p class="chains-eyebrow">Mapping the same dates</p>
-      <h3>Finding same-date constellations…</h3>
+      <p class="chains-eyebrow">Mapping the ${mode === "same" ? "same dates" : "nearby dates"}</p>
+      <h3>Finding ${mode === "same" ? "same-date" : "nearby-date"} constellations…</h3>
       <p>Checking each selected duty against the market and your remaining roster.</p>
     </div>
+  `;
+}
+
+function renderDiagnostics(diagnostics) {
+  if (!diagnostics) return "";
+  const precision = diagnostics.datePrecision || {};
+  const owner = diagnostics.owner || {};
+  const rejections = diagnostics.rejections || {};
+  const anchors = Array.isArray(diagnostics.anchors) ? diagnostics.anchors : [];
+  return `
+    <details class="chain-insight" open>
+      <summary>Why these results?</summary>
+      <div class="chain-insight-grid">
+        <p><strong>${diagnostics.activeOffers ?? 0}</strong> active offers · <strong>${diagnostics.usableOffers ?? 0}</strong> usable · <strong>${diagnostics.candidateOffers ?? 0}</strong> after the date cutoff</p>
+        <p><strong>${diagnostics.beforeMinimum ?? 0}</strong> before the cutoff · owner: <strong>${owner.yours ?? 0}</strong> yours, <strong>${owner.unknown ?? 0}</strong> unknown, <strong>${owner.others ?? 0}</strong> others</p>
+        <p>Date precision: <strong>${precision.full ?? 0}</strong> full, <strong>${precision.ambiguous ?? 0}</strong> month-day/day-only</p>
+        ${anchors
+          .map(
+            (anchor) =>
+              `<p>${escapeHtml(anchor.route || "Your duty")} ${escapeHtml(
+                rangeText(anchor.startDate, anchor.endDate)
+              )}: <strong>${anchor.sameDateOffers}</strong> exact, <strong>${anchor.nearbyOffers}</strong> ±1 day, <strong>${anchor.goalMatches}</strong> goal matches</p>`
+          )
+          .join("")}
+        <p>Rejections: <strong>${rejections.dateMode ?? 0}</strong> date spread, <strong>${rejections.roster ?? 0}</strong> your roster, <strong>${rejections.request ?? 0}</strong> request, <strong>${rejections.ambiguous ?? 0}</strong> needs confirmation</p>
+      </div>
+    </details>
   `;
 }
 
 function renderEmpty(searchedNow = searched) {
   const list = document.getElementById("chainsList");
   if (!list) return;
+  const mode = currentMode();
   list.innerHTML = `
     <div class="chain-empty">
       <div class="chain-empty-orbit" aria-hidden="true"><span></span><span></span><span></span></div>
       <p class="chains-eyebrow">${searchedNow ? "No constellation found" : "Your search"}</p>
-      <h3>${searchedNow ? "No same-date chains for this search" : "Anchor a chain on your duty"}</h3>
+      <h3>${searchedNow ? `No ${mode === "same" ? "same-date" : "nearby-date"} chains for this search` : "Anchor a chain on your duty"}</h3>
       <p>${
         searchedNow
-          ? "Try another duty, widen the route or type request, or tick Open to anything. This first release only shows duties on the same roster dates."
-          : "Pick the duty you are willing to give and what you want in return. We will only show same-date replacements that pass your roster subtraction."
+          ? `Try another duty, widen the route or type request, or tick Open to anything. ${
+              mode === "same"
+                ? "Same-date mode requires exact start and end dates."
+                : "Nearby mode allows start and end dates to differ by at most one day across the three duties."
+            }`
+          : "Pick the duty you are willing to give and what you want in return. We will subtract only that duty and check the incoming duty against your remaining roster."
       }</p>
+      ${searchedNow ? renderDiagnostics(lastDiagnostics) : ""}
     </div>
   `;
 }
@@ -311,6 +425,32 @@ function legCard(link, result, nodeMap) {
   `;
 }
 
+function confirmationBlock(result) {
+  const statuses = result.confirmationStatuses || {};
+  const pairs = result.confirmationPairs || {};
+  const rows = ["B", "C"].map((role) => {
+    const pair = pairs[role];
+    const status = statuses[role] || "not_requested";
+    if (!pair || !pair.userId) {
+      return `<div class="chain-confirm-line"><strong>${role}</strong><span>Pilot is not on CrewSouk — contact via the staff number.</span></div>`;
+    }
+    if (status === "confirmed") {
+      return `<div class="chain-confirm-line is-confirmed"><strong>${role}</strong><span>Replacement confirmed.</span></div>`;
+    }
+    if (status === "declined") {
+      return `<div class="chain-confirm-line is-declined"><strong>${role}</strong><span>Replacement declined.</span></div>`;
+    }
+    if (status === "expired") {
+      return `<div class="chain-confirm-line is-expired"><strong>${role}</strong><span>Confirmation expired; search again.</span></div>`;
+    }
+    if (status === "requested") {
+      return `<div class="chain-confirm-line is-requested"><strong>${role}</strong><span>Confirmation requested.</span></div>`;
+    }
+    return `<div class="chain-confirm-line"><strong>${role}</strong><button class="chain-confirm-request" type="button" data-request-confirm="${role}" data-chain-id="${escapeHtml(result.id)}">Request ${role} confirmation</button></div>`;
+  });
+  return `<div class="chain-confirmations">${rows.join("")}</div>`;
+}
+
 function chainCard(result, index, pending) {
   const nodeMap = new Map(result.nodes.map((node) => [node.key, node]));
   const keyToIndex = new Map(result.nodes.map((node, nodeIndex) => [node.key, nodeIndex]));
@@ -327,16 +467,17 @@ function chainCard(result, index, pending) {
   const pendingReasons = pending
     ? `<div class="chain-pending-reasons">${result.pendingReasons.map((reason) => `<p>${escapeHtml(reason)}</p>`).join("")}</div>`
     : "";
+  const modeLabel = result.dateMode === "same" ? "Same roster dates" : "Nearby dates (±1 day)";
   return `
     <article class="chain-card${pending ? " chain-card--pending" : ""}" data-chain-id="${escapeHtml(result.id)}">
       <div class="chain-top">
         <div class="chain-title">
           <span class="chain-index">CHAIN ${String(index + 1).padStart(2, "0")}</span>
           <strong>${pending ? "Needs confirmation" : "Three-way constellation"}</strong>
-          <span class="chain-sub">Same roster dates · ${escapeHtml(rangeText(result.window.start, result.window.end))}</span>
+          <span class="chain-sub">${modeLabel} · ${escapeHtml(rangeText(result.window.start, result.window.end))}</span>
         </div>
         <div class="chain-actions">
-          <span class="chain-score">${pending ? "Unresolved evidence" : "Same-date lead"}</span>
+          <span class="chain-score">${pending ? "Unresolved evidence" : result.dateMode === "same" ? "Same-date lead" : "Nearby lead"}</span>
           <button class="chain-copy" type="button" data-copy-chain="${escapeHtml(result.id)}">Copy chain</button>
         </div>
       </div>
@@ -347,6 +488,7 @@ function chainCard(result, index, pending) {
           ${assessmentLine("B", result)}
           ${assessmentLine("C", result)}
         </div>
+        ${confirmationBlock(result)}
         ${pendingReasons}
         <p class="chain-next">Next step: contact the pilots and check the exchange on the company platform. No execution order is implied.</p>
       </div>
@@ -386,16 +528,19 @@ function renderResults(data) {
   if (!list) return;
   lastResults = Array.isArray(data?.results) ? data.results : [];
   lastPending = Array.isArray(data?.pending) ? data.pending : [];
+  lastDiagnostics = data?.diagnostics || null;
+  if (data?.freeze) currentFreeze = data.freeze;
+  applyModeUi();
   if (stats) {
-    stats.textContent = `${data?.stats?.marketOffers ?? 0} market offers · ${lastResults.length} lead${
+    stats.textContent = `${data?.stats?.marketOffers ?? 0} offers · ${lastResults.length} lead${
       lastResults.length === 1 ? "" : "s"
-    } · ${lastPending.length} need confirmation`;
+    } · ${lastPending.length} need confirmation · ${data?.dateMode === "same" ? "same dates" : "±1 day"}`;
   }
   if (alert) {
     if (data?.freeze?.active) {
       alert.hidden = false;
       alert.innerHTML =
-        "<strong>Roster freeze is active.</strong> Only duties that are exactly identical in days can be swapped. These are same-date leads; verify company eligibility.";
+        "<strong>Roster freeze is active.</strong> Same start and end dates are forced; nearby variance is disabled.";
     } else {
       alert.hidden = true;
       alert.innerHTML = "";
@@ -412,7 +557,7 @@ function renderResults(data) {
          ${lastPending.map((result, index) => chainCard(result, lastResults.length + index, true)).join("")}
        </details>`
     : "";
-  list.innerHTML = normal + pending;
+  list.innerHTML = normal + pending + renderDiagnostics(data?.diagnostics);
 }
 
 async function runSearch(ids, goal, recheck = false) {
@@ -422,16 +567,20 @@ async function runSearch(ids, goal, recheck = false) {
     updateAnchorHint();
     return;
   }
+  const mode = currentMode();
   loading = true;
   searched = true;
   lastSelectedIds = selected;
   lastGoal = goal;
+  lastMode = mode;
+  lastSearch = { dutyIds: selected, goal, mode };
   renderLoading();
   updateAnchorHint();
   try {
-    const data = await api.post("/api/chains", { dutyIds: selected, goal });
+    const data = await api.post("/api/chains", { dutyIds: selected, goal, mode });
     renderResults(data);
   } catch (error) {
+    lastDiagnostics = null;
     if (error?.status === 402) {
       renderLocked();
     } else {
@@ -447,7 +596,144 @@ function readGoal() {
   return goalFromForm();
 }
 
+
+async function requestConfirmation(resultId, role) {
+  const result = [...lastResults, ...lastPending].find((item) => item.id === resultId);
+  if (!result || !lastSearch) return;
+  try {
+    await api.post("/api/chains/request-confirmation", {
+      chainId: result.chainId,
+      fingerprint: result.fingerprint,
+      role,
+      dutyIds: lastSearch.dutyIds,
+      goal: lastSearch.goal,
+      mode: lastSearch.mode
+    });
+    toast(`${role} confirmation requested.`);
+    await runSearch(lastSearch.dutyIds, lastSearch.goal, true);
+  } catch (error) {
+    toast(
+      error?.message === "chain_changed"
+        ? "That chain changed. Search again before requesting confirmation."
+        : error?.message === "pilot_not_registered"
+          ? "That pilot is not on CrewSouk. Contact them via the staff number."
+          : "Could not request confirmation."
+    );
+  }
+}
+
+let loadedConfirmationId = null;
+
+function confirmationDateText(duty) {
+  if (!duty) return "";
+  return `${duty.route || "Duty"} · ${rangeText(duty.startDate, duty.endDate)}`;
+}
+
+function renderConfirmationPanel(confirmation) {
+  const panel = document.getElementById("chainConfirmPanel");
+  if (!panel) return;
+  if (!confirmation) {
+    panel.hidden = true;
+    panel.innerHTML = "";
+    return;
+  }
+  panel.hidden = false;
+  const status = confirmation.status || "requested";
+  const canDecide = status === "requested" && !confirmation.stale;
+  const statusText =
+    status === "confirmed"
+      ? "Confirmed"
+      : status === "declined"
+        ? "Declined"
+        : status === "expired"
+          ? "Expired"
+          : "Awaiting your confirmation";
+  panel.innerHTML = `
+    <div class="chain-confirm-card${status === "confirmed" ? " is-confirmed" : ""}">
+      <div class="chain-confirm-head">
+        <div>
+          <p class="chains-eyebrow">Private duty confirmation</p>
+          <h3>Confirm a three-way replacement</h3>
+        </div>
+        <span class="chain-confirm-status-pill">${escapeHtml(statusText)}</span>
+      </div>
+      <p class="chain-confirm-note">Only this specific pair is shared. Your full roster is not visible to the other pilots.</p>
+      <div class="chain-confirm-pair">
+        <div>
+          <span>You give</span>
+          <strong>${escapeHtml(confirmationDateText(confirmation.give))}</strong>
+          <small>${escapeHtml(confirmation.give?.dutyCode || "")}</small>
+        </div>
+        <div>
+          <span>You receive</span>
+          <strong>${escapeHtml(confirmationDateText(confirmation.receive))}</strong>
+          <small>${escapeHtml(confirmation.receive?.dutyCode || "")}</small>
+        </div>
+      </div>
+      <p class="chain-confirm-counterpart">
+        Requested by ${escapeHtml(confirmation.requester?.staffNumber ? `staff ${confirmation.requester.staffNumber}` : "a crew member")}
+        · counterpart ${escapeHtml(confirmation.counterpart?.staffNumber ? `staff ${confirmation.counterpart.staffNumber}` : "staff number not linked")}
+      </p>
+      ${confirmation.stale ? '<p class="chain-confirm-warning">A duty or offer changed after this request. This confirmation is no longer valid.</p>' : ""}
+      ${
+        canDecide
+          ? `<div class="chain-confirm-actions">
+               <button class="button primary small" type="button" data-confirm-action="confirm">Confirm this replacement</button>
+               <button class="button ghost small" type="button" data-confirm-action="decline">Decline</button>
+             </div>`
+          : ""
+      }
+      <p class="chain-confirm-foot">Discovery only. Check the exchange and company rules on the company platform.</p>
+    </div>
+  `;
+  panel.querySelectorAll("[data-confirm-action]").forEach((button) => {
+    button.addEventListener("click", async () => {
+      if (!loadedConfirmationId) return;
+      const action = button.dataset.confirmAction;
+      button.disabled = true;
+      try {
+        await api.post(`/api/chains/confirmations/${loadedConfirmationId}/${action}`);
+        toast(action === "confirm" ? "Replacement confirmed." : "Replacement declined.");
+        loadedConfirmationId = null;
+        void loadConfirmationFromUrl();
+      } catch (error) {
+        toast(
+          error?.message === "confirmation_stale"
+            ? "This replacement changed; ask the requester to search again."
+            : "Could not update the confirmation."
+        );
+        button.disabled = false;
+      }
+    });
+  });
+}
+
+async function loadConfirmationFromUrl() {
+  const id = Number(new URLSearchParams(location.search).get("chainConfirm"));
+  if (!id) {
+    loadedConfirmationId = null;
+    renderConfirmationPanel(null);
+    return;
+  }
+  loadedConfirmationId = id;
+  try {
+    const data = await api.get(`/api/chains/confirmations/${id}`);
+    renderConfirmationPanel(data?.confirmation || null);
+  } catch {
+    renderConfirmationPanel({
+      status: "expired",
+      give: null,
+      receive: null,
+      requester: null,
+      counterpart: null,
+      stale: true,
+      note: "This confirmation could not be loaded."
+    });
+  }
+}
+
 export function refreshChains() {
+  void loadConfirmationFromUrl();
   void loadMyDuties().then(() => {
     if (searched && lastSelectedIds.length) {
       void runSearch(lastSelectedIds, lastGoal || readGoal(), true);
@@ -479,7 +765,14 @@ export function initChains() {
   document.getElementById("chainGoalRoute")?.addEventListener("input", (event) => {
     event.target.value = event.target.value.toUpperCase().replace(/[^A-Z]/g, "").slice(0, 3);
   });
+  document.getElementById("chainGoalMode")?.addEventListener("change", applyModeUi);
+  document.getElementById("chainWatch")?.addEventListener("change", applyWatchSelection);
   document.getElementById("chainsList")?.addEventListener("click", (event) => {
+    const request = event.target.closest("[data-request-confirm]");
+    if (request) {
+      void requestConfirmation(request.dataset.chainId, request.dataset.requestConfirm);
+      return;
+    }
     const copyChain = event.target.closest("[data-copy-chain]");
     if (copyChain) {
       const all = [...lastResults, ...lastPending];
@@ -501,4 +794,6 @@ export function initChains() {
     }
   });
   renderEmpty(false);
+  applyModeUi();
+  void loadConfirmationFromUrl();
 }

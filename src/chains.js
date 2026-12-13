@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { continentForRoute } from "./continents.js";
 import { freezeStatus } from "./freeze.js";
 import { isFreighterEvidence } from "./freighters.js";
@@ -98,24 +100,39 @@ function parseGoal(input = {}) {
         .filter((type) => ["EUROPE", "FREIGHTER"].includes(type))
     )
   ];
+  const dates = (Array.isArray(input.dates) ? input.dates : [])
+    .map((range) => {
+      const start = toIso(range?.start) || toIso(range?.startDate);
+      const end = toIso(range?.end) || toIso(range?.endDate) || start;
+      return start ? { start, end: end || start } : null;
+    })
+    .filter(Boolean);
   const text = String(input.text || "").trim().slice(0, 240);
   const open = Boolean(input.open) || (!routes.length && !types.length && !text);
-  return { open, routes, types, text };
+  return { open, routes, types, text, dates, mode: "nearby" };
 }
 
 function goalLabel(goal) {
-  if (goal.open) return "Open to anything · same dates";
+  const modeLabel = goal.mode === "same" ? "same dates" : "nearby dates";
+  if (goal.open) {
+    return `Open to anything · ${goal.dates.length ? `${goal.dates[0].start} → ${goal.dates[0].end}` : modeLabel}`;
+  }
   const parts = [...goal.routes];
   if (goal.types.includes("EUROPE")) parts.push("Europe");
   if (goal.types.includes("FREIGHTER")) parts.push("Freighter");
   if (goal.text) parts.push(goal.text.slice(0, 80));
-  return `${parts.join(" / ") || "Any duty"} · same dates`;
+  if (goal.dates.length) parts.push(rangeLabel(goal.dates[0].start, goal.dates[0].end));
+  return `${parts.join(" / ") || "Any duty"} · ${modeLabel}`;
 }
 
 function goalRowFor(goal, duty) {
-  const startParts = isoParts(duty.startDate);
-  const endParts = isoParts(duty.endDate);
-  const wantedDates = startParts && endParts ? [{ startDate: startParts, endDate: endParts }] : [];
+  const wantedDates = (goal.dates.length ? goal.dates : [{ start: duty.startDate, end: duty.endDate }])
+    .map((range) => {
+      const start = isoParts(range.start);
+      const end = isoParts(range.end);
+      return start && end ? { startDate: start, endDate: end } : null;
+    })
+    .filter(Boolean);
   const text = goal.open
     ? "open to anything"
     : [goal.types.map((type) => type.toLowerCase()).join(" "), goal.text]
@@ -134,6 +151,56 @@ function goalRowFor(goal, duty) {
     evidence_json: duty.evidenceJson,
     duty_code: duty.dutyCode
   };
+}
+
+function dayNumber(iso) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(iso || ""))) return null;
+  const time = Date.parse(`${String(iso).slice(0, 10)}T00:00:00Z`);
+  return Number.isFinite(time) ? Math.round(time / 86_400_000) : null;
+}
+
+function spreadWithin(dates, maxDays) {
+  const values = dates.map(dayNumber);
+  if (values.some((value) => value === null)) return false;
+  return Math.max(...values) - Math.min(...values) <= maxDays;
+}
+
+export function datesModeOk(duties, mode) {
+  const starts = duties.map((duty) => duty.startDate);
+  const ends = duties.map((duty) => duty.endDate);
+  if (mode === "same") {
+    return starts.every((start) => start === starts[0]) && ends.every((end) => end === ends[0]);
+  }
+  return spreadWithin(starts, 1) && spreadWithin(ends, 1);
+}
+
+function dateWindow(duties, mode) {
+  const starts = duties.map((duty) => duty.startDate).filter(Boolean).sort();
+  const ends = duties.map((duty) => duty.endDate).filter(Boolean).sort();
+  if (mode === "same") {
+    return { start: starts[0] || null, end: ends[ends.length - 1] || null };
+  }
+  return { start: starts[0] || null, end: ends[ends.length - 1] || null };
+}
+
+function fingerprintFor({ chainId, mode, a, b, c }) {
+  const version = (offer) => ({
+    key: offer.key,
+    offerId: offer.offerId || null,
+    dutyId: offer.dutyId || null,
+    updatedAt: offer.updatedAt || null,
+    dutyUpdatedAt: offer.dutyUpdatedAt || null,
+    status: offer.status || null,
+    startDate: offer.startDate || null,
+    endDate: offer.endDate || null,
+    route: offer.route || null,
+    routeCodes: offer.routeCodes || [],
+    times: offer.times || [],
+    datePrecision: offer.datePrecision || null
+  });
+  return createHash("sha256")
+    .update(JSON.stringify({ chainId, mode, a: version(a), b: version(b), c: version(c) }))
+    .digest("hex");
 }
 
 function shortIso(iso) {
@@ -242,11 +309,19 @@ function assessReciprocal(wanter, giver) {
 }
 
 function assessGoal(goal, giver) {
+  if (goal.dates.length) {
+    const within = goal.dates.some(
+      (range) => giver.startDate >= range.start && giver.endDate <= range.end
+    );
+    if (!within) return null;
+  }
   if (goal.open) {
     return {
       status: "open",
       weight: 1,
-      reason: "You asked for anything on these same dates."
+      reason: goal.dates.length
+        ? "You asked for anything that fits your wanted dates."
+        : "You asked for anything on these dates."
     };
   }
   const codes = (giver.routeCodes || []).map((code) => String(code).toUpperCase());
@@ -444,8 +519,11 @@ function dateEvidenceFor(node) {
  * date and roster are separate fields.
  */
 function assessReceipt({ recipient, outgoingDuty, incomingDuty, evidence = {}, policy = {} }) {
+  const mode = policy.mode === "same" ? "same" : "nearby";
   const same = sameDate(outgoingDuty, incomingDuty);
-  if (!same) {
+  const dateFit = same ? "same_roster_dates" : "nearby_dates";
+
+  if (mode === "same" && !same) {
     return {
       recipient,
       preferenceFit: "conflict",
@@ -466,44 +544,70 @@ function assessReceipt({ recipient, outgoingDuty, incomingDuty, evidence = {}, p
   if (recipient === "A") {
     const preference = assessGoal(evidence.goal, incomingDuty);
     const roster = evidence.roster;
+    const incomingPrecision =
+      !incomingDuty.datePrecision || incomingDuty.datePrecision === "full";
     return {
       recipient,
       preferenceFit: preference?.status || "conflict",
       preferenceReason: preference?.reason || "The offered duty does not match your request.",
-      dateFit: "same_roster_dates",
-      dateEvidenceLabel: "Same roster dates as the duty you give.",
+      dateFit,
+      dateEvidenceLabel: same
+        ? "Same roster dates as the duty you give."
+        : "Nearby dates; the incoming duty is checked against your remaining roster.",
       rosterFit: roster.status,
       rosterLabel: roster.label,
       rosterReasons: roster.reasons,
       caveats: roster.caveats,
       hardConflict: !preference || roster.status === "conflict",
-      pending: roster.status === "unknown" || preference?.status === "ambiguous",
+      pending:
+        roster.status === "unknown" ||
+        preference?.status === "ambiguous" ||
+        !incomingPrecision,
       pendingReason:
         roster.status === "unknown"
           ? roster.reasons[0] || "Your roster needs a check."
           : preference?.status === "ambiguous"
             ? preference.reason
-            : null,
+            : !incomingPrecision
+              ? "The incoming duty’s date needs confirmation."
+              : null,
       netChange: roster.netChange
     };
   }
 
   const preference = assessReciprocal(evidence.offer, incomingDuty);
   const date = evidence.date || dateEvidenceFor(evidence.offer);
+  const precisionConfirmed =
+    !incomingDuty.datePrecision || incomingDuty.datePrecision === "full";
+  const differentDatesWithoutEvidence =
+    mode === "nearby" && !same && date.dateEvidence !== "requested_dates";
+  const pendingReason = !precisionConfirmed
+    ? "The offered date is missing a full date; confirm it before relying on this link."
+    : differentDatesWithoutEvidence
+      ? `${recipient}’s availability for these different dates needs private confirmation.`
+      : preference?.status === "ambiguous"
+        ? "One of the requests could not be interpreted."
+        : null;
   return {
     recipient,
     preferenceFit: preference?.status || "conflict",
     preferenceReason: preference?.reason || "The request could not be matched.",
-    dateFit: "same_roster_dates",
+    dateFit,
     dateEvidence: date.dateEvidence,
-    dateEvidenceLabel: date.dateEvidenceLabel,
+    dateEvidenceLabel: !precisionConfirmed
+      ? "Date needs confirmation."
+      : differentDatesWithoutEvidence
+        ? "No date evidence for the different dates; private confirmation is needed."
+        : date.dateEvidenceLabel,
     rosterFit: "external_unchecked",
-    rosterLabel: "Same roster dates; adjacent duties are unknown.",
+    rosterLabel: same
+      ? "Same roster dates; adjacent duties are unknown."
+      : "Nearby dates; adjacent duties are unknown.",
     rosterReasons: [],
     caveats: [`${recipient}’s roster is not available; only the posted duty and request were checked.`],
     hardConflict: !preference,
-    pending: preference?.status === "ambiguous",
-    pendingReason: preference?.status === "ambiguous" ? "One of the requests could not be interpreted." : null,
+    pending: Boolean(pendingReason),
+    pendingReason,
     netChange: null
   };
 }
@@ -531,6 +635,7 @@ function nodeForOffer(offer, { verified }) {
     dutyCode: offer.dutyCode,
     flightNumber: offer.flightNumber,
     tripKind: offer.tripKind,
+    datePrecision: offer.datePrecision || null,
     compensation: Boolean(offer.compensation),
     wantsLabel: offer.mine ? offer.goalLabel : offer.wantsLabel,
     wantedRoutes: offer.wants.routes,
@@ -550,18 +655,27 @@ function copyText(result) {
   const who = (node) => (node?.staffVisible ? `Staff ${node.staffId}` : node?.staffId || "staff number not linked");
   const route = (node) => `${node?.route || "route needs confirmation"} (${rangeLabel(node?.startDate, node?.endDate)})`;
   const lines = [
-    "CrewSouk same-date three-pilot lead",
+    `CrewSouk ${result.dateMode === "same" ? "same-date" : "nearby-date"} three-pilot lead`,
     `You: give ${route(a)}, get ${route(b)}.`,
     `B (${who(b)}): give ${route(b)}, get ${route(c)}. ${result.assessments.B.dateEvidenceLabel}`,
     `C (${who(c)}): give ${route(c)}, get ${route(a)}. ${result.assessments.C.dateEvidenceLabel}`,
     `You: ${result.assessments.A.rosterLabel}${result.assessments.A.rosterReasons.length ? ` ${result.assessments.A.rosterReasons.join(" ")}` : ""}`,
+    ...(result.confirmationStatuses?.B || result.confirmationStatuses?.C
+      ? [`Confirmations: B ${result.confirmationStatuses?.B || "not requested"}, C ${result.confirmationStatuses?.C || "not requested"}.`]
+      : []),
     "",
     "This is a discovery lead, not an approval. Verify every duty, date and staff number, then request the exchange on the company platform. No execution order is implied."
   ];
   return lines.join("\n");
 }
 
-export function buildChains(db, user, { dutyIds = [], goalInput = {}, verified = false, now = new Date() } = {}) {
+export function buildChains(
+  db,
+  user,
+  { dutyIds = [], goalInput = {}, verified = false, now = new Date(), mode = "nearby" } = {}
+) {
+  const freeze = freezeStatus(db, now);
+  const effectiveMode = freeze.active ? "same" : mode === "same" ? "same" : "nearby";
   const ids = [
     ...new Set(
       (Array.isArray(dutyIds) ? dutyIds : [])
@@ -573,9 +687,10 @@ export function buildChains(db, user, { dutyIds = [], goalInput = {}, verified =
     return {
       results: [],
       pending: [],
-      stats: { selectedDuties: 0, marketOffers: 0, results: 0, pending: 0 },
-      freeze: freezeStatus(db, now),
-      dateMode: "same",
+      stats: { selectedDuties: 0, marketOffers: 0, results: 0, pending: 0, mode: effectiveMode },
+      diagnostics: null,
+      freeze,
+      dateMode: effectiveMode,
       note: "Select at least one duty you are willing to offer."
     };
   }
@@ -585,7 +700,7 @@ export function buildChains(db, user, { dutyIds = [], goalInput = {}, verified =
     .prepare(
       `SELECT d.id, d.source_id, d.category, d.duty_code, d.route, d.route_codes_json,
               d.start_date, d.end_date, d.date_precision, d.times_json, d.evidence_json,
-              d.uncertain, d.selected,
+              d.uncertain, d.selected, d.updated_at,
               pr.roster_month, pr.coverage_start, pr.coverage_end, pr.status AS roster_status
        FROM duties d
        JOIN personal_rosters pr ON pr.source_id = d.source_id
@@ -612,6 +727,7 @@ export function buildChains(db, user, { dutyIds = [], goalInput = {}, verified =
 
   const routeIndex = loadRouteIndex(db);
   const goal = parseGoal(goalInput);
+  goal.mode = effectiveMode;
   const mine = myRows
     .map((row) => {
       const routeCodes = safeJson(row.route_codes_json, []).map((code) => String(code).toUpperCase());
@@ -655,7 +771,8 @@ export function buildChains(db, user, { dutyIds = [], goalInput = {}, verified =
         evidenceJson: row.evidence_json,
         wantedText: goal.text,
         posterNote: null,
-        updatedAt: null,
+        updatedAt: row.updated_at || null,
+        status: "roster",
         uncertain: Boolean(row.uncertain),
         datePrecision: row.date_precision,
         goal,
@@ -677,10 +794,10 @@ export function buildChains(db, user, { dutyIds = [], goalInput = {}, verified =
   const minDutyDate = minimumVisibleDutyDate(now);
   const marketRows = db
     .prepare(
-      `SELECT o.id AS offer_id, o.owner_user_id, o.wanted_dates_json, o.wanted_routes_json,
+      `SELECT o.id AS offer_id, o.owner_user_id, o.status, o.wanted_dates_json, o.wanted_routes_json,
               o.wanted_types_json, o.wanted_text, o.compensation_flag, o.created_at, o.updated_at,
               d.id AS duty_id, d.duty_code, d.route, d.route_codes_json, d.start_date, d.end_date,
-              d.date_precision, d.times_json, d.evidence_json,
+              d.date_precision, d.times_json, d.evidence_json, d.updated_at AS duty_updated_at,
               src.caption AS source_caption,
               s.normalized_value AS staff_number
        FROM offers o
@@ -688,18 +805,32 @@ export function buildChains(db, user, { dutyIds = [], goalInput = {}, verified =
        JOIN sources src ON src.id = o.source_id
        LEFT JOIN staff_ids s ON s.id = o.staff_id_id
        WHERE o.status = 'active' AND o.intent = 'offered' AND src.archived_at IS NULL
-         AND d.category = 'flight' AND d.date_precision = 'full'
+         AND d.category = 'flight'
          AND d.start_date IS NOT NULL AND d.end_date IS NOT NULL
-         AND d.start_date >= ?
-         AND o.owner_user_id <> ?
-         AND (s.normalized_value IS NULL OR s.normalized_value <> ?)
        ORDER BY o.updated_at DESC, o.id DESC LIMIT 1200`
     )
-    .all(minDutyDate, user.id, user.staff_number ?? null);
+    .all();
 
-  const uniqueRows = dedupeMarketRows(marketRows);
-  const marketOffers = uniqueRows
-    .map((row) => {
+  const allRows = dedupeMarketRows(marketRows);
+  const ownerKind = (row) =>
+    row.owner_user_id == null
+      ? "unknown"
+      : Number(row.owner_user_id) === Number(user.id)
+        ? "yours"
+        : "others";
+  const staffIsMine = (row) =>
+    Boolean(
+      user.staff_number &&
+        row.staff_number &&
+        String(row.staff_number) === String(user.staff_number)
+    );
+  const dateKind = (row) => (row.date_precision === "full" ? "full" : "ambiguous");
+  const usableRows = allRows.filter(
+    (row) => ownerKind(row) !== "yours" && !staffIsMine(row)
+  );
+  const candidateRows = usableRows.filter((row) => row.start_date >= minDutyDate);
+  const beforeMinimum = usableRows.length - candidateRows.length;
+  const marketOffers = candidateRows.map((row) => {
       const routeCodes = safeJson(row.route_codes_json, []).map((code) => String(code).toUpperCase());
       const freighter = isFreighterEvidence(row.evidence_json);
       const numeric = (String(row.duty_code || "").match(/^(\d{1,4})/) || [])[1] || "";
@@ -738,12 +869,49 @@ export function buildChains(db, user, { dutyIds = [], goalInput = {}, verified =
         wantedText: wants.text,
         posterNote: row.source_caption || "",
         updatedAt: row.updated_at || row.created_at,
+        dutyUpdatedAt: row.duty_updated_at || null,
+        status: row.status || "active",
+        datePrecision: row.date_precision,
         wants,
         wantsLabel: requestLabel(wants),
         row
       };
     })
     .filter((offer) => offer.startDate && offer.endDate);
+
+  const anchors = mine.map((duty) => {
+    const others = marketOffers.filter((offer) => !samePilot(duty, offer));
+    return {
+      dutyId: duty.dutyId,
+      route: duty.route,
+      startDate: duty.startDate,
+      endDate: duty.endDate,
+      sameDateOffers: others.filter((offer) => sameDate(duty, offer)).length,
+      nearbyOffers: others.filter(
+        (offer) =>
+          spreadWithin([duty.startDate, offer.startDate], 1) &&
+          spreadWithin([duty.endDate, offer.endDate], 1)
+      ).length,
+      goalMatches: others.filter((offer) => Boolean(assessGoal(goal, offer))).length
+    };
+  });
+  const diagnostics = {
+    activeOffers: allRows.length,
+    usableOffers: usableRows.length,
+    candidateOffers: candidateRows.length,
+    beforeMinimum,
+    datePrecision: {
+      full: allRows.filter((row) => dateKind(row) === "full").length,
+      ambiguous: allRows.filter((row) => dateKind(row) === "ambiguous").length
+    },
+    owner: {
+      yours: allRows.filter((row) => ownerKind(row) === "yours").length,
+      unknown: allRows.filter((row) => ownerKind(row) === "unknown").length,
+      others: allRows.filter((row) => ownerKind(row) === "others").length
+    },
+    anchors,
+    rejections: { dateMode: 0, roster: 0, request: 0, ambiguous: 0, cycles: 0 }
+  };
 
   const offers = [...mine, ...marketOffers];
   const edges = offers.map(() => []);
@@ -753,7 +921,6 @@ export function buildChains(db, user, { dutyIds = [], goalInput = {}, verified =
       const wanter = offers[i];
       const giver = offers[j];
       if (samePilot(wanter, giver)) continue;
-      if (!sameDate(wanter, giver)) continue;
       const result = wanter.mine ? assessGoal(wanter.goal, giver) : assessReciprocal(wanter, giver);
       if (!result) continue;
       edges[i].push({ to: j, ...result });
@@ -774,7 +941,10 @@ export function buildChains(db, user, { dutyIds = [], goalInput = {}, verified =
         if (!c || c.mine || c.key === b.key) continue;
         const e3 = edges[e2.to].find((edge) => edge.to === i);
         if (!e3) continue;
-        if (!sameDate(offers[i], b) || !sameDate(b, c)) continue;
+        if (!datesModeOk([offers[i], b, c], effectiveMode)) {
+          diagnostics.rejections.dateMode += 1;
+          continue;
+        }
         const key = `${offers[i].key}|${b.key}|${c.key}`;
         if (seen.has(key)) continue;
         seen.add(key);
@@ -787,23 +957,28 @@ export function buildChains(db, user, { dutyIds = [], goalInput = {}, verified =
           outgoingDuty: offers[i],
           incomingDuty: b,
           evidence: { goal: offers[i].goal, roster },
-          policy: { mode: "same" }
+          policy: { mode: effectiveMode }
         });
         const bAssessment = assessReceipt({
           recipient: "B",
           outgoingDuty: b,
           incomingDuty: c,
           evidence: { offer: b, date: bDate },
-          policy: { mode: "same" }
+          policy: { mode: effectiveMode }
         });
         const cAssessment = assessReceipt({
           recipient: "C",
           outgoingDuty: c,
           incomingDuty: offers[i],
           evidence: { offer: c, date: cDate },
-          policy: { mode: "same" }
+          policy: { mode: effectiveMode }
         });
-        if (aAssessment.hardConflict || bAssessment.hardConflict || cAssessment.hardConflict) continue;
+        if (aAssessment.hardConflict || bAssessment.hardConflict || cAssessment.hardConflict) {
+          if (roster.status === "conflict") diagnostics.rejections.roster += 1;
+          else if (aAssessment.preferenceFit === "conflict") diagnostics.rejections.request += 1;
+          else diagnostics.rejections.cycles += 1;
+          continue;
+        }
         const pendingReasons = [
           ...new Set(
             [aAssessment.pendingReason, bAssessment.pendingReason, cAssessment.pendingReason]
@@ -812,20 +987,87 @@ export function buildChains(db, user, { dutyIds = [], goalInput = {}, verified =
           )
         ];
         const isPending = Boolean(aAssessment.pending || bAssessment.pending || cAssessment.pending);
+        if (isPending) diagnostics.rejections.ambiguous += 1;
         const score =
           e1.weight +
           e2.weight +
           e3.weight +
           (bAssessment.dateEvidence === "requested_dates" ? 1 : 0) +
           (cAssessment.dateEvidence === "requested_dates" ? 1 : 0) +
-          (roster.status === "no_visible_clash" ? 1 : 0);
+          (roster.status === "no_visible_clash" ? 1 : 0) +
+          (sameDate(offers[i], b) ? 1 : 0);
+        const chainId = key;
+        const fingerprint = fingerprintFor({
+          chainId,
+          mode: effectiveMode,
+          a: offers[i],
+          b,
+          c
+        });
+        let confirmationStatuses = {};
+        try {
+          const rows = db
+            .prepare(
+              "SELECT role, status FROM chain_confirmations WHERE chain_id = ? AND fingerprint = ?"
+            )
+            .all(chainId, fingerprint);
+          confirmationStatuses = Object.fromEntries(rows.map((row) => [row.role, row.status]));
+        } catch {
+          confirmationStatuses = {};
+        }
+        const confirmationPairs = {
+          B: b.ownerId
+            ? {
+                role: "B",
+                userId: b.ownerId,
+                counterpartUserId: c.ownerId || null,
+                give: {
+                  offerId: b.offerId,
+                  dutyId: b.dutyId,
+                  route: b.route,
+                  startDate: b.startDate,
+                  endDate: b.endDate
+                },
+                receive: {
+                  offerId: c.offerId,
+                  dutyId: c.dutyId,
+                  route: c.route,
+                  startDate: c.startDate,
+                  endDate: c.endDate
+                }
+              }
+            : null,
+          C: c.ownerId
+            ? {
+                role: "C",
+                userId: c.ownerId,
+                counterpartUserId: user.id,
+                give: {
+                  offerId: c.offerId,
+                  dutyId: c.dutyId,
+                  route: c.route,
+                  startDate: c.startDate,
+                  endDate: c.endDate
+                },
+                receive: {
+                  offerId: null,
+                  dutyId: offers[i].dutyId,
+                  route: offers[i].route,
+                  startDate: offers[i].startDate,
+                  endDate: offers[i].endDate
+                }
+              }
+            : null
+        };
         const result = {
           id: key,
+          chainId,
+          fingerprint,
           anchorDutyId: offers[i].dutyId,
-          dateMode: "same",
+          dateMode: effectiveMode,
           status: isPending ? "needs_confirmation" : "lead",
           score,
-          window: { start: offers[i].startDate, end: offers[i].endDate },
+          window: dateWindow([offers[i], b, c], effectiveMode),
           nodes: [offers[i], b, c].map((offer) => nodeForOffer(offer, { verified })),
           links: [
             { from: b.key, to: offers[i].key, recipient: "A", status: e1.status, reason: e1.reason, speculative: false },
@@ -833,6 +1075,8 @@ export function buildChains(db, user, { dutyIds = [], goalInput = {}, verified =
             { from: offers[i].key, to: c.key, recipient: "C", status: e3.status, reason: e3.reason, speculative: false }
           ],
           assessments: { A: aAssessment, B: bAssessment, C: cAssessment },
+          confirmationPairs,
+          confirmationStatuses,
           pendingReasons,
           summary: {
             gets: b.key,
@@ -861,10 +1105,64 @@ export function buildChains(db, user, { dutyIds = [], goalInput = {}, verified =
       selectedDuties: mine.length,
       marketOffers: marketOffers.length,
       results: results.length,
-      pending: pending.length
+      pending: pending.length,
+      mode: effectiveMode
     },
-    freeze: freezeStatus(db, now),
-    dateMode: "same",
-    note: "Same roster dates only. Discovery, not approval. Verify on the company platform."
+    diagnostics,
+    freeze,
+    dateMode: effectiveMode,
+    note:
+      effectiveMode === "same"
+        ? "Same roster dates only; the freeze requires exact day-for-day replacement. Discovery, not approval."
+        : "Nearby dates: start and end dates may vary by at most one day across the three duties. Discovery, not approval."
   };
+}
+
+function dutyVersion(db, dutyId) {
+  if (!dutyId) return null;
+  return (
+    db
+      .prepare(
+        `SELECT id, updated_at, route, route_codes_json, start_date, end_date,
+                times_json, date_precision
+         FROM duties WHERE id = ?`
+      )
+      .get(dutyId) || null
+  );
+}
+
+function offerVersion(db, offerId) {
+  if (!offerId) return null;
+  return (
+    db
+      .prepare("SELECT id, status, updated_at FROM offers WHERE id = ?")
+      .get(offerId) || null
+  );
+}
+
+/** Fingerprint of the specific B/C pair, used to invalidate confirmations. */
+export function pairFingerprintFor(db, confirmation) {
+  const giveDuty = dutyVersion(db, confirmation.giveDutyId ?? confirmation.give_duty_id);
+  const receiveDuty = dutyVersion(db, confirmation.receiveDutyId ?? confirmation.receive_duty_id);
+  if (!giveDuty || !receiveDuty) return null;
+  return createHash("sha256")
+    .update(
+      JSON.stringify({
+        chainId: confirmation.chainId ?? confirmation.chain_id,
+        role: confirmation.role,
+        requesterId: confirmation.requestedBy ?? confirmation.requested_by,
+        userId: confirmation.userId ?? confirmation.user_id,
+        counterpartUserId:
+          confirmation.counterpartUserId ?? confirmation.counterpart_user_id ?? null,
+        give: {
+          offer: offerVersion(db, confirmation.giveOfferId ?? confirmation.give_offer_id),
+          duty: giveDuty
+        },
+        receive: {
+          offer: offerVersion(db, confirmation.receiveOfferId ?? confirmation.receive_offer_id),
+          duty: receiveDuty
+        }
+      })
+    )
+    .digest("hex");
 }

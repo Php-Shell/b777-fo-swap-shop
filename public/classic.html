@@ -276,6 +276,7 @@
               <span></span><span></span><span></span>
             </div>
           </div>
+          <div id="chainConfirmPanel" class="chain-confirm-panel" hidden></div>
           <form class="chain-anchor" id="chainAnchorForm">
             <div class="chain-anchor-head">
               <div>
@@ -283,7 +284,7 @@
                 <h3>Anchor on one duty</h3>
                 <p>Pick one or more duties you have marked to offer. Each result takes exactly one duty off your roster.</p>
               </div>
-              <span class="chain-mode-badge">Same roster dates</span>
+              <span class="chain-mode-badge" id="chainModeBadge">Nearby ±1 day</span>
             </div>
             <div class="chain-anchor-grid">
               <section class="chain-anchor-block">
@@ -293,11 +294,34 @@
               </section>
               <section class="chain-anchor-block">
                 <h4>What I want</h4>
+                <div class="chain-inline-fields">
+                  <label class="chain-field">
+                    <span>Date mode</span>
+                    <select id="chainGoalMode">
+                      <option value="nearby">Nearby dates (±1 day)</option>
+                      <option value="same">Same dates only</option>
+                    </select>
+                  </label>
+                  <label class="chain-field">
+                    <span>Use a watch</span>
+                    <select id="chainWatch"><option value="">No watch</option></select>
+                  </label>
+                </div>
                 <label class="chain-open-toggle">
                   <input type="checkbox" id="chainGoalOpen" />
                   <span class="chains-checkmark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.2 4.2L19 6.8"/></svg></span>
-                  <span><strong>Open to anything</strong><small>No route or type preference. Same-date and roster checks still apply.</small></span>
+                  <span><strong>Open to anything</strong><small>No route or type preference. Date and roster checks still apply.</small></span>
                 </label>
+                <div class="chain-inline-fields">
+                  <label class="chain-field">
+                    <span>Wanted from (optional)</span>
+                    <input id="chainGoalFrom" type="date" />
+                  </label>
+                  <label class="chain-field">
+                    <span>Wanted to (optional)</span>
+                    <input id="chainGoalTo" type="date" />
+                  </label>
+                </div>
                 <label class="chain-field">
                   <span>Route (optional)</span>
                   <input id="chainGoalRoute" type="text" maxlength="3" placeholder="e.g. FRA" autocomplete="off" />
@@ -306,7 +330,7 @@
                   <label class="chain-type-chip"><input type="checkbox" id="chainGoalEurope" /><span>Europe</span></label>
                   <label class="chain-type-chip"><input type="checkbox" id="chainGoalFreighter" /><span>Freighter (DWC)</span></label>
                 </div>
-                <p class="chain-anchor-note">The incoming duty must occupy the exact same roster dates as the duty you give. This first release is same-date only.</p>
+                <p class="chain-anchor-note" id="chainModeNote">Start dates and end dates may vary by at most one day across the three duties. During a roster freeze, same dates are forced by the company rule.</p>
               </section>
             </div>
             <div class="chain-anchor-actions">
