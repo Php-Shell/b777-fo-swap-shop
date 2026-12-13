@@ -29,3 +29,10 @@ jobs:
         run: |
           ssh -i ~/.ssh/deploy_key "$VPS_USER@$VPS_HOST" \
             'cd ~/b777-fo-swap-shop && ./deploy/oracle/update.sh'
+      - name: Freighter diagnostic
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+        run: |
+          ssh -i ~/.ssh/deploy_key "$VPS_USER@$VPS_HOST" \
+            'cd ~/b777-fo-swap-shop && docker compose -f deploy/oracle/docker-compose.yml exec -T app node scripts/freighter-diag.mjs'
