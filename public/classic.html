@@ -276,17 +276,45 @@
               <span></span><span></span><span></span>
             </div>
           </div>
-          <div class="chains-toolbar">
-            <label class="chains-airlabs-toggle">
-              <input type="checkbox" id="chainsIncludeAirlabs" />
-              <span class="chains-checkmark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.2 4.2L19 6.8"/></svg></span>
-              <span class="chains-toggle-copy"><strong>Include Airlabs extra flights</strong><small>Speculative schedule glue — these pilots are not on the Market.</small></span>
-            </label>
-            <div class="chains-toolbar-actions">
-              <span class="chains-stats" id="chainsStats"></span>
-              <button class="button primary small" type="button" id="chainsRefresh">Refresh</button>
+          <form class="chain-anchor" id="chainAnchorForm">
+            <div class="chain-anchor-head">
+              <div>
+                <p class="chains-eyebrow">Your search</p>
+                <h3>Anchor on one duty</h3>
+                <p>Pick one or more duties you have marked to offer. Each result takes exactly one duty off your roster.</p>
+              </div>
+              <span class="chain-mode-badge">Same roster dates</span>
             </div>
-          </div>
+            <div class="chain-anchor-grid">
+              <section class="chain-anchor-block">
+                <h4>What I’ll give</h4>
+                <div id="chainDutyOptions" class="chain-duty-options"></div>
+                <a href="#roster" class="chain-anchor-link">Manage selected duties in My roster</a>
+              </section>
+              <section class="chain-anchor-block">
+                <h4>What I want</h4>
+                <label class="chain-open-toggle">
+                  <input type="checkbox" id="chainGoalOpen" />
+                  <span class="chains-checkmark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.2 4.2L19 6.8"/></svg></span>
+                  <span><strong>Open to anything</strong><small>No route or type preference. Same-date and roster checks still apply.</small></span>
+                </label>
+                <label class="chain-field">
+                  <span>Route (optional)</span>
+                  <input id="chainGoalRoute" type="text" maxlength="3" placeholder="e.g. FRA" autocomplete="off" />
+                </label>
+                <div class="chain-goal-types" role="group" aria-label="Wanted flight type">
+                  <label class="chain-type-chip"><input type="checkbox" id="chainGoalEurope" /><span>Europe</span></label>
+                  <label class="chain-type-chip"><input type="checkbox" id="chainGoalFreighter" /><span>Freighter (DWC)</span></label>
+                </div>
+                <p class="chain-anchor-note">The incoming duty must occupy the exact same roster dates as the duty you give. This first release is same-date only.</p>
+              </section>
+            </div>
+            <div class="chain-anchor-actions">
+              <span class="chains-stats" id="chainsStats"></span>
+              <span class="chain-anchor-hint" id="chainAnchorHint"></span>
+              <button class="button primary" type="submit" id="chainFind">Find constellations</button>
+            </div>
+          </form>
           <div class="chains-alert" id="chainsAlert" hidden></div>
           <div class="chains-list" id="chainsList" aria-live="polite"></div>
         </section>

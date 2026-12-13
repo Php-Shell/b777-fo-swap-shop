@@ -626,7 +626,7 @@ app.get("/api/market", requireAuth, async (req, res, next) => {
   }
 });
 
-app.get("/api/chains", requireAuth, async (req, res, next) => {
+app.post("/api/chains", requireAuth, async (req, res, next) => {
   try {
     const db = getDb();
     const now = new Date();
@@ -640,7 +640,8 @@ app.get("/api/chains", requireAuth, async (req, res, next) => {
     }
     const verified = isVerifiedCrew(db, req.user.id) || req.user.role === "admin";
     const result = buildChains(db, req.user, {
-      includeAirlabs: String(req.query.airlabs || "") === "1",
+      dutyIds: Array.isArray(req.body?.dutyIds) ? req.body.dutyIds : [],
+      goalInput: req.body?.goal || {},
       verified,
       now
     });

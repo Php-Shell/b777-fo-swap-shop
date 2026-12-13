@@ -1,10 +1,22 @@
 import { api } from "./api.js";
 import { toast } from "./ui.js";
 
-let loaded = false;
+const ARC_PATHS = {
+  "0:1": "M 300 168 C 228 206 180 266 166 306",
+  "1:0": "M 166 306 C 180 266 228 206 300 168",
+  "1:2": "M 232 386 C 306 432 388 432 462 386",
+  "2:1": "M 462 386 C 388 432 306 432 232 386",
+  "2:0": "M 488 302 C 512 238 424 174 348 148",
+  "0:2": "M 348 148 C 424 174 512 238 488 302"
+};
+
+let myDuties = [];
+let lastSelectedIds = [];
+let lastGoal = null;
+let searched = false;
 let loading = false;
-let lastChains = [];
-let includeAirlabs = false;
+let lastResults = [];
+let lastPending = [];
 
 function escapeHtml(value) {
   return String(value ?? "").replace(/[&<>"']/g, (char) => {
@@ -48,141 +60,103 @@ function planeIcon() {
 }
 
 function nodeAvatar(node) {
-  if (node.ghost) return planeIcon();
+  if (node.mine) return "<span>ME</span>";
   const staff = String(node.staffId || "");
   const initials = staff && !staff.includes("•") ? staff.slice(-2) : "FO";
   return `<span>${escapeHtml(initials)}</span>`;
 }
 
-function nodeCard(node, index) {
-  const ghost = Boolean(node.ghost);
-  const staff = node.staffId || "Staff ID not linked";
-  const route = node.route || "Route TBC";
-  const dates = rangeText(node.startDate, node.endDate);
-  const wants = node.wantsLabel || "Open to anything";
-  const copyButton =
-    !ghost && node.staffVisible && node.staffId
-      ? `<button class="chain-copy-staff" type="button" data-copy-staff="${escapeHtml(node.staffId)}" title="Copy staff number">Copy staff</button>`
-      : "";
-  const badges = [
-    node.isYours ? '<span class="chain-you">You</span>' : "",
-    ghost ? '<span class="chain-ghost-badge">Airlabs schedule</span>' : "",
-    node.freighter ? '<span class="chain-freighter">Freighter (DWC)</span>' : ""
-  ]
-    .filter(Boolean)
-    .join("");
-  const kicker = ghost ? "Airlabs flight" : "Market offer";
-  const staffLine = ghost
-    ? node.flightNumber
-      ? `EK${String(node.flightNumber).replace(/^EK/i, "")}`
-      : "Scheduled flight"
-    : `Staff ${staff}`;
-  const foot = ghost
-    ? '<span class="chain-node-note">Find the operating pilot and request it on the company app.</span>'
-    : `<span class="chain-node-duty">${node.dutyCode ? `Duty ${escapeHtml(node.dutyCode)}` : ""}</span>${copyButton}`;
-  return `
-    <div class="chain-node chain-node-${index}${ghost ? " chain-node--ghost" : ""}" data-node-key="${escapeHtml(node.key)}">
-      <div class="chain-node-glow" aria-hidden="true"></div>
-      <div class="chain-node-top">
-        <span class="chain-avatar">${nodeAvatar(node)}</span>
-        <div class="chain-node-identity">
-          <span class="chain-node-kicker">${kicker}</span>
-          <strong class="chain-node-staff">${escapeHtml(staffLine)}</strong>
-        </div>
-        <div class="chain-node-badges">${badges}</div>
-      </div>
-      <div class="chain-node-route">${escapeHtml(route)}</div>
-      <div class="chain-node-dates">${escapeHtml(dates)}</div>
-      <div class="chain-node-wants"><span>Wants</span>${escapeHtml(wants)}</div>
-      <div class="chain-node-foot">${foot}</div>
-    </div>
-  `;
+function checkedDutyIds() {
+  return [...document.querySelectorAll("#chainDutyOptions input[type='checkbox']:checked")]
+    .map((input) => Number(input.dataset.dutyId))
+    .filter(Number.isInteger);
 }
 
-const ARC_PATHS = {
-  "0:1": "M 300 168 C 228 206 180 266 166 306",
-  "1:0": "M 166 306 C 180 266 228 206 300 168",
-  "1:2": "M 232 386 C 306 432 388 432 462 386",
-  "2:1": "M 462 386 C 388 432 306 432 232 386",
-  "2:0": "M 488 302 C 512 238 424 174 348 148",
-  "0:2": "M 348 148 C 424 174 512 238 488 302"
-};
-
-function legCard(link, nodeMap) {
-  const giver = nodeMap.get(link.from);
-  const wanter = nodeMap.get(link.to);
-  const status = link.status === "fit" ? "Perfect link" : link.status === "possible" ? "Possible link" : "Open to anything";
-  const label = `${giver?.route || "Duty"} → ${wanter?.route || "wanted"}`;
-  return `
-    <div class="chain-leg">
-      <div class="chain-leg-top">
-        <span class="chain-leg-status">${escapeHtml(status)}</span>
-        <span class="chain-leg-route">${escapeHtml(label)}</span>
-      </div>
-      <p class="chain-leg-reason">${escapeHtml(link.reason || "")}</p>
-    </div>
-  `;
+function goalFromForm() {
+  const open = Boolean(document.getElementById("chainGoalOpen")?.checked);
+  if (open) return { open: true, routes: [], types: [], text: "" };
+  const route = String(document.getElementById("chainGoalRoute")?.value || "").trim().toUpperCase();
+  const types = [];
+  if (document.getElementById("chainGoalEurope")?.checked) types.push("EUROPE");
+  if (document.getElementById("chainGoalFreighter")?.checked) types.push("FREIGHTER");
+  return { open: false, routes: /^[A-Z]{3}$/.test(route) ? [route] : [], types, text: "" };
 }
 
-function chainCard(chain, index) {
-  const nodeMap = new Map(chain.nodes.map((node) => [node.key, node]));
-  const keyToIndex = new Map(chain.nodes.map((node, nodeIndex) => [node.key, nodeIndex]));
-  const arcs = chain.links
-    .map((link) => {
-      const from = keyToIndex.get(link.from);
-      const to = keyToIndex.get(link.to);
-      const path = ARC_PATHS[`${from}:${to}`];
-      if (!path) return "";
-      const speculative = link.speculative ? " is-speculative" : "";
-      return `<path class="chain-arc${speculative}" d="${path}" style="stroke:url(#chain-grad-${index})" marker-end="url(#chain-arrow-${index})" />`;
-    })
-    .join("");
-  const legs = chain.links.map((link) => legCard(link, nodeMap)).join("");
-  const ghostCount = Number(chain.ghostCount || 0);
-  const subtitle = `${chain.nodes.length - ghostCount} market offer${chain.nodes.length - ghostCount === 1 ? "" : "s"}${
-    ghostCount ? ` · ${ghostCount} Airlabs` : ""
-  }`;
-  return `
-    <article class="chain-card" data-chain-id="${escapeHtml(chain.id)}">
-      <div class="chain-top">
-        <div class="chain-title">
-          <span class="chain-index">CHAIN ${String(index + 1).padStart(2, "0")}</span>
-          <strong>${ghostCount ? "Speculative constellation" : "Three-way constellation"}</strong>
-          <span class="chain-sub">${escapeHtml(subtitle)}</span>
-        </div>
-        <div class="chain-actions">
-          <span class="chain-score">${ghostCount ? "Airlabs glue" : "Market only"}</span>
-          <button class="chain-copy" type="button" data-copy-chain="${escapeHtml(chain.id)}">Copy chain</button>
-        </div>
-      </div>
-      <div class="chain-visual">
-        <svg class="chain-orbit" viewBox="0 0 640 460" preserveAspectRatio="none" aria-hidden="true">
-          <defs>
-            <linearGradient id="chain-grad-${index}" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0" stop-color="#f3d488" />
-              <stop offset="0.55" stop-color="#2f93a4" />
-              <stop offset="1" stop-color="#8fdce6" />
-            </linearGradient>
-            <marker id="chain-arrow-${index}" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
-              <path d="M 0 0 L 10 5 L 0 10 z" fill="#f3d488" />
-            </marker>
-          </defs>
-          <path class="chain-orbit-line" d="M 348 148 C 512 168 566 300 488 350 C 390 420 240 420 152 350 C 74 300 148 168 300 148 Z" />
-          ${arcs}
-        </svg>
-        <div class="chain-hub" aria-hidden="true"><span>3</span><small>WAY</small></div>
-        ${chain.nodes.map((node, nodeIndex) => nodeCard(node, nodeIndex)).join("")}
-      </div>
-      <div class="chain-legs">${legs}</div>
-      <div class="chain-footer">
-        <span class="chain-legend">
-          <span><i class="solid"></i> Market offer</span>
-          ${ghostCount ? '<span><i class="dashed"></i> Airlabs extra</span>' : ""}
+function updateAnchorHint() {
+  const hint = document.getElementById("chainAnchorHint");
+  const button = document.getElementById("chainFind");
+  const count = checkedDutyIds().length;
+  if (button) button.disabled = loading || !myDuties.length || count === 0;
+  if (!hint) return;
+  if (!myDuties.length) {
+    hint.textContent = "Select at least one flight duty to offer in My roster.";
+    return;
+  }
+  hint.textContent =
+    count === 0
+      ? "Select at least one duty you are willing to give."
+      : `${count} dut${count === 1 ? "y" : "ies"} selected · each search takes exactly one duty off your roster.`;
+}
+
+function renderMyDuties() {
+  const box = document.getElementById("chainDutyOptions");
+  if (!box) return;
+  if (!myDuties.length) {
+    box.innerHTML =
+      '<p class="chain-anchor-empty">No selected flight duties with complete dates. Open <a href="#roster">My roster</a> and mark the duties you are willing to offer.</p>';
+    updateAnchorHint();
+    return;
+  }
+  const keep = lastSelectedIds.length
+    ? myDuties.filter((duty) => lastSelectedIds.includes(Number(duty.id))).map((duty) => Number(duty.id))
+    : myDuties.map((duty) => Number(duty.id));
+  const keepSet = new Set(keep.length ? keep : myDuties.map((duty) => Number(duty.id)));
+  box.innerHTML = myDuties
+    .map(
+      (duty) => `
+      <label class="chain-duty-option${keepSet.has(Number(duty.id)) ? " is-selected" : ""}">
+        <input type="checkbox" data-duty-id="${Number(duty.id)}" ${keepSet.has(Number(duty.id)) ? "checked" : ""} />
+        <span class="chains-checkmark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.2 4.2L19 6.8"/></svg></span>
+        <span class="chain-duty-copy">
+          <strong>${escapeHtml(duty.route || duty.dutyCode || "Flight duty")}</strong>
+          <small>${escapeHtml(rangeText(duty.startDate, duty.endDate))} · Duty ${escapeHtml(duty.dutyCode || "—")}</small>
         </span>
-        <span>Discovery only — verify dates, duties and approvals on the company platform.</span>
-      </div>
-    </article>
-  `;
+      </label>
+    `
+    )
+    .join("");
+  box.querySelectorAll("input[type='checkbox']").forEach((input) => {
+    input.addEventListener("change", () => {
+      input.closest(".chain-duty-option")?.classList.toggle("is-selected", input.checked);
+      updateAnchorHint();
+    });
+  });
+  updateAnchorHint();
+}
+
+async function loadMyDuties() {
+  const box = document.getElementById("chainDutyOptions");
+  if (box) box.innerHTML = '<p class="chain-anchor-loading">Loading your selected roster duties…</p>';
+  try {
+    const data = await api.get("/api/my-roster");
+    myDuties = [];
+    for (const roster of Array.isArray(data?.rosters) ? data.rosters : []) {
+      if (roster.archived) continue;
+      for (const duty of roster.duties || []) {
+        if (!duty.selected || duty.category !== "flight") continue;
+        if (!duty.startDate || !duty.endDate) continue;
+        if (duty.datePrecision !== "full" || duty.uncertain) continue;
+        myDuties.push(duty);
+      }
+    }
+    myDuties.sort((a, b) => String(a.startDate || "").localeCompare(String(b.startDate || "")));
+    renderMyDuties();
+  } catch (error) {
+    if (box) {
+      box.innerHTML = `<p class="chain-anchor-empty">Could not load your roster. ${escapeHtml(error?.message || "Try again.")}</p>`;
+    }
+    updateAnchorHint();
+  }
 }
 
 function renderLoading() {
@@ -191,22 +165,26 @@ function renderLoading() {
   list.innerHTML = `
     <div class="chain-empty chain-loading">
       <div class="chain-loading-orbit" aria-hidden="true"><span></span><span></span><span></span></div>
-      <p class="chains-eyebrow">Mapping the sky</p>
-      <h3>Finding three-way constellations…</h3>
-      <p>Checking every active Market offer and the links between them.</p>
+      <p class="chains-eyebrow">Mapping the same dates</p>
+      <h3>Finding same-date constellations…</h3>
+      <p>Checking each selected duty against the market and your remaining roster.</p>
     </div>
   `;
 }
 
-function renderEmpty() {
+function renderEmpty(searchedNow = searched) {
   const list = document.getElementById("chainsList");
   if (!list) return;
   list.innerHTML = `
     <div class="chain-empty">
       <div class="chain-empty-orbit" aria-hidden="true"><span></span><span></span><span></span></div>
-      <p class="chains-eyebrow">No constellation found</p>
-      <h3>No 3-way chains right now</h3>
-      <p>Try again in a moment, or tick <strong>Include Airlabs extra flights</strong> to use the schedule as speculative glue.</p>
+      <p class="chains-eyebrow">${searchedNow ? "No constellation found" : "Your search"}</p>
+      <h3>${searchedNow ? "No same-date chains for this search" : "Anchor a chain on your duty"}</h3>
+      <p>${
+        searchedNow
+          ? "Try another duty, widen the route or type request, or tick Open to anything. This first release only shows duties on the same roster dates."
+          : "Pick the duty you are willing to give and what you want in return. We will only show same-date replacements that pass your roster subtraction."
+      }</p>
     </div>
   `;
 }
@@ -231,127 +209,296 @@ function renderError(message) {
     <div class="chain-empty">
       <p class="chains-eyebrow">Could not load</p>
       <h3>The constellation is out of range</h3>
-      <p>${escapeHtml(message || "Try refreshing the chains.")}</p>
+      <p>${escapeHtml(message || "Try the search again.")}</p>
       <button class="button primary small" type="button" id="chainsRetry">Try again</button>
     </div>
   `;
-  document.getElementById("chainsRetry")?.addEventListener("click", () => refreshChains(true));
-}
-
-function updateStats(data) {
-  const node = document.getElementById("chainsStats");
-  if (!node) return;
-  const stats = data?.stats;
-  if (!stats) {
-    node.textContent = "";
-    return;
-  }
-  node.textContent = `${stats.offers} offers · ${stats.edges} links · ${stats.chains} chain${stats.chains === 1 ? "" : "s"}${
-    stats.ghosts ? ` · ${stats.ghosts} Airlabs` : ""
-  }`;
-}
-
-function updateAlert(data) {
-  const alert = document.getElementById("chainsAlert");
-  if (!alert) return;
-  const parts = [];
-  if (includeAirlabs) {
-    parts.push(
-      "<strong>Airlabs extra flights are speculative.</strong> They are schedule-only, not Market offers. Find the pilot on the company app and ask."
-    );
-  }
-  if (data?.freeze?.active) {
-    parts.push("<strong>Roster freeze is active.</strong> Only duties that are exactly identical in days can be swapped. Treat chains as discovery.");
-  }
-  if (!parts.length) {
-    alert.hidden = true;
-    alert.innerHTML = "";
-    return;
-  }
-  alert.hidden = false;
-  alert.innerHTML = parts.join(" ");
-}
-
-async function copyText(text, message) {
-  try {
-    await navigator.clipboard.writeText(text);
-    toast(message);
-  } catch {
-    toast("Could not copy. Select it manually.");
-  }
-}
-
-function chainText(chain) {
-  const lines = ["CrewSouk 3-way chain"];
-  chain.nodes.forEach((node, index) => {
-    const who = node.ghost
-      ? `Airlabs ${node.flightNumber || "flight"} (pilot unknown)`
-      : `Staff ${node.staffId || "not linked"}`;
-    const route = node.route || "route needs confirmation";
-    const dates = rangeText(node.startDate, node.endDate);
-    const wants = node.wantsLabel ? ` — wants ${node.wantsLabel}` : "";
-    lines.push(`${index + 1}. ${who}: ${route}, ${dates}${wants}`);
+  document.getElementById("chainsRetry")?.addEventListener("click", () => {
+    void runSearch(lastSelectedIds, lastGoal, true);
   });
-  lines.push("");
-  lines.push("Verify every duty, date and staff number, then request the swap on the company platform.");
-  return lines.join("\n");
 }
 
-export function refreshChains(force = false) {
-  if (loading) return;
+function statusLabel(status) {
+  if (status === "fit") return "Perfect link";
+  if (status === "possible") return "Possible link";
+  if (status === "open") return "Open to anything";
+  if (status === "ambiguous") return "Needs review";
+  return "Check";
+}
+
+function assessmentLine(recipient, result) {
+  const a = result.assessments[recipient];
+  if (!a) return "";
+  const labels = {
+    A: "You",
+    B: "B",
+    C: "C"
+  };
+  const net = recipient === "A" && a.netChange
+    ? `<small class="chain-net">Remove ${escapeHtml(a.netChange.removed.route || "your duty")} ${escapeHtml(
+        rangeText(a.netChange.removed.startDate, a.netChange.removed.endDate)
+      )}; add ${escapeHtml(a.netChange.added.route || "the incoming duty")} ${escapeHtml(
+        rangeText(a.netChange.added.startDate, a.netChange.added.endDate)
+      )}.</small>`
+    : "";
+  return `
+    <div class="chain-assessment chain-assessment-${recipient.toLowerCase()}">
+      <div class="chain-assessment-top">
+        <strong>${labels[recipient]}</strong>
+        <span class="chain-assessment-pill">${escapeHtml(statusLabel(a.preferenceFit))}</span>
+      </div>
+      <p>${escapeHtml(a.rosterLabel || "")}</p>
+      ${net}
+      ${a.rosterReasons?.length ? `<small>${escapeHtml(a.rosterReasons.join(" "))}</small>` : ""}
+      ${a.dateEvidenceLabel ? `<small>${escapeHtml(a.dateEvidenceLabel)}</small>` : ""}
+      ${a.caveats?.length ? `<small>${escapeHtml(a.caveats.join(" "))}</small>` : ""}
+    </div>
+  `;
+}
+
+function nodeCard(node, index) {
+  const mine = Boolean(node.mine);
+  const staff = node.staffId || "Staff ID not linked";
+  const route = node.route || "Route TBC";
+  const dates = rangeText(node.startDate, node.endDate);
+  const wants = node.wantsLabel || "Open to anything";
+  const copyButton =
+    !mine && node.staffVisible && node.staffId
+      ? `<button class="chain-copy-staff" type="button" data-copy-staff="${escapeHtml(node.staffId)}" title="Copy staff number">Copy staff</button>`
+      : "";
+  const badges = [
+    mine ? '<span class="chain-you">You</span>' : "",
+    node.freighter ? '<span class="chain-freighter">Freighter (DWC)</span>' : ""
+  ]
+    .filter(Boolean)
+    .join("");
+  return `
+    <div class="chain-node chain-node-${index}${mine ? " chain-node--mine" : ""}" data-node-key="${escapeHtml(node.key)}">
+      <div class="chain-node-glow" aria-hidden="true"></div>
+      <div class="chain-node-top">
+        <span class="chain-avatar">${nodeAvatar(node)}</span>
+        <div class="chain-node-identity">
+          <span class="chain-node-kicker">${mine ? "Your duty" : "Market offer"}</span>
+          <strong class="chain-node-staff">${mine ? "You" : `Staff ${escapeHtml(staff)}`}</strong>
+        </div>
+        <div class="chain-node-badges">${badges}</div>
+      </div>
+      <div class="chain-node-route">${escapeHtml(route)}</div>
+      <div class="chain-node-dates">${escapeHtml(dates)}</div>
+      <div class="chain-node-wants"><span>${mine ? "You want" : "Wants"}</span>${escapeHtml(wants)}</div>
+      <div class="chain-node-foot">
+        <span class="chain-node-duty">${node.dutyCode ? `Duty ${escapeHtml(node.dutyCode)}` : ""}</span>
+        ${copyButton}
+      </div>
+    </div>
+  `;
+}
+
+function legCard(link, result, nodeMap) {
+  const giver = nodeMap.get(link.from);
+  const wanter = nodeMap.get(link.to);
+  const assessment = result.assessments[link.recipient];
+  const recipientLabel = link.recipient === "A" ? "You receive" : `${link.recipient} receives`;
+  return `
+    <div class="chain-leg">
+      <div class="chain-leg-top">
+        <span class="chain-leg-status">${escapeHtml(statusLabel(link.status))}</span>
+        <span class="chain-leg-route">${escapeHtml(recipientLabel)} ${escapeHtml(giver?.route || "duty")}</span>
+      </div>
+      <p class="chain-leg-reason">${escapeHtml(link.reason || "")}</p>
+      <small>${escapeHtml(assessment?.rosterLabel || assessment?.dateEvidenceLabel || "")}</small>
+    </div>
+  `;
+}
+
+function chainCard(result, index, pending) {
+  const nodeMap = new Map(result.nodes.map((node) => [node.key, node]));
+  const keyToIndex = new Map(result.nodes.map((node, nodeIndex) => [node.key, nodeIndex]));
+  const arcs = result.links
+    .map((link) => {
+      const from = keyToIndex.get(link.from);
+      const to = keyToIndex.get(link.to);
+      const path = ARC_PATHS[`${from}:${to}`];
+      if (!path) return "";
+      return `<path class="chain-arc" d="${path}" style="stroke:url(#chain-grad-${index})" marker-end="url(#chain-arrow-${index})" />`;
+    })
+    .join("");
+  const legs = result.links.map((link) => legCard(link, result, nodeMap)).join("");
+  const pendingReasons = pending
+    ? `<div class="chain-pending-reasons">${result.pendingReasons.map((reason) => `<p>${escapeHtml(reason)}</p>`).join("")}</div>`
+    : "";
+  return `
+    <article class="chain-card${pending ? " chain-card--pending" : ""}" data-chain-id="${escapeHtml(result.id)}">
+      <div class="chain-top">
+        <div class="chain-title">
+          <span class="chain-index">CHAIN ${String(index + 1).padStart(2, "0")}</span>
+          <strong>${pending ? "Needs confirmation" : "Three-way constellation"}</strong>
+          <span class="chain-sub">Same roster dates · ${escapeHtml(rangeText(result.window.start, result.window.end))}</span>
+        </div>
+        <div class="chain-actions">
+          <span class="chain-score">${pending ? "Unresolved evidence" : "Same-date lead"}</span>
+          <button class="chain-copy" type="button" data-copy-chain="${escapeHtml(result.id)}">Copy chain</button>
+        </div>
+      </div>
+      <div class="chain-summary">
+        <p class="chain-summary-headline">${escapeHtml(result.summary.headline)}</p>
+        <div class="chain-assessments">
+          ${assessmentLine("A", result)}
+          ${assessmentLine("B", result)}
+          ${assessmentLine("C", result)}
+        </div>
+        ${pendingReasons}
+        <p class="chain-next">Next step: contact the pilots and check the exchange on the company platform. No execution order is implied.</p>
+      </div>
+      <div class="chain-visual">
+        <svg class="chain-orbit" viewBox="0 0 640 460" preserveAspectRatio="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="chain-grad-${index}" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="#f3d488" />
+              <stop offset="0.55" stop-color="#2f93a4" />
+              <stop offset="1" stop-color="#8fdce6" />
+            </linearGradient>
+            <marker id="chain-arrow-${index}" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+              <path d="M 0 0 L 10 5 L 0 10 z" fill="#f3d488" />
+            </marker>
+          </defs>
+          <path class="chain-orbit-line" d="M 348 148 C 512 168 566 300 488 350 C 390 420 240 420 152 350 C 74 300 148 168 300 148 Z" />
+          ${arcs}
+        </svg>
+        <div class="chain-hub" aria-hidden="true"><span>3</span><small>WAY</small></div>
+        ${result.nodes.map((node, nodeIndex) => nodeCard(node, nodeIndex)).join("")}
+      </div>
+      <div class="chain-legs">${legs}</div>
+      <div class="chain-footer">
+        <span class="chain-legend">
+          <span><i class="solid"></i> Your duty / market offer</span>
+        </span>
+        <span>Discovery only — verify dates, duties and approvals on the company platform.</span>
+      </div>
+    </article>
+  `;
+}
+
+function renderResults(data) {
   const list = document.getElementById("chainsList");
+  const stats = document.getElementById("chainsStats");
+  const alert = document.getElementById("chainsAlert");
   if (!list) return;
-  const checkbox = document.getElementById("chainsIncludeAirlabs");
-  includeAirlabs = Boolean(checkbox?.checked);
-  if (loaded && !force) return;
+  lastResults = Array.isArray(data?.results) ? data.results : [];
+  lastPending = Array.isArray(data?.pending) ? data.pending : [];
+  if (stats) {
+    stats.textContent = `${data?.stats?.marketOffers ?? 0} market offers · ${lastResults.length} lead${
+      lastResults.length === 1 ? "" : "s"
+    } · ${lastPending.length} need confirmation`;
+  }
+  if (alert) {
+    if (data?.freeze?.active) {
+      alert.hidden = false;
+      alert.innerHTML =
+        "<strong>Roster freeze is active.</strong> Only duties that are exactly identical in days can be swapped. These are same-date leads; verify company eligibility.";
+    } else {
+      alert.hidden = true;
+      alert.innerHTML = "";
+    }
+  }
+  if (!lastResults.length && !lastPending.length) {
+    renderEmpty(true);
+    return;
+  }
+  const normal = lastResults.map((result, index) => chainCard(result, index, false)).join("");
+  const pending = lastPending.length
+    ? `<details class="chain-pending-block">
+         <summary>Needs confirmation (${lastPending.length})</summary>
+         ${lastPending.map((result, index) => chainCard(result, lastResults.length + index, true)).join("")}
+       </details>`
+    : "";
+  list.innerHTML = normal + pending;
+}
+
+async function runSearch(ids, goal, recheck = false) {
+  if (loading) return;
+  const selected = Array.isArray(ids) ? ids : [];
+  if (!selected.length) {
+    updateAnchorHint();
+    return;
+  }
   loading = true;
+  searched = true;
+  lastSelectedIds = selected;
+  lastGoal = goal;
   renderLoading();
-  api
-    .get(`/api/chains?airlabs=${includeAirlabs ? 1 : 0}`)
-    .then((data) => {
-      loaded = true;
-      lastChains = Array.isArray(data?.chains) ? data.chains : [];
-      updateStats(data);
-      updateAlert(data);
-      if (!lastChains.length) {
-        renderEmpty();
-        return;
-      }
-      list.innerHTML = lastChains.map((chain, index) => chainCard(chain, index)).join("");
-    })
-    .catch((error) => {
-      updateStats(null);
-      updateAlert(null);
-      if (error?.status === 402) {
-        renderLocked();
-        return;
-      }
-      renderError(error?.message || "Try refreshing the chains.");
-    })
-    .finally(() => {
-      loading = false;
-    });
+  updateAnchorHint();
+  try {
+    const data = await api.post("/api/chains", { dutyIds: selected, goal });
+    renderResults(data);
+  } catch (error) {
+    if (error?.status === 402) {
+      renderLocked();
+    } else {
+      renderError(error?.message || "Try the search again.");
+    }
+  } finally {
+    loading = false;
+    updateAnchorHint();
+  }
+}
+
+function readGoal() {
+  return goalFromForm();
+}
+
+export function refreshChains() {
+  void loadMyDuties().then(() => {
+    if (searched && lastSelectedIds.length) {
+      void runSearch(lastSelectedIds, lastGoal || readGoal(), true);
+    }
+  });
 }
 
 export function initChains() {
-  document.getElementById("chainsRefresh")?.addEventListener("click", () => {
-    loaded = false;
-    refreshChains(true);
+  const form = document.getElementById("chainAnchorForm");
+  form?.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const ids = checkedDutyIds();
+    if (!ids.length) {
+      updateAnchorHint();
+      return;
+    }
+    void runSearch(ids, readGoal());
   });
-  document.getElementById("chainsIncludeAirlabs")?.addEventListener("change", () => {
-    loaded = false;
-    refreshChains(true);
+  document.getElementById("chainDutyOptions")?.addEventListener("change", updateAnchorHint);
+  document.getElementById("chainGoalOpen")?.addEventListener("change", () => {
+    const open = Boolean(document.getElementById("chainGoalOpen")?.checked);
+    const route = document.getElementById("chainGoalRoute");
+    const europe = document.getElementById("chainGoalEurope");
+    const freighter = document.getElementById("chainGoalFreighter");
+    if (route) route.disabled = open;
+    if (europe) europe.disabled = open;
+    if (freighter) freighter.disabled = open;
+  });
+  document.getElementById("chainGoalRoute")?.addEventListener("input", (event) => {
+    event.target.value = event.target.value.toUpperCase().replace(/[^A-Z]/g, "").slice(0, 3);
   });
   document.getElementById("chainsList")?.addEventListener("click", (event) => {
     const copyChain = event.target.closest("[data-copy-chain]");
     if (copyChain) {
-      const chain = lastChains.find((item) => item.id === copyChain.dataset.copyChain);
-      if (chain) void copyText(chainText(chain), "Chain copied.");
+      const all = [...lastResults, ...lastPending];
+      const result = all.find((item) => item.id === copyChain.dataset.copyChain);
+      if (result?.copyText) {
+        navigator.clipboard.writeText(result.copyText).then(
+          () => toast("Chain copied with its caveats."),
+          () => toast("Could not copy. Select it manually.")
+        );
+      }
       return;
     }
     const copyStaff = event.target.closest("[data-copy-staff]");
     if (copyStaff) {
-      void copyText(copyStaff.dataset.copyStaff || "", "Staff number copied.");
+      navigator.clipboard.writeText(copyStaff.dataset.copyStaff || "").then(
+        () => toast("Staff number copied."),
+        () => toast("Could not copy. Select it manually.")
+      );
     }
   });
+  renderEmpty(false);
 }
