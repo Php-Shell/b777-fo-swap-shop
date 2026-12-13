@@ -19,44 +19,22 @@ import { sweepPage, sweepFrom } from "../../glass/liquid-glass/glass-sweep";
 
 const SWEEP_GREEN = ["#009646", "#35ba00", "#8ceb5a", "#c4ff78"];
 
-/** Play the liquid-glass sweep out of `host` and run `after` behind the band. */
-function playSuccessSweep(host: Element | null, after?: () => void) {
-  if (!host) {
-    after?.();
-    return;
-  }
-  const change = () => {
-    flushSync(() => {
-      after?.();
-    });
-  };
-  const from = sweepFrom(host, "center");
-  const played = sweepPage({ ...from, colors: SWEEP_GREEN, work: Promise.resolve(), change });
-  if (!played) change();
-}
-
-/** Start the sweep while `work` runs; run `during` when it lands, `after` once the band is over. */
-function playWorkSweep(
-  host: Element | null,
-  work: Promise<unknown>,
-  during?: () => void,
-  after?: () => void
-) {
+/** Play the liquid-glass sweep out of `host`; `during` lands behind the band. */
+function playSuccessSweep(host: Element | null, during?: () => void, after?: () => void) {
   const change = () => {
     flushSync(() => {
       during?.();
     });
   };
   if (!host) {
-    work.then(change, () => {});
-    work.then(() => window.setTimeout(() => after?.(), 400), () => {});
-    return work;
+    change();
+    if (after) window.setTimeout(after, 400);
+    return;
   }
   const from = sweepFrom(host, "center");
-  const played = sweepPage({ ...from, colors: SWEEP_GREEN, work, change });
-  if (!played) work.then(change, () => {});
-  work.then(() => window.setTimeout(() => after?.(), played ? 3100 : 400), () => {});
-  return work;
+  const played = sweepPage({ ...from, colors: SWEEP_GREEN, work: Promise.resolve(), change });
+  if (!played) change();
+  if (after) window.setTimeout(after, played ? 3100 : 400);
 }
 
 /* ------------------------------------------------------------------ types */
@@ -1582,7 +1560,7 @@ function DateInput({ value, onChange, label }: { value: string; onChange: (value
         type="button"
         onClick={() => { setOpen(true); setReelKey((key) => key + 1); }}
         aria-label={`Open calendar for ${label}`}
-        className={`${inputClass} flex items-center justify-between gap-2 text-left`}
+        className={`${inputClass} flex h-10 items-center justify-between gap-2 text-left`}
       >
         <span className={value ? "" : "text-neutral-500 dark:text-neutral-400"}>{value || "DD/MM/YYYY"}</span>
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 opacity-60"><rect x="3" y="4" width="18" height="18" rx="2" /><path d="M16 2v4M8 2v4M3 10h18" /></svg>
@@ -1990,7 +1968,7 @@ function MarketView({ demo, onOpenRoster, initialFreeze }: { demo: boolean; onOp
         <div className={`grid transition-[grid-template-rows] duration-300 ${filtersOpen ? "grid-rows-[1fr]" : "grid-rows-[0fr]"}`}>
           <div className="overflow-hidden">
             <div className="grid grid-cols-2 gap-3 pt-3 md:grid-cols-4">
-          <label className="col-span-2 flex flex-col gap-1">
+          <label className="col-span-2 flex flex-col gap-1.5 rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
             <FieldLabel info="Use DD/MM/YYYY. Start date alone shows duties starting that day. End date alone shows duties finishing that day. Both dates show duties that start and finish inside the window.">Dates</FieldLabel>
             <div className="flex items-center gap-2">
               <DateInput value={filters.dateFrom} onChange={(value) => set("dateFrom", value)} label="Start date in DD/MM/YYYY format" />
@@ -3643,7 +3621,6 @@ function RosterView({ demo }: { demo: boolean }) {
   const touchStart = useRef<{ x: number; y: number } | null>(null);
   const fileInput = useRef<HTMLInputElement | null>(null);
   const uploadRef = useRef<HTMLDivElement | null>(null);
-  const calendarRef = useRef<HTMLDivElement | null>(null);
   const [undoStack, setUndoStack] = useState<{ id: number; label: string; run: () => Promise<void> }[]>([]);
 
   const refresh = useCallback(async () => {
@@ -3765,30 +3742,40 @@ function RosterView({ demo }: { demo: boolean }) {
         setUploading(false);
       }
     })();
-    return playWorkSweep(
-      uploadRef.current,
-      work,
-      () => {
-        if (!outcome) {
+    work.then(
+      (finalRoster) => {
+        if (!finalRoster) {
           setUploadStatus("Still processing — check back soon.");
           return;
         }
-        setUploadStatus(
-          outcome.status === "parsed"
-            ? "Roster ready."
-            : outcome.status === "error"
+        if (finalRoster.status === "parsed") {
+          playSuccessSweep(
+            uploadRef.current,
+            () => {
+              setUploadStatus("Roster ready.");
+              notify("Roster processed successfully.");
+            },
+            () => {
+              document
+                .getElementById("rosterCalendarCard")
+                ?.scrollIntoView({ behavior: "smooth", block: "start" });
+            }
+          );
+        } else {
+          setUploadStatus(
+            finalRoster.status === "error"
               ? "Roster could not be read."
               : "Roster needs a quick review."
-        );
-        if (outcome.status === "parsed") notify("Roster processed successfully.");
-        else if (outcome.status === "error") notify("Roster failed — try a clearer image.");
-        else notify("Roster processed — check the calendar.");
+          );
+          if (finalRoster.status === "error") notify("Roster failed — try a clearer image.");
+          else notify("Roster processed — check the calendar.");
+        }
       },
-      () => {
-        if (outcome) calendarRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-      }
+      () => {}
     );
+    return work;
   };
+
   const splitDate = (duty: CalendarDuty, nextIso: string) => {
     void (async () => {
       try {
@@ -3910,7 +3897,7 @@ function RosterView({ demo }: { demo: boolean }) {
         </GlassCard>
       )}
 
-      <GlassCard className="relative flex flex-col gap-2 p-5 shadow-[0_22px_44px_-34px_rgba(10,40,54,0.6)]">
+      <GlassCard id="rosterCalendarCard" className="relative flex flex-col gap-2 p-5 shadow-[0_22px_44px_-34px_rgba(10,40,54,0.6)]">
         {rosterImage && (
           <button type="button" onClick={() => setImageOpen(true)} aria-label="Expand roster image" className="absolute right-4 top-4 z-10 overflow-hidden rounded-xl ring-1 ring-black/10 dark:ring-white/10">
             <img src={rosterImage} alt="" className="h-12 w-9 object-cover" />
@@ -3939,7 +3926,6 @@ function RosterView({ demo }: { demo: boolean }) {
         {splitMode && <p className="rounded-xl bg-amber-400/10 px-3 py-2 text-center text-xs text-amber-900 dark:text-amber-100">Tap the scissors between two days to split a merged trip there.</p>}
         {calendarMonth ? (
           <div
-            ref={calendarRef}
             className="cal-swipe -mx-1 mt-1"
             onTouchStart={(event) => {
               const touch = event.touches[0];
