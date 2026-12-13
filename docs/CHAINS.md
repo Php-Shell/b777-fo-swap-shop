@@ -3,6 +3,9 @@
 > Focused reference for the **Chains** feature. For the full system, see
 > `docs/ARCHITECTURE.md`.
 >
+> - Live workspace: the classic app at **`/app/#chains`**.
+> - The React app now has a **Chains** tab as the porting placeholder; it links
+>   to the classic workspace until the port lands.
 > - Product contract: CrewSouk finds a route to a target duty through **two
 >   separate bilateral swaps** on the company platform.
 > - CrewSouk can show interest, assess known constraints, and track
@@ -39,7 +42,8 @@ and a goal ("What I want").
   dates are not interchangeable.
 - Freeze forces the effective date mode to `same` on every uncompleted step.
 - Presets: Europe, Freighter (DWC), United States (by IANA zone), East
-  (Asia + Oceania; Middle East excluded).
+  (Asia + Oceania; Middle East excluded). They are **mutually exclusive**: only
+  one can be active at a time.
 - Blank wanted dates add **no final-date restriction** beyond the two step
   policies. Explicit target dates and watch constraints still apply to T.
 - The solver returns a candidate with two ordered swaps, all blockers, and a
@@ -76,34 +80,32 @@ These are deliberately separate and never collapsed:
 | Layer | Records | Does **not** mean |
 | --- | --- | --- |
 | Discovery evidence | preferences match; dates pass; roster clear/unknown/clash; participants identified | anyone agreed |
-| Intent | you accept the bridge risk; P1/P2 expressed interest in their exact swap | company approval, target reserved, ownership changed |
+| Intent | you have seen the bridge risk (stated on the card); P1/P2 expressed interest in their exact swap | company approval, target reserved, ownership changed |
 | Progress | pilot reports swap 1/2 submitted, completed, or unavailable | CrewSouk verified completion |
 
 States used for grouping (blockers are authoritative):
 
-- `contactable_lead` — both pilots interested, bridge accepted, evidence clear.
-- `needs_bridge_acceptance` — you have not accepted “if swap 2 fails, you keep M”.
+- `contactable_lead` — both pilots interested, evidence clear.
 - `needs_your_action` — one or both interest requests still need to be sent.
 - `needs_pilot_confirmation` — waiting on a counterpart.
 - `needs_data_correction` — owner/date/roster coverage unresolved.
 - `not_actionable` — a participant declined or the plan is refused/closed.
 
 Blockers are returned as a list, not one enum. Types include:
-`data`, `bridge_acceptance`, `interest`, `declined`, `bridge_withdrawn`,
+`data`, `interest`, `declined`, `bridge_withdrawn`,
 `target_withdrawn`, `listing_closed`, `original_changed`, `target_changed`,
 `bridge_reported`, `bridge_changed`, `bridge_ambiguous`, `roster_conflict`,
 `roster_coverage_unknown`, `dates`, `plan_stale`.
 
 ## 4. Durable plans
 
-A **plan** is created when the pilot saves, accepts the bridge, requests
-interest, or starts tracking. Discovery stays read-only.
+A **plan** is created when the pilot requests interest or records progress.
+Discovery stays read-only; there is no separate “save/accept bridge” step.
 
 Table `chain_plans` (`src/migrations/054_chain_plans.sql`):
 
 - pivot and counterpart identities;
 - versioned snapshots of A, M, T and ordered step definitions;
-- bridge acceptance (actor + timestamp);
 - per-step counterpart interest (separate from progress);
 - per-step reported progress;
 - `phase`, `version`, `history_json`, `created_at`/`updated_at`.
@@ -193,19 +195,26 @@ decision at creation is not permanent authorization.
   pivot.
 - Two ordered swap cards beneath: “You give / You get” with route, dates,
   roster result and interest.
-- Distinct actions: “I’m willing to keep BOM”, “Ask P1 about swap 1”, “Ask P2
-  about swap 2”, then “Record swap 1/2 as submitted”, “completed”, or “Mark
-  swap 2 unavailable”.
+- Actions: “Ask P1 about swap 1”, “Ask P2 about swap 2”, then “Record swap 1/2
+  as submitted”, “completed”, or “Mark swap 2 unavailable”. The bridge risk is
+  always stated on the card; there is no separate acceptance button.
+- **Copy plan** produces a long, note-ready text: target/bridge/original duty,
+  “Step 1 … give out your X in exchange for Staff …'s Y”, the roster result,
+  interest status, the bridge-risk line, open items and the discovery
+  disclaimer. It falls back to a textarea copy and to a client-built text if
+  the server copy fails.
 - Exit: once the bridge is bound, “Find another swap for my BOM duty” anchors a
   fresh search on that specific roster instance, prefills the original target
   goal, and keeps the old plan/history; no old P2 interest carries forward.
-- Each plan card has a red round delete button (top-right) that removes the
-  saved plan; the card disappears and the search result reverts to a discovery
-  lead.
+- **Every card** (including unsaved results) has a red round X on its
+  top-right corner edge. It removes the card from the current result set; if
+  the card had a saved plan, the plan is deleted server-side too.
 - A new search **clears the Active plans section** so stale plan cards never
   sit next to fresh results; the animated empty card or the new results replace
-  them. Active plans load on first entry / reload as a resume aid, not after a
-  search.
+  them.
+- Leaving the Chains tab **resets the results and plans** (clean slate). The
+  selected duty and criteria stay so you can search again immediately.
+- Uploading a new roster also resets the Chains results and plans.
 - Reduced motion disables the rope particles and pulsing badges.
 
 ## 8. Files
@@ -221,8 +230,10 @@ decision at creation is not permanent authorization.
   `055_notification_action.sql`.
 - `public/classic.html`, `public/js/chains.js`, `public/styles.css` — chains UI.
 - `public/js/inbox.js` — classic notification center inline Yes/No.
-- `web/src/main.tsx` — React notification center inline Yes/No and install
-  banner.
+- `public/js/app.js`, `public/js/roster.js` — reset-on-leave and
+  reset-on-roster-upload.
+- `web/src/main.tsx` — React notification center inline Yes/No, install banner,
+  and the **Chains** tab placeholder for the port.
 - `tests/chains.test.js` — the chain/plan regression suite.
 
 ## 9. Tests (19 chain tests)
@@ -232,7 +243,8 @@ Covered:
 - per-swap date policy; canonical two bilateral swaps;
 - 10/11/12 nearby vs same/freeze/explicit target date;
 - month-boundary coverage; bridge vs target roster clashes; unknown coverage;
-- bridge unanswered vs refused; no premature ownership; idempotent transitions;
+- no bridge-acceptance gate (plans go straight to asking); no premature
+  ownership; idempotent transitions;
 - swap 1 survives offer loss and binds the acquired bridge;
 - failed swap 2 keeps swap 1; freeze after swap 1; stale identity (same flight
   other date, changed timings);
@@ -251,4 +263,6 @@ Covered:
   replacement.
 - Telegram interest messages carry a link, not inline buttons.
 - Plan-list revalidation is direct; discovery still runs a candidate search.
+- The React **Chains** tab is a placeholder until the port; the live workspace
+  is `/app/#chains`.
 - No execution order or company-approval guarantee is implied anywhere.

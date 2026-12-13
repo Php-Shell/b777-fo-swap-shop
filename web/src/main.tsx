@@ -188,10 +188,53 @@ const DEFAULT_FILTERS: Filters = {
   sort: "fresh"
 };
 
+const TAB_SVG_PROPS = {
+  viewBox: "0 0 24 24",
+  fill: "none",
+  stroke: "currentColor",
+  strokeWidth: 1.8,
+  strokeLinecap: "round" as const,
+  strokeLinejoin: "round" as const,
+  "aria-hidden": true
+};
+
 const TABS: GlassTabOption<string>[] = [
-  { value: "market", label: "Market" },
-  { value: "roster", label: "My roster" },
-  { value: "settings", label: "Settings" }
+  {
+    value: "market",
+    label: "Market",
+    icon: (
+      <svg {...TAB_SVG_PROPS}>
+        <path d="M8 3 4 7l4 4" /><path d="M4 7h16" /><path d="m16 21 4-4-4-4" /><path d="M20 17H4" />
+      </svg>
+    )
+  },
+  {
+    value: "roster",
+    label: "My roster",
+    icon: (
+      <svg {...TAB_SVG_PROPS}>
+        <rect x="3" y="4" width="18" height="18" rx="2" /><path d="M16 2v4M8 2v4M3 10h18" />
+      </svg>
+    )
+  },
+  {
+    value: "chains",
+    label: "Chains",
+    icon: (
+      <svg {...TAB_SVG_PROPS}>
+        <circle cx="6" cy="6" r="2.1" /><circle cx="18" cy="6" r="2.1" /><circle cx="12" cy="18" r="2.1" /><path d="M7.5 7.7 10.7 16M16.5 7.7 13.3 16M8.2 6h7.6" />
+      </svg>
+    )
+  },
+  {
+    value: "settings",
+    label: "Settings",
+    icon: (
+      <svg {...TAB_SVG_PROPS}>
+        <circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.6 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9c.14.34.4.64.74.84.34.2.72.3 1.1.3H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" />
+      </svg>
+    )
+  }
 ];
 
 const CONTINENTS = ["Middle East", "Asia", "Europe", "Africa", "Americas", "Oceania"];
@@ -2780,7 +2823,7 @@ function AuthView({ onAuthenticated, initialError }: { onAuthenticated: () => Pr
 type NotificationItem = { id: number; kind: string; title: string; body: string; link?: string | null; action?: { type?: string; confirmationId?: number; step?: number } | null; read_at?: string | null; created_at?: string };
 
 const TOP_ICON_BUTTON = "grid size-10 place-items-center rounded-xl border border-black/10 bg-white/80 text-neutral-600 shadow-sm transition hover:bg-white dark:border-white/15 dark:bg-white/10 dark:text-neutral-200 dark:hover:bg-white/15";
-const INVITE_BUTTON = "inline-flex h-10 items-center gap-2 rounded-xl border border-black/10 bg-white/80 px-2.5 text-neutral-700 shadow-sm transition hover:bg-white dark:border-white/15 dark:bg-white/10 dark:text-neutral-100 dark:hover:bg-white/15";
+const INVITE_BUTTON = "inline-flex h-10 items-center gap-2 rounded-xl border border-[#b9a7f5] bg-[#efeaff] px-3 text-[#5b3fb0] shadow-sm transition hover:bg-[#e6ddff] dark:border-[#7c63c9]/50 dark:bg-[#2a2140] dark:text-[#d8ccff] dark:hover:bg-[#332850]";
 
 const SUN_ICON = (<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></svg>);
 const MOON_ICON = (<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z" /></svg>);
@@ -4009,8 +4052,24 @@ function RosterView({ demo }: { demo: boolean }) {
 }
 
 const ADMIN_TABS: GlassTabOption<string>[] = [
-  { value: "review", label: "Review" },
-  { value: "airlabs", label: "Airlabs" }
+  {
+    value: "review",
+    label: "Review",
+    icon: (
+      <svg {...TAB_SVG_PROPS}>
+        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z" /><path d="m9 12 2 2 4-4" />
+      </svg>
+    )
+  },
+  {
+    value: "airlabs",
+    label: "Airlabs",
+    icon: (
+      <svg {...TAB_SVG_PROPS}>
+        <path d="M2 12h20" /><path d="M12 2a15 15 0 0 1 0 20a15 15 0 0 1 0-20Z" /><path d="M2 12a10 10 0 0 0 20 0a10 10 0 0 0-20 0Z" />
+      </svg>
+    )
+  }
 ];
 
 function AdminEmbed({ view }: { view: "review" | "airlabs" }) {
@@ -4306,10 +4365,9 @@ function HeaderControls({ user, account, demo }: { user: User; account: Settings
         )}
       </div>
       {account?.referralId && (
-        <button type="button" onClick={() => setInviteOpen(true)} className={INVITE_BUTTON} aria-label="Invite a friend">
-          <span className="rounded-full bg-[#c8a45c]/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#8a6a1f] dark:text-[#e7c77c]">{account.referralId}</span>
-          <span className="hidden text-xs font-semibold sm:inline">Invite a friend</span>
-          <svg className="size-4 shrink-0 sm:hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M19 8v6M22 11h-6" /></svg>
+        <button type="button" onClick={() => setInviteOpen(true)} className={INVITE_BUTTON} aria-label="Invite friends">
+          <svg className="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M19 8v6M22 11h-6" /></svg>
+          <span className="text-xs font-bold">Invite friends</span>
         </button>
       )}
       {user && (
@@ -5505,6 +5563,29 @@ function SettingsView({ demo, session }: { demo: boolean; session: Session | nul
   );
 }
 
+function ChainsView() {
+  return (
+    <section className="flex flex-col gap-4">
+      <div className="flex items-end justify-between gap-4">
+        <div>
+          <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-neutral-500 dark:text-neutral-400">Two bilateral swaps</p>
+          <h2 className="text-3xl font-bold tracking-tight text-neutral-900 dark:text-white">Chains</h2>
+        </div>
+      </div>
+      <GlassCard className="flex flex-col items-start gap-3 p-6">
+        <div className="grid size-12 place-items-center rounded-2xl bg-[#0f3345]/10 text-[#0f3345] dark:bg-[#8fdce6]/10 dark:text-[#8fdce6]">
+          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <circle cx="6" cy="6" r="2.1" /><circle cx="18" cy="6" r="2.1" /><circle cx="12" cy="18" r="2.1" /><path d="M7.5 7.7 10.7 16M16.5 7.7 13.3 16M8.2 6h7.6" />
+          </svg>
+        </div>
+        <p className="text-sm font-semibold text-neutral-900 dark:text-white">The Chains workspace is being ported here.</p>
+        <p className="max-w-xl text-sm leading-relaxed text-neutral-600 dark:text-neutral-300">Until it lands in this app, the full two-swap workspace — bridge duty, target, private confirmations and progress — is live in the classic app.</p>
+        <a href="/app/#chains"><GlassButton>Open Chains workspace</GlassButton></a>
+      </GlassCard>
+    </section>
+  );
+}
+
 function App() {
   const demo = new URLSearchParams(location.search).has("demo");
   const [session, setSession] = useState<Session | null>(null);
@@ -5513,14 +5594,14 @@ function App() {
   const [tab, setTab] = useState<string>(() => {
     const hash = location.hash.replace("#", "");
     const normalized = hash === "membership" ? "settings" : hash;
-    return ["roster", "settings", "review", "airlabs"].includes(normalized) ? normalized : "market";
+    return ["roster", "chains", "settings", "review", "airlabs"].includes(normalized) ? normalized : "market";
   });
   const [toasts, setToasts] = useState<{ id: number; message: string }[]>([]);
   useEffect(() => {
     const onHash = () => {
       const hash = location.hash.replace("#", "");
       const normalized = hash === "membership" ? "settings" : hash;
-      if (["market", "roster", "settings", "review", "airlabs"].includes(normalized)) setTab(normalized);
+      if (["market", "roster", "chains", "settings", "review", "airlabs"].includes(normalized)) setTab(normalized);
     };
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
@@ -5631,6 +5712,7 @@ function App() {
               }}
               options={tabs}
               size="lg"
+              className="!border !border-black/15 !bg-white/95 shadow-md backdrop-blur dark:!border-white/20 dark:!bg-neutral-800/95"
             />
           </div>
 
@@ -5642,6 +5724,8 @@ function App() {
             <MarketView demo={demo} initialFreeze={session?.freeze ?? null} onOpenRoster={() => { setTab("roster"); history.replaceState(null, "", "#roster"); }} />
           ) : activeTab === "roster" ? (
             <RosterView demo={demo} />
+          ) : activeTab === "chains" ? (
+            <ChainsView />
           ) : activeTab === "settings" ? (
             <SettingsView demo={demo} session={session} />
           ) : null}
