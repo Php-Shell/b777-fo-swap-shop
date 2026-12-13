@@ -11070,6 +11070,24 @@ html[data-theme="dark"] .chains-alert {
   animation-delay: 0.7s;
 }
 
+/* Keep the constellation alive while mapping and when nothing was found. */
+.chain-empty .chain-empty-orbit::before,
+.chain-empty .chain-empty-orbit::after {
+  animation: chains-pulse 2.8s ease-in-out infinite;
+}
+
+.chain-empty .chain-empty-orbit span {
+  animation: chains-float 3.2s ease-in-out infinite;
+}
+
+.chain-empty .chain-empty-orbit span:nth-child(2) {
+  animation-delay: 0.45s;
+}
+
+.chain-empty .chain-empty-orbit span:nth-child(3) {
+  animation-delay: 0.9s;
+}
+
 @keyframes chains-slow-spin {
   to {
     transform: translateX(-50%) rotate(360deg);
@@ -11173,7 +11191,10 @@ html[data-theme="dark"] .chains-alert {
   .chain-arc,
   .chain-loading .chain-loading-orbit::before,
   .chain-loading .chain-loading-orbit::after,
-  .chain-loading .chain-loading-orbit span {
+  .chain-loading .chain-loading-orbit span,
+  .chain-empty .chain-empty-orbit::before,
+  .chain-empty .chain-empty-orbit::after,
+  .chain-empty .chain-empty-orbit span {
     animation: none !important;
   }
 }

@@ -646,6 +646,7 @@ app.post("/api/chains", requireAuth, async (req, res, next) => {
       verified,
       now
     });
+    attachConfirmationAvailability(db, result);
     res.json({ ...result, billing });
   } catch (error) {
     next(error);
@@ -671,7 +672,8 @@ function pairFingerprintOrNull(db, row) {
   });
 }
 
-function confirmationPresentation(db, row) {
+function confirmationPresentation(db, row, { canSeeStaff = false } = {}) {
+  const staff = (value) => (value ? (canSeeStaff ? value : maskStaffId(value)) : null);
   const requester = db
     .prepare("SELECT id, staff_number, display_name FROM users WHERE id = ?")
     .get(row.requested_by);
@@ -702,17 +704,17 @@ function confirmationPresentation(db, row) {
     status: stale && row.status === "requested" ? "expired" : row.status,
     stale: Boolean(stale),
     requester: requester
-      ? { staffNumber: requester.staff_number || null, displayName: requester.display_name || null }
+      ? { staffNumber: staff(requester.staff_number), displayName: requester.display_name || null }
       : null,
     participant: participant
       ? {
-          staffNumber: participant.staff_number || null,
+          staffNumber: staff(participant.staff_number),
           displayName: participant.display_name || null
         }
       : null,
     counterpart: counterpart
       ? {
-          staffNumber: counterpart.staff_number || null,
+          staffNumber: staff(counterpart.staff_number),
           displayName: counterpart.display_name || null
         }
       : null,
@@ -745,6 +747,39 @@ function confirmationPresentation(db, row) {
   };
 }
 
+function findChainInResult(result, { chainId, fingerprint }) {
+  return [...(result?.results || []), ...(result?.pending || [])].find(
+    (item) => item.chainId === chainId && (!fingerprint || item.fingerprint === fingerprint)
+  );
+}
+
+// Tell the UI, truthfully, whether each recipient can receive an in-app
+// confirmation, without exposing membership status.
+function attachConfirmationAvailability(db, result) {
+  for (const item of [...(result?.results || []), ...(result?.pending || [])]) {
+    item.confirmationReachable = {};
+    for (const role of ["B", "C"]) {
+      const pair = item.confirmationPairs?.[role];
+      item.confirmationReachable[role] = Boolean(
+        pair?.userId && canReceiveMarketAlerts(db, pair.userId)
+      );
+    }
+  }
+  return result;
+}
+
+// One server-side revalidation path for copy, request and confirm: rebuild the
+// chain from current offers/duties, freeze policy and the caller's visibility.
+function revalidateChain({ db, user, dutyIds, goal, mode, verified, now }) {
+  return buildChains(db, user, {
+    dutyIds: Array.isArray(dutyIds) ? dutyIds : [],
+    goalInput: goal || {},
+    mode: mode === "same" ? "same" : "nearby",
+    verified,
+    now
+  });
+}
+
 app.post("/api/chains/request-confirmation", requireAuth, async (req, res, next) => {
   try {
     const db = getDb();
@@ -754,23 +789,45 @@ app.post("/api/chains/request-confirmation", requireAuth, async (req, res, next)
     const role = req.body?.role === "C" ? "C" : req.body?.role === "B" ? "B" : null;
     if (!role) return res.status(400).json({ error: "invalid_role" });
     const verified = isVerifiedCrew(db, req.user.id) || req.user.role === "admin";
-    const result = buildChains(db, req.user, {
-      dutyIds: Array.isArray(req.body?.dutyIds) ? req.body.dutyIds : [],
-      goalInput: req.body?.goal || {},
-      mode: req.body?.mode === "same" ? "same" : "nearby",
-      verified,
-      now
+    const dutyIds = Array.isArray(req.body?.dutyIds) ? req.body.dutyIds : [];
+    const goal = req.body?.goal || {};
+    const mode = req.body?.mode === "same" ? "same" : "nearby";
+    const result = revalidateChain({ db, user: req.user, dutyIds, goal, mode, verified, now });
+    const chain = findChainInResult(result, {
+      chainId: req.body?.chainId,
+      fingerprint: req.body?.fingerprint
     });
-    const chain = [...(result.results || []), ...(result.pending || [])].find(
-      (item) =>
-        item.chainId === req.body?.chainId &&
-        (!req.body?.fingerprint || item.fingerprint === req.body.fingerprint)
-    );
     if (!chain) return res.status(409).json({ error: "chain_changed" });
+    if (!chain.canRequest) {
+      return res.status(409).json({ error: "not_actionable", state: chain.state });
+    }
     const pair = chain.confirmationPairs?.[role];
     if (!pair || !pair.userId) return res.status(409).json({ error: "pilot_not_registered" });
     if (Number(pair.userId) === Number(req.user.id)) {
       return res.status(400).json({ error: "cannot_confirm_self" });
+    }
+    // Truthful in-app availability: the recipient must be able to receive a
+    // market notification, otherwise say so instead of claiming it was sent.
+    if (!canReceiveMarketAlerts(db, pair.userId)) {
+      return res.status(409).json({ error: "in_app_unavailable" });
+    }
+    const existing = db
+      .prepare(
+        `SELECT * FROM chain_confirmations
+         WHERE chain_id = ? AND fingerprint = ? AND user_id = ? AND role = ?`
+      )
+      .get(chain.chainId, chain.fingerprint, pair.userId, role);
+    if (existing && (existing.status === "confirmed" || existing.status === "declined")) {
+      return res.status(409).json({
+        error: "already_answered",
+        status: existing.status,
+        confirmation: confirmationPresentation(db, existing, { canSeeStaff: verified })
+      });
+    }
+    if (existing && existing.status === "requested") {
+      return res.json({
+        confirmation: confirmationPresentation(db, existing, { canSeeStaff: verified })
+      });
     }
     const pairFingerprint = pairFingerprintOrNull(db, {
       chain_id: chain.chainId,
@@ -789,8 +846,8 @@ app.post("/api/chains/request-confirmation", requireAuth, async (req, res, next)
       `INSERT INTO chain_confirmations
         (chain_id, fingerprint, pair_fingerprint, requested_by, user_id, role,
          give_offer_id, give_duty_id, receive_offer_id, receive_duty_id,
-         counterpart_user_id, status, created_at, updated_at, confirmed_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'requested', ?, ?, NULL)
+         counterpart_user_id, mode, goal_json, duty_ids_json, status, created_at, updated_at, confirmed_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'requested', ?, ?, NULL)
        ON CONFLICT(chain_id, fingerprint, user_id, role) DO UPDATE SET
          pair_fingerprint = excluded.pair_fingerprint,
          give_offer_id = excluded.give_offer_id,
@@ -798,6 +855,9 @@ app.post("/api/chains/request-confirmation", requireAuth, async (req, res, next)
          receive_offer_id = excluded.receive_offer_id,
          receive_duty_id = excluded.receive_duty_id,
          counterpart_user_id = excluded.counterpart_user_id,
+         mode = excluded.mode,
+         goal_json = excluded.goal_json,
+         duty_ids_json = excluded.duty_ids_json,
          status = 'requested',
          updated_at = excluded.updated_at,
          confirmed_at = NULL`
@@ -813,6 +873,9 @@ app.post("/api/chains/request-confirmation", requireAuth, async (req, res, next)
       pair.receive.offerId || null,
       pair.receive.dutyId || null,
       pair.counterpartUserId || null,
+      chain.dateMode,
+      JSON.stringify(goal || {}),
+      JSON.stringify(dutyIds),
       timestamp,
       timestamp
     );
@@ -839,7 +902,47 @@ app.post("/api/chains/request-confirmation", requireAuth, async (req, res, next)
     } catch {
       // best effort
     }
-    res.status(201).json({ confirmation: confirmationPresentation(db, row) });
+    res.status(201).json({ confirmation: confirmationPresentation(db, row, { canSeeStaff: verified }) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/chains/copy", requireAuth, async (req, res, next) => {
+  try {
+    const db = getDb();
+    const now = new Date();
+    const billing = await withPricing(getBillingAccess(db, req.user, { startTrial: true, now }), req);
+    if (billing.marketLocked) return res.status(402).json({ error: "subscription_required" });
+    const verified = isVerifiedCrew(db, req.user.id) || req.user.role === "admin";
+    const result = revalidateChain({
+      db,
+      user: req.user,
+      dutyIds: req.body?.dutyIds,
+      goal: req.body?.goal,
+      mode: req.body?.mode,
+      verified,
+      now
+    });
+    const chain = findChainInResult(result, {
+      chainId: req.body?.chainId,
+      fingerprint: req.body?.fingerprint
+    });
+    if (!chain) {
+      return res.status(409).json({ error: "chain_changed", diagnostics: result.diagnostics });
+    }
+    if (!chain.canCopy) {
+      return res.status(409).json({ error: "not_actionable", state: chain.state });
+    }
+    res.json({
+      chain: {
+        chainId: chain.chainId,
+        fingerprint: chain.fingerprint,
+        state: chain.state,
+        copyText: chain.copyText,
+        confirmationStatuses: chain.confirmationStatuses
+      }
+    });
   } catch (error) {
     next(error);
   }
@@ -851,7 +954,8 @@ app.get("/api/chains/confirmations/:id", requireAuth, (req, res) => {
     .prepare("SELECT * FROM chain_confirmations WHERE id = ? AND user_id = ?")
     .get(Number(req.params.id), req.user.id);
   if (!row) return res.status(404).json({ error: "confirmation_not_found" });
-  const presentation = confirmationPresentation(db, row);
+  const canSeeStaff = isVerifiedCrew(db, req.user.id) || req.user.role === "admin";
+  const presentation = confirmationPresentation(db, row, { canSeeStaff });
   if (presentation.status === "expired" && row.status === "requested") {
     db.prepare(
       "UPDATE chain_confirmations SET status = 'expired', updated_at = ? WHERE id = ?"
@@ -860,19 +964,58 @@ app.get("/api/chains/confirmations/:id", requireAuth, (req, res) => {
   res.json({ confirmation: presentation });
 });
 
-function applyConfirmationDecision(req, res, next, decision) {
+// Rebuild the chain the confirmation belongs to, using the stored search
+// parameters. If any offer, duty, date or the freeze policy changed so the
+// chain no longer exists, the confirmation is dead even if the pair hash holds.
+function chainRevalidationFor(db, row, { now }) {
+  if (!row.duty_ids_json) return null;
+  const requester = db.prepare("SELECT * FROM users WHERE id = ?").get(row.requested_by);
+  if (!requester) return { ok: false, chain: null };
+  let dutyIds = [];
+  let goal = {};
+  try {
+    dutyIds = JSON.parse(row.duty_ids_json || "[]");
+  } catch {
+    dutyIds = [];
+  }
+  try {
+    goal = JSON.parse(row.goal_json || "{}");
+  } catch {
+    goal = {};
+  }
+  const result = revalidateChain({
+    db,
+    user: requester,
+    dutyIds,
+    goal,
+    mode: row.mode,
+    verified: isVerifiedCrew(db, requester.id) || requester.role === "admin",
+    now
+  });
+  const chain = findChainInResult(result, { chainId: row.chain_id, fingerprint: row.fingerprint });
+  return { ok: Boolean(chain), chain };
+}
+
+async function applyConfirmationDecision(req, res, next, decision) {
   try {
     const db = getDb();
     const row = db
       .prepare("SELECT * FROM chain_confirmations WHERE id = ? AND user_id = ?")
       .get(Number(req.params.id), req.user.id);
     if (!row) return res.status(404).json({ error: "confirmation_not_found" });
-    const presentation = confirmationPresentation(db, row);
-    if (presentation.stale) {
+    const canSeeStaff = isVerifiedCrew(db, req.user.id) || req.user.role === "admin";
+    const presentation = confirmationPresentation(db, row, { canSeeStaff });
+    const chainCheck = chainRevalidationFor(db, row, { now: new Date() });
+    const chainInvalid = Boolean(chainCheck && !chainCheck.ok);
+    if (presentation.stale || chainInvalid) {
       db.prepare(
         "UPDATE chain_confirmations SET status = 'expired', updated_at = ? WHERE id = ?"
       ).run(nowIso(), row.id);
-      return res.status(409).json({ error: "confirmation_stale", confirmation: presentation });
+      const expired = db.prepare("SELECT * FROM chain_confirmations WHERE id = ?").get(row.id);
+      return res.status(409).json({
+        error: chainInvalid ? "chain_changed" : "confirmation_stale",
+        confirmation: confirmationPresentation(db, expired, { canSeeStaff })
+      });
     }
     if (row.status !== "requested") {
       return res.json({ confirmation: presentation });
@@ -885,12 +1028,22 @@ function applyConfirmationDecision(req, res, next, decision) {
     const participant = db
       .prepare("SELECT staff_number FROM users WHERE id = ?")
       .get(row.user_id);
+    const requester = db
+      .prepare("SELECT role, staff_number FROM users WHERE id = ?")
+      .get(row.requested_by);
+    const requesterSeesStaff = Boolean(
+      requester && (requester.role === "admin" || isVerifiedCrew(db, row.requested_by))
+    );
     try {
       createNotification(db, {
         userId: row.requested_by,
         kind: "chain",
         title: `${row.role} ${status} the replacement`,
-        body: `Staff ${participant?.staff_number || row.user_id} ${status} the three-way replacement for ${row.role}.`,
+        body: `${
+          participant?.staff_number
+            ? `Staff ${requesterSeesStaff ? participant.staff_number : maskStaffId(participant.staff_number)}`
+            : "The other pilot"
+        } ${status} the three-way replacement for ${row.role}.`,
         link: appUrl("/app/#chains"),
         dedupeKey: `chain-result:${row.id}:${status}`,
         mirror: false,
@@ -900,7 +1053,7 @@ function applyConfirmationDecision(req, res, next, decision) {
       // best effort
     }
     const updated = db.prepare("SELECT * FROM chain_confirmations WHERE id = ?").get(row.id);
-    res.json({ confirmation: confirmationPresentation(db, updated) });
+    res.json({ confirmation: confirmationPresentation(db, updated, { canSeeStaff }) });
   } catch (error) {
     next(error);
   }

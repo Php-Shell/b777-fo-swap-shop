@@ -1,6 +1,10 @@
 import { createHash } from "node:crypto";
 
-import { continentForRoute } from "./continents.js";
+import {
+  routeTouchesEast,
+  routeTouchesEurope,
+  routeTouchesUnitedStates
+} from "./continents.js";
 import { freezeStatus } from "./freeze.js";
 import { isFreighterEvidence } from "./freighters.js";
 import { classifyTripKind, loadRouteIndex } from "./airlabs.js";
@@ -97,7 +101,7 @@ function parseGoal(input = {}) {
     ...new Set(
       (Array.isArray(input.types) ? input.types : [])
         .map((type) => String(type || "").trim().toUpperCase())
-        .filter((type) => ["EUROPE", "FREIGHTER"].includes(type))
+        .filter((type) => ["EUROPE", "FREIGHTER", "UNITED_STATES", "EAST"].includes(type))
     )
   ];
   const dates = (Array.isArray(input.dates) ? input.dates : [])
@@ -120,13 +124,17 @@ function goalLabel(goal) {
   const parts = [...goal.routes];
   if (goal.types.includes("EUROPE")) parts.push("Europe");
   if (goal.types.includes("FREIGHTER")) parts.push("Freighter");
+  if (goal.types.includes("UNITED_STATES")) parts.push("United States");
+  if (goal.types.includes("EAST")) parts.push("East (Asia + Oceania)");
   if (goal.text) parts.push(goal.text.slice(0, 80));
   if (goal.dates.length) parts.push(rangeLabel(goal.dates[0].start, goal.dates[0].end));
   return `${parts.join(" / ") || "Any duty"} · ${modeLabel}`;
 }
 
 function goalRowFor(goal, duty) {
-  const wantedDates = (goal.dates.length ? goal.dates : [{ start: duty.startDate, end: duty.endDate }])
+  // Blank wanted dates must not be turned into an implicit "must fall inside my
+  // outgoing dates" request: the selected date mode alone governs blank dates.
+  const wantedDates = goal.dates
     .map((range) => {
       const start = isoParts(range.start);
       const end = isoParts(range.end);
@@ -265,6 +273,30 @@ function samePilot(a, b) {
   return false;
 }
 
+/**
+ * A pilot is identified when we have an account or a staff number. Offers with
+ * neither can be fetched and inspected, but they cannot establish a third
+ * distinct pilot for a contactable lead.
+ */
+function offerIdentity(offer) {
+  const staff = String(offer?.staffNumber || "");
+  const hasStaff = Boolean(staff) && !staff.includes("•");
+  const hasAccount = offer?.ownerId != null;
+  return {
+    hasAccount,
+    hasStaff,
+    identified: hasAccount || hasStaff,
+    inAppReachable: hasAccount
+  };
+}
+
+function precisionProblem(duty) {
+  if (!duty?.datePrecision || duty.datePrecision === "full") return null;
+  return duty.datePrecision === "month-day"
+    ? "The offered duty is missing its year; fix the date before relying on this link."
+    : "The offered duty does not have a complete date range; fix it before relying on this link.";
+}
+
 function redact(value, canSeeStaff) {
   const text = String(value || "");
   if (canSeeStaff) return text;
@@ -331,13 +363,15 @@ function assessGoal(goal, giver) {
     );
     if (!wanted) return null;
   }
-  if (goal.types.includes("EUROPE") && continentForRoute(codes) !== "Europe") return null;
+  if (goal.types.includes("EUROPE") && !routeTouchesEurope(codes)) return null;
+  if (goal.types.includes("UNITED_STATES") && !routeTouchesUnitedStates(codes)) return null;
+  if (goal.types.includes("EAST") && !routeTouchesEast(codes)) return null;
   if (goal.types.includes("FREIGHTER") && !giver.freighter) return null;
   if (goal.routes.length || goal.types.length) {
     return {
       status: "fit",
       weight: 3,
-      reason: "The offered duty matches your requested route/type on the same roster dates."
+      reason: "The offered duty matches your requested route or type."
     };
   }
   if (goal.text) {
@@ -536,6 +570,7 @@ function assessReceipt({ recipient, outgoingDuty, incomingDuty, evidence = {}, p
       caveats: [],
       hardConflict: true,
       pending: false,
+      dataIssue: null,
       pendingReason: null,
       netChange: null
     };
@@ -544,8 +579,12 @@ function assessReceipt({ recipient, outgoingDuty, incomingDuty, evidence = {}, p
   if (recipient === "A") {
     const preference = assessGoal(evidence.goal, incomingDuty);
     const roster = evidence.roster;
-    const incomingPrecision =
-      !incomingDuty.datePrecision || incomingDuty.datePrecision === "full";
+    // A data correction (roster coverage) must be fixed by A, not asked of a
+    // colleague; keep it separate from a pilot-availability question.
+    const dataIssue =
+      roster.status === "unknown" ? roster.reasons[0] || "Your roster needs a check." : null;
+    const pendingReason =
+      preference?.status === "ambiguous" ? preference.reason : null;
     return {
       recipient,
       preferenceFit: preference?.status || "conflict",
@@ -559,43 +598,31 @@ function assessReceipt({ recipient, outgoingDuty, incomingDuty, evidence = {}, p
       rosterReasons: roster.reasons,
       caveats: roster.caveats,
       hardConflict: !preference || roster.status === "conflict",
-      pending:
-        roster.status === "unknown" ||
-        preference?.status === "ambiguous" ||
-        !incomingPrecision,
-      pendingReason:
-        roster.status === "unknown"
-          ? roster.reasons[0] || "Your roster needs a check."
-          : preference?.status === "ambiguous"
-            ? preference.reason
-            : !incomingPrecision
-              ? "The incoming duty’s date needs confirmation."
-              : null,
+      pending: Boolean(dataIssue || pendingReason),
+      dataIssue,
+      pendingReason,
       netChange: roster.netChange
     };
   }
 
   const preference = assessReciprocal(evidence.offer, incomingDuty);
   const date = evidence.date || dateEvidenceFor(evidence.offer);
-  const precisionConfirmed =
-    !incomingDuty.datePrecision || incomingDuty.datePrecision === "full";
+  const dataIssue = precisionProblem(incomingDuty);
   const differentDatesWithoutEvidence =
     mode === "nearby" && !same && date.dateEvidence !== "requested_dates";
-  const pendingReason = !precisionConfirmed
-    ? "The offered date is missing a full date; confirm it before relying on this link."
-    : differentDatesWithoutEvidence
-      ? `${recipient}’s availability for these different dates needs private confirmation.`
-      : preference?.status === "ambiguous"
-        ? "One of the requests could not be interpreted."
-        : null;
+  const pendingReason = differentDatesWithoutEvidence
+    ? `${recipient}’s availability for these different dates needs private confirmation.`
+    : preference?.status === "ambiguous"
+      ? "One of the requests could not be interpreted."
+      : null;
   return {
     recipient,
     preferenceFit: preference?.status || "conflict",
     preferenceReason: preference?.reason || "The request could not be matched.",
     dateFit,
     dateEvidence: date.dateEvidence,
-    dateEvidenceLabel: !precisionConfirmed
-      ? "Date needs confirmation."
+    dateEvidenceLabel: dataIssue
+      ? "Date needs correction before this link can be relied on."
       : differentDatesWithoutEvidence
         ? "No date evidence for the different dates; private confirmation is needed."
         : date.dateEvidenceLabel,
@@ -606,7 +633,8 @@ function assessReceipt({ recipient, outgoingDuty, incomingDuty, evidence = {}, p
     rosterReasons: [],
     caveats: [`${recipient}’s roster is not available; only the posted duty and request were checked.`],
     hardConflict: !preference,
-    pending: Boolean(pendingReason),
+    pending: Boolean(dataIssue || pendingReason),
+    dataIssue,
     pendingReason,
     netChange: null
   };
@@ -654,8 +682,20 @@ function copyText(result) {
   const c = nodeByKey.get(result.links.find((link) => link.recipient === "B")?.from);
   const who = (node) => (node?.staffVisible ? `Staff ${node.staffId}` : node?.staffId || "staff number not linked");
   const route = (node) => `${node?.route || "route needs confirmation"} (${rangeLabel(node?.startDate, node?.endDate)})`;
+  const headline =
+    result.state === "contactable_lead"
+      ? "three-pilot lead"
+      : result.state === "needs_pilot_confirmation"
+        ? "three-pilot lead (needs a pilot’s confirmation)"
+        : result.state === "needs_data_correction"
+          ? "three-pilot possibility (needs a data correction)"
+          : "three-pilot possibility (not actionable)";
+  const openQuestions = [
+    ...(result.stateReasons || []),
+    ...(result.pendingReasons || []).filter((reason) => !(result.stateReasons || []).includes(reason))
+  ];
   const lines = [
-    `CrewSouk ${result.dateMode === "same" ? "same-date" : "nearby-date"} three-pilot lead`,
+    `CrewSouk ${result.dateMode === "same" ? "same-date" : "nearby-date"} ${headline}`,
     `You: give ${route(a)}, get ${route(b)}.`,
     `B (${who(b)}): give ${route(b)}, get ${route(c)}. ${result.assessments.B.dateEvidenceLabel}`,
     `C (${who(c)}): give ${route(c)}, get ${route(a)}. ${result.assessments.C.dateEvidenceLabel}`,
@@ -663,6 +703,7 @@ function copyText(result) {
     ...(result.confirmationStatuses?.B || result.confirmationStatuses?.C
       ? [`Confirmations: B ${result.confirmationStatuses?.B || "not requested"}, C ${result.confirmationStatuses?.C || "not requested"}.`]
       : []),
+    ...(openQuestions.length ? [`Open questions: ${[...new Set(openQuestions)].join(" ")}`] : []),
     "",
     "This is a discovery lead, not an approval. Verify every duty, date and staff number, then request the exchange on the company platform. No execution order is implied."
   ];
@@ -895,11 +936,14 @@ export function buildChains(
       goalMatches: others.filter((offer) => Boolean(assessGoal(goal, offer))).length
     };
   });
+  const goalMatchesTotal = anchors.reduce((sum, anchor) => sum + (anchor.goalMatches || 0), 0);
   const diagnostics = {
     activeOffers: allRows.length,
     usableOffers: usableRows.length,
     candidateOffers: candidateRows.length,
+    uniqueOffers: marketOffers.length,
     beforeMinimum,
+    goalMatches: goalMatchesTotal,
     datePrecision: {
       full: allRows.filter((row) => dateKind(row) === "full").length,
       ambiguous: allRows.filter((row) => dateKind(row) === "ambiguous").length
@@ -910,7 +954,7 @@ export function buildChains(
       others: allRows.filter((row) => ownerKind(row) === "others").length
     },
     anchors,
-    rejections: { dateMode: 0, roster: 0, request: 0, ambiguous: 0, cycles: 0 }
+    rejections: { dateMode: 0, roster: 0, noMatch: 0, openLoop: 0 }
   };
 
   const offers = [...mine, ...marketOffers];
@@ -949,6 +993,26 @@ export function buildChains(
         if (seen.has(key)) continue;
         seen.add(key);
 
+        const chainId = key;
+        const fingerprint = fingerprintFor({
+          chainId,
+          mode: effectiveMode,
+          a: offers[i],
+          b,
+          c
+        });
+        let confirmationStatuses = {};
+        try {
+          const rows = db
+            .prepare(
+              "SELECT role, status FROM chain_confirmations WHERE chain_id = ? AND fingerprint = ?"
+            )
+            .all(chainId, fingerprint);
+          confirmationStatuses = Object.fromEntries(rows.map((row) => [row.role, row.status]));
+        } catch {
+          confirmationStatuses = {};
+        }
+
         const roster = rosterCheck({ ...offers[i], incoming: b });
         const bDate = dateEvidenceFor(b);
         const cDate = dateEvidenceFor(c);
@@ -975,19 +1039,65 @@ export function buildChains(
         });
         if (aAssessment.hardConflict || bAssessment.hardConflict || cAssessment.hardConflict) {
           if (roster.status === "conflict") diagnostics.rejections.roster += 1;
-          else if (aAssessment.preferenceFit === "conflict") diagnostics.rejections.request += 1;
-          else diagnostics.rejections.cycles += 1;
+          else if (aAssessment.preferenceFit === "conflict") diagnostics.rejections.noMatch += 1;
+          else diagnostics.rejections.openLoop += 1;
           continue;
         }
-        const pendingReasons = [
+
+        // Keep "needs a data fix" separate from "needs a pilot's availability".
+        const bIdentity = offerIdentity(b);
+        const cIdentity = offerIdentity(c);
+        const dataIssues = [
           ...new Set(
-            [aAssessment.pendingReason, bAssessment.pendingReason, cAssessment.pendingReason]
-              .filter(Boolean)
-              .concat(roster.status === "unknown" ? roster.reasons : [])
+            [
+              ...(roster.status === "unknown" ? roster.reasons : []),
+              !bIdentity.identified
+                ? "B’s offer has no identified owner or staff number, so it cannot yet count as a third pilot."
+                : null,
+              !cIdentity.identified
+                ? "C’s offer has no identified owner or staff number, so it cannot yet count as a third pilot."
+                : null,
+              bAssessment.dataIssue,
+              cAssessment.dataIssue
+            ].filter(Boolean)
           )
         ];
-        const isPending = Boolean(aAssessment.pending || bAssessment.pending || cAssessment.pending);
-        if (isPending) diagnostics.rejections.ambiguous += 1;
+        const availabilityReasons = [
+          ...new Set(
+            [aAssessment.pendingReason, bAssessment.pendingReason, cAssessment.pendingReason].filter(
+              Boolean
+            )
+          )
+        ];
+        const declinedRoles = ["B", "C"].filter(
+          (role) => confirmationStatuses?.[role] === "declined"
+        );
+        let state;
+        let stateReasons;
+        if (declinedRoles.length) {
+          state = "not_actionable";
+          stateReasons = declinedRoles.map((role) => `${role} declined this replacement.`);
+        } else if (dataIssues.length) {
+          state = "needs_data_correction";
+          stateReasons = dataIssues;
+        } else if (availabilityReasons.length) {
+          state = "needs_pilot_confirmation";
+          stateReasons = availabilityReasons;
+        } else {
+          state = "contactable_lead";
+          stateReasons = [];
+        }
+        const isPending = state !== "contactable_lead";
+        const stateLabel =
+          state === "contactable_lead"
+            ? "Contactable lead"
+            : state === "needs_pilot_confirmation"
+              ? "Needs pilot confirmation"
+              : state === "needs_data_correction"
+                ? "Needs data correction"
+                : "Not actionable";
+        const canCopy = state === "contactable_lead" || state === "needs_pilot_confirmation";
+        const pendingReasons = availabilityReasons;
         const score =
           e1.weight +
           e2.weight +
@@ -995,26 +1105,8 @@ export function buildChains(
           (bAssessment.dateEvidence === "requested_dates" ? 1 : 0) +
           (cAssessment.dateEvidence === "requested_dates" ? 1 : 0) +
           (roster.status === "no_visible_clash" ? 1 : 0) +
-          (sameDate(offers[i], b) ? 1 : 0);
-        const chainId = key;
-        const fingerprint = fingerprintFor({
-          chainId,
-          mode: effectiveMode,
-          a: offers[i],
-          b,
-          c
-        });
-        let confirmationStatuses = {};
-        try {
-          const rows = db
-            .prepare(
-              "SELECT role, status FROM chain_confirmations WHERE chain_id = ? AND fingerprint = ?"
-            )
-            .all(chainId, fingerprint);
-          confirmationStatuses = Object.fromEntries(rows.map((row) => [row.role, row.status]));
-        } catch {
-          confirmationStatuses = {};
-        }
+          (sameDate(offers[i], b) ? 1 : 0) +
+          (state === "contactable_lead" ? 2 : 0);
         const confirmationPairs = {
           B: b.ownerId
             ? {
@@ -1065,7 +1157,12 @@ export function buildChains(
           fingerprint,
           anchorDutyId: offers[i].dutyId,
           dateMode: effectiveMode,
-          status: isPending ? "needs_confirmation" : "lead",
+          status: state === "contactable_lead" ? "lead" : state,
+          state,
+          stateLabel,
+          stateReasons,
+          canCopy,
+          canRequest: canCopy,
           score,
           window: dateWindow([offers[i], b, c], effectiveMode),
           nodes: [offers[i], b, c].map((offer) => nodeForOffer(offer, { verified })),
@@ -1098,6 +1195,44 @@ export function buildChains(
 
   results.sort((a, b) => b.score - a.score);
   pending.sort((a, b) => b.score - a.score);
+  const pendingByState = (state) => pending.filter((item) => item.state === state).length;
+  const needsConfirmation = pendingByState("needs_pilot_confirmation");
+  const needsData = pendingByState("needs_data_correction");
+  const notActionable = pendingByState("not_actionable");
+  const rejections = diagnostics.rejections;
+  const goalWanted = Boolean(goal.routes.length || goal.types.length || goal.text);
+  let reason;
+  if (!marketOffers.length) {
+    reason = "No active offers are visible for the coming dates yet.";
+  } else if (results.length) {
+    reason = `${results.length} contactable lead${results.length === 1 ? "" : "s"} found${
+      pending.length ? `, with ${pending.length} more that need another look` : ""
+    }.`;
+  } else if (diagnostics.goalMatches === 0 && goalWanted) {
+    reason = `No active offers match “${goalLabel(goal)}” yet. Try widening the route or type.`;
+  } else {
+    const parts = [];
+    if (rejections.dateMode) parts.push(`${rejections.dateMode} needed dates outside ±1 day`);
+    if (rejections.roster) parts.push(`${rejections.roster} clashed with your remaining roster`);
+    if (rejections.noMatch) parts.push(`${rejections.noMatch} didn’t match what you asked for`);
+    if (rejections.openLoop) {
+      parts.push(`${rejections.openLoop} couldn’t close the loop with another pilot`);
+    }
+    if (needsConfirmation) {
+      parts.push(`${needsConfirmation} need${needsConfirmation === 1 ? "s" : ""} a pilot’s confirmation`);
+    }
+    if (needsData) {
+      parts.push(`${needsData} need${needsData === 1 ? "s" : ""} a corrected owner or date`);
+    }
+    if (notActionable) {
+      parts.push(`${notActionable} ${notActionable === 1 ? "was" : "were"} declined`);
+    }
+    reason = parts.length
+      ? `We found offers that fit, but none complete a three-pilot swap: ${parts.join(", ")}.`
+      : "No active offers complete a three-pilot swap yet.";
+  }
+  diagnostics.reason = reason;
+  diagnostics.breakdown = { needsConfirmation, needsData, notActionable };
   return {
     results,
     pending,
@@ -1106,6 +1241,9 @@ export function buildChains(
       marketOffers: marketOffers.length,
       results: results.length,
       pending: pending.length,
+      needsConfirmation,
+      needsData,
+      notActionable,
       mode: effectiveMode
     },
     diagnostics,

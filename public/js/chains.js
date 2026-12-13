@@ -13,9 +13,15 @@ const ARC_PATHS = {
 let myDuties = [];
 let watches = [];
 let lastSelectedIds = [];
+let desiredIds = null;
 let lastGoal = null;
 let lastMode = "nearby";
 let lastSearch = null;
+let lastCriteriaSignature = null;
+let searchTimer = null;
+let interacted = false;
+let loadedSignature = null;
+let dutiesLoading = false;
 let searched = false;
 let loading = false;
 let lastResults = [];
@@ -83,6 +89,8 @@ function goalFromForm() {
   const types = [];
   if (!open && document.getElementById("chainGoalEurope")?.checked) types.push("EUROPE");
   if (!open && document.getElementById("chainGoalFreighter")?.checked) types.push("FREIGHTER");
+  if (!open && document.getElementById("chainGoalUnitedStates")?.checked) types.push("UNITED_STATES");
+  if (!open && document.getElementById("chainGoalEast")?.checked) types.push("EAST");
   const from = String(document.getElementById("chainGoalFrom")?.value || "");
   const to = String(document.getElementById("chainGoalTo")?.value || "");
   const dates = from || to ? [{ start: from || to, end: to || from }] : [];
@@ -150,8 +158,10 @@ function applyWatchSelection() {
   if (to) to.value = watch.endDate || "";
   const freighter = document.getElementById("chainGoalFreighter");
   if (freighter) freighter.checked = Boolean(watch.freighter);
-  const europe = document.getElementById("chainGoalEurope");
-  if (europe) europe.checked = false;
+  for (const id of ["chainGoalEurope", "chainGoalUnitedStates", "chainGoalEast"]) {
+    const chip = document.getElementById(id);
+    if (chip) chip.checked = false;
+  }
 }
 
 function updateAnchorHint() {
@@ -179,10 +189,14 @@ function renderMyDuties() {
     updateAnchorHint();
     return;
   }
-  const keep = lastSelectedIds.length
-    ? myDuties.filter((duty) => lastSelectedIds.includes(Number(duty.id))).map((duty) => Number(duty.id))
-    : myDuties.map((duty) => Number(duty.id));
-  const keepSet = new Set(keep.length ? keep : myDuties.map((duty) => Number(duty.id)));
+  const known = new Set(myDuties.map((duty) => Number(duty.id)));
+  const source = desiredIds !== null ? desiredIds : lastSelectedIds;
+  const keep = source.length
+    ? source.map(Number).filter((id) => known.has(id))
+    : desiredIds !== null
+      ? []
+      : myDuties.map((duty) => Number(duty.id));
+  const keepSet = new Set(keep);
   box.innerHTML = myDuties
     .map(
       (duty) => `
@@ -200,6 +214,7 @@ function renderMyDuties() {
   box.querySelectorAll("input[type='checkbox']").forEach((input) => {
     input.addEventListener("change", () => {
       input.closest(".chain-duty-option")?.classList.toggle("is-selected", input.checked);
+      desiredIds = checkedDutyIds();
       updateAnchorHint();
     });
   });
@@ -207,6 +222,8 @@ function renderMyDuties() {
 }
 
 async function loadMyDuties() {
+  if (dutiesLoading) return;
+  dutiesLoading = true;
   const box = document.getElementById("chainDutyOptions");
   if (box) box.innerHTML = '<p class="chain-anchor-loading">Loading your selected roster duties…</p>';
   try {
@@ -228,14 +245,26 @@ async function loadMyDuties() {
     myDuties.sort((a, b) => String(a.startDate || "").localeCompare(String(b.startDate || "")));
     watches = Array.isArray(watchData?.watches) ? watchData.watches : [];
     currentFreeze = freezeData?.freeze || null;
-    populateWatches();
     applyModeUi();
-    renderMyDuties();
+    // Avoid re-rendering the duty picker on every poll when nothing changed.
+    const signature = JSON.stringify({
+      duties: myDuties.map((duty) => [Number(duty.id), duty.startDate, duty.endDate, duty.dutyCode]),
+      watches,
+      freeze: currentFreeze?.active || false
+    });
+    if (signature !== loadedSignature || !box || box.dataset.ready !== "1") {
+      loadedSignature = signature;
+      populateWatches();
+      renderMyDuties();
+      if (box) box.dataset.ready = "1";
+    }
   } catch (error) {
     if (box) {
       box.innerHTML = `<p class="chain-anchor-empty">Could not load your roster. ${escapeHtml(error?.message || "Try again.")}</p>`;
     }
     updateAnchorHint();
+  } finally {
+    dutiesLoading = false;
   }
 }
 
@@ -260,11 +289,11 @@ function renderDiagnostics(diagnostics) {
   const rejections = diagnostics.rejections || {};
   const anchors = Array.isArray(diagnostics.anchors) ? diagnostics.anchors : [];
   return `
-    <details class="chain-insight" open>
-      <summary>Why these results?</summary>
+    <details class="chain-insight">
+      <summary>Technical details</summary>
       <div class="chain-insight-grid">
-        <p><strong>${diagnostics.activeOffers ?? 0}</strong> active offers · <strong>${diagnostics.usableOffers ?? 0}</strong> usable · <strong>${diagnostics.candidateOffers ?? 0}</strong> after the date cutoff</p>
-        <p><strong>${diagnostics.beforeMinimum ?? 0}</strong> before the cutoff · owner: <strong>${owner.yours ?? 0}</strong> yours, <strong>${owner.unknown ?? 0}</strong> unknown, <strong>${owner.others ?? 0}</strong> others</p>
+        <p><strong>${diagnostics.uniqueOffers ?? diagnostics.candidateOffers ?? 0}</strong> unique offers · <strong>${diagnostics.goalMatches ?? 0}</strong> touch your request · <strong>${diagnostics.activeOffers ?? 0}</strong> active in total</p>
+        <p><strong>${diagnostics.candidateOffers ?? 0}</strong> after the date cutoff · <strong>${diagnostics.beforeMinimum ?? 0}</strong> before it · owner: <strong>${owner.yours ?? 0}</strong> yours, <strong>${owner.unknown ?? 0}</strong> unknown, <strong>${owner.others ?? 0}</strong> others</p>
         <p>Date precision: <strong>${precision.full ?? 0}</strong> full, <strong>${precision.ambiguous ?? 0}</strong> month-day/day-only</p>
         ${anchors
           .map(
@@ -274,7 +303,7 @@ function renderDiagnostics(diagnostics) {
               )}: <strong>${anchor.sameDateOffers}</strong> exact, <strong>${anchor.nearbyOffers}</strong> ±1 day, <strong>${anchor.goalMatches}</strong> goal matches</p>`
           )
           .join("")}
-        <p>Rejections: <strong>${rejections.dateMode ?? 0}</strong> date spread, <strong>${rejections.roster ?? 0}</strong> your roster, <strong>${rejections.request ?? 0}</strong> request, <strong>${rejections.ambiguous ?? 0}</strong> needs confirmation</p>
+        <p>Rejections: <strong>${rejections.dateMode ?? 0}</strong> date spread, <strong>${rejections.roster ?? 0}</strong> your roster, <strong>${rejections.noMatch ?? 0}</strong> request, <strong>${rejections.openLoop ?? 0}</strong> open loop</p>
       </div>
     </details>
   `;
@@ -291,11 +320,13 @@ function renderEmpty(searchedNow = searched) {
       <h3>${searchedNow ? `No ${mode === "same" ? "same-date" : "nearby-date"} chains for this search` : "Anchor a chain on your duty"}</h3>
       <p>${
         searchedNow
-          ? `Try another duty, widen the route or type request, or tick Open to anything. ${
-              mode === "same"
-                ? "Same-date mode requires exact start and end dates."
-                : "Nearby mode allows start and end dates to differ by at most one day across the three duties."
-            }`
+          ? lastDiagnostics?.reason
+            ? escapeHtml(lastDiagnostics.reason)
+            : `Try another duty, widen the route or type request, or tick Open to anything. ${
+                mode === "same"
+                  ? "Same-date mode requires exact start and end dates."
+                  : "Nearby mode allows start and end dates to differ by at most one day across the three duties."
+              }`
           : "Pick the duty you are willing to give and what you want in return. We will subtract only that duty and check the incoming duty against your remaining roster."
       }</p>
       ${searchedNow ? renderDiagnostics(lastDiagnostics) : ""}
@@ -426,14 +457,13 @@ function legCard(link, result, nodeMap) {
 }
 
 function confirmationBlock(result) {
+  if (!result.canRequest) return "";
   const statuses = result.confirmationStatuses || {};
   const pairs = result.confirmationPairs || {};
+  const reachable = result.confirmationReachable || {};
   const rows = ["B", "C"].map((role) => {
     const pair = pairs[role];
     const status = statuses[role] || "not_requested";
-    if (!pair || !pair.userId) {
-      return `<div class="chain-confirm-line"><strong>${role}</strong><span>Pilot is not on CrewSouk — contact via the staff number.</span></div>`;
-    }
     if (status === "confirmed") {
       return `<div class="chain-confirm-line is-confirmed"><strong>${role}</strong><span>Replacement confirmed.</span></div>`;
     }
@@ -445,6 +475,16 @@ function confirmationBlock(result) {
     }
     if (status === "requested") {
       return `<div class="chain-confirm-line is-requested"><strong>${role}</strong><span>Confirmation requested.</span></div>`;
+    }
+    if (!pair || !pair.userId) {
+      const node = result.nodes?.[role === "B" ? 1 : 2];
+      if (node?.staffVisible && node?.staffId) {
+        return `<div class="chain-confirm-line"><strong>${role}</strong><span>Not on CrewSouk — contact staff ${escapeHtml(node.staffId)} directly.</span></div>`;
+      }
+      return `<div class="chain-confirm-line"><strong>${role}</strong><span>Not on CrewSouk — the staff number is not visible to you.</span></div>`;
+    }
+    if (reachable[role] === false) {
+      return `<div class="chain-confirm-line"><strong>${role}</strong><span>In-app confirmation unavailable — contact via the staff number.</span></div>`;
     }
     return `<div class="chain-confirm-line"><strong>${role}</strong><button class="chain-confirm-request" type="button" data-request-confirm="${role}" data-chain-id="${escapeHtml(result.id)}">Request ${role} confirmation</button></div>`;
   });
@@ -464,21 +504,60 @@ function chainCard(result, index, pending) {
     })
     .join("");
   const legs = result.links.map((link) => legCard(link, result, nodeMap)).join("");
-  const pendingReasons = pending
-    ? `<div class="chain-pending-reasons">${result.pendingReasons.map((reason) => `<p>${escapeHtml(reason)}</p>`).join("")}</div>`
+  const state = result.state || (pending ? "needs_pilot_confirmation" : "contactable_lead");
+  const openQuestions = [
+    ...(result.stateReasons || []),
+    ...(result.pendingReasons || []).filter(
+      (reason) => !(result.stateReasons || []).includes(reason)
+    )
+  ];
+  const openQuestionsBlock = openQuestions.length
+    ? `<div class="chain-pending-reasons">${openQuestions
+        .map((reason) => `<p>${escapeHtml(reason)}</p>`)
+        .join("")}</div>`
     : "";
   const modeLabel = result.dateMode === "same" ? "Same roster dates" : "Nearby dates (±1 day)";
+  const title =
+    state === "contactable_lead"
+      ? "Three-way constellation"
+      : state === "needs_pilot_confirmation"
+        ? "Needs a pilot’s confirmation"
+        : state === "needs_data_correction"
+          ? "Needs a data correction"
+          : "Not actionable";
+  const scoreLabel =
+    state === "contactable_lead"
+      ? result.dateMode === "same"
+        ? "Same-date lead"
+        : "Nearby lead"
+      : state === "needs_pilot_confirmation"
+        ? "Needs confirmation"
+        : state === "needs_data_correction"
+          ? "Fix the data"
+          : "Closed";
+  const nextStep =
+    state === "contactable_lead"
+      ? "Next step: contact the pilots and check the exchange on the company platform. No execution order is implied."
+      : state === "needs_pilot_confirmation"
+        ? "Next step: request only the recipients who can confirm in-app, or contact them via the staff number. Discovery only."
+        : state === "needs_data_correction"
+          ? "Next step: fix the flagged owner, date or roster coverage above, then search again."
+          : "A participant declined or the evidence no longer holds; this chain is closed.";
   return `
     <article class="chain-card${pending ? " chain-card--pending" : ""}" data-chain-id="${escapeHtml(result.id)}">
       <div class="chain-top">
         <div class="chain-title">
           <span class="chain-index">CHAIN ${String(index + 1).padStart(2, "0")}</span>
-          <strong>${pending ? "Needs confirmation" : "Three-way constellation"}</strong>
+          <strong>${title}</strong>
           <span class="chain-sub">${modeLabel} · ${escapeHtml(rangeText(result.window.start, result.window.end))}</span>
         </div>
         <div class="chain-actions">
-          <span class="chain-score">${pending ? "Unresolved evidence" : result.dateMode === "same" ? "Same-date lead" : "Nearby lead"}</span>
-          <button class="chain-copy" type="button" data-copy-chain="${escapeHtml(result.id)}">Copy chain</button>
+          <span class="chain-score">${scoreLabel}</span>
+          ${
+            result.canCopy !== false
+              ? `<button class="chain-copy" type="button" data-copy-chain="${escapeHtml(result.id)}">Copy chain</button>`
+              : ""
+          }
         </div>
       </div>
       <div class="chain-summary">
@@ -489,8 +568,8 @@ function chainCard(result, index, pending) {
           ${assessmentLine("C", result)}
         </div>
         ${confirmationBlock(result)}
-        ${pendingReasons}
-        <p class="chain-next">Next step: contact the pilots and check the exchange on the company platform. No execution order is implied.</p>
+        ${openQuestionsBlock}
+        <p class="chain-next">${nextStep}</p>
       </div>
       <div class="chain-visual">
         <svg class="chain-orbit" viewBox="0 0 640 460" preserveAspectRatio="none" aria-hidden="true">
@@ -532,9 +611,16 @@ function renderResults(data) {
   if (data?.freeze) currentFreeze = data.freeze;
   applyModeUi();
   if (stats) {
-    stats.textContent = `${data?.stats?.marketOffers ?? 0} offers · ${lastResults.length} lead${
-      lastResults.length === 1 ? "" : "s"
-    } · ${lastPending.length} need confirmation · ${data?.dateMode === "same" ? "same dates" : "±1 day"}`;
+    const s = data?.stats || {};
+    const bits = [
+      `${s.marketOffers ?? 0} offers`,
+      `${lastResults.length} lead${lastResults.length === 1 ? "" : "s"}`
+    ];
+    if (s.needsConfirmation) bits.push(`${s.needsConfirmation} need confirmation`);
+    if (s.needsData) bits.push(`${s.needsData} need data`);
+    if (s.notActionable) bits.push(`${s.notActionable} closed`);
+    bits.push(data?.dateMode === "same" ? "same dates" : "±1 day");
+    stats.textContent = bits.join(" · ");
   }
   if (alert) {
     if (data?.freeze?.active) {
@@ -551,13 +637,24 @@ function renderResults(data) {
     return;
   }
   const normal = lastResults.map((result, index) => chainCard(result, index, false)).join("");
-  const pending = lastPending.length
-    ? `<details class="chain-pending-block">
-         <summary>Needs confirmation (${lastPending.length})</summary>
-         ${lastPending.map((result, index) => chainCard(result, lastResults.length + index, true)).join("")}
-       </details>`
-    : "";
-  list.innerHTML = normal + pending + renderDiagnostics(data?.diagnostics);
+  let offset = lastResults.length;
+  const pendingBlocks = [
+    ["needs_pilot_confirmation", "Needs pilot confirmation"],
+    ["needs_data_correction", "Needs data correction"],
+    ["not_actionable", "Not actionable"]
+  ]
+    .map(([state, label]) => {
+      const items = lastPending.filter(
+        (result) => (result.state || "needs_pilot_confirmation") === state
+      );
+      if (!items.length) return "";
+      const cards = items
+        .map((result) => chainCard(result, offset++, true))
+        .join("");
+      return `<details class="chain-pending-block"${state === "needs_pilot_confirmation" ? " open" : ""}><summary>${label} (${items.length})</summary>${cards}</details>`;
+    })
+    .join("");
+  list.innerHTML = normal + pendingBlocks + renderDiagnostics(data?.diagnostics);
 }
 
 async function runSearch(ids, goal, recheck = false) {
@@ -570,10 +667,12 @@ async function runSearch(ids, goal, recheck = false) {
   const mode = currentMode();
   loading = true;
   searched = true;
+  desiredIds = selected.map(Number);
   lastSelectedIds = selected;
   lastGoal = goal;
   lastMode = mode;
   lastSearch = { dutyIds: selected, goal, mode };
+  lastCriteriaSignature = criteriaSignatureFor(selected, goal, mode);
   renderLoading();
   updateAnchorHint();
   try {
@@ -596,6 +695,33 @@ function readGoal() {
   return goalFromForm();
 }
 
+function criteriaSignatureFor(ids, goal, mode) {
+  return JSON.stringify({
+    ids: (Array.isArray(ids) ? ids : []).map(Number).sort((a, b) => a - b),
+    goal,
+    mode
+  });
+}
+
+function currentCriteriaSignature() {
+  return criteriaSignatureFor(checkedDutyIds(), readGoal(), currentMode());
+}
+
+// Re-run only when the give/want criteria actually change; polling and view
+// switches must never reload an existing result set.
+function scheduleAutoSearch() {
+  if (!interacted) return;
+  if (searchTimer) clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => {
+    const ids = checkedDutyIds();
+    if (!ids.length) {
+      updateAnchorHint();
+      return;
+    }
+    if (currentCriteriaSignature() === lastCriteriaSignature) return;
+    void runSearch(ids, readGoal());
+  }, 450);
+}
 
 async function requestConfirmation(resultId, role) {
   const result = [...lastResults, ...lastPending].find((item) => item.id === resultId);
@@ -617,7 +743,43 @@ async function requestConfirmation(resultId, role) {
         ? "That chain changed. Search again before requesting confirmation."
         : error?.message === "pilot_not_registered"
           ? "That pilot is not on CrewSouk. Contact them via the staff number."
-          : "Could not request confirmation."
+          : error?.message === "in_app_unavailable"
+            ? "In-app confirmation is unavailable for that pilot. Contact them via the staff number."
+            : error?.message === "already_answered"
+              ? "That pilot already answered this replacement."
+              : error?.message === "not_actionable"
+                ? "This chain is no longer actionable."
+                : "Could not request confirmation."
+    );
+  }
+}
+
+async function copyChainFresh(resultId) {
+  const result = [...lastResults, ...lastPending].find((item) => item.id === resultId);
+  if (!result || !lastSearch) return;
+  try {
+    const data = await api.post("/api/chains/copy", {
+      chainId: result.chainId,
+      fingerprint: result.fingerprint,
+      dutyIds: lastSearch.dutyIds,
+      goal: lastSearch.goal,
+      mode: lastSearch.mode
+    });
+    const text = data?.chain?.copyText;
+    if (!text) throw new Error("empty_copy");
+    await navigator.clipboard.writeText(text).then(
+      () => toast("Chain re-checked and copied."),
+      () => toast("Could not copy. Select it manually.")
+    );
+  } catch (error) {
+    toast(
+      error?.message === "chain_changed"
+        ? "This chain changed since it was shown. Search again."
+        : error?.message === "not_actionable"
+          ? "This chain is no longer actionable."
+          : error?.status === 402
+            ? "Activate your membership to copy chains."
+            : "Could not re-check this chain. Search again before copying."
     );
   }
 }
@@ -734,17 +896,14 @@ async function loadConfirmationFromUrl() {
 
 export function refreshChains() {
   void loadConfirmationFromUrl();
-  void loadMyDuties().then(() => {
-    if (searched && lastSelectedIds.length) {
-      void runSearch(lastSelectedIds, lastGoal || readGoal(), true);
-    }
-  });
+  void loadMyDuties();
 }
 
 export function initChains() {
   const form = document.getElementById("chainAnchorForm");
   form?.addEventListener("submit", (event) => {
     event.preventDefault();
+    interacted = true;
     const ids = checkedDutyIds();
     if (!ids.length) {
       updateAnchorHint();
@@ -752,15 +911,24 @@ export function initChains() {
     }
     void runSearch(ids, readGoal());
   });
+  // A change to the give or want criteria re-runs the search; nothing else does.
+  form?.addEventListener("change", () => {
+    interacted = true;
+    scheduleAutoSearch();
+  });
   document.getElementById("chainDutyOptions")?.addEventListener("change", updateAnchorHint);
   document.getElementById("chainGoalOpen")?.addEventListener("change", () => {
     const open = Boolean(document.getElementById("chainGoalOpen")?.checked);
-    const route = document.getElementById("chainGoalRoute");
-    const europe = document.getElementById("chainGoalEurope");
-    const freighter = document.getElementById("chainGoalFreighter");
-    if (route) route.disabled = open;
-    if (europe) europe.disabled = open;
-    if (freighter) freighter.disabled = open;
+    for (const id of [
+      "chainGoalRoute",
+      "chainGoalEurope",
+      "chainGoalFreighter",
+      "chainGoalUnitedStates",
+      "chainGoalEast"
+    ]) {
+      const control = document.getElementById(id);
+      if (control) control.disabled = open;
+    }
   });
   document.getElementById("chainGoalRoute")?.addEventListener("input", (event) => {
     event.target.value = event.target.value.toUpperCase().replace(/[^A-Z]/g, "").slice(0, 3);
@@ -775,14 +943,7 @@ export function initChains() {
     }
     const copyChain = event.target.closest("[data-copy-chain]");
     if (copyChain) {
-      const all = [...lastResults, ...lastPending];
-      const result = all.find((item) => item.id === copyChain.dataset.copyChain);
-      if (result?.copyText) {
-        navigator.clipboard.writeText(result.copyText).then(
-          () => toast("Chain copied with its caveats."),
-          () => toast("Could not copy. Select it manually.")
-        );
-      }
+      void copyChainFresh(copyChain.dataset.copyChain);
       return;
     }
     const copyStaff = event.target.closest("[data-copy-staff]");

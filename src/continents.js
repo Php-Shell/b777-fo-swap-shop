@@ -67,6 +67,61 @@ export function continentForRoute(routeCodes) {
   return destination ? continentForAirport(destination) : null;
 }
 
+// US airports are identified by their IANA zone rather than by continent, so a
+// pilot who wants the United States is not shown Canada, Mexico or Brazil.
+const UNITED_STATES_ZONES = new Set([
+  "America/New_York",
+  "America/Detroit",
+  "America/Kentucky/Louisville",
+  "America/Kentucky/Monticello",
+  "America/Indiana/Indianapolis",
+  "America/Indiana/Vincennes",
+  "America/Indiana/Winamac",
+  "America/Indiana/Marengo",
+  "America/Indiana/Petersburg",
+  "America/Indiana/Vevay",
+  "America/Indiana/Tell_City",
+  "America/Indiana/Knox",
+  "America/Chicago",
+  "America/Menominee",
+  "America/North_Dakota/Center",
+  "America/North_Dakota/New_Salem",
+  "America/North_Dakota/Beulah",
+  "America/Denver",
+  "America/Boise",
+  "America/Phoenix",
+  "America/Los_Angeles",
+  "America/Anchorage",
+  "America/Juneau",
+  "America/Sitka",
+  "America/Metlakatla",
+  "America/Nome",
+  "America/Adak",
+  "America/Yakutat",
+  "Pacific/Honolulu"
+]);
+
+export function isUnitedStatesAirport(code) {
+  const airport = String(code || "").toUpperCase();
+  const timezone = AIRPORT_TIMEZONE[airport];
+  return Boolean(timezone && UNITED_STATES_ZONES.has(timezone));
+}
+
+export function routeTouchesUnitedStates(routeCodes) {
+  const codes = Array.isArray(routeCodes) ? routeCodes.map((code) => String(code || "").toUpperCase()) : [];
+  return codes.some((code) => code && !BASE_AIRPORTS.has(code) && isUnitedStatesAirport(code));
+}
+
+export function routeTouchesEurope(routeCodes) {
+  return continentsForRoute(routeCodes).includes("Europe");
+}
+
+// "East" is Asia plus Oceania, excluding the Middle East which has its own zone.
+export function routeTouchesEast(routeCodes) {
+  const continents = continentsForRoute(routeCodes);
+  return continents.includes("Asia") || continents.includes("Oceania");
+}
+
 // Every continent a multi-leg trip touches, so a filter for a continent shows
 // the whole trip (e.g. BCN–MEX–BCN appears under both Europe and the Americas)
 // instead of hiding the trip and leaving a lone leg behind.
