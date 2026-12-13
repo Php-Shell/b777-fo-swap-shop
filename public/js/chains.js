@@ -10,6 +10,13 @@ const ARC_PATHS = {
   "0:2": "M 348 148 C 424 174 512 238 488 302"
 };
 
+// Midpoint of each handover arc, where the numbered step badge sits.
+const ARC_STEP_POS = {
+  "1:0": { x: 211, y: 236 },
+  "2:1": { x: 347, y: 418 },
+  "0:2": { x: 455, y: 211 }
+};
+
 let myDuties = [];
 let watches = [];
 let lastSelectedIds = [];
@@ -498,16 +505,76 @@ function confirmationBlock(result) {
   return `<div class="chain-confirmations">${rows.join("")}</div>`;
 }
 
+function pilotChipName(node) {
+  if (!node) return "Pilot";
+  if (node.mine) return "You";
+  const staff = node.staffId ? String(node.staffId) : "";
+  if (staff && !staff.includes("•")) return `Staff ${staff}`;
+  return "Another pilot";
+}
+
+function swapTimeline(result, nodeMap) {
+  const steps = result.links
+    .map((link, index) => {
+      const giver = nodeMap.get(link.from);
+      const receiver = nodeMap.get(link.to);
+      const mine = Boolean(giver?.mine || receiver?.mine);
+      const duty = [
+        giver?.route || "Duty",
+        rangeText(giver?.startDate, giver?.endDate),
+        giver?.dutyCode ? `Duty ${giver.dutyCode}` : ""
+      ].filter(Boolean);
+      return `
+        <li class="chain-swap${mine ? " chain-swap--mine" : ""}">
+          <span class="chain-swap-step">${index + 1}</span>
+          <div class="chain-swap-body">
+            <div class="chain-swap-pair">
+              <span class="chain-swap-person${giver?.mine ? " is-mine" : ""}">${escapeHtml(pilotChipName(giver))}</span>
+              <span class="chain-swap-give" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15"/><path d="m13 6 6 6-6 6"/></svg></span>
+              <span class="chain-swap-person${receiver?.mine ? " is-mine" : ""}">${escapeHtml(pilotChipName(receiver))}</span>
+            </div>
+            <div class="chain-swap-duty">
+              <strong>${escapeHtml(duty[0] || "Duty")}</strong>
+              <span>${escapeHtml(duty.slice(1).join(" · "))}</span>
+            </div>
+          </div>
+        </li>`;
+    })
+    .join("");
+  return `<div class="chain-swaps-wrap"><p class="chain-swaps-title">Swap order</p><ol class="chain-swaps">${steps}</ol></div>`;
+}
+
 function chainCard(result, index, pending) {
   const nodeMap = new Map(result.nodes.map((node) => [node.key, node]));
   const keyToIndex = new Map(result.nodes.map((node, nodeIndex) => [node.key, nodeIndex]));
   const arcs = result.links
-    .map((link) => {
+    .map((link, linkIndex) => {
       const from = keyToIndex.get(link.from);
       const to = keyToIndex.get(link.to);
       const path = ARC_PATHS[`${from}:${to}`];
       if (!path) return "";
-      return `<path class="chain-arc" d="${path}" style="stroke:url(#chain-grad-${index})" marker-end="url(#chain-arrow-${index})" />`;
+      const step = linkIndex + 1;
+      const id = `chain-arc-${index}-${linkIndex}`;
+      const duration = `${3.6 + step * 0.5}s`;
+      const begin = `${(step - 1) * 0.5}s`;
+      return `
+        <path id="${id}" class="chain-arc" d="${path}" style="stroke:url(#chain-grad-${index})" marker-end="url(#chain-arrow-${index})" />
+        <circle class="chain-arc-particle" r="3.2">
+          <animateMotion dur="${duration}" begin="${begin}" repeatCount="indefinite">
+            <mpath href="#${id}" />
+          </animateMotion>
+          <animate attributeName="opacity" values="0;1;1;0" dur="${duration}" begin="${begin}" repeatCount="indefinite" />
+        </circle>
+      `;
+    })
+    .join("");
+  const stepBadges = result.links
+    .map((link, linkIndex) => {
+      const from = keyToIndex.get(link.from);
+      const to = keyToIndex.get(link.to);
+      const pos = ARC_STEP_POS[`${from}:${to}`];
+      if (!pos) return "";
+      return `<span class="chain-step-badge" style="left:${((pos.x / 640) * 100).toFixed(2)}%;top:${((pos.y / 460) * 100).toFixed(2)}%">${linkIndex + 1}</span>`;
     })
     .join("");
   const legs = result.links.map((link) => legCard(link, result, nodeMap)).join("");
@@ -594,8 +661,10 @@ function chainCard(result, index, pending) {
           ${arcs}
         </svg>
         <div class="chain-hub" aria-hidden="true"><span>3</span><small>WAY</small></div>
+        ${stepBadges}
         ${result.nodes.map((node, nodeIndex) => nodeCard(node, nodeIndex)).join("")}
       </div>
+      ${swapTimeline(result, nodeMap)}
       <div class="chain-legs">${legs}</div>
       <div class="chain-footer">
         <span class="chain-legend">
