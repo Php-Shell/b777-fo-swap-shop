@@ -145,31 +145,69 @@ export function toMinorUnits(amount, currency) {
   return Math.max(1, Math.round(Number(amount || 0) * 10 ** digits));
 }
 
-/** The local display price for a request, converted from the EUR base amount. */
-export async function localPrice(req) {
+/** The local display price for a request, converted from the AED base amount. */
+export async function localPrice(req, interval = "month") {
+  const billingInterval = interval === "year" ? "year" : "month";
   const country = await countryForRequest(req);
-  const resolved = (country && countryToCurrency[country]) || "EUR";
-  const currency = POLAR_CURRENCIES.has(resolved) ? resolved : "EUR";
-  const eur = config.billingPriceEurCents / 100;
+  // AED is the product's default presentment currency.
+  const resolved = (country && countryToCurrency[country]) || "AED";
+  const currency = POLAR_CURRENCIES.has(resolved) ? resolved : "AED";
+  const aed =
+    (billingInterval === "year"
+      ? config.billingPriceYearlyAedCents
+      : config.billingPriceMonthlyAedCents) / 100;
   if (currency === "AED") {
-    return { currency, amount: config.billingPriceAedCents / 100, country, baseCurrency: "EUR", baseAmount: eur };
-  }
-  if (currency === "EUR") {
-    return { currency, amount: eur, country, baseCurrency: "EUR", baseAmount: eur };
+    return {
+      currency: "AED",
+      amount: aed,
+      country,
+      interval: billingInterval,
+      baseCurrency: "AED",
+      baseAmount: aed
+    };
   }
   const rates = await getRates();
+  const aedRate = Number(rates?.AED);
   const rate = Number(rates?.[currency]);
-  if (!Number.isFinite(rate) || rate <= 0) {
-    return { currency: "EUR", amount: eur, country, baseCurrency: "EUR", baseAmount: eur };
+  if (!Number.isFinite(rate) || !Number.isFinite(aedRate) || rate <= 0 || aedRate <= 0) {
+    return {
+      currency: "AED",
+      amount: aed,
+      country,
+      interval: billingInterval,
+      baseCurrency: "AED",
+      baseAmount: aed
+    };
   }
-  return { currency, amount: roundCurrency(eur * rate), country, baseCurrency: "EUR", baseAmount: eur };
+  return {
+    currency,
+    amount: roundCurrency((aed * rate) / aedRate),
+    country,
+    interval: billingInterval,
+    baseCurrency: "AED",
+    baseAmount: aed
+  };
 }
 
 /** Adds a `pricing` object to a serialized billing payload for this request. */
 export async function withPricing(billing, req) {
   if (!billing) return billing;
   try {
-    return { ...billing, pricing: await localPrice(req) };
+    const [month, year] = await Promise.all([
+      localPrice(req, "month"),
+      localPrice(req, "year")
+    ]);
+    return {
+      ...billing,
+      pricing: month,
+      pricingByInterval: { month, year },
+      prices: {
+        ...(billing.prices || {}),
+        aed: month.baseAmount,
+        monthlyAed: month.baseAmount,
+        yearlyAed: year.baseAmount
+      }
+    };
   } catch {
     return billing;
   }

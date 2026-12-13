@@ -199,6 +199,9 @@ decision at creation is not permanent authorization.
 - Exit: once the bridge is bound, “Find another swap for my BOM duty” anchors a
   fresh search on that specific roster instance, prefills the original target
   goal, and keeps the old plan/history; no old P2 interest carries forward.
+- Each plan card has a red round delete button (top-right) that removes the
+  saved plan; the card disappears and the search result reverts to a discovery
+  lead.
 - A new search **clears the Active plans section** so stale plan cards never
   sit next to fresh results; the animated empty card or the new results replace
   them. Active plans load on first entry / reload as a resume aid, not after a

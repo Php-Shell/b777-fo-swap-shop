@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 
 import { GlassButton } from "../../glass/liquid-glass/glass-button";
 import { GlassCard } from "../../glass/liquid-glass/glass-card";
@@ -14,6 +14,26 @@ import { Switch } from "../../glass/liquid-glass/controls/Switch";
 import { browserSupportsWebAuthn, platformAuthenticatorIsAvailable, startAuthentication, startRegistration } from "@simplewebauthn/browser";
 import { PolarEmbedCheckout } from "@polar-sh/checkout/embed";
 import { GlassDialog, GlassDialogContent, GlassDialogTitle, GlassDialogFooter, GlassDialogClose } from "../../glass/liquid-glass/glass-dialog";
+import { sweepPage, sweepFrom } from "../../glass/liquid-glass/glass-sweep";
+
+
+const SWEEP_GREEN = ["#009646", "#35ba00", "#8ceb5a", "#c4ff78"];
+
+/** Play the liquid-glass sweep out of `host` and run `after` behind the band. */
+function playSuccessSweep(host: Element | null, after?: () => void) {
+  if (!host) {
+    after?.();
+    return;
+  }
+  const change = () => {
+    flushSync(() => {
+      after?.();
+    });
+  };
+  const from = sweepFrom(host, "center");
+  const played = sweepPage({ ...from, colors: SWEEP_GREEN, work: Promise.resolve(), change });
+  if (!played) change();
+}
 
 /* ------------------------------------------------------------------ types */
 
@@ -1898,6 +1918,7 @@ function MarketView({ demo, onOpenRoster, initialFreeze }: { demo: boolean; onOp
           <div>
             <div className="text-sm font-semibold">Membership needed to see every swap</div>
             <div className="text-sm opacity-70">{lockedCount} open swaps are waiting. Your trial has ended.</div>
+            <div className="text-[11px] font-semibold text-[#8a6a1f] dark:text-[#e7c77c]">AED 9.99 / month or AED 79.99 / year · 4 months free</div>
           </div>
           <a href="/#settings">
             <GlassButton>Activate membership</GlassButton>
@@ -3581,6 +3602,7 @@ function RosterView({ demo }: { demo: boolean }) {
   const [slideDir, setSlideDir] = useState(0);
   const touchStart = useRef<{ x: number; y: number } | null>(null);
   const fileInput = useRef<HTMLInputElement | null>(null);
+  const uploadRef = useRef<HTMLDivElement | null>(null);
   const [undoStack, setUndoStack] = useState<{ id: number; label: string; run: () => Promise<void> }[]>([]);
 
   const refresh = useCallback(async () => {
@@ -3686,10 +3708,16 @@ function RosterView({ demo }: { demo: boolean }) {
         }
       }
       if (finalRoster) {
-        setUploadStatus(finalRoster.status === "parsed" ? "Roster ready." : finalRoster.status === "error" ? "Roster could not be read." : "Roster needs a quick review.");
-        if (finalRoster.status === "parsed") notify("Roster processed successfully.");
-        else if (finalRoster.status === "error") notify("Roster failed — try a clearer image.");
-        else notify("Roster processed — check the calendar.");
+        if (finalRoster.status === "parsed") {
+          playSuccessSweep(uploadRef.current, () => {
+            setUploadStatus("Roster ready.");
+            notify("Roster processed successfully.");
+          });
+        } else {
+          setUploadStatus(finalRoster.status === "error" ? "Roster could not be read." : "Roster needs a quick review.");
+          if (finalRoster.status === "error") notify("Roster failed — try a clearer image.");
+          else notify("Roster processed — check the calendar.");
+        }
       } else {
         setUploadStatus("Still processing — check back soon.");
       }
@@ -3759,6 +3787,7 @@ function RosterView({ demo }: { demo: boolean }) {
         </div>
 
         <div
+          ref={uploadRef}
           className={`relative flex min-h-40 cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed p-6 text-center transition ${dragOver ? "border-[#b8960c] bg-amber-400/10" : "border-black/15 bg-white/40 dark:border-white/15 dark:bg-white/[0.04]"}`}
           onDragEnter={(event) => { event.preventDefault(); setDragOver(true); }}
           onDragOver={(event) => { event.preventDefault(); setDragOver(true); }}
@@ -4279,12 +4308,14 @@ type SettingsAccount = {
   referrerName?: string | null;
   verified?: boolean;
 };
-type LocalPrice = { currency: string; amount: number; country?: string | null; baseCurrency?: string; baseAmount?: number };
+type LocalPrice = { currency: string; amount: number; country?: string | null; baseCurrency?: string; baseAmount?: number; interval?: string };
 type BillingInfo = {
   state?: string;
   marketLocked?: boolean;
-  prices?: { eur?: number; aed?: number };
+  prices?: { eur?: number; aed?: number; monthlyAed?: number; yearlyAed?: number };
   pricing?: LocalPrice;
+  pricingByInterval?: { month?: LocalPrice; year?: LocalPrice };
+  intervals?: { month?: { configured?: boolean }; year?: { configured?: boolean } };
   trialDaysLeft?: number;
   trialHoursLeft?: number;
   trialEndsAt?: string | null;
@@ -4316,7 +4347,7 @@ const DEMO_SETTINGS_ACCOUNT: SettingsAccount = {
   verified: true,
   role: "crew"
 };
-const DEMO_BILLING: BillingInfo = { state: "trialing", trialDaysLeft: 5, prices: { eur: 1.49, aed: 5.99 }, pricing: { currency: "AED", amount: 5.99, country: "AE" }, trialDays: 7, trialEndsAt: new Date(Date.now() + 5 * 86_400_000).toISOString(), memberSince: new Date(Date.now() - 2 * 86_400_000).toISOString(), activeUntil: new Date(Date.now() + 5 * 86_400_000).toISOString() };
+const DEMO_BILLING: BillingInfo = { state: "trialing", trialDaysLeft: 5, prices: { eur: 2.49, aed: 9.99, monthlyAed: 9.99, yearlyAed: 79.99 }, pricing: { currency: "AED", amount: 9.99, country: "AE", interval: "month" }, pricingByInterval: { month: { currency: "AED", amount: 9.99, country: "AE", interval: "month" }, year: { currency: "AED", amount: 79.99, country: "AE", interval: "year" } }, intervals: { month: { configured: true }, year: { configured: true } }, trialDays: 7, trialEndsAt: new Date(Date.now() + 5 * 86_400_000).toISOString(), memberSince: new Date(Date.now() - 2 * 86_400_000).toISOString(), activeUntil: new Date(Date.now() + 5 * 86_400_000).toISOString() };
 const DEMO_DEVICES: DeviceInfo[] = [{ deviceName: "Mac", deviceType: "Computer", browser: "Chrome 124", os: "macOS", createdAt: new Date().toISOString(), lastSeenAt: new Date().toISOString(), current: true }];
 
 function urlBase64ToUint8Array(base64: string) {
@@ -4370,14 +4401,31 @@ function BillingBadge({ state }: { state?: string }) {
   return <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider ${tone}`}>{label}</span>;
 }
 
-function formatLocalPrice(billing: BillingInfo | null) {
-  const pricing = billing?.pricing;
-  const currency = pricing?.currency || "EUR";
-  const amount = typeof pricing?.amount === "number" ? pricing.amount : billing?.prices?.eur ?? 1.49;
+function formatLocalPrice(billing: BillingInfo | null, interval: "month" | "year" = "month") {
+  const pricing = billing?.pricingByInterval?.[interval] || billing?.pricing;
+  const currency = pricing?.currency || "AED";
+  const amount =
+    typeof pricing?.amount === "number"
+      ? pricing.amount
+      : interval === "year"
+        ? 79.99
+        : 9.99;
   try {
     return new Intl.NumberFormat(undefined, { style: "currency", currency }).format(amount);
   } catch {
     return `${currency} ${Number(amount).toFixed(2)}`;
+  }
+}
+
+function monthlyEquivalent(billing: BillingInfo | null) {
+  const yearly = billing?.pricingByInterval?.year;
+  if (!yearly || typeof yearly.amount !== "number") return null;
+  const currency = yearly.currency || "AED";
+  const value = yearly.amount / 12;
+  try {
+    return new Intl.NumberFormat(undefined, { style: "currency", currency }).format(value);
+  } catch {
+    return `${currency} ${value.toFixed(2)}`;
   }
 }
 
@@ -4410,7 +4458,8 @@ function MembershipHero({ variant, badge, status, title, dateA, dateB, price, ac
 
 function MembershipCard({ billing, onActivate, onManage, onRefresh }: { billing: BillingInfo | null; onActivate: () => void; onManage: () => void; onRefresh: () => void }) {
   const state = billing?.state;
-  const localPrice = formatLocalPrice(billing);
+  const localPrice = formatLocalPrice(billing, "month");
+  const yearlyPrice = formatLocalPrice(billing, "year");
 
   if (state === "trialing") {
     const days = Number(billing?.trialDaysLeft || 0);
@@ -4424,7 +4473,7 @@ function MembershipCard({ billing, onActivate, onManage, onRefresh }: { billing:
         title="Your trial is active"
         dateA={{ label: "Trial ends", value: membershipDate(billing?.trialEndsAt) }}
         dateB={{ label: "Then", value: `${localPrice} / month` }}
-        price={`${localPrice} / month`}
+        price={`${localPrice} / month · ${yearlyPrice} / year`}
         action={<DialogButton tone="gold" onClick={onActivate}>Activate membership</DialogButton>}
       />
     );
@@ -4489,7 +4538,7 @@ function MembershipCard({ billing, onActivate, onManage, onRefresh }: { billing:
       {!disabled && !pastDue && billing && (
         <div className="membership-price-row">
           <p className="billing-price">{localPrice}<span>/ month</span></p>
-          <p className="fine-print">Cancel anytime.</p>
+          <p className="fine-print">{yearlyPrice}/year · 4 months free. Cancel anytime.</p>
         </div>
       )}
       <div className="flex flex-wrap gap-2">
@@ -4540,6 +4589,7 @@ function checkoutErrorMessage(error: unknown) {
   if (code === "unauthorized" || code === "invalid_csrf_token") return "Your session expired. Please sign in again, then retry.";
   if (code === "rate_limited" || code === "too_many_requests" || code === "too_many_attempts") return "Too many attempts. Please wait a moment and try again.";
   if (code === "checkout_creation_failed") return "Checkout could not be created. Please try again in a moment.";
+  if (code === "yearly_not_configured") return "Yearly checkout is not set up yet. Choose monthly, or try again shortly.";
   if (code === "server_error" || /^http_5\d\d$/.test(code)) return "Checkout is temporarily unavailable. Please try again in a moment.";
   return "Could not open checkout. Please try again.";
 }
@@ -4561,8 +4611,14 @@ const BILLING_FAQS = [
 
 function BillingModal({ billing, demo, onClose, onBilling, onManage, notify }: { billing: BillingInfo | null; demo: boolean; onClose: () => void; onBilling: (next: BillingInfo) => void; onManage: () => void; notify: (message: string) => void }) {
   useLockBodyScroll(true);
+  const modalRef = useRef<HTMLDivElement | null>(null);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState(false);
+  const [interval, setInterval] = useState<"month" | "year">("year");
+  const yearConfigured = billing?.intervals?.year?.configured !== false;
+  useEffect(() => {
+    if (!yearConfigured) setInterval("month");
+  }, [yearConfigured]);
 
   useEffect(() => {
     const handler = (event: KeyboardEvent) => event.key === "Escape" && onClose();
@@ -4586,9 +4642,11 @@ function BillingModal({ billing, demo, onClose, onBilling, onManage, notify }: {
         : state === "past_due"
           ? "A payment needs attention."
           : "A week in.\nThe market is yours.";
-  const localPrice = formatLocalPrice(billing);
+  const monthlyPrice = formatLocalPrice(billing, "month");
+  const yearlyPrice = formatLocalPrice(billing, "year");
+  const yearlyMonthly = monthlyEquivalent(billing);
   const lede = state === "trialing"
-    ? `${billingDaysLeftText(billing)} Keep the market, roster matching, and alerts for ${localPrice}/month.`
+    ? `${billingDaysLeftText(billing)} Keep the market, roster matching, and alerts for ${monthlyPrice}/month or ${yearlyPrice}/year (4 months free).`
     : isActive
       ? billingNextPaymentText(billing)
       : state === "comped" || state === "admin"
@@ -4599,13 +4657,13 @@ function BillingModal({ billing, demo, onClose, onBilling, onManage, notify }: {
 
   const requestCheckout = async () => {
     try {
-      return await api<{ url?: string; mock?: boolean }>("/api/billing/checkout", { method: "POST", body: {} });
+      return await api<{ url?: string; mock?: boolean }>("/api/billing/checkout", { method: "POST", body: { interval } });
     } catch (err) {
       if ((err as Error).message === "invalid_csrf_token") {
         const session = await api<Session>("/api/session").catch(() => null);
         if (session?.csrfToken) {
           csrfToken = session.csrfToken;
-          return api<{ url?: string; mock?: boolean }>("/api/billing/checkout", { method: "POST", body: {} });
+          return api<{ url?: string; mock?: boolean }>("/api/billing/checkout", { method: "POST", body: { interval } });
         }
       }
       throw err;
@@ -4626,8 +4684,10 @@ function BillingModal({ billing, demo, onClose, onBilling, onManage, notify }: {
     }
     if (next) onBilling(next);
     if (next && !next.marketLocked) {
-      setSuccess(true);
-      notify("Membership active. Welcome back inside.");
+      playSuccessSweep(modalRef.current, () => {
+        setSuccess(true);
+        notify("Membership active. Welcome back inside.");
+      });
     } else {
       setError("Payment received. Access may take a few seconds. Tap Refresh access.");
     }
@@ -4644,8 +4704,10 @@ function BillingModal({ billing, demo, onClose, onBilling, onManage, notify }: {
       if (result?.mock) {
         const data = await api<{ billing: BillingInfo }>("/api/billing/mock-activate", { method: "POST", body: {} });
         if (data?.billing) onBilling(data.billing);
-        setSuccess(true);
-        notify("Membership active. Welcome back inside.");
+        playSuccessSweep(modalRef.current, () => {
+          setSuccess(true);
+          notify("Membership active. Welcome back inside.");
+        });
         return;
       }
       if (!result?.url) throw new Error("checkout_creation_failed");
@@ -4680,8 +4742,10 @@ function BillingModal({ billing, demo, onClose, onBilling, onManage, notify }: {
       if (refreshed?.billing) {
         onBilling(refreshed.billing);
         if (!refreshed.billing.marketLocked) {
-          setSuccess(true);
-          notify("Membership active. Welcome back inside.");
+          playSuccessSweep(modalRef.current, () => {
+            setSuccess(true);
+            notify("Membership active. Welcome back inside.");
+          });
           return;
         }
       }
@@ -4693,7 +4757,7 @@ function BillingModal({ billing, demo, onClose, onBilling, onManage, notify }: {
 
   return (
     <div className="fixed inset-0 z-[70] flex items-center justify-center overflow-y-auto bg-black/60 p-3 backdrop-blur-md sm:p-6" onClick={onClose}>
-      <div className="my-auto w-full max-w-4xl" onClick={(event) => event.stopPropagation()}>
+      <div ref={modalRef} className="my-auto w-full max-w-4xl" onClick={(event) => event.stopPropagation()}>
         <GlassCard material="tinted" className="relative max-h-[90vh] w-full overflow-y-auto rounded-3xl bg-white p-0 text-neutral-900 dark:bg-neutral-900 dark:text-white">
           <button type="button" onClick={onClose} aria-label="Close membership" className="absolute right-3 top-3 z-10 grid size-9 place-items-center rounded-full border border-black/10 bg-white/80 text-neutral-500 shadow-sm backdrop-blur transition hover:text-neutral-900 dark:border-white/15 dark:bg-white/10 dark:text-neutral-300 dark:hover:text-white">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round"><path d="m6 6 12 12M18 6 6 18" /></svg>
@@ -4736,7 +4800,12 @@ function BillingModal({ billing, demo, onClose, onBilling, onManage, notify }: {
               </div>
               <div className="flex flex-col gap-3 bg-white p-6 dark:bg-neutral-900">
                 <span className="inline-flex w-fit rounded-full border border-[#c8a45c]/55 bg-[#f6ead0]/70 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-[#7a5a14] dark:border-[#c8a45c]/40 dark:bg-[#c8a45c]/15 dark:text-[#e7c77c]">{pill}</span>
-                <p className="text-3xl font-bold tracking-tight text-neutral-900 dark:text-white">{localPrice}<span className="ml-1 text-sm font-semibold text-neutral-500 dark:text-neutral-400">/ month</span></p>
+                <div className="flex w-fit items-center gap-1 rounded-full border border-black/10 bg-black/[0.03] p-1 text-[11px] font-bold dark:border-white/10 dark:bg-white/[0.06]">
+                  <button type="button" onClick={() => setInterval("month")} className={`rounded-full px-3 py-1 transition ${interval === "month" ? "bg-white text-neutral-900 shadow-sm dark:bg-white/15 dark:text-white" : "text-neutral-500 dark:text-neutral-400"}`}>Monthly</button>
+                  <button type="button" onClick={() => yearConfigured && setInterval("year")} disabled={!yearConfigured} title={yearConfigured ? undefined : "Yearly checkout is not configured yet."} className={`flex items-center gap-1 rounded-full px-3 py-1 transition disabled:cursor-not-allowed disabled:opacity-50 ${interval === "year" ? "bg-white text-neutral-900 shadow-sm dark:bg-white/15 dark:text-white" : "text-neutral-500 dark:text-neutral-400"}`}>Yearly <span className="rounded-full bg-[#c8a45c]/20 px-1.5 py-0.5 text-[9px] font-bold text-[#7a5a14] dark:text-[#e7c77c]">4 months free</span></button>
+                </div>
+                <p className="text-3xl font-bold tracking-tight text-neutral-900 dark:text-white">{interval === "year" ? yearlyPrice : monthlyPrice}<span className="ml-1 text-sm font-semibold text-neutral-500 dark:text-neutral-400">/ {interval === "year" ? "year" : "month"}</span></p>
+                {interval === "year" && yearlyMonthly && <p className="-mt-2 text-xs text-neutral-500 dark:text-neutral-400">≈ {yearlyMonthly}/month · 4 months free vs monthly</p>}
                 <p className="-mt-2 text-xs text-neutral-500 dark:text-neutral-400">Cancel anytime.</p>
                 {canActivate && (
                   <GlassSlideToConfirm

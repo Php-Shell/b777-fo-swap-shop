@@ -42,7 +42,14 @@ export function trialEmailAddress(staffNumber) {
 }
 
 export function billingConfigured() {
-  return Boolean(config.polarAccessToken && config.polarProductId);
+  return Boolean(
+    config.polarAccessToken && (config.polarProductIdMonthly || config.polarProductId)
+  );
+}
+
+export function polarProductForInterval(interval) {
+  if (interval === "year") return config.polarProductIdYearly;
+  return config.polarProductIdMonthly || config.polarProductId;
 }
 
 function polarHeaders() {
@@ -188,7 +195,13 @@ export function getBillingAccess(db, user, { startTrial = false, now = new Date(
     graceUntil,
     prices: {
       eur: config.billingPriceEurCents / 100,
-      aed: config.billingPriceAedCents / 100
+      aed: config.billingPriceMonthlyAedCents / 100,
+      monthlyAed: config.billingPriceMonthlyAedCents / 100,
+      yearlyAed: config.billingPriceYearlyAedCents / 100
+    },
+    intervals: {
+      month: { configured: Boolean(config.polarProductIdMonthly) },
+      year: { configured: Boolean(config.polarProductIdYearly) }
     },
     trialDays: config.billingTrialDays,
     subscription: subscription
@@ -264,7 +277,7 @@ function userForBilling(db, userId) {
     .get(userId);
 }
 
-export async function createCheckoutSession(db, user, req) {
+export async function createCheckoutSession(db, user, req, { interval = "month" } = {}) {
   if (!config.billingEnabled) {
     throw Object.assign(new Error("billing_disabled"), { code: "billing_disabled" });
   }
@@ -283,14 +296,21 @@ export async function createCheckoutSession(db, user, req) {
     (isIP(req.ip || "") ? req.ip : null);
   const email = trialEmailAddress(user.staff_number);
   const appUrl = new URL(config.appPublicUrl);
-  const pricing = await localPrice(req);
+  const billingInterval = interval === "year" ? "year" : "month";
+  const productId = polarProductForInterval(billingInterval);
+  if (!productId) {
+    throw Object.assign(new Error("yearly_not_configured"), { code: "yearly_not_configured" });
+  }
+  const pricing = await localPrice(req, billingInterval);
   const currency = pricing.currency.toLowerCase();
   const body = {
-    products: [config.polarProductId],
+    products: [productId],
     external_customer_id: externalCustomerId(user),
     allow_trial: false,
     metadata: {
       app: "crewsouk",
+      plan: "membership",
+      interval: billingInterval,
       user_id: String(user.id),
       username: user.username || "",
       staff_number: user.staff_number || ""
@@ -301,17 +321,15 @@ export async function createCheckoutSession(db, user, req) {
     }
   };
   body.currency = currency;
-  if (pricing.currency !== "EUR") {
-    body.prices = {
-      [config.polarProductId]: [
-        {
-          amount_type: "fixed",
-          price_amount: toMinorUnits(pricing.amount, pricing.currency),
-          price_currency: currency
-        }
-      ]
-    };
-  }
+  body.prices = {
+    [productId]: [
+      {
+        amount_type: "fixed",
+        price_amount: toMinorUnits(pricing.amount, pricing.currency),
+        price_currency: currency
+      }
+    ]
+  };
   if (email) body.customer_email = email;
   if (customerIp) body.customer_ip_address = customerIp;
   body.embed_origin = appUrl.origin;
@@ -357,7 +375,13 @@ export async function createCheckoutSession(db, user, req) {
       code: "checkout_creation_failed"
     });
   }
-  return { url: session.url, id: session.id, currency: session.currency || null, amount: session.amount ?? null };
+  return {
+    url: session.url,
+    id: session.id,
+    currency: session.currency || null,
+    amount: session.amount ?? null,
+    interval: billingInterval
+  };
 }
 
 function subscriptionPayload(subscription) {

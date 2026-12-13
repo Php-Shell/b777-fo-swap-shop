@@ -113,10 +113,14 @@ export const config = {
   billingTrialDays: int(process.env.BILLING_TRIAL_DAYS, 7, 1, 90),
   billingGraceHours: int(process.env.BILLING_GRACE_HOURS, 24, 0, 168),
   billingPriceEurCents: int(process.env.BILLING_PRICE_EUR_CENTS, 149, 50, 100000),
-  billingPriceAedCents: int(process.env.BILLING_PRICE_AED_CENTS, 599, 200, 100000),
+  billingPriceAedCents: int(process.env.BILLING_PRICE_AED_CENTS, 999, 200, 100000),
+  billingPriceMonthlyAedCents: int(process.env.BILLING_PRICE_MONTHLY_AED_CENTS, 999, 200, 100000),
+  billingPriceYearlyAedCents: int(process.env.BILLING_PRICE_YEARLY_AED_CENTS, 7999, 1000, 1000000),
   polarAccessToken: process.env.POLAR_ACCESS_TOKEN || "",
   polarWebhookSecret: process.env.POLAR_WEBHOOK_SECRET || "",
   polarProductId: process.env.POLAR_PRODUCT_ID || "",
+  polarProductIdMonthly: process.env.POLAR_PRODUCT_ID_MONTHLY || process.env.POLAR_PRODUCT_ID || "",
+  polarProductIdYearly: process.env.POLAR_PRODUCT_ID_YEARLY || "",
   polarSandbox,
   polarApiBase: polarSandbox
     ? "https://sandbox-api.polar.sh/v1"

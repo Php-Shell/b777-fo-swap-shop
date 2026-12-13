@@ -451,10 +451,16 @@ app.get("/api/billing", requireAuth, async (req, res, next) => {
 
 app.post("/api/billing/checkout", requireAuth, async (req, res, next) => {
   try {
-    const checkout = await createCheckoutSession(getDb(), req.user, req);
+    const checkout = await createCheckoutSession(getDb(), req.user, req, {
+      interval: req.body?.interval
+    });
     res.json(checkout);
   } catch (error) {
-    if (error.code === "billing_disabled" || error.code === "billing_not_configured") {
+    if (
+      error.code === "billing_disabled" ||
+      error.code === "billing_not_configured" ||
+      error.code === "yearly_not_configured"
+    ) {
       return res.status(409).json({ error: error.code });
     }
     next(error);
@@ -1190,6 +1196,15 @@ app.get("/api/chains/plans/:id", requireAuth, (req, res, next) => {
   } catch (error) {
     next(error);
   }
+});
+
+app.delete("/api/chains/plans/:id", requireAuth, (req, res) => {
+  const db = getDb();
+  const changed = db
+    .prepare("DELETE FROM chain_plans WHERE id = ? AND user_id = ?")
+    .run(Number(req.params.id), req.user.id).changes;
+  if (!changed) return res.status(404).json({ error: "plan_not_found" });
+  res.json({ ok: true });
 });
 
 app.post("/api/chains/plans/:id/copy", requireAuth, (req, res, next) => {

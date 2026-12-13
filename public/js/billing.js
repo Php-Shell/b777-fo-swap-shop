@@ -263,8 +263,8 @@ export function renderLockedMarket() {
   if (bannerText) {
     bannerText.textContent =
       count > 0
-        ? `${count} open swap${count === 1 ? "" : "s"} are waiting. Keep your seat for ${localPriceText()}/month.`
-        : `Keep your seat for ${localPriceText()}/month. The market is still moving.`;
+        ? `${count} open swap${count === 1 ? "" : "s"} are waiting. Keep your seat for ${localPriceText()}/month or ${yearlyPriceText()}/year.`
+        : `Keep your seat for ${localPriceText()}/month or ${yearlyPriceText()}/year. The market is still moving.`;
   }
   const progress = byId("marketProgress");
   if (progress) progress.hidden = true;
@@ -287,18 +287,31 @@ function priceNodes() {
   };
 }
 
-function localPriceText() {
-  const pricing = billing?.pricing;
+function priceText(pricing, fallback) {
   const currency = pricing?.currency;
   const amount = Number(pricing?.amount);
   if (currency && Number.isFinite(amount)) {
     try {
       return new Intl.NumberFormat(undefined, { style: "currency", currency }).format(amount);
     } catch {
-      // fall back to EUR below
+      // fall through
     }
   }
-  return `€${Number(billing?.prices?.eur || 1.49).toFixed(2)}`;
+  return fallback;
+}
+
+function localPriceText() {
+  return priceText(
+    billing?.pricingByInterval?.month || billing?.pricing,
+    `AED ${Number(billing?.prices?.monthlyAed || 9.99).toFixed(2)}`
+  );
+}
+
+function yearlyPriceText() {
+  return priceText(
+    billing?.pricingByInterval?.year,
+    `AED ${Number(billing?.prices?.yearlyAed || 79.99).toFixed(2)}`
+  );
 }
 
 function setPrices() {
@@ -318,7 +331,7 @@ function setPrices() {
     );
   }
   for (const node of [alt, settingsAlt, paywallAlt]) {
-    if (node) node.textContent = "Cancel anytime";
+    if (node) node.textContent = `or ${yearlyPriceText()}/year · 4 months free`;
   }
 }
 
@@ -422,7 +435,7 @@ function renderMembershipHero(
     ? { label: "Trial ends", value: membershipDate(trialEndsAt) }
     : { label: "Member since", value: membershipDate(since) };
   const dateB = isTrial
-    ? { label: "Then", value: price ? `${price.local} / month` : "—" }
+    ? { label: "Then", value: price ? `${price.local} / month · ${yearlyPriceText()} / year` : "—" }
     : { label: "Active until", value: isAdmin ? "No expiry" : membershipDate(until) };
   const actions =
     action === "manage"
@@ -476,7 +489,7 @@ function renderMembershipHero(
       isTrial && price
         ? el("p", {
             class: "membership-hero-price",
-            text: `${price.local} / month`
+            text: `${price.local} / month · ${yearlyPriceText()} / year`
           })
         : null,
       actions
@@ -658,7 +671,7 @@ function renderModalState() {
   refresh.hidden = true;
   if (billing?.state === "trialing") {
     title.textContent = "Your seat is still warm.";
-    lede.textContent = `${daysLeftText()} Keep the market, roster matching, and alerts for ${localPriceText()}/month.`;
+    lede.textContent = `${daysLeftText()} Keep the market, roster matching, and alerts for ${localPriceText()}/month or ${yearlyPriceText()}/year (4 months free).`;
     activate.textContent = "Activate membership";
     refresh.hidden = false;
   } else if (billing?.state === "active" || billing?.state === "trialing_subscription") {
@@ -742,7 +755,7 @@ async function startCheckout() {
 
 async function requestCheckout() {
   try {
-    return await api.post("/api/billing/checkout", {});
+    return await api.post("/api/billing/checkout", { interval: billing?.intervals?.year?.configured === false ? "month" : "year" });
   } catch (error) {
     // A stale CSRF token is recoverable: refresh it from the session and retry
     // once instead of failing the whole checkout.
@@ -750,7 +763,7 @@ async function requestCheckout() {
       const session = await api.get("/api/session").catch(() => null);
       if (session?.csrfToken) {
         setCsrfToken(session.csrfToken);
-        return await api.post("/api/billing/checkout", {});
+        return await api.post("/api/billing/checkout", { interval: billing?.intervals?.year?.configured === false ? "month" : "year" });
       }
     }
     throw error;

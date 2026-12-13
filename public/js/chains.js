@@ -620,6 +620,9 @@ function chainCard(result, index, pending) {
     result.canCopy !== false
       ? `<button class="chain-copy" type="button" data-copy-chain="${escapeHtml(result.id || result.chainId || "")}">Copy plan</button>`
       : "";
+  const deleteButton = result.planId
+    ? `<button class="chain-plan-delete" type="button" data-delete-plan="${result.planId}" aria-label="Delete this plan" title="Delete plan"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>`
+    : "";
   const risk = `If swap 2 fails, you keep ${escapeHtml(result.bridge?.route || "the bridge duty")}. ${escapeHtml(
     result.netEffect || ""
   )}`.trim();
@@ -634,6 +637,7 @@ function chainCard(result, index, pending) {
         <div class="chain-actions">
           <span class="chain-score">${scoreLabel}</span>
           ${copyButton}
+          ${deleteButton}
         </div>
       </div>
       <div class="chain-plan-headline">
@@ -967,6 +971,21 @@ function prefillGoalForm(goal) {
   if (open) open.dispatchEvent(new Event("change", { bubbles: true }));
 }
 
+async function deletePlan(resultId) {
+  const result = cardFor(resultId);
+  if (!result?.planId) return;
+  if (!window.confirm("Delete this plan? This cannot be undone.")) return;
+  try {
+    await api.del(`/api/chains/plans/${result.planId}`);
+    lastPlans = lastPlans.filter((plan) => Number(plan.id) !== Number(result.planId));
+    toast("Plan deleted.");
+    await loadActivePlans();
+    if (lastSearch) await runSearch(lastSearch.dutyIds, lastSearch.goal, true);
+  } catch {
+    toast("Could not delete this plan.");
+  }
+}
+
 async function findAnotherSwap(resultId) {
   const result = cardFor(resultId);
   if (!result) return;
@@ -1212,6 +1231,11 @@ export function initChains() {
         Number(progress.dataset.progressStep),
         progress.dataset.progressStatus
       );
+      return;
+    }
+    const deletePlanButton = event.target.closest("[data-delete-plan]");
+    if (deletePlanButton) {
+      void deletePlan(cardId);
       return;
     }
     const anchorBridge = event.target.closest("[data-anchor-bridge]");
