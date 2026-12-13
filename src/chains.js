@@ -1139,6 +1139,7 @@ export function buildChains(
     anchors,
     rejections: { dateMode: 0, roster: 0, noMatch: 0, openLoop: 0 }
   };
+  const dateRejectedOffers = new Set();
 
   const offers = [...mine, ...marketOffers];
   const edges = offers.map(() => []);
@@ -1176,6 +1177,8 @@ export function buildChains(
         const swap2DatesOk = datesSwapOk(bridgeHolder, targetHolder, effectiveMode);
         if (!swap1DatesOk || !swap2DatesOk) {
           diagnostics.rejections.dateMode += 1;
+          dateRejectedOffers.add(targetHolder.key);
+          dateRejectedOffers.add(bridgeHolder.key);
           continue;
         }
         const key = `${original.key}|${targetHolder.key}|${bridgeHolder.key}`;
@@ -1492,10 +1495,26 @@ export function buildChains(
     }.`;
   } else if (diagnostics.goalMatches === 0 && goalWanted) {
     reason = `No active offers match “${goalLabel(goal)}” yet. Try widening the route or type.`;
+  } else if (pending.length) {
+    const needs = [];
+    if (needsYourAction) {
+      needs.push(`${needsYourAction} need${needsYourAction === 1 ? "s" : ""} you to ask the pilot${needsYourAction === 1 ? "" : "s"}`);
+    }
+    if (needsConfirmation) {
+      needs.push(`${needsConfirmation} ${needsConfirmation === 1 ? "is" : "are"} waiting on a pilot`);
+    }
+    if (needsData) {
+      needs.push(`${needsData} need${needsData === 1 ? "s" : ""} corrected data`);
+    }
+    if (notActionable) {
+      needs.push(`${notActionable} ${notActionable === 1 ? "was" : "were"} declined`);
+    }
+    reason = `${pending.length} bridge plan${pending.length === 1 ? "" : "s"} found${needs.length ? ` — ${needs.join(", ")}` : ""}.`;
   } else {
     const parts = [];
-    if (rejections.dateMode) {
-      parts.push(`${rejections.dateMode} needed dates outside the per-swap tolerance`);
+    const dateOffers = dateRejectedOffers.size;
+    if (dateOffers) {
+      parts.push(`${dateOffers} offer${dateOffers === 1 ? "" : "s"} needed dates outside the per-swap tolerance`);
     }
     if (rejections.roster) parts.push(`${rejections.roster} clashed with your roster`);
     if (rejections.noMatch) parts.push(`${rejections.noMatch} didn’t match what you asked for`);
@@ -1509,6 +1528,7 @@ export function buildChains(
       ? `We found bridge options but none are ready yet: ${parts.join(", ")}.`
       : "No bridge options are available yet.";
   }
+  diagnostics.rejections.dateModeOffers = dateRejectedOffers.size;
   diagnostics.reason = reason;
   diagnostics.breakdown = { needsBridge, needsYourAction, needsConfirmation, needsData, notActionable };
   return {

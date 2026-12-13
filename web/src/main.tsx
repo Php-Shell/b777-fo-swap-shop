@@ -5870,6 +5870,7 @@ function ChainsView({ demo }: { demo: boolean }) {
   const [searching, setSearching] = useState(false);
   const [response, setResponse] = useState<ChainsResponse | null>(null);
   const [error, setError] = useState("");
+  const [freeze, setFreeze] = useState<{ active?: boolean; startAt?: string } | null>(null);
 
   useEffect(() => {
     if (demo) {
@@ -5897,6 +5898,23 @@ function ChainsView({ demo }: { demo: boolean }) {
       alive = false;
     };
   }, [demo]);
+
+  useEffect(() => {
+    if (demo) return;
+    let alive = true;
+    api<{ freeze?: { active?: boolean; startAt?: string } }>("/api/freeze")
+      .then((data) => {
+        if (alive) setFreeze(data.freeze || null);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [demo]);
+
+  useEffect(() => {
+    if (freeze?.active) setMode("same");
+  }, [freeze]);
 
   const goal = () => ({
     open,
@@ -6020,7 +6038,10 @@ function ChainsView({ demo }: { demo: boolean }) {
           <p className="text-xs text-neutral-500 dark:text-neutral-400">Pick the duty you hand over. Each search takes exactly one duty off your roster.</p>
         </div>
         {loading ? (
-          <p className="text-sm text-neutral-500 dark:text-neutral-400">Loading your roster…</p>
+          <div className="flex flex-col items-center gap-2 py-6 text-center">
+            <div className="chainsv-empty-orbit" aria-hidden="true"><span /><span /><span /></div>
+            <p className="text-xs font-semibold text-neutral-500 dark:text-neutral-400">Grabbing your duties…</p>
+          </div>
         ) : duties.length === 0 ? (
           <p className="text-sm text-neutral-500 dark:text-neutral-400">No selected flight duties yet. Add or select duties in My roster, then come back.</p>
         ) : (
@@ -6040,6 +6061,11 @@ function ChainsView({ demo }: { demo: boolean }) {
             })}
           </div>
         )}
+        {duties.length > 0 && (
+          <p className="text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
+            {selectedIds.length} dut{selectedIds.length === 1 ? "y" : "ies"} selected
+          </p>
+        )}
 
         <div className="border-t border-black/10 pt-3 dark:border-white/10">
           <p className="text-sm font-bold text-neutral-900 dark:text-white">What I want</p>
@@ -6054,10 +6080,15 @@ function ChainsView({ demo }: { demo: boolean }) {
             </label>
             <label className="flex flex-col gap-1">
               <FieldLabel>Date mode</FieldLabel>
-              <select className={inputClass} value={mode} onChange={(event) => setMode(event.target.value === "same" ? "same" : "nearby")}>
+              <select className={inputClass} value={mode} disabled={Boolean(freeze?.active)} onChange={(event) => setMode(event.target.value === "same" ? "same" : "nearby")}>
                 <option value="nearby">Nearby (±1 day per swap)</option>
-                <option value="same">Same dates</option>
+                <option value="same">Same exact dates</option>
               </select>
+              {freeze?.active && (
+                <span className="mt-1 inline-flex w-fit rounded-full border border-sky-400/40 bg-sky-500/15 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-sky-700 dark:border-sky-400/30 dark:bg-sky-400/15 dark:text-sky-200">
+                  Freeze active — same exact dates
+                </span>
+              )}
             </label>
             <label className="flex flex-col gap-1">
               <FieldLabel>Target from</FieldLabel>
@@ -6088,9 +6119,15 @@ function ChainsView({ demo }: { demo: boolean }) {
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
-          <GlassButton onClick={run} disabled={searching || !selectedIds.length}>{searching ? "Finding…" : "Find bridge plans"}</GlassButton>
-          <span className="text-[11px] text-neutral-500 dark:text-neutral-400">{selectedIds.length} dut{selectedIds.length === 1 ? "y" : "ies"} selected</span>
+        <div className="flex flex-col gap-2">
+          <GlassButton
+            material="tinted"
+            className="w-full justify-center bg-[#f3d488] text-[#3d2c00] hover:bg-[#f7e0a6] disabled:opacity-50"
+            onClick={run}
+            disabled={searching || !selectedIds.length}
+          >
+            {searching ? "Finding…" : "Find bridge plans"}
+          </GlassButton>
           {error && <span className="text-xs font-medium text-red-600 dark:text-red-300">{error}</span>}
         </div>
       </GlassCard>

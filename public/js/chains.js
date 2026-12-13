@@ -319,7 +319,7 @@ function renderDiagnostics(diagnostics) {
               )}: <strong>${anchor.sameDateOffers}</strong> exact, <strong>${anchor.nearbyOffers}</strong> ±1 day, <strong>${anchor.goalMatches}</strong> goal matches</p>`
           )
           .join("")}
-        <p>Rejections: <strong>${rejections.dateMode ?? 0}</strong> date spread, <strong>${rejections.roster ?? 0}</strong> your roster, <strong>${rejections.noMatch ?? 0}</strong> request, <strong>${rejections.openLoop ?? 0}</strong> open loop</p>
+        <p>Rejections: <strong>${rejections.dateModeOffers ?? rejections.dateMode ?? 0}</strong> offers outside the date tolerance, <strong>${rejections.roster ?? 0}</strong> your roster, <strong>${rejections.noMatch ?? 0}</strong> request, <strong>${rejections.openLoop ?? 0}</strong> open loop</p>
       </div>
     </details>
   `;
