@@ -922,7 +922,7 @@ app.post("/api/chains/request-confirmation", requireAuth, async (req, res, next)
         link: appUrl(`/app/?chainConfirm=${row.id}#chains`),
         dedupeKey: `chain-confirm:${row.id}`,
         action: { type: "chain_confirmation", confirmationId: row.id, step: role === "C" ? 1 : 2 },
-        mirror: false,
+        mirror: true,
         push: true
       });
     } catch {
