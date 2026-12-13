@@ -642,7 +642,9 @@ function matchesCriteria(offer, criteria, range) {
   ) {
     return false;
   }
-  if (criteria.tripType && (offer.tripKind || "unknown") !== criteria.tripType) return false;
+  if (criteria.tripType === "freighter") {
+    if (!offer.freighter) return false;
+  } else if (criteria.tripType && (offer.tripKind || "unknown") !== criteria.tripType) return false;
   if (criteria.status === "expiring" && !startsWithin72Hours(offer)) return false;
   if (criteria.match && offer.match?.verdict !== criteria.match) return false;
   if (criteria.compensation && !offer.compensation) return false;
@@ -684,7 +686,9 @@ function activeFilterLabel(criteria = currentFilterSnapshot()) {
         ? "Augmenting"
         : criteria.tripType === "deadheading"
           ? "Deadheading"
-          : "Standard trip"
+          : criteria.tripType === "freighter"
+            ? "Freighter (DWC)"
+            : "Standard trip"
     );
   }
   if (criteria.match) {
@@ -1364,6 +1368,9 @@ function offerCard(offer) {
   if (offer.safetyPilot) {
     meta.appendChild(el("div", { class: "action-row" }, badge("Safety pilot", "possible")));
   }
+  if (offer.freighter) {
+    meta.appendChild(el("div", { class: "action-row" }, badge("Freighter (DWC)", "possible")));
+  }
   if (offer.posterNote) {
     meta.appendChild(el("div", {}, el("strong", { text: "Poster note: " }), el("span", { text: offer.posterNote })));
   }
@@ -1578,6 +1585,7 @@ function watchLabel(watch) {
   if (dates) bits.push(dates);
   if (watch.safetyPilot) bits.push("Safety pilot");
   if (watch.compensation) bits.push("Compensation");
+  if (watch.freighter) bits.push("Freighter (DWC)");
   if (watch.augmenting && watch.deadheading) bits.push("Augmenting or deadheading");
   else if (watch.augmenting) bits.push("Augmenting");
   else if (watch.deadheading) bits.push("Deadheading");
@@ -1599,6 +1607,7 @@ function watchMatchesOffer(offer, watch) {
   }
   if (watch.safetyPilot && !offer.safetyPilot) return false;
   if (watch.compensation && !offer.compensation) return false;
+  if (watch.freighter && !offer.freighter) return false;
   const wantAugmenting = Boolean(watch.augmenting);
   const wantDeadheading = Boolean(watch.deadheading);
   if (wantAugmenting || wantDeadheading) {
@@ -1613,6 +1622,7 @@ function watchMatchesOffer(offer, watch) {
       watch.endDate ||
       watch.safetyPilot ||
       watch.compensation ||
+      watch.freighter ||
       wantAugmenting ||
       wantDeadheading
   );
@@ -1679,6 +1689,7 @@ async function addWatchFromForm(event) {
   const compensation = document.getElementById("watchCompensation").checked;
   const augmenting = document.getElementById("watchAugmenting").checked;
   const deadheading = document.getElementById("watchDeadheading").checked;
+  const freighter = document.getElementById("watchFreighter").checked;
   if (
     !route &&
     !from.iso &&
@@ -1686,10 +1697,11 @@ async function addWatchFromForm(event) {
     !safetyPilot &&
     !compensation &&
     !augmenting &&
-    !deadheading
+    !deadheading &&
+    !freighter
   ) {
     errorNode.textContent =
-      "Add a route, a date, safety pilot, compensation, augmenting, or deadheading.";
+      "Add a route, a date, safety pilot, compensation, augmenting, deadheading, or freighter.";
     return;
   }
   errorNode.textContent = "";
@@ -1704,7 +1716,8 @@ async function addWatchFromForm(event) {
       safetyPilot,
       compensation,
       augmenting,
-      deadheading
+      deadheading,
+      freighter
     });
     watches = [data.watch, ...watches.filter((watch) => watch.id !== data.watch.id)];
     document.getElementById("watchRoute").value = "";
@@ -1714,6 +1727,7 @@ async function addWatchFromForm(event) {
     document.getElementById("watchCompensation").checked = false;
     document.getElementById("watchAugmenting").checked = false;
     document.getElementById("watchDeadheading").checked = false;
+    document.getElementById("watchFreighter").checked = false;
     renderWatchlist();
     void autoEnableNotifications();
     if (telegram?.configured && !telegram.linked) {

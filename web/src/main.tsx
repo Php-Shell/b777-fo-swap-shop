@@ -45,6 +45,7 @@ type Offer = {
   dutyCode?: string | null;
   route?: string | null;
   routeCodes?: string[];
+  freighter?: boolean;
   startDate?: string | null;
   endDate?: string | null;
   flightStartDate?: string | null;
@@ -135,6 +136,7 @@ type Watch = {
   compensation?: boolean;
   augmenting?: boolean;
   deadheading?: boolean;
+  freighter?: boolean;
   createdAt?: string;
 };
 
@@ -600,7 +602,9 @@ function matchesCriteria(offer: Offer, criteria: Filters, range: { from: string 
   ) {
     return false;
   }
-  if (criteria.tripType && (offer.tripKind || "unknown") !== criteria.tripType) return false;
+  if (criteria.tripType === "freighter") {
+    if (!offer.freighter) return false;
+  } else if (criteria.tripType && (offer.tripKind || "unknown") !== criteria.tripType) return false;
   if (criteria.status === "expiring" && !startsWithin72Hours(offer)) return false;
   if (criteria.match && offer.match?.verdict !== criteria.match) return false;
   if (criteria.compensation && !offer.compensation) return false;
@@ -917,6 +921,11 @@ function CardMeta({ offer }: { offer: Offer }) {
       {offer.safetyPilot && (
         <div>
           <Badge kind="possible">Safety pilot</Badge>
+        </div>
+      )}
+      {offer.freighter && (
+        <div>
+          <Badge kind="neutral">Freighter (DWC)</Badge>
         </div>
       )}
       {offer.posterNote && (
@@ -1431,6 +1440,7 @@ function watchLabel(watch: Watch) {
   else if (watch.endDate) bits.push(`until ${formatRange(watch.endDate, watch.endDate)}`);
   if (watch.safetyPilot) bits.push("Safety pilot");
   if (watch.compensation) bits.push("Compensation");
+  if (watch.freighter) bits.push("Freighter (DWC)");
   if (watch.augmenting && watch.deadheading) bits.push("Augmenting or deadheading");
   else if (watch.augmenting) bits.push("Augmenting");
   else if (watch.deadheading) bits.push("Deadheading");
@@ -1452,13 +1462,14 @@ function watchMatches(offer: Offer, watch: Watch) {
   }
   if (watch.safetyPilot && !offer.safetyPilot) return false;
   if (watch.compensation && !offer.compensation) return false;
+  if (watch.freighter && !offer.freighter) return false;
   const wantAug = Boolean(watch.augmenting);
   const wantDead = Boolean(watch.deadheading);
   if (wantAug || wantDead) {
     const kind = offer.tripKind;
     if (!((wantAug && kind === "augmenting") || (wantDead && kind === "deadheading"))) return false;
   }
-  return Boolean(watch.route || watch.startDate || watch.endDate || watch.safetyPilot || watch.compensation || wantAug || wantDead);
+  return Boolean(watch.route || watch.startDate || watch.endDate || watch.safetyPilot || watch.compensation || watch.freighter || wantAug || wantDead);
 }
 
 /* --------------------------------------------------------- market view */
@@ -1661,7 +1672,7 @@ function MarketView({ demo, onOpenRoster, initialFreeze }: { demo: boolean; onOp
   const [watchRoute, setWatchRoute] = useState("");
   const [watchFrom, setWatchFrom] = useState("");
   const [watchTo, setWatchTo] = useState("");
-  const [watchFlags, setWatchFlags] = useState({ safetyPilot: false, compensation: false, augmenting: false, deadheading: false });
+  const [watchFlags, setWatchFlags] = useState({ safetyPilot: false, compensation: false, augmenting: false, deadheading: false, freighter: false });
   const [watchError, setWatchError] = useState("");
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   const filtersRef = useRef<HTMLDivElement | null>(null);
@@ -1810,9 +1821,10 @@ function MarketView({ demo, onOpenRoster, initialFreeze }: { demo: boolean; onOp
       safetyPilot: watchFlags.safetyPilot,
       compensation: watchFlags.compensation,
       augmenting: watchFlags.augmenting,
-      deadheading: watchFlags.deadheading
+      deadheading: watchFlags.deadheading,
+      freighter: watchFlags.freighter
     };
-    if (!body.route && !body.startDate && !body.endDate && !body.safetyPilot && !body.compensation && !body.augmenting && !body.deadheading) {
+    if (!body.route && !body.startDate && !body.endDate && !body.safetyPilot && !body.compensation && !body.augmenting && !body.deadheading && !body.freighter) {
       setWatchError("Add a route, a date, or a trip type.");
       return;
     }
@@ -1830,7 +1842,7 @@ function MarketView({ demo, onOpenRoster, initialFreeze }: { demo: boolean; onOp
       setWatchRoute("");
       setWatchFrom("");
       setWatchTo("");
-      setWatchFlags({ safetyPilot: false, compensation: false, augmenting: false, deadheading: false });
+      setWatchFlags({ safetyPilot: false, compensation: false, augmenting: false, deadheading: false, freighter: false });
       notify("Watch added.");
     } catch (error) {
       const code = (error as Error).message;
@@ -1943,7 +1955,7 @@ function MarketView({ demo, onOpenRoster, initialFreeze }: { demo: boolean; onOp
             </div>
           </div>
           <FilterDropdown label="Continent" value={filters.continent} onChange={(next) => set("continent", next || "")} options={[{ value: "", label: "All continents" }, ...CONTINENTS.map((name) => ({ value: name, label: name }))]} />
-          <FilterDropdown label="Trip type" value={filters.tripType} onChange={(next) => set("tripType", next || "")} options={[{ value: "", label: "All trip types" }, { value: "augmenting", label: "Augmenting" }, { value: "deadheading", label: "Deadheading" }, { value: "standard", label: "Standard" }]} />
+          <FilterDropdown label="Trip type" value={filters.tripType} onChange={(next) => set("tripType", next || "")} options={[{ value: "", label: "All trip types" }, { value: "augmenting", label: "Augmenting" }, { value: "deadheading", label: "Deadheading" }, { value: "standard", label: "Standard" }, { value: "freighter", label: "Freighter (DWC)" }]} />
           <FilterDropdown label="Sort" value={filters.sort} onChange={(next) => set("sort", next || "fresh")} options={[{ value: "fresh", label: "Newly posted" }, { value: "added", label: "Newly added" }, { value: "date-asc", label: "Nearest duty first" }, { value: "date-desc", label: "Furthest duty first" }]} />
           <div className="col-span-2 flex items-end justify-end md:col-span-4">
             <button type="button" className="text-sm font-semibold text-neutral-600 underline-offset-4 hover:underline dark:text-neutral-300" onClick={() => setFilters(DEFAULT_FILTERS)}>
@@ -2027,10 +2039,11 @@ function MarketView({ demo, onOpenRoster, initialFreeze }: { demo: boolean; onOp
             <div className="flex items-center justify-center rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
               <GlassButton type="submit">Add watch</GlassButton>
             </div>
-            <div className="col-span-2 grid grid-cols-2 gap-x-6 gap-y-2 rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05] md:col-span-4">
+            <div className="col-span-2 grid grid-cols-2 gap-x-6 gap-y-2 rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05] sm:grid-cols-3 md:col-span-4">
               {([
                 ["safetyPilot", "Safety pilot duties"],
                 ["compensation", "Compensation flights"],
+                ["freighter", "Freighter (DWC)"],
                 ["augmenting", "Augmenting trips"],
                 ["deadheading", "Deadheading trips"]
               ] as const).map(([key, label]) => (

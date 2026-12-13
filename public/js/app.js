@@ -29,6 +29,7 @@ import { initSettings, refreshSettings } from "./settings.js";
 import { initStats, refreshStats } from "./stats.js";
 import { initReferralTree, refreshReferralTree } from "./referralTree.js";
 import { initAirlabs, refreshAirlabs } from "./airlabs.js";
+import { initChains, refreshChains } from "./chains.js";
 import { initSectionAccordions } from "./accordion.js";
 import { enhancePasswordFields, passwordProblem } from "./passwords.js";
 import { initReferral, setReferralAccount } from "./referral.js";
@@ -79,14 +80,15 @@ const VIEW_LOADERS = {
     refreshSettings(true);
     refreshConnection();
   },
-  airlabs: () => refreshAirlabs()
+  airlabs: () => refreshAirlabs(),
+  chains: () => refreshChains()
 };
 
 const allowedViews = () => {
   if (currentUser?.role === "admin") {
-    return new Set(["market", "roster", "settings", "review", "airlabs"]);
+    return new Set(["market", "roster", "chains", "settings", "review", "airlabs"]);
   }
-  return new Set(["market", "roster", "settings"]);
+  return new Set(["market", "roster", "chains", "settings"]);
 };
 
 boot();
@@ -752,6 +754,7 @@ function enterApp(session) {
     initMarket();
     initRoster();
     initReferral();
+    initChains();
     if (session.user.role === "admin") {
       initReview();
       initReferralTree();

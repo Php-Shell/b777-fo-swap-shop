@@ -7,6 +7,7 @@ import { sendTelegramMessageTo } from "./telegram.js";
 import { createNotification } from "./notifications.js";
 import { canReceiveMarketAlerts } from "./billing.js";
 import { classifyTripKind, loadRouteIndex } from "./airlabs.js";
+import { isFreighterEvidence } from "./freighters.js";
 
 const DATE_KEY = /^\d{4}-\d{2}-\d{2}$/;
 const ROUTE = /^[A-Z0-9][A-Z0-9 -]{1,15}$/;
@@ -36,7 +37,8 @@ export function addWatch(
     safetyPilot = false,
     compensation = false,
     augmenting = false,
-    deadheading = false
+    deadheading = false,
+    freighter = false
   } = {}
 ) {
   const db = getDb();
@@ -47,10 +49,11 @@ export function addWatch(
   const comp = compensation ? 1 : 0;
   const aug = augmenting ? 1 : 0;
   const dead = deadheading ? 1 : 0;
+  const freight = freighter ? 1 : 0;
   if (route && !clean) throw makeError("watch_route_invalid");
   if (clean && !ROUTE.test(clean)) throw makeError("watch_route_invalid");
   if ((startDate && !start) || (endDate && !end)) throw makeError("watch_dates_invalid");
-  if (!clean && !start && !end && !safety && !comp && !aug && !dead) {
+  if (!clean && !start && !end && !safety && !comp && !aug && !dead && !freight) {
     throw makeError("watch_route_or_dates_required");
   }
   if (start && end && start > end) throw makeError("watch_dates_reversed");
@@ -60,18 +63,18 @@ export function addWatch(
       `SELECT * FROM watchlist
        WHERE user_id = ? AND IFNULL(route, '') = IFNULL(?, '')
          AND IFNULL(start_date, '') = IFNULL(?, '') AND IFNULL(end_date, '') = IFNULL(?, '')
-         AND safety_pilot = ? AND compensation = ? AND augmenting = ? AND deadheading = ?`
+         AND safety_pilot = ? AND compensation = ? AND augmenting = ? AND deadheading = ? AND freighter = ?`
     )
-    .get(userId, clean, start, end, safety, comp, aug, dead);
+    .get(userId, clean, start, end, safety, comp, aug, dead, freight);
   if (existing) return { watch: existing, existing: true };
   if (count >= MAX_WATCHES) throw makeError("watch_limit_reached");
   const info = db
     .prepare(
       `INSERT INTO watchlist
-        (user_id, route, start_date, end_date, safety_pilot, compensation, augmenting, deadheading, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        (user_id, route, start_date, end_date, safety_pilot, compensation, augmenting, deadheading, freighter, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
-    .run(userId, clean, start, end, safety, comp, aug, dead, nowIso());
+    .run(userId, clean, start, end, safety, comp, aug, dead, freight, nowIso());
   return {
     watch: db.prepare("SELECT * FROM watchlist WHERE id = ?").get(Number(info.lastInsertRowid)),
     existing: false
@@ -93,6 +96,7 @@ export function serializeWatch(watch) {
     compensation: Boolean(watch.compensation),
     augmenting: Boolean(watch.augmenting),
     deadheading: Boolean(watch.deadheading),
+    freighter: Boolean(watch.freighter),
     createdAt: watch.created_at
   };
 }
@@ -113,6 +117,7 @@ export function watchMatchesOffer(watch, offer) {
   }
   if (watch.safety_pilot && !/-A$/i.test(String(offer.duty_code || "").trim())) return false;
   if (watch.compensation && !offer.compensation_flag) return false;
+  if (watch.freighter && !offer.freighter) return false;
   const wantAugmenting = Boolean(watch.augmenting);
   const wantDeadheading = Boolean(watch.deadheading);
   if (wantAugmenting || wantDeadheading) {
@@ -122,7 +127,7 @@ export function watchMatchesOffer(watch, offer) {
     if (!ok) return false;
   }
   return Boolean(
-    route || start || end || watch.safety_pilot || watch.compensation || wantAugmenting || wantDeadheading
+    route || start || end || watch.safety_pilot || watch.compensation || watch.freighter || wantAugmenting || wantDeadheading
   );
 }
 
@@ -152,6 +157,7 @@ export function watchLabel(watch) {
   if (dates) bits.push(dates);
   if (watch.safety_pilot) bits.push("Safety pilot");
   if (watch.compensation) bits.push("Compensation");
+  if (watch.freighter) bits.push("Freighter (DWC)");
   if (watch.augmenting && watch.deadheading) bits.push("Augmenting or deadheading");
   else if (watch.augmenting) bits.push("Augmenting");
   else if (watch.deadheading) bits.push("Deadheading");
@@ -177,7 +183,7 @@ export async function notifyWatchMatches(db, sourceId, now = new Date()) {
   const offers = db
     .prepare(
       `SELECT o.id, o.compensation_flag, d.route, d.duty_code, d.route_codes_json,
-              d.start_date, d.end_date
+              d.start_date, d.end_date, d.evidence_json
        FROM offers o JOIN duties d ON d.id = o.duty_id
        WHERE o.source_id = ? AND o.status = 'active' AND o.intent = 'offered'
          AND d.start_date IS NOT NULL`
@@ -205,7 +211,7 @@ export async function notifyWatchMatches(db, sourceId, now = new Date()) {
     }
     const numeric = (String(offer.duty_code || "").match(/^(\d{1,4})/) || [])[1] || "";
     const tripKind = classifyTripKind(routeIndex, numeric, routeCodes).kind;
-    const normalized = { ...offer, routeCodes, tripKind };
+    const normalized = { ...offer, routeCodes, tripKind, freighter: isFreighterEvidence(offer.evidence_json) };
     for (const watch of watches) {
       if (!watchMatchesOffer(watch, normalized)) continue;
       const key = `${watch.user_id}:${offer.id}`;

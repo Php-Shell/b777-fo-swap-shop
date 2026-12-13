@@ -51,6 +51,7 @@ import {
 } from "./rosterShare.js";
 import { log } from "./logger.js";
 import { withPricing } from "./pricing.js";
+import { buildChains } from "./chains.js";
 import { notifyAdmins } from "./notifications.js";
 import { sendTelegramMessage } from "./telegram.js";
 import { publishEvent, sseHandler } from "./sse.js";
@@ -72,6 +73,7 @@ import {
 } from "./rosterMonth.js";
 import { deleteMediaFile, safeMediaPath, validateAndStoreImage } from "./media.js";
 import { maskStaffId } from "./pipeline/staffIds.js";
+import { isFreighterEvidence } from "./freighters.js";
 import { evaluateOfferForUser } from "./pipeline/matching.js";
 import { replayDemoEvents } from "./adapters/demo.js";
 import { buildDutyEditFields, parseStaffIdInput } from "./validation.js";
@@ -624,6 +626,30 @@ app.get("/api/market", requireAuth, async (req, res, next) => {
   }
 });
 
+app.get("/api/chains", requireAuth, async (req, res, next) => {
+  try {
+    const db = getDb();
+    const now = new Date();
+    const billing = await withPricing(getBillingAccess(db, req.user, { startTrial: true, now }), req);
+    if (billing.marketLocked) {
+      return res.status(402).json({
+        error: "subscription_required",
+        billing,
+        freeze: detectFreezePublication(db, now).status
+      });
+    }
+    const verified = isVerifiedCrew(db, req.user.id) || req.user.role === "admin";
+    const result = buildChains(db, req.user, {
+      includeAirlabs: String(req.query.airlabs || "") === "1",
+      verified,
+      now
+    });
+    res.json({ ...result, billing });
+  } catch (error) {
+    next(error);
+  }
+});
+
 app.get("/api/freeze", requireAuth, (req, res) => {
   const db = getDb();
   res.json({ freeze: detectFreezePublication(db).status });
@@ -802,6 +828,7 @@ function serializeMarketOffer(
       : null,
     route: row.route,
     routeCodes,
+    freighter: isFreighterEvidence(row.evidence_json),
     layoverCities: layoverCitiesForCodes(routeCodes, row.route),
     layoverDownloadUrl: "https://layoverloop.app/download",
     mutualMatches: mutualMatchesForOffer(db, row.offer_id),
@@ -903,7 +930,8 @@ app.post("/api/watchlist", requireAuth, (req, res, next) => {
       safetyPilot: req.body?.safetyPilot,
       compensation: req.body?.compensation,
       augmenting: req.body?.augmenting,
-      deadheading: req.body?.deadheading
+      deadheading: req.body?.deadheading,
+      freighter: req.body?.freighter
     });
     res.status(result.existing ? 200 : 201).json({ watch: serializeWatch(result.watch) });
   } catch (error) {

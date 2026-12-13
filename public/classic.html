@@ -249,6 +249,10 @@
           <span class="tab-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg></span>
           <span class="tab-label">My roster</span>
         </button>
+        <button class="tab" type="button" data-view="chains" aria-label="Swap chains">
+          <span class="tab-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="2.1"/><circle cx="18" cy="6" r="2.1"/><circle cx="12" cy="18" r="2.1"/><path d="M7.5 7.7 10.7 16M16.5 7.7 13.3 16M8.2 6h7.6"/></svg></span>
+          <span class="tab-label">Chains</span>
+        </button>
         <button class="tab admin-only" type="button" data-view="review" aria-label="Review and connection">
           <span class="tab-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/><path d="m9 12 2 2 4-4"/></svg></span>
           <span class="tab-label tab-long">Review &amp; connection</span>
@@ -261,6 +265,31 @@
       </nav>
 
       <main id="main">
+        <section class="view" id="view-chains" aria-labelledby="chainsTitle" hidden>
+          <div class="chains-hero">
+            <div class="chains-hero-copy">
+              <p class="chains-eyebrow">Swap constellations</p>
+              <h2 id="chainsTitle">Three-way possibilities</h2>
+              <p class="chains-lede">When no direct pair fits, a third crew member can close the loop. This is discovery only — verify every duty and request the swap on the company platform.</p>
+            </div>
+            <div class="chains-hero-orbit" aria-hidden="true">
+              <span></span><span></span><span></span>
+            </div>
+          </div>
+          <div class="chains-toolbar">
+            <label class="chains-airlabs-toggle">
+              <input type="checkbox" id="chainsIncludeAirlabs" />
+              <span class="chains-checkmark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.2 4.2L19 6.8"/></svg></span>
+              <span class="chains-toggle-copy"><strong>Include Airlabs extra flights</strong><small>Speculative schedule glue — these pilots are not on the Market.</small></span>
+            </label>
+            <div class="chains-toolbar-actions">
+              <span class="chains-stats" id="chainsStats"></span>
+              <button class="button primary small" type="button" id="chainsRefresh">Refresh</button>
+            </div>
+          </div>
+          <div class="chains-alert" id="chainsAlert" hidden></div>
+          <div class="chains-list" id="chainsList" aria-live="polite"></div>
+        </section>
         <section class="view" id="view-market" aria-labelledby="marketTitle">
           <div class="saved-search" id="savedSearch" hidden>
             <button class="saved-search-chip" id="savedSearchChip" type="button">
@@ -380,6 +409,7 @@
                 <option value="augmenting">Augmenting</option>
                 <option value="deadheading">Deadheading</option>
                 <option value="standard">Standard</option>
+                <option value="freighter">Freighter (DWC)</option>
               </select>
             </label>
             <label class="filter-sort">
@@ -481,6 +511,10 @@
                   <label class="checkline">
                     <input type="checkbox" id="watchDeadheading" />
                     <span>Deadheading trips</span>
+                  </label>
+                  <label class="checkline">
+                    <input type="checkbox" id="watchFreighter" />
+                    <span>Freighter (DWC)</span>
                   </label>
                 </div>
                 <button class="button primary small watch-submit" type="submit">Add watch</button>
