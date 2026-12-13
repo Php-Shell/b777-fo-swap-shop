@@ -217,9 +217,18 @@ decision at creation is not permanent authorization.
 - Leaving the Chains tab **resets the results and plans** (clean slate). The
   selected duty and criteria stay so you can search again immediately.
 - Uploading a new roster also resets the Chains results and plans.
+- Under the double-rope, an experimental **route map** zooms to the three duty
+  destinations and animates Swap 1 (gold), Swap 2 (teal) and the net outcome
+  “You achieve” (purple), with staff labels. It appears only when all three
+  airports have known coordinates.
+- The swap cards show the exchange as two duty panels with route tags, staff
+  chips and an animated swap node.
 - The initial and empty states use the legacy **floating-dots card** (“Your
   search” / “No bridge plan found” / “Anchor a chain on your duty”) with the
   same labels, text and pulse/float animations, styled as light/dark glass.
+- The search form defaults **Open to anything** on for maximum results; typing a
+  three-letter destination animates it off. During a freeze, Same exact dates is
+  forced and a blue “Freeze active” pill explains it.
 - Card containers use one neutral glass treatment; gold/teal are reserved for
   the double-rope and the step badges.
 - Reduced motion disables the rope particles, step pulses and floating dots.
@@ -245,7 +254,10 @@ decision at creation is not permanent authorization.
   reset-on-roster-upload.
 - `web/src/main.tsx` — React notification center inline Yes/No, install banner,
   and the **admin-only React Chains port** (search, glass cards, double-rope,
-  copy, ask, progress).
+  route map, copy, ask, progress).
+- `web/src/chains-map.tsx` — the zoomed, animated route map (dotted-map +
+  framer-motion) used under the double-rope.
+- `web/src/airportCoords.ts` — airport coordinates for the map preview.
 - `tests/chains.test.js` — the chain/plan regression suite.
 
 ## 9. Tests (19 chain tests)

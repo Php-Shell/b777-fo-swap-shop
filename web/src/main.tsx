@@ -15,6 +15,7 @@ import { browserSupportsWebAuthn, platformAuthenticatorIsAvailable, startAuthent
 import { PolarEmbedCheckout } from "@polar-sh/checkout/embed";
 import { GlassDialog, GlassDialogContent, GlassDialogTitle, GlassDialogFooter, GlassDialogClose } from "../../glass/liquid-glass/glass-dialog";
 import { sweepPage, sweepFrom } from "../../glass/liquid-glass/glass-sweep";
+import { ChainsWorldMap } from "./chains-map";
 
 
 const SWEEP_GREEN = ["#009646", "#35ba00", "#8ceb5a", "#c4ff78"];
@@ -4105,7 +4106,8 @@ function HeaderControls({ user, account, demo }: { user: User; account: Settings
   const [theme, setTheme] = useState<string>(() => (document.documentElement.dataset.theme === "dark" ? "dark" : "light"));
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [unread, setUnread] = useState(0);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(true);
+  const [autoUnchecked, setAutoUnchecked] = useState(false);
   const [exiting, setExiting] = useState<Set<number>>(new Set());
   const [dismissedNotifications, setDismissedNotifications] = useState<Set<number>>(() => {
     try {
@@ -5714,25 +5716,37 @@ function ChainRopes({ chain }: { chain: any }) {
 function ChainStep({ swap }: { swap: any }) {
   if (!swap) return null;
   const bridge = swap.kind === "bridge";
+  const accent = bridge ? "#c8a45c" : "#2f93a4";
+  const giveStaff = swap.youGive?.staffNumber || "—";
+  const getStaff = swap.youReceive?.staffNumber || swap.counterpart?.staffNumber || "—";
   return (
     <div className="rounded-2xl border border-black/10 bg-white/45 p-3 dark:border-white/10 dark:bg-white/[0.05]">
       <div className="flex items-center gap-2">
-        <span className={`grid size-7 shrink-0 place-items-center rounded-full border text-xs font-bold ${bridge ? "border-[#c8a45c] text-[#8a6a1f] dark:text-[#e7c77c]" : "border-[#2f93a4] text-[#1f7a8a] dark:text-[#8fdce6]"}`}>{swap.step}</span>
+        <span className="grid size-7 shrink-0 place-items-center rounded-full border text-xs font-bold" style={{ borderColor: accent, color: accent }}>{swap.step}</span>
         <p className="text-xs font-bold text-neutral-900 dark:text-white">
           Swap {swap.step} · you ↔ {swap.counterpart?.label || "pilot"}{swap.interest?.conditional ? " (conditional)" : ""}
         </p>
       </div>
-      <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-[1fr_auto_1fr] sm:items-center">
-        <div className="rounded-xl bg-white/55 p-2 dark:bg-white/[0.06]">
-          <span className="block text-[9px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">You give</span>
-          <strong className="block text-sm text-neutral-900 dark:text-white">{swap.youGive?.route || "Duty"}</strong>
-          <span className="text-[11px] text-neutral-500 dark:text-neutral-400">{chainRange(swap.youGive)}</span>
+      <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-[1fr_auto_1fr] sm:items-stretch">
+        <div className="chainsv-duty-panel">
+          <span className="text-[9px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">You give</span>
+          <div className="flex flex-wrap items-baseline gap-1.5">
+            <strong className="text-base text-neutral-900 dark:text-white">{swap.youGive?.route || "Duty"}</strong>
+            <span className="chainsv-route-tag">{chainRouteTag(swap.youGive)}</span>
+          </div>
+          <span className="text-[11px] text-neutral-500 dark:text-neutral-400">{chainRange(swap.youGive)}{swap.youGive?.dutyCode ? ` · ${swap.youGive.dutyCode}` : ""}</span>
+          <span className="chainsv-staff-chip">Staff {giveStaff}</span>
         </div>
-        <span className="text-center text-lg text-[#c8a45c] dark:text-[#e7c77c]">⇄</span>
-        <div className="rounded-xl bg-white/55 p-2 dark:bg-white/[0.06]">
-          <span className="block text-[9px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">You get</span>
-          <strong className="block text-sm text-neutral-900 dark:text-white">{swap.youReceive?.route || "Duty"}</strong>
-          <span className="text-[11px] text-neutral-500 dark:text-neutral-400">{chainRange(swap.youReceive)}{bridge ? " · bridge" : ""}</span>
+        <div className="chainsv-swap-node" aria-hidden="true">⇄</div>
+        <div className="chainsv-duty-panel">
+          <span className="text-[9px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">You get</span>
+          <div className="flex flex-wrap items-baseline gap-1.5">
+            <strong className="text-base text-neutral-900 dark:text-white">{swap.youReceive?.route || "Duty"}</strong>
+            <span className="chainsv-route-tag">{chainRouteTag(swap.youReceive)}</span>
+            {bridge && <span className="text-[9px] font-bold uppercase tracking-wider text-[#8a6a1f] dark:text-[#e7c77c]">bridge</span>}
+          </div>
+          <span className="text-[11px] text-neutral-500 dark:text-neutral-400">{chainRange(swap.youReceive)}{swap.youReceive?.dutyCode ? ` · ${swap.youReceive.dutyCode}` : ""}</span>
+          <span className="chainsv-staff-chip">Staff {getStaff}</span>
         </div>
       </div>
       <p className="mt-2 text-[11px] leading-snug text-neutral-600 dark:text-neutral-300">
@@ -5800,6 +5814,7 @@ function ChainPlanCard({ chain, index, onAsk, onCopy, onDismiss, onProgress }: {
           </div>
         </div>
         <ChainRopes chain={chain} />
+        <ChainsWorldMap chain={chain} />
         <ChainStep swap={s1} />
         <ChainStep swap={s2} />
         <p className="rounded-xl border border-black/10 border-l-2 border-l-[#c8a45c] bg-white/45 px-3 py-2 text-xs font-semibold text-neutral-700 dark:border-white/10 dark:border-l-[#e7c77c] dark:bg-white/[0.05] dark:text-neutral-200">
@@ -5861,7 +5876,8 @@ function ChainsView({ demo }: { demo: boolean }) {
   const [duties, setDuties] = useState<CalendarDuty[]>([]);
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [loading, setLoading] = useState(!demo);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(true);
+  const [autoUnchecked, setAutoUnchecked] = useState(false);
   const [route, setRoute] = useState("");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
@@ -6069,24 +6085,43 @@ function ChainsView({ demo }: { demo: boolean }) {
 
         <div className="border-t border-black/10 pt-3 dark:border-white/10">
           <p className="text-sm font-bold text-neutral-900 dark:text-white">What I want</p>
-          <label className="mt-2 flex items-center gap-2 text-xs font-semibold text-neutral-700 dark:text-neutral-300">
-            <Checkbox size="sm" label="" theme="light" checked={open} color="#2f8fa1" onChange={(value) => setOpen(value)} />
-            Open to anything
+          <label className={`mt-3 flex items-center justify-between gap-4 rounded-xl border px-3 py-2.5 transition ${open ? "border-[#c8a45c]/45 bg-[#c8a45c]/10" : "border-black/10 bg-white/50 dark:border-white/10 dark:bg-white/[0.04]"} ${autoUnchecked ? "chainsv-open-flash" : ""}`}>
+            <span className="min-w-0">
+              <span className="block text-xs font-bold text-neutral-900 dark:text-white">Open to anything</span>
+              <span className="block text-[11px] text-neutral-500 dark:text-neutral-400">Maximum results — no route or type preference.</span>
+            </span>
+            <Checkbox size="md" label="" theme="light" checked={open} color="#2f8fa1" onChange={(value) => setOpen(value)} />
           </label>
           <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
             <label className="flex flex-col gap-1">
-              <FieldLabel>Target route</FieldLabel>
-              <input className={inputClass} value={route} onChange={(event) => setRoute(event.target.value.toUpperCase().replace(/[^A-Z]/g, "").slice(0, 3))} placeholder="e.g. HKG" maxLength={3} disabled={open} />
+              <FieldLabel>Target destination</FieldLabel>
+              <input
+                className={inputClass}
+                value={route}
+                onChange={(event) => {
+                  const next = event.target.value.toUpperCase().replace(/[^A-Z]/g, "").slice(0, 3);
+                  setRoute(next);
+                  if (next.length === 3 && open) {
+                    setOpen(false);
+                    setAutoUnchecked(true);
+                    window.setTimeout(() => setAutoUnchecked(false), 480);
+                  }
+                }}
+                placeholder="e.g. HKG"
+                maxLength={3}
+              />
             </label>
             <label className="flex flex-col gap-1">
               <FieldLabel>Date mode</FieldLabel>
-              <select className={inputClass} value={mode} disabled={Boolean(freeze?.active)} onChange={(event) => setMode(event.target.value === "same" ? "same" : "nearby")}>
+              <select className={`${inputClass} disabled:cursor-not-allowed disabled:opacity-50`} value={mode} disabled={Boolean(freeze?.active)} onChange={(event) => setMode(event.target.value === "same" ? "same" : "nearby")}>
                 <option value="nearby">Nearby (±1 day per swap)</option>
                 <option value="same">Same exact dates</option>
               </select>
               {freeze?.active && (
-                <span className="mt-1 inline-flex w-fit rounded-full border border-sky-400/40 bg-sky-500/15 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-sky-700 dark:border-sky-400/30 dark:bg-sky-400/15 dark:text-sky-200">
-                  Freeze active — same exact dates
+                <span className="mt-1 flex justify-center">
+                  <span className="inline-flex w-fit rounded-full border border-sky-400/40 bg-sky-500/15 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-sky-700 dark:border-sky-400/30 dark:bg-sky-400/15 dark:text-sky-200">
+                    Freeze active — same exact dates
+                  </span>
                 </span>
               )}
             </label>
@@ -6109,8 +6144,14 @@ function ChainsView({ demo }: { demo: boolean }) {
               <button
                 key={value}
                 type="button"
-                disabled={open}
-                onClick={() => setType((current) => (current === value ? "" : value))}
+                onClick={() => {
+                  if (type === value) {
+                    setType("");
+                    return;
+                  }
+                  setType(value);
+                  if (open) setOpen(false);
+                }}
                 className={`rounded-full border px-3 py-1.5 text-[11px] font-bold transition disabled:opacity-40 ${type === value ? "border-[#c8a45c] bg-[#c8a45c] text-white" : "border-black/10 bg-white/55 text-neutral-700 hover:border-[#c8a45c]/60 dark:border-white/10 dark:bg-white/[0.06] dark:text-neutral-200"}`}
               >
                 {label}

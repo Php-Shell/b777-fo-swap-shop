@@ -626,3 +626,106 @@ html[data-theme="dark"] .fine-print { color: #9aa6ad; }
     animation: none !important;
   }
 }
+
+/* Chains port: the exchange view in each swap card. */
+.chainsv-duty-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  border: 1px solid rgba(15, 51, 69, 0.1);
+  border-radius: 0.9rem;
+  background: rgba(255, 255, 255, 0.55);
+  padding: 0.6rem;
+}
+
+.dark .chainsv-duty-panel {
+  border-color: rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.chainsv-route-tag {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 9999px;
+  background: rgba(15, 51, 69, 0.07);
+  padding: 0.05rem 0.4rem;
+  color: #0f3345;
+  font-size: 0.6rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+
+.dark .chainsv-route-tag {
+  background: rgba(255, 255, 255, 0.1);
+  color: #f7f2e8;
+}
+
+.chainsv-staff-chip {
+  width: fit-content;
+  border: 1px solid rgba(15, 51, 69, 0.12);
+  border-radius: 9999px;
+  padding: 0.08rem 0.45rem;
+  color: #475569;
+  font-size: 0.6rem;
+  font-weight: 700;
+}
+
+.dark .chainsv-staff-chip {
+  border-color: rgba(255, 255, 255, 0.15);
+  color: #cbd5e1;
+}
+
+.chainsv-swap-node {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  align-self: center;
+  border: 1px solid rgba(200, 164, 92, 0.5);
+  border-radius: 9999px;
+  background: rgba(200, 164, 92, 0.12);
+  color: #8a6a1f;
+  font-size: 1.1rem;
+  animation: chainsv-swap-pulse 2.4s ease-in-out infinite;
+}
+
+.dark .chainsv-swap-node {
+  color: #e7c77c;
+  background: rgba(200, 164, 92, 0.16);
+}
+
+@keyframes chainsv-swap-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 rgba(200, 164, 92, 0);
+  }
+  50% {
+    transform: scale(1.06);
+    box-shadow: 0 0 16px rgba(200, 164, 92, 0.3);
+  }
+}
+
+.chainsv-open-flash {
+  animation: chainsv-open-flash 440ms ease;
+}
+
+@keyframes chainsv-open-flash {
+  0% {
+    background: rgba(200, 164, 92, 0.3);
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(0.985);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chainsv-swap-node,
+  .chainsv-open-flash {
+    animation: none !important;
+  }
+}
