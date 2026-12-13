@@ -342,11 +342,7 @@ html[data-theme="dark"] .fine-print { color: #9aa6ad; }
 }
 .consent-nudge { animation: consent-shake 700ms ease-in-out; }
 
-/* Segmented tabs: bigger labels and a side radius equal to the pills. */
-.crewsouk-tabs {
-  border-radius: 22px !important;
-}
-
+/* Segmented tabs: bigger labels; the bar keeps fully round ends like the pills. */
 .crewsouk-tabs button,
 .crewsouk-tabs [role="radio"] {
   height: 2.75rem;
@@ -364,10 +360,6 @@ html[data-theme="dark"] .fine-print { color: #9aa6ad; }
 
 /* Segmented tabs: keep the rounded bar inside the screen on narrow phones. */
 @media (max-width: 640px) {
-  .crewsouk-tabs {
-    border-radius: 20px !important;
-  }
-
   .crewsouk-tabs button,
   .crewsouk-tabs [role="radio"] {
     height: 2.5rem;
