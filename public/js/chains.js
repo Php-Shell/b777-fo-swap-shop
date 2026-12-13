@@ -22,6 +22,7 @@ let searchTimer = null;
 let interacted = false;
 let loadedSignature = null;
 let dutiesLoading = false;
+let dutiesReady = false;
 let searched = false;
 let loading = false;
 let lastResults = [];
@@ -221,11 +222,16 @@ function renderMyDuties() {
   updateAnchorHint();
 }
 
-async function loadMyDuties() {
+async function loadMyDuties({ force = false } = {}) {
   if (dutiesLoading) return;
+  // After the first successful load, polling and view switches must not refetch
+  // or blank the picker; only an explicit chains-tab activation forces a reload.
+  if (!force && dutiesReady) return;
   dutiesLoading = true;
   const box = document.getElementById("chainDutyOptions");
-  if (box) box.innerHTML = '<p class="chain-anchor-loading">Loading your selected roster duties…</p>';
+  if (box && (!dutiesReady || box.dataset.ready !== "1")) {
+    box.innerHTML = '<p class="chain-anchor-loading">Loading your selected roster duties…</p>';
+  }
   try {
     const [data, watchData, freezeData] = await Promise.all([
       api.get("/api/my-roster"),
@@ -258,6 +264,7 @@ async function loadMyDuties() {
       renderMyDuties();
       if (box) box.dataset.ready = "1";
     }
+    dutiesReady = true;
   } catch (error) {
     if (box) {
       box.innerHTML = `<p class="chain-anchor-empty">Could not load your roster. ${escapeHtml(error?.message || "Try again.")}</p>`;
@@ -900,6 +907,11 @@ export function refreshChains() {
 }
 
 export function initChains() {
+  // Entering the chains tab refreshes the duty picker so roster edits show up,
+  // while polling and in-tab criterion changes never refetch it.
+  document.querySelector('[data-view="chains"]')?.addEventListener("click", () => {
+    void loadMyDuties({ force: true });
+  });
   const form = document.getElementById("chainAnchorForm");
   form?.addEventListener("submit", (event) => {
     event.preventDefault();
