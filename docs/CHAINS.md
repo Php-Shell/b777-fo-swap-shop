@@ -257,7 +257,7 @@ decision at creation is not permanent authorization.
   route map, copy, ask, progress).
 - `web/src/chains-map.tsx` — the zoomed, animated route map (dotted-map +
   framer-motion) used under the double-rope.
-- `web/src/airportCoords.ts` — airport coordinates for the map preview.
+- `web/src/airportCoords.ts` — the full OpenFlights IATA→coordinate dataset (6,000+ airports) for the map preview.
 - `tests/chains.test.js` — the chain/plan regression suite.
 
 ## 9. Tests (19 chain tests)
