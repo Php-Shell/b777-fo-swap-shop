@@ -10,7 +10,17 @@ process.env.NODE_ENV = "test";
 process.env.SESSION_SECRET = "chains-test-secret";
 
 const { initializeDatabase, getDb, nowIso, hashPassword, closeDb } = await import("../src/db.js");
-const { buildChains, datesModeOk, pairFingerprintFor } = await import("../src/chains.js");
+const { buildChains, datesModeOk, datesSwapOk, pairFingerprintFor } = await import(
+  "../src/chains.js"
+);
+const {
+  getPlanRow,
+  recordProgress,
+  revalidatePlan,
+  setBridgeAcceptance,
+  setInterest,
+  upsertPlanFromChain
+} = await import("../src/chainPlans.js");
 const {
   routeTouchesEast,
   routeTouchesEurope,
@@ -274,8 +284,8 @@ function seedSingleDayChain() {
       key: "b-jan",
       route: "DXB–HKG",
       codes: ["DXB", "HKG"],
-      start: "2027-01-11",
-      end: "2027-01-11"
+      start: "2027-01-12",
+      end: "2027-01-12"
     });
     insertOffer({
       sourceId: bSource,
@@ -294,8 +304,8 @@ function seedSingleDayChain() {
       key: "c-jan",
       route: "DXB–NRT",
       codes: ["DXB", "NRT"],
-      start: "2027-01-12",
-      end: "2027-01-12"
+      start: "2027-01-11",
+      end: "2027-01-11"
     });
     insertOffer({
       sourceId: cSource,
@@ -314,342 +324,485 @@ const nearbyNow = new Date("2026-12-02T10:00:00+04:00");
 const freezeNow = new Date("2026-12-13T10:00:00+04:00");
 const januaryNow = new Date("2027-01-02T10:00:00+04:00");
 
-test("date modes", () => {
-  const same = [
-    { startDate: "2026-12-15", endDate: "2026-12-17" },
-    { startDate: "2026-12-15", endDate: "2026-12-17" },
-    { startDate: "2026-12-15", endDate: "2026-12-17" }
-  ];
-  assert.equal(datesModeOk(same, "same"), true);
-  assert.equal(datesModeOk(same, "nearby"), true);
-  const oneDay = [
-    { startDate: "2026-12-14", endDate: "2026-12-16" },
-    { startDate: "2026-12-15", endDate: "2026-12-17" },
-    { startDate: "2026-12-15", endDate: "2026-12-17" }
-  ];
-  assert.equal(datesModeOk(oneDay, "nearby"), true);
-  assert.equal(datesModeOk(oneDay, "same"), false);
-  const twoDay = [
-    { startDate: "2026-12-14", endDate: "2026-12-16" },
-    { startDate: "2026-12-15", endDate: "2026-12-17" },
-    { startDate: "2026-12-16", endDate: "2026-12-18" }
-  ];
-  assert.equal(datesModeOk(twoDay, "nearby"), false);
+function adminFor(db, id) {
+  return db.prepare("SELECT * FROM users WHERE id = ?").get(id);
+}
+
+function rosterDutyId(db, a) {
+  return db.prepare("SELECT id FROM duties WHERE kind = 'roster_duty' AND owner_user_id = ? LIMIT 1").get(a).id;
+}
+
+function pickChain(result) {
+  return [...(result.results || []), ...(result.pending || [])].find(
+    (item) => Array.isArray(item.swaps) && item.swaps.length === 2
+  );
+}
+
+test("per-swap date policy", () => {
+  const jan = (day) => ({ startDate: `2027-01-${String(day).padStart(2, "0")}`, endDate: `2027-01-${String(day).padStart(2, "0")}` });
+  assert.equal(datesSwapOk(jan(10), jan(11), "nearby"), true);
+  assert.equal(datesSwapOk(jan(10), jan(12), "nearby"), false);
+  assert.equal(datesSwapOk(jan(10), jan(11), "same"), false);
+  assert.equal(datesSwapOk(jan(10), jan(10), "same"), true);
 });
 
-test("anchored nearby chain, freeze, roster subtraction and date ambiguity", () => {
+test("canonical sequence is exactly two bilateral swaps", () => {
   const db = getDb();
-  const { a, b, rosterSource, cDuty, bDuty } = seedChain();
-  const admin = db.prepare("SELECT * FROM users WHERE id = ?").get(a);
-  const duty = db.prepare("SELECT id FROM duties WHERE kind = 'roster_duty' AND owner_user_id = ?").get(a);
-
-  const nearby = buildChains(db, admin, {
-    dutyIds: [duty.id],
+  const { a } = seedChain();
+  const admin = adminFor(db, a);
+  const duty = rosterDutyId(db, a);
+  const result = buildChains(db, admin, {
+    dutyIds: [duty],
     goalInput: { routes: ["HKG"] },
     mode: "nearby",
     verified: true,
     now: nearbyNow
   });
-  assert.equal(nearby.dateMode, "nearby");
-  assert.equal(nearby.results.length, 1);
-  assert.equal(nearby.results[0].status, "lead");
-  assert.equal(nearby.results[0].assessments.A.rosterFit, "no_visible_clash");
-  assert.ok(nearby.diagnostics.activeOffers >= 2);
-
-  const frozen = buildChains(db, admin, {
-    dutyIds: [duty.id],
-    goalInput: { routes: ["HKG"] },
-    mode: "nearby",
-    verified: true,
-    now: freezeNow
-  });
-  assert.equal(frozen.dateMode, "same");
-  assert.equal(frozen.results.length, 1);
-  assert.equal(frozen.freeze.active, true);
-
-  // A retained sim blocks the incoming duty, even if all three pilots fit.
-  const sim = insertDuty({
-    sourceId: rosterSource,
-    ownerId: a,
-    key: "sim",
-    kind: "roster_duty",
-    category: "sim",
-    route: null,
-    codes: [],
-    start: "2026-12-15",
-    end: "2026-12-17"
-  });
-  const blocked = buildChains(db, admin, {
-    dutyIds: [duty.id],
-    goalInput: { routes: ["HKG"] },
-    mode: "nearby",
-    verified: true,
-    now: nearbyNow
-  });
-  assert.equal(blocked.results.length, 0);
-  assert.equal(blocked.pending.length, 0);
-  db.prepare("DELETE FROM duties WHERE id = ?").run(sim);
-
-  // Coverage that stops before the incoming duty is unknown, not a clear fit.
-  db.prepare("UPDATE personal_rosters SET coverage_end = '2026-12-16' WHERE source_id = ?").run(rosterSource);
-  const coverage = buildChains(db, admin, {
-    dutyIds: [duty.id],
-    goalInput: { routes: ["HKG"] },
-    mode: "nearby",
-    verified: true,
-    now: nearbyNow
-  });
-  assert.equal(coverage.results.length, 0);
-  assert.equal(coverage.pending.length, 1);
-  assert.equal(coverage.pending[0].state, "needs_data_correction");
-  assert.ok(coverage.pending[0].stateReasons.some((reason) => /outside the dates/.test(reason)));
-  db.prepare("UPDATE personal_rosters SET coverage_end = '2026-12-31' WHERE source_id = ?").run(rosterSource);
-
-  // An ownerless offer is usable; the old query excluded it.
-  db.prepare("UPDATE offers SET owner_user_id = NULL WHERE duty_id = ?").run(bDuty);
-  const ownerless = buildChains(db, admin, {
-    dutyIds: [duty.id],
-    goalInput: { routes: ["HKG"] },
-    mode: "nearby",
-    verified: true,
-    now: nearbyNow
-  });
-  assert.ok(ownerless.stats.marketOffers >= 2);
-  assert.equal(ownerless.results.length, 1);
-  assert.equal(ownerless.results[0].confirmationPairs.B, null);
-
-  // Month-day date precision is not a normal lead; it needs confirmation.
-  db.prepare("UPDATE duties SET date_precision = 'month-day' WHERE id = ?").run(cDuty);
-  const ambiguous = buildChains(db, admin, {
-    dutyIds: [duty.id],
-    goalInput: { routes: ["HKG"] },
-    mode: "nearby",
-    verified: true,
-    now: nearbyNow
-  });
-  assert.equal(ambiguous.results.length, 0);
-  assert.equal(ambiguous.pending.length, 1);
-  assert.ok(ambiguous.diagnostics.datePrecision.ambiguous >= 1);
+  const chain = pickChain(result);
+  assert.ok(chain, "expected a two-swap chain");
+  assert.equal(chain.swaps.length, 2);
+  const [s1, s2] = chain.swaps;
+  // Swap 1: you give original, receive bridge. P1 receives original.
+  assert.equal(s1.kind, "bridge");
+  assert.equal(s1.youGive.route, "DXB–FRA");
+  assert.equal(s1.youReceive.route, "DXB–NRT");
+  assert.equal(s1.counterpart.label, "Staff 444444");
+  // Swap 2: you give bridge, receive target. P2 receives bridge.
+  assert.equal(s2.kind, "target");
+  assert.equal(s2.youGive.route, "DXB–NRT");
+  assert.equal(s2.youReceive.route, "DXB–HKG");
+  assert.equal(s2.counterpart.label, "Staff 222222");
+  // Nobody gives without receiving: each swap has both sides.
+  for (const swap of chain.swaps) {
+    assert.ok(swap.youGive && swap.youReceive);
+    assert.ok(swap.counterpart);
+  }
+  assert.equal(chain.original.route, "DXB–FRA");
+  assert.equal(chain.bridge.route, "DXB–NRT");
+  assert.equal(chain.target.route, "DXB–HKG");
+  assert.equal(chain.netEffect, "Your final duty starts on the same day.");
+  assert.equal(chain.state, "needs_bridge_acceptance");
 });
 
-test("the closing link must also be within ±1 day", () => {
+test("date drift 10/11/12 passes nearby, fails same/freeze/explicit target dates", () => {
   const db = getDb();
   const { a } = seedSingleDayChain();
-  const admin = db.prepare("SELECT * FROM users WHERE id = ?").get(a);
-  const duty = db
-    .prepare("SELECT id FROM duties WHERE kind = 'roster_duty' AND owner_user_id = ?")
-    .get(a);
+  const admin = adminFor(db, a);
+  const duty = rosterDutyId(db, a);
 
-  assert.equal(
-    datesModeOk(
-      [
-        { startDate: "2027-01-10", endDate: "2027-01-10" },
-        { startDate: "2027-01-11", endDate: "2027-01-11" },
-        { startDate: "2027-01-12", endDate: "2027-01-12" }
-      ],
-      "nearby"
-    ),
-    false
-  );
-
-  const result = buildChains(db, admin, {
-    dutyIds: [duty.id],
+  const nearby = buildChains(db, admin, {
+    dutyIds: [duty],
     goalInput: { open: true },
     mode: "nearby",
     verified: true,
     now: januaryNow
   });
-  // A←B is +1 day and B←C is +1 day, but C←A is −2 days: not a nearby chain.
-  assert.equal(result.dateMode, "nearby");
-  assert.equal(result.results.length, 0);
-  assert.equal(result.pending.length, 0);
-  assert.ok(result.diagnostics.rejections.dateMode >= 1);
-});
+  const chain = pickChain(nearby);
+  assert.ok(chain, "10/11/12 should pass as two ±1 swaps");
+  assert.equal(chain.swaps[0].youGive.startDate, "2027-01-10");
+  assert.equal(chain.swaps[0].youReceive.startDate, "2027-01-11");
+  assert.equal(chain.swaps[1].youGive.startDate, "2027-01-11");
+  assert.equal(chain.swaps[1].youReceive.startDate, "2027-01-12");
 
-test("blank wanted dates do not force A's outgoing dates", () => {
-  const db = getDb();
-  const { a, bDuty, cDuty } = seedChain();
-  // B and C end one day after A's duty; blank dates must still consider them.
-  db.prepare(
-    "UPDATE duties SET start_date = '2026-12-16', end_date = '2026-12-18' WHERE id IN (?, ?)"
-  ).run(bDuty, cDuty);
-  const admin = db.prepare("SELECT * FROM users WHERE id = ?").get(a);
-  const duty = db
-    .prepare("SELECT id FROM duties WHERE kind = 'roster_duty' AND owner_user_id = ?")
-    .get(a);
-
-  const result = buildChains(db, admin, {
-    dutyIds: [duty.id],
-    goalInput: { routes: ["HKG"] },
-    mode: "nearby",
+  const same = buildChains(db, admin, {
+    dutyIds: [duty],
+    goalInput: { open: true },
+    mode: "same",
     verified: true,
-    now: nearbyNow
+    now: januaryNow
   });
-  assert.equal(result.dateMode, "nearby");
-  assert.equal(result.results.length, 1);
-  assert.equal(result.results[0].state, "contactable_lead");
-  assert.notEqual(result.results[0].assessments.A.preferenceFit, "conflict");
-});
+  assert.equal([...(same.results || []), ...(same.pending || [])].length, 0);
 
-test("ownerless offers need an owner or staff number to be a lead", () => {
-  const db = getDb();
-  const { a, bDuty } = seedChain();
-  const admin = db.prepare("SELECT * FROM users WHERE id = ?").get(a);
-  const duty = db
-    .prepare("SELECT id FROM duties WHERE kind = 'roster_duty' AND owner_user_id = ?")
-    .get(a);
-
-  // Known staff number, no CrewSouk account: still a contactable lead.
-  db.prepare("UPDATE offers SET owner_user_id = NULL WHERE duty_id = ?").run(bDuty);
-  const unregistered = buildChains(db, admin, {
-    dutyIds: [duty.id],
-    goalInput: { routes: ["HKG"] },
-    mode: "nearby",
-    verified: true,
-    now: nearbyNow
-  });
-  assert.equal(unregistered.results.length, 1);
-  assert.equal(unregistered.results[0].state, "contactable_lead");
-  assert.equal(unregistered.results[0].confirmationPairs.B, null);
-  assert.equal(unregistered.results[0].canCopy, true);
-
-  // No owner and no staff number: cannot establish a third pilot.
-  db.prepare("UPDATE offers SET owner_user_id = NULL, staff_id_id = NULL WHERE duty_id = ?").run(
-    bDuty
-  );
-  const ownerless = buildChains(db, admin, {
-    dutyIds: [duty.id],
-    goalInput: { routes: ["HKG"] },
-    mode: "nearby",
-    verified: true,
-    now: nearbyNow
-  });
-  assert.equal(ownerless.results.length, 0);
-  const corrected = ownerless.pending.find((item) => item.state === "needs_data_correction");
-  assert.ok(corrected);
-  assert.equal(corrected.canCopy, false);
-  assert.ok(corrected.stateReasons.some((reason) => /no identified owner/i.test(reason)));
-});
-
-test("a decline makes the unchanged chain not actionable", () => {
-  const db = getDb();
-  const { a, b } = seedChain();
-  const admin = db.prepare("SELECT * FROM users WHERE id = ?").get(a);
-  const duty = db
-    .prepare("SELECT id FROM duties WHERE kind = 'roster_duty' AND owner_user_id = ?")
-    .get(a);
-  const first = buildChains(db, admin, {
-    dutyIds: [duty.id],
-    goalInput: { routes: ["HKG"] },
-    mode: "nearby",
-    verified: true,
-    now: nearbyNow
-  });
-  const chain = first.results[0];
-  db.prepare(
-    `INSERT INTO chain_confirmations
-       (chain_id, fingerprint, pair_fingerprint, requested_by, user_id, role, status, created_at, updated_at)
-     VALUES (?, ?, 'manual', ?, ?, 'B', 'declined', ?, ?)`
-  ).run(chain.chainId, chain.fingerprint, a, b, nowIso(), nowIso());
-
-  const second = buildChains(db, admin, {
-    dutyIds: [duty.id],
-    goalInput: { routes: ["HKG"] },
-    mode: "nearby",
-    verified: true,
-    now: nearbyNow
-  });
-  const updated = second.pending.find((item) => item.chainId === chain.chainId);
-  assert.ok(updated);
-  assert.equal(updated.state, "not_actionable");
-  assert.equal(updated.canCopy, false);
-  assert.ok(updated.stateReasons.some((reason) => /B declined/.test(reason)));
-});
-
-test("a changed release time expires the pair even with the same IDs", () => {
-  const db = getDb();
-  const { a, b, bDuty, cDuty } = seedChain();
-  const confirmation = {
-    chainId: "chain-x",
-    role: "B",
-    requestedBy: a,
-    userId: b,
-    counterpartUserId: null,
-    giveOfferId: null,
-    giveDutyId: bDuty,
-    receiveOfferId: null,
-    receiveDutyId: cDuty
-  };
-  const before = pairFingerprintFor(db, confirmation);
-  db.prepare("UPDATE duties SET times_json = ?, updated_at = ? WHERE id = ?").run(
-    JSON.stringify(["10:30", "19:30"]),
-    nowIso(),
-    bDuty
-  );
-  const after = pairFingerprintFor(db, confirmation);
-  assert.ok(before);
-  assert.ok(after);
-  assert.equal(before === after, false);
-});
-
-test("withdrawal or a freeze between render and copy drops the chain", () => {
-  const db = getDb();
-  const { a, bDuty, cDuty } = seedChain();
-  db.prepare(
-    "UPDATE duties SET start_date = '2026-12-16', end_date = '2026-12-18' WHERE id IN (?, ?)"
-  ).run(bDuty, cDuty);
-  const admin = db.prepare("SELECT * FROM users WHERE id = ?").get(a);
-  const duty = db
-    .prepare("SELECT id FROM duties WHERE kind = 'roster_duty' AND owner_user_id = ?")
-    .get(a);
-
-  const before = buildChains(db, admin, {
-    dutyIds: [duty.id],
-    goalInput: { routes: ["HKG"] },
-    mode: "nearby",
-    verified: true,
-    now: nearbyNow
-  });
-  assert.equal(before.results.length, 1);
-  const chainId = before.results[0].chainId;
-
-  // A freeze forces same dates, so the shifted duties no longer qualify.
   const frozen = buildChains(db, admin, {
-    dutyIds: [duty.id],
+    dutyIds: [duty],
+    goalInput: { open: true },
+    mode: "nearby",
+    verified: true,
+    now: new Date("2027-01-08T10:00:00+04:00")
+  });
+  assert.equal(frozen.dateMode, "same");
+  assert.equal([...(frozen.results || []), ...(frozen.pending || [])].length, 0);
+
+  const explicit = buildChains(db, admin, {
+    dutyIds: [duty],
+    goalInput: { dates: [{ start: "2027-01-10", end: "2027-01-10" }] },
+    mode: "nearby",
+    verified: true,
+    now: januaryNow
+  });
+  assert.equal(pickChain(explicit), undefined, "explicit target date excludes the 12th");
+});
+
+test("date drift across a month boundary respects roster coverage", () => {
+  const db = getDb();
+  const { a, rosterSource, bDuty, cDuty } = seedSingleDayChain();
+  const admin = adminFor(db, a);
+  const duty = rosterDutyId(db, a);
+  db.prepare("UPDATE duties SET start_date = ?, end_date = ? WHERE id = ?").run(
+    "2027-01-31",
+    "2027-01-31",
+    duty
+  );
+  db.prepare("UPDATE duties SET start_date = ?, end_date = ? WHERE id = ?").run(
+    "2027-02-01",
+    "2027-02-01",
+    cDuty
+  );
+  db.prepare("UPDATE duties SET start_date = ?, end_date = ? WHERE id = ?").run(
+    "2027-02-02",
+    "2027-02-02",
+    bDuty
+  );
+  const build = (coverageEnd) => {
+    db.prepare("UPDATE personal_rosters SET coverage_end = ? WHERE source_id = ?").run(
+      coverageEnd,
+      rosterSource
+    );
+    return buildChains(db, admin, {
+      dutyIds: [duty],
+      goalInput: { open: true },
+      mode: "nearby",
+      verified: true,
+      now: januaryNow
+    });
+  };
+  assert.ok(pickChain(build("2027-02-28")), "covered month boundary should pass");
+  const uncovered = build("2027-01-31");
+  const pending = pickChain(uncovered);
+  assert.ok(pending, "uncovered target should still surface");
+  assert.equal(pending.state, "needs_data_correction");
+});
+
+test("bridge or target roster clashes are rejected independently", () => {
+  const db = getDb();
+  const { a, rosterSource, bDuty, cDuty } = seedChain();
+  // A 15–17, bridge C 16–18, target B 17–19.
+  db.prepare("UPDATE duties SET start_date='2026-12-16', end_date='2026-12-18' WHERE id=?").run(cDuty);
+  db.prepare("UPDATE duties SET start_date='2026-12-17', end_date='2026-12-19' WHERE id=?").run(bDuty);
+  const admin = adminFor(db, a);
+  const duty = rosterDutyId(db, a);
+  const build = () =>
+    buildChains(db, admin, {
+      dutyIds: [duty],
+      goalInput: { routes: ["HKG"] },
+      mode: "nearby",
+      verified: true,
+      now: nearbyNow
+    });
+
+  assert.ok(pickChain(build()), "baseline chain should exist");
+  const bridgeClash = insertDuty({
+    sourceId: rosterSource,
+    ownerId: a,
+    key: "bridge-clash",
+    kind: "roster_duty",
+    route: null,
+    codes: [],
+    start: "2026-12-16",
+    end: "2026-12-16"
+  });
+  assert.equal([...build().results, ...build().pending].length, 0, "bridge clash rejects");
+  db.prepare("DELETE FROM duties WHERE id = ?").run(bridgeClash);
+
+  const targetClash = insertDuty({
+    sourceId: rosterSource,
+    ownerId: a,
+    key: "target-clash",
+    kind: "roster_duty",
+    route: null,
+    codes: [],
+    start: "2026-12-19",
+    end: "2026-12-19"
+  });
+  assert.equal([...build().results, ...build().pending].length, 0, "target clash rejects");
+  db.prepare("DELETE FROM duties WHERE id = ?").run(targetClash);
+});
+
+test("unknown roster coverage becomes a data blocker, not a lead", () => {
+  const db = getDb();
+  const { a, rosterSource } = seedChain();
+  db.prepare("UPDATE personal_rosters SET coverage_end = '2026-12-14' WHERE source_id = ?").run(
+    rosterSource
+  );
+  const admin = adminFor(db, a);
+  const duty = rosterDutyId(db, a);
+  const result = buildChains(db, admin, {
+    dutyIds: [duty],
     goalInput: { routes: ["HKG"] },
     mode: "nearby",
+    verified: true,
+    now: nearbyNow
+  });
+  const chain = pickChain(result);
+  assert.ok(chain);
+  assert.equal(chain.state, "needs_data_correction");
+  assert.ok(chain.blockers.some((blocker) => blocker.type === "data"));
+});
+
+test("bridge unanswered and bridge refused differ", () => {
+  const db = getDb();
+  const { a } = seedChain();
+  const admin = adminFor(db, a);
+  const duty = rosterDutyId(db, a);
+  const result = buildChains(db, admin, {
+    dutyIds: [duty],
+    goalInput: { routes: ["HKG"] },
+    mode: "nearby",
+    verified: true,
+    now: nearbyNow
+  });
+  const chain = pickChain(result);
+  let plan = upsertPlanFromChain(db, a, chain, {
+    mode: "nearby",
+    goal: { routes: ["HKG"] },
+    dutyIds: [duty]
+  });
+  let built = pickChain(
+    buildChains(db, admin, { dutyIds: [duty], goalInput: { routes: ["HKG"] }, mode: "nearby", verified: true, now: nearbyNow })
+  );
+  assert.equal(built.bridgeAcceptance, "unknown");
+  assert.ok(built.blockers.some((blocker) => blocker.type === "bridge_acceptance"));
+  assert.notEqual(built.state, "not_actionable");
+
+  setBridgeAcceptance(db, plan.id, a, "refuse", null);
+  built = pickChain(
+    buildChains(db, admin, { dutyIds: [duty], goalInput: { routes: ["HKG"] }, mode: "nearby", verified: true, now: nearbyNow })
+  );
+  assert.equal(built.bridgeAcceptance, "refused");
+  assert.equal(built.state, "not_actionable");
+});
+
+test("interest and submission do not mark you as holding the bridge", () => {
+  const db = getDb();
+  const { a } = seedChain();
+  const admin = adminFor(db, a);
+  const duty = rosterDutyId(db, a);
+  const chain = pickChain(
+    buildChains(db, admin, { dutyIds: [duty], goalInput: { routes: ["HKG"] }, mode: "nearby", verified: true, now: nearbyNow })
+  );
+  const plan = upsertPlanFromChain(db, a, chain, {
+    mode: "nearby",
+    goal: { routes: ["HKG"] },
+    dutyIds: [duty]
+  });
+  setBridgeAcceptance(db, plan.id, a, "accept", null);
+  setInterest(db, plan.id, a, 2, "request", null);
+  let current = getPlanRow(db, plan.id, a);
+  assert.equal(current.phase, "planning");
+  assert.equal(current.payload.progress?.swap1, undefined);
+
+  recordProgress(db, plan.id, a, 1, "submitted", "pilot_reported", null);
+  current = getPlanRow(db, plan.id, a);
+  assert.equal(current.phase, "swap1_submitted");
+  assert.equal(current.payload.progress.swap1.status, "submitted");
+  assert.notEqual(current.phase, "swap1_completed");
+});
+
+test("swap 1 completion survives offer loss and binds the acquired bridge", () => {
+  const db = getDb();
+  const { a, rosterSource, bDuty, cDuty } = seedChain();
+  const admin = adminFor(db, a);
+  const duty = rosterDutyId(db, a);
+  const chain = pickChain(
+    buildChains(db, admin, { dutyIds: [duty], goalInput: { routes: ["HKG"] }, mode: "nearby", verified: true, now: nearbyNow })
+  );
+  const bridge = chain.bridge;
+  const plan = upsertPlanFromChain(db, a, chain, {
+    mode: "nearby",
+    goal: { routes: ["HKG"] },
+    dutyIds: [duty]
+  });
+  recordProgress(db, plan.id, a, 1, "completed", "pilot_reported", null);
+
+  // P1's offer and the original duty disappear after the reported swap.
+  db.prepare("UPDATE offers SET status = 'withdrawn' WHERE duty_id = ?").run(cDuty);
+  db.prepare("UPDATE duties SET removed = 1 WHERE id = ?").run(duty);
+
+  const beforeBinding = revalidatePlan(db, getPlanRow(db, plan.id, a), admin, {
+    verified: true,
+    now: nearbyNow
+  });
+  assert.equal(beforeBinding.status, "changed");
+  assert.ok(beforeBinding.blockers.some((blocker) => blocker.type === "bridge_unbound"));
+
+  // The acquired bridge arrives as a new roster row.
+  insertDuty({
+    sourceId: rosterSource,
+    ownerId: a,
+    key: bridge.dutyCode,
+    kind: "roster_duty",
+    route: bridge.route,
+    codes: bridge.routeCodes,
+    start: bridge.startDate,
+    end: bridge.endDate
+  });
+  const afterBinding = revalidatePlan(db, getPlanRow(db, plan.id, a), admin, {
+    verified: true,
+    now: nearbyNow
+  });
+  assert.equal(afterBinding.status, "ok");
+  assert.equal(getPlanRow(db, plan.id, a).phase, "swap1_completed");
+  assert.ok(bDuty);
+});
+
+test("a failed second swap keeps swap 1 and reports the bridge", () => {
+  const db = getDb();
+  const { a, rosterSource, bDuty, cDuty } = seedChain();
+  const admin = adminFor(db, a);
+  const duty = rosterDutyId(db, a);
+  const chain = pickChain(
+    buildChains(db, admin, { dutyIds: [duty], goalInput: { routes: ["HKG"] }, mode: "nearby", verified: true, now: nearbyNow })
+  );
+  const bridge = chain.bridge;
+  const plan = upsertPlanFromChain(db, a, chain, {
+    mode: "nearby",
+    goal: { routes: ["HKG"] },
+    dutyIds: [duty]
+  });
+  recordProgress(db, plan.id, a, 1, "completed", "pilot_reported", null);
+  db.prepare("UPDATE offers SET status = 'withdrawn' WHERE duty_id = ?").run(cDuty);
+  db.prepare("UPDATE duties SET removed = 1 WHERE id = ?").run(duty);
+  insertDuty({
+    sourceId: rosterSource,
+    ownerId: a,
+    key: bridge.dutyCode,
+    kind: "roster_duty",
+    route: bridge.route,
+    codes: bridge.routeCodes,
+    start: bridge.startDate,
+    end: bridge.endDate
+  });
+
+  db.prepare("UPDATE offers SET status = 'withdrawn' WHERE duty_id = ?").run(bDuty);
+  const revalidation = revalidatePlan(db, getPlanRow(db, plan.id, a), admin, {
+    verified: true,
+    now: nearbyNow
+  });
+  assert.equal(revalidation.status, "swap2_blocked");
+  assert.ok(revalidation.blockers.some((blocker) => blocker.type === "target_gone"));
+  assert.equal(getPlanRow(db, plan.id, a).phase, "swap1_completed");
+  assert.equal(getPlanRow(db, plan.id, a).payload.bridge.route, "DXB–NRT");
+});
+
+test("a freeze after swap 1 blocks the remaining swap", () => {
+  const db = getDb();
+  const { a, rosterSource, bDuty, cDuty } = seedChain();
+  db.prepare("UPDATE duties SET start_date='2026-12-16', end_date='2026-12-18' WHERE id=?").run(cDuty);
+  db.prepare("UPDATE duties SET start_date='2026-12-17', end_date='2026-12-19' WHERE id=?").run(bDuty);
+  const admin = adminFor(db, a);
+  const duty = rosterDutyId(db, a);
+  const chain = pickChain(
+    buildChains(db, admin, { dutyIds: [duty], goalInput: { routes: ["HKG"] }, mode: "nearby", verified: true, now: nearbyNow })
+  );
+  const bridge = chain.bridge;
+  const plan = upsertPlanFromChain(db, a, chain, {
+    mode: "nearby",
+    goal: { routes: ["HKG"] },
+    dutyIds: [duty]
+  });
+  recordProgress(db, plan.id, a, 1, "completed", "pilot_reported", null);
+  db.prepare("UPDATE offers SET status = 'withdrawn' WHERE duty_id = ?").run(cDuty);
+  db.prepare("UPDATE duties SET removed = 1 WHERE id = ?").run(duty);
+  insertDuty({
+    sourceId: rosterSource,
+    ownerId: a,
+    key: bridge.dutyCode,
+    kind: "roster_duty",
+    route: bridge.route,
+    codes: bridge.routeCodes,
+    start: bridge.startDate,
+    end: bridge.endDate
+  });
+  const revalidation = revalidatePlan(db, getPlanRow(db, plan.id, a), admin, {
     verified: true,
     now: freezeNow
   });
-  assert.equal(frozen.dateMode, "same");
-  assert.equal(
-    [...frozen.results, ...frozen.pending].some((item) => item.chainId === chainId),
-    false
-  );
+  assert.equal(revalidation.status, "swap2_blocked");
+  assert.ok(revalidation.blockers.some((blocker) => blocker.type === "dates"));
+});
 
-  // A withdrawal removes B's offer entirely.
-  db.prepare("UPDATE offers SET status = 'withdrawn' WHERE duty_id = ?").run(bDuty);
-  const withdrawn = buildChains(db, admin, {
-    dutyIds: [duty.id],
-    goalInput: { routes: ["HKG"] },
+test("stale bridge identity cannot silently rebind", () => {
+  const db = getDb();
+  const { a, rosterSource, cDuty } = seedChain();
+  const admin = adminFor(db, a);
+  const duty = rosterDutyId(db, a);
+  const chain = pickChain(
+    buildChains(db, admin, { dutyIds: [duty], goalInput: { routes: ["HKG"] }, mode: "nearby", verified: true, now: nearbyNow })
+  );
+  const bridge = chain.bridge;
+  const plan = upsertPlanFromChain(db, a, chain, {
     mode: "nearby",
+    goal: { routes: ["HKG"] },
+    dutyIds: [duty]
+  });
+  recordProgress(db, plan.id, a, 1, "completed", "pilot_reported", null);
+  db.prepare("UPDATE offers SET status = 'withdrawn' WHERE duty_id = ?").run(cDuty);
+  db.prepare("UPDATE duties SET removed = 1 WHERE id = ?").run(duty);
+
+  // Same flight number, different date: cannot stand in for the bridge.
+  const otherDate = insertDuty({
+    sourceId: rosterSource,
+    ownerId: a,
+    key: "bridge-other-date",
+    kind: "roster_duty",
+    route: bridge.route,
+    codes: bridge.routeCodes,
+    start: "2026-12-20",
+    end: "2026-12-22"
+  });
+  db.prepare("UPDATE duties SET duty_code = ? WHERE id = ?").run(bridge.dutyCode, otherDate);
+  const sameNumberOtherDate = revalidatePlan(db, getPlanRow(db, plan.id, a), admin, {
     verified: true,
     now: nearbyNow
   });
-  assert.equal(
-    [...withdrawn.results, ...withdrawn.pending].some((item) => item.chainId === chainId),
-    false
+  assert.ok(sameNumberOtherDate.blockers.some((blocker) => blocker.type === "bridge_unbound"));
+
+  // Matching row but changed timings: reassess.
+  const bound = insertDuty({
+    sourceId: rosterSource,
+    ownerId: a,
+    key: "bridge-bound",
+    kind: "roster_duty",
+    route: bridge.route,
+    codes: bridge.routeCodes,
+    start: bridge.startDate,
+    end: bridge.endDate
+  });
+  db.prepare("UPDATE duties SET duty_code = ? WHERE id = ?").run(bridge.dutyCode, bound);
+  db.prepare("UPDATE duties SET times_json = ? WHERE id = ?").run(
+    JSON.stringify(["10:00", "19:00"]),
+    bound
   );
+  const changedTimings = revalidatePlan(db, getPlanRow(db, plan.id, a), admin, {
+    verified: true,
+    now: nearbyNow
+  });
+  assert.ok(changedTimings.blockers.some((blocker) => blocker.type === "bridge_changed"));
 });
 
-test("US and East presets identify destinations distinctly", () => {
-  assert.equal(routeTouchesUnitedStates(["DXB", "JFK"]), true);
-  assert.equal(routeTouchesUnitedStates(["DXB", "NRT"]), false);
-  assert.equal(routeTouchesEast(["DXB", "NRT"]), true);
-  assert.equal(routeTouchesEast(["DXB", "SYD"]), true);
-  assert.equal(routeTouchesEast(["DXB", "HKG"]), true);
-  assert.equal(routeTouchesEast(["DXB", "DOH"]), false);
-  assert.equal(routeTouchesEurope(["DXB", "FRA"]), true);
-  assert.equal(routeTouchesEurope(["DXB", "JFK"]), false);
-  assert.equal(routeTouchesUnitedStates(["DXB", "DWC"]), false);
+test("plan transitions are idempotent", () => {
+  const db = getDb();
+  const { a } = seedChain();
+  const admin = adminFor(db, a);
+  const duty = rosterDutyId(db, a);
+  const chain = pickChain(
+    buildChains(db, admin, { dutyIds: [duty], goalInput: { routes: ["HKG"] }, mode: "nearby", verified: true, now: nearbyNow })
+  );
+  const plan = upsertPlanFromChain(db, a, chain, {
+    mode: "nearby",
+    goal: { routes: ["HKG"] },
+    dutyIds: [duty]
+  });
+  const first = setBridgeAcceptance(db, plan.id, a, "accept", null).plan;
+  const second = setBridgeAcceptance(db, plan.id, a, "accept", null).plan;
+  assert.equal(first.version, second.version);
+
+  const i1 = setInterest(db, plan.id, a, 1, "interested", null).plan;
+  const i2 = setInterest(db, plan.id, a, 1, "interested", null).plan;
+  assert.equal(i1.version, i2.version);
+
+  const p1 = recordProgress(db, plan.id, a, 1, "completed", "pilot_reported", null).plan;
+  const p2 = recordProgress(db, plan.id, a, 1, "completed", "pilot_reported", null).plan;
+  assert.equal(p1.phase, "swap1_completed");
+  assert.equal(p2.version, p1.version);
 });

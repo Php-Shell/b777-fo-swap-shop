@@ -11404,8 +11404,14 @@ html[data-theme="dark"] .chains-alert {
     animation: none !important;
   }
 
-  .chain-arc-particle {
+  .chain-arc-particle,
+  .rope-token {
     display: none;
+  }
+
+  .rope--strand,
+  .chain-step-swap {
+    animation: none !important;
   }
 }
 
@@ -12184,3 +12190,434 @@ html[data-theme="dark"] .chain-pending-block > summary {
 }
 
 
+
+/* Two-swap plan card: double-rope visual and ordered swaps */
+.chain-plan-headline {
+  position: relative;
+  z-index: 3;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.6rem;
+  margin: 0.4rem 1.35rem 0.2rem;
+}
+
+.chain-plan-headline > div {
+  display: grid;
+  gap: 0.1rem;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.chain-plan-headline span {
+  color: rgba(247, 242, 232, 0.5);
+  font-size: 0.52rem;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.chain-plan-headline strong {
+  color: #fff;
+  font-family: var(--font-display);
+  font-size: 1.15rem;
+  font-weight: 600;
+}
+
+.chain-plan-headline small {
+  color: rgba(247, 242, 232, 0.55);
+  font-size: 0.62rem;
+}
+
+.chain-ropes {
+  position: relative;
+  z-index: 2;
+  margin: 0.4rem 1.35rem 0.6rem;
+  padding: 0.4rem 0 0;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 20px;
+  background:
+    radial-gradient(90% 120% at 20% 40%, rgba(243, 212, 136, 0.08), transparent 55%),
+    radial-gradient(90% 120% at 85% 70%, rgba(143, 220, 230, 0.08), transparent 55%),
+    rgba(4, 20, 27, 0.5);
+  overflow: hidden;
+}
+
+.chain-ropes-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.rope {
+  fill: none;
+  stroke-width: 6;
+  stroke-linecap: round;
+  opacity: 0.92;
+}
+
+.rope--bridge {
+  stroke: #f3d488;
+  filter: drop-shadow(0 0 7px rgba(243, 212, 136, 0.55));
+}
+
+.rope--target {
+  stroke: #8fdce6;
+  filter: drop-shadow(0 0 7px rgba(143, 220, 230, 0.5));
+}
+
+.rope--strand {
+  stroke-width: 2;
+  opacity: 0.55;
+  stroke-dasharray: 3 9;
+  animation: rope-flow 5s linear infinite;
+}
+
+@keyframes rope-flow {
+  to {
+    stroke-dashoffset: -96;
+  }
+}
+
+.rope-token circle {
+  fill: #061b24;
+  stroke-width: 2;
+}
+
+.rope-token--bridge circle {
+  stroke: #f3d488;
+}
+
+.rope-token--target circle {
+  stroke: #8fdce6;
+}
+
+.rope-token--handoff circle {
+  stroke: #f3d488;
+  stroke-dasharray: 3 3;
+}
+
+.rope-token text {
+  fill: #fff;
+  font-family: var(--font-display);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+
+.rope-anchor circle {
+  fill: #0a2d36;
+  stroke: rgba(243, 212, 136, 0.7);
+  stroke-width: 1.5;
+}
+
+.rope-anchor--p2 circle {
+  stroke: rgba(143, 220, 230, 0.7);
+}
+
+.rope-anchor text {
+  fill: #f3d488;
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+}
+
+.rope-anchor--p2 text {
+  fill: #8fdce6;
+}
+
+.rope-label {
+  fill: rgba(247, 242, 232, 0.72);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.rope-label--bridge {
+  fill: #f3d488;
+}
+
+.rope-label--target {
+  fill: #8fdce6;
+}
+
+.chain-ropes-caption {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  padding: 0.35rem 0.75rem 0.65rem;
+  color: rgba(247, 242, 232, 0.6);
+  font-size: 0.66rem;
+  letter-spacing: 0.04em;
+}
+
+.chain-ropes-caption .dot {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+}
+
+.chain-ropes-caption .dot--bridge {
+  background: #f3d488;
+  box-shadow: 0 0 10px rgba(243, 212, 136, 0.8);
+}
+
+.chain-ropes-caption .dot--target {
+  background: #8fdce6;
+  box-shadow: 0 0 10px rgba(143, 220, 230, 0.8);
+  margin-left: 0.5rem;
+}
+
+.chain-steps {
+  position: relative;
+  z-index: 3;
+  display: grid;
+  gap: 0.6rem;
+  padding: 0.2rem 1.35rem 0.4rem;
+}
+
+.chain-step-card {
+  display: grid;
+  grid-template-columns: 2rem minmax(0, 1fr);
+  gap: 0.7rem;
+  align-items: start;
+  padding: 0.8rem 0.9rem;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 16px;
+  background: linear-gradient(120deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.02));
+}
+
+.chain-step-card--bridge {
+  border-color: rgba(243, 212, 136, 0.32);
+}
+
+.chain-step-card--target {
+  border-color: rgba(143, 220, 230, 0.28);
+}
+
+.chain-step-num {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 50%;
+  border: 1px solid rgba(243, 212, 136, 0.6);
+  background: radial-gradient(circle at 35% 30%, rgba(243, 212, 136, 0.32), rgba(6, 27, 36, 0.9));
+  color: #f3d488;
+  font-family: var(--font-display);
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.chain-step-card--target .chain-step-num {
+  border-color: rgba(143, 220, 230, 0.6);
+  background: radial-gradient(circle at 35% 30%, rgba(143, 220, 230, 0.28), rgba(6, 27, 36, 0.9));
+  color: #8fdce6;
+}
+
+.chain-step-main {
+  display: grid;
+  gap: 0.45rem;
+  min-width: 0;
+}
+
+.chain-step-title {
+  margin: 0;
+  color: #fff;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+.chain-step-exchange {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.chain-step-side {
+  display: grid;
+  gap: 0.05rem;
+  padding: 0.45rem 0.6rem;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.chain-step-side em {
+  color: rgba(247, 242, 232, 0.5);
+  font-size: 0.5rem;
+  font-style: normal;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.chain-step-side strong {
+  color: #fff;
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.chain-step-side small {
+  color: rgba(247, 242, 232, 0.55);
+  font-size: 0.6rem;
+}
+
+.chain-step-card--bridge .chain-step-side:last-child {
+  background: rgba(243, 212, 136, 0.12);
+}
+
+.chain-step-card--target .chain-step-side:last-child {
+  background: rgba(143, 220, 230, 0.12);
+}
+
+.chain-step-swap {
+  color: #f3d488;
+  font-size: 1.1rem;
+  animation: chain-swap-nudge 2.6s ease-in-out infinite;
+}
+
+.chain-step-card--target .chain-step-swap {
+  color: #8fdce6;
+}
+
+.chain-step-note {
+  margin: 0;
+  color: rgba(247, 242, 232, 0.56);
+  font-size: 0.62rem;
+  line-height: 1.5;
+}
+
+.chain-risk {
+  position: relative;
+  z-index: 3;
+  margin: 0.2rem 1.35rem 0.6rem;
+  padding: 0.6rem 0.85rem;
+  border: 1px dashed rgba(243, 212, 136, 0.4);
+  border-radius: 14px;
+  background: rgba(243, 212, 136, 0.08);
+  color: #f3d488;
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.chain-blockers {
+  position: relative;
+  z-index: 3;
+  display: grid;
+  gap: 0.35rem;
+  padding: 0.2rem 1.35rem 0.4rem;
+}
+
+.chain-blockers.is-clear p {
+  margin: 0;
+  color: rgba(247, 242, 232, 0.6);
+  font-size: 0.66rem;
+}
+
+.chain-blocker {
+  margin: 0;
+  padding: 0.5rem 0.7rem;
+  border-left: 3px solid rgba(243, 212, 136, 0.7);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  color: rgba(247, 242, 232, 0.8);
+  font-size: 0.68rem;
+  line-height: 1.5;
+}
+
+.chain-blocker--data {
+  border-left-color: #f28b82;
+}
+
+.chain-blocker--declined {
+  border-left-color: #f28b82;
+}
+
+.chain-blocker--interest {
+  border-left-color: #8fdce6;
+}
+
+.chain-blocker--bridge_acceptance {
+  border-left-color: #f3d488;
+}
+
+.chain-actions-row {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0.2rem 1.35rem 1rem;
+}
+
+.chain-action {
+  padding: 0.5rem 0.9rem;
+  border: 1px solid rgba(243, 212, 136, 0.4);
+  border-radius: 999px;
+  background: rgba(243, 212, 136, 0.12);
+  color: #f7f2e8;
+  font-size: 0.68rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 160ms ease, border-color 160ms ease;
+}
+
+.chain-action:hover {
+  border-color: rgba(243, 212, 136, 0.75);
+  background: rgba(243, 212, 136, 0.2);
+}
+
+.chain-action--quiet {
+  border-color: rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.chain-plans {
+  display: grid;
+  gap: 0.6rem;
+  margin-bottom: 1rem;
+}
+
+.chain-plans-title {
+  margin: 0;
+  color: #f3d488;
+  font-size: 0.56rem;
+  font-weight: 800;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+}
+
+@media (max-width: 820px) {
+  .chain-plan-headline,
+  .chain-steps,
+  .chain-ropes,
+  .chain-risk,
+  .chain-blockers,
+  .chain-actions-row {
+    margin-left: 1rem;
+    margin-right: 1rem;
+  }
+
+  .chain-steps,
+  .chain-blockers,
+  .chain-actions-row {
+    padding-left: 0;
+    padding-right: 0;
+  }
+
+  .chain-step-exchange {
+    grid-template-columns: 1fr;
+  }
+
+  .chain-step-swap {
+    transform: rotate(90deg);
+    justify-self: center;
+  }
+}

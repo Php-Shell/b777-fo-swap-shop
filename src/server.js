@@ -52,6 +52,16 @@ import {
 import { log } from "./logger.js";
 import { withPricing } from "./pricing.js";
 import { buildChains, pairFingerprintFor } from "./chains.js";
+import {
+  findPlan,
+  getPlanRow,
+  presentPlan,
+  recordProgress,
+  revalidatePlan,
+  setBridgeAcceptance,
+  setInterest,
+  upsertPlanFromChain
+} from "./chainPlans.js";
 import { notifyAdmins } from "./notifications.js";
 import { sendTelegramMessage } from "./telegram.js";
 import { publishEvent, sseHandler } from "./sse.js";
@@ -743,7 +753,11 @@ function confirmationPresentation(db, row, { canSeeStaff = false } = {}) {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     confirmedAt: row.confirmed_at || null,
-    note: "Private duty-specific confirmation. No full roster is shared. Discovery only; verify the exchange on the company platform."
+    conditional: row.role === "B",
+    note:
+      row.role === "B"
+        ? "This is swap 2. It is conditional: the requester does not hold the bridge duty yet, so swap 2 can only happen after swap 1 succeeds."
+        : "This is swap 1. Private duty-specific confirmation. No full roster is shared. Discovery only; verify the exchange on the company platform."
   };
 }
 
@@ -885,15 +899,26 @@ app.post("/api/chains/request-confirmation", requireAuth, async (req, res, next)
          WHERE chain_id = ? AND fingerprint = ? AND user_id = ? AND role = ?`
       )
       .get(chain.chainId, chain.fingerprint, pair.userId, role);
+    try {
+      const plan = findPlan(db, req.user.id, chain.chainId, chain.fingerprint);
+      if (plan) setInterest(db, plan.id, req.user.id, role === "C" ? 1 : 2, "request", null);
+    } catch {
+      // best effort
+    }
     const requester = db
       .prepare("SELECT staff_number FROM users WHERE id = ?")
       .get(req.user.id);
     try {
+      const conditional = role === "B";
       createNotification(db, {
         userId: pair.userId,
         kind: "chain",
-        title: "A three-way swap needs your confirmation",
-        body: `Staff ${requester?.staff_number || req.user.id} asks you to confirm a duty exchange: give ${pair.give.route || "a duty"} (${pair.give.startDate || "?"} → ${pair.give.endDate || "?"}), receive ${pair.receive.route || "a duty"} (${pair.receive.startDate || "?"} → ${pair.receive.endDate || "?"}).`,
+        title: conditional
+          ? "Conditional interest in a two-swap chain"
+          : "A two-swap chain needs your interest",
+        body: conditional
+          ? `Staff ${requester?.staff_number || req.user.id} asks whether you would take ${pair.give.route || "their target duty"} in a LATER swap. They do not hold the bridge duty yet, so this is conditional: give ${pair.give.route || "a duty"} (${pair.give.startDate || "?"} → ${pair.give.endDate || "?"}), receive ${pair.receive.route || "a duty"} (${pair.receive.startDate || "?"} → ${pair.receive.endDate || "?"}).`
+          : `Staff ${requester?.staff_number || req.user.id} asks you to confirm a bilateral swap: give ${pair.give.route || "a duty"} (${pair.give.startDate || "?"} → ${pair.give.endDate || "?"}), receive ${pair.receive.route || "a duty"} (${pair.receive.startDate || "?"} → ${pair.receive.endDate || "?"}).`,
         link: appUrl(`/app/?chainConfirm=${row.id}#chains`),
         dedupeKey: `chain-confirm:${row.id}`,
         mirror: false,
@@ -1025,6 +1050,21 @@ async function applyConfirmationDecision(req, res, next, decision) {
     db.prepare(
       "UPDATE chain_confirmations SET status = ?, updated_at = ?, confirmed_at = ? WHERE id = ?"
     ).run(status, timestamp, decision === "confirm" ? timestamp : null, row.id);
+    try {
+      const plan = findPlan(db, row.requested_by, row.chain_id, row.fingerprint);
+      if (plan) {
+        setInterest(
+          db,
+          plan.id,
+          row.requested_by,
+          row.role === "C" ? 1 : 2,
+          decision === "confirm" ? "interested" : "decline",
+          null
+        );
+      }
+    } catch {
+      // best effort
+    }
     const participant = db
       .prepare("SELECT staff_number FROM users WHERE id = ?")
       .get(row.user_id);
@@ -1065,6 +1105,169 @@ app.post("/api/chains/confirmations/:id/confirm", requireAuth, (req, res, next) 
 app.post("/api/chains/confirmations/:id/decline", requireAuth, (req, res, next) =>
   applyConfirmationDecision(req, res, next, "decline")
 );
+
+function planRevalidation(db, plan, user, { verified, now }) {
+  const revalidation = revalidatePlan(db, plan, user, { verified, now });
+  return {
+    plan: presentPlan(plan, { verified, revalidation }),
+    revalidation: {
+      status: revalidation.status,
+      blockers: revalidation.blockers || []
+    },
+    chain: revalidation.chain || null
+  };
+}
+
+app.post("/api/chains/plans", requireAuth, async (req, res, next) => {
+  try {
+    const db = getDb();
+    const now = new Date();
+    const billing = await withPricing(getBillingAccess(db, req.user, { startTrial: true, now }), req);
+    if (billing.marketLocked) return res.status(402).json({ error: "subscription_required" });
+    const verified = isVerifiedCrew(db, req.user.id) || req.user.role === "admin";
+    const mode = req.body?.mode === "same" ? "same" : "nearby";
+    const result = revalidateChain({
+      db,
+      user: req.user,
+      dutyIds: req.body?.dutyIds,
+      goal: req.body?.goal,
+      mode,
+      verified,
+      now
+    });
+    const chain = findChainInResult(result, {
+      chainId: req.body?.chainId,
+      fingerprint: req.body?.fingerprint
+    });
+    if (!chain) {
+      return res.status(409).json({ error: "chain_changed", diagnostics: result.diagnostics });
+    }
+    let plan = upsertPlanFromChain(db, req.user.id, chain, {
+      mode,
+      goal: req.body?.goal || {},
+      dutyIds: req.body?.dutyIds
+    });
+    if (req.body?.action === "accept_bridge") {
+      const out = setBridgeAcceptance(db, plan.id, req.user.id, "accept", null);
+      if (out.plan) plan = out.plan;
+    }
+    res.status(201).json({ ...planRevalidation(db, plan, req.user, { verified, now }), billing });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.get("/api/chains/plans", requireAuth, (req, res, next) => {
+  try {
+    const db = getDb();
+    const verified = isVerifiedCrew(db, req.user.id) || req.user.role === "admin";
+    const now = new Date();
+    const rows = db
+      .prepare(
+        "SELECT id FROM chain_plans WHERE user_id = ? ORDER BY updated_at DESC LIMIT 20"
+      )
+      .all(req.user.id);
+    const plans = rows.map((row) => {
+      const plan = getPlanRow(db, row.id, req.user.id);
+      if (!plan) return null;
+      const revalidation = revalidatePlan(db, plan, req.user, { verified, now });
+      return presentPlan(plan, { verified, revalidation });
+    });
+    res.json({ plans: plans.filter(Boolean) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.get("/api/chains/plans/:id", requireAuth, (req, res, next) => {
+  try {
+    const db = getDb();
+    const plan = getPlanRow(db, req.params.id, req.user.id);
+    if (!plan) return res.status(404).json({ error: "plan_not_found" });
+    const verified = isVerifiedCrew(db, req.user.id) || req.user.role === "admin";
+    res.json(planRevalidation(db, plan, req.user, { verified, now: new Date() }));
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/chains/plans/:id/bridge", requireAuth, (req, res, next) => {
+  try {
+    const db = getDb();
+    const verified = isVerifiedCrew(db, req.user.id) || req.user.role === "admin";
+    const decision =
+      req.body?.decision === "accept" ? "accept" : req.body?.decision === "refuse" ? "refuse" : null;
+    if (!decision) return res.status(400).json({ error: "invalid_decision" });
+    const out = setBridgeAcceptance(db, req.params.id, req.user.id, decision, req.body?.version);
+    if (out.error) {
+      return res
+        .status(out.error === "stale_version" ? 409 : 404)
+        .json({
+          error: out.error,
+          plan: out.plan ? presentPlan(out.plan, { verified }) : undefined
+        });
+    }
+    res.json(planRevalidation(db, out.plan, req.user, { verified, now: new Date() }));
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/chains/plans/:id/interest", requireAuth, (req, res, next) => {
+  try {
+    const db = getDb();
+    const verified = isVerifiedCrew(db, req.user.id) || req.user.role === "admin";
+    const step = req.body?.step === 2 ? 2 : 1;
+    const action = ["request", "interested", "decline"].includes(req.body?.action)
+      ? req.body.action
+      : null;
+    if (!action) return res.status(400).json({ error: "invalid_action" });
+    const out = setInterest(db, req.params.id, req.user.id, step, action, req.body?.version);
+    if (out.error) {
+      return res
+        .status(out.error === "stale_version" ? 409 : 404)
+        .json({
+          error: out.error,
+          plan: out.plan ? presentPlan(out.plan, { verified }) : undefined
+        });
+    }
+    res.json(planRevalidation(db, out.plan, req.user, { verified, now: new Date() }));
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/chains/plans/:id/progress", requireAuth, (req, res, next) => {
+  try {
+    const db = getDb();
+    const verified = isVerifiedCrew(db, req.user.id) || req.user.role === "admin";
+    const step = req.body?.step === 2 ? 2 : 1;
+    const status = ["submitted", "completed", "unavailable"].includes(req.body?.status)
+      ? req.body.status
+      : null;
+    if (!status) return res.status(400).json({ error: "invalid_status" });
+    const out = recordProgress(
+      db,
+      req.params.id,
+      req.user.id,
+      step,
+      status,
+      req.body?.source,
+      req.body?.version
+    );
+    if (out.error) {
+      return res
+        .status(out.error === "stale_version" ? 409 : 404)
+        .json({
+          error: out.error,
+          plan: out.plan ? presentPlan(out.plan, { verified }) : undefined
+        });
+    }
+    res.json(planRevalidation(db, out.plan, req.user, { verified, now: new Date() }));
+  } catch (error) {
+    next(error);
+  }
+});
 
 app.get("/api/freeze", requireAuth, (req, res) => {
   const db = getDb();

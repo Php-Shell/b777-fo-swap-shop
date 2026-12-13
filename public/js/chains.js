@@ -34,6 +34,7 @@ let searched = false;
 let loading = false;
 let lastResults = [];
 let lastPending = [];
+let lastPlans = [];
 let lastDiagnostics = null;
 let currentFreeze = null;
 
@@ -290,7 +291,7 @@ function renderLoading() {
     <div class="chain-empty chain-loading">
       <div class="chain-loading-orbit" aria-hidden="true"><span></span><span></span><span></span></div>
       <p class="chains-eyebrow">Mapping the ${mode === "same" ? "same dates" : "nearby dates"}</p>
-      <h3>Finding ${mode === "same" ? "same-date" : "nearby-date"} constellations…</h3>
+      <h3>Finding ${mode === "same" ? "same-date" : "nearby-date"} bridge plans…</h3>
       <p>Checking each selected duty against the market and your remaining roster.</p>
     </div>
   `;
@@ -330,7 +331,7 @@ function renderEmpty(searchedNow = searched) {
   list.innerHTML = `
     <div class="chain-empty">
       <div class="chain-empty-orbit" aria-hidden="true"><span></span><span></span><span></span></div>
-      <p class="chains-eyebrow">${searchedNow ? "No constellation found" : "Your search"}</p>
+      <p class="chains-eyebrow">${searchedNow ? "No bridge plan found" : "Your search"}</p>
       <h3>${searchedNow ? `No ${mode === "same" ? "same-date" : "nearby-date"} chains for this search` : "Anchor a chain on your duty"}</h3>
       <p>${
         searchedNow
@@ -341,7 +342,7 @@ function renderEmpty(searchedNow = searched) {
                   ? "Same-date mode requires exact start and end dates."
                   : "Nearby mode allows start and end dates to differ by at most one day across the three duties."
               }`
-          : "Pick the duty you are willing to give and what you want in return. We will subtract only that duty and check the incoming duty against your remaining roster."
+          : "Pick the duty you are willing to give and the target you want. We find a bridge duty you can acquire first, then trade it for your target in a second swap."
       }</p>
       ${searchedNow ? renderDiagnostics(lastDiagnostics) : ""}
     </div>
@@ -355,7 +356,7 @@ function renderLocked() {
     <div class="chain-locked">
       <p class="chains-eyebrow">Membership</p>
       <h3>Chains are a membership feature</h3>
-      <p>Activate your CrewSouk membership to explore three-way possibilities.</p>
+      <p>Activate your CrewSouk membership to explore two-swap bridge plans.</p>
       <a class="button primary small" href="#settings">Open membership</a>
     </div>
   `;
@@ -367,7 +368,7 @@ function renderError(message) {
   list.innerHTML = `
     <div class="chain-empty">
       <p class="chains-eyebrow">Could not load</p>
-      <h3>The constellation is out of range</h3>
+      <h3>The bridge plan is out of range</h3>
       <p>${escapeHtml(message || "Try the search again.")}</p>
       <button class="button primary small" type="button" id="chainsRetry">Try again</button>
     </div>
@@ -378,299 +379,255 @@ function renderError(message) {
 }
 
 function statusLabel(status) {
-  if (status === "fit") return "Perfect link";
-  if (status === "possible") return "Possible link";
+  if (status === "fit") return "Fits their request";
+  if (status === "possible") return "Possible fit";
   if (status === "open") return "Open to anything";
-  if (status === "ambiguous") return "Needs review";
+  if (status === "ambiguous") return "Request unclear";
   return "Check";
 }
 
-function assessmentLine(recipient, result) {
-  const a = result.assessments[recipient];
-  if (!a) return "";
-  const labels = {
-    A: "You",
-    B: "B",
-    C: "C"
-  };
-  const net = recipient === "A" && a.netChange
-    ? `<small class="chain-net">Remove ${escapeHtml(a.netChange.removed.route || "your duty")} ${escapeHtml(
-        rangeText(a.netChange.removed.startDate, a.netChange.removed.endDate)
-      )}; add ${escapeHtml(a.netChange.added.route || "the incoming duty")} ${escapeHtml(
-        rangeText(a.netChange.added.startDate, a.netChange.added.endDate)
-      )}.</small>`
-    : "";
-  return `
-    <div class="chain-assessment chain-assessment-${recipient.toLowerCase()}">
-      <div class="chain-assessment-top">
-        <strong>${labels[recipient]}</strong>
-        <span class="chain-assessment-pill">${escapeHtml(statusLabel(a.preferenceFit))}</span>
-      </div>
-      <p>${escapeHtml(a.rosterLabel || "")}</p>
-      ${net}
-      ${a.rosterReasons?.length ? `<small>${escapeHtml(a.rosterReasons.join(" "))}</small>` : ""}
-      ${a.dateEvidenceLabel ? `<small>${escapeHtml(a.dateEvidenceLabel)}</small>` : ""}
-      ${a.caveats?.length ? `<small>${escapeHtml(a.caveats.join(" "))}</small>` : ""}
-    </div>
-  `;
+function interestLabel(status) {
+  if (status === "interested") return "Interested";
+  if (status === "requested") return "Asked — waiting";
+  if (status === "declined") return "Declined";
+  if (status === "expired") return "Expired — ask again";
+  return "Not asked yet";
 }
 
-function nodeCard(node, index) {
-  const mine = Boolean(node.mine);
-  const staff = node.staffId || "Staff ID not linked";
-  const route = node.route || "Route TBC";
-  const dates = rangeText(node.startDate, node.endDate);
-  const wants = node.wantsLabel || "Open to anything";
-  const copyButton =
-    !mine && node.staffVisible && node.staffId
-      ? `<button class="chain-copy-staff" type="button" data-copy-staff="${escapeHtml(node.staffId)}" title="Copy staff number">Copy staff</button>`
-      : "";
-  const badges = [
-    mine ? '<span class="chain-you">You</span>' : "",
-    node.freighter ? '<span class="chain-freighter">Freighter (DWC)</span>' : ""
-  ]
-    .filter(Boolean)
-    .join("");
+function swapStepCard(swap) {
+  if (!swap) return "";
+  const cp = swap.counterpart || {};
+  const bridge = swap.kind === "bridge";
   return `
-    <div class="chain-node chain-node-${index}${mine ? " chain-node--mine" : ""}" data-node-key="${escapeHtml(node.key)}">
-      <div class="chain-node-glow" aria-hidden="true"></div>
-      <div class="chain-node-top">
-        <span class="chain-avatar">${nodeAvatar(node)}</span>
-        <div class="chain-node-identity">
-          <span class="chain-node-kicker">${mine ? "Your duty" : "Market offer"}</span>
-          <strong class="chain-node-staff">${mine ? "You" : `Staff ${escapeHtml(staff)}`}</strong>
+    <div class="chain-step-card${bridge ? " chain-step-card--bridge" : " chain-step-card--target"}">
+      <span class="chain-step-num">${swap.step}</span>
+      <div class="chain-step-main">
+        <p class="chain-step-title">Swap ${swap.step} · you ↔ ${escapeHtml(cp.label || "pilot")}${swap.interest?.conditional ? " (conditional)" : ""}</p>
+        <div class="chain-step-exchange">
+          <span class="chain-step-side"><em>You give</em><strong>${escapeHtml(swap.youGive?.route || "Duty")}</strong><small>${escapeHtml(rangeText(swap.youGive?.startDate, swap.youGive?.endDate))}</small></span>
+          <span class="chain-step-swap" aria-hidden="true">⇄</span>
+          <span class="chain-step-side"><em>You get</em><strong>${escapeHtml(swap.youReceive?.route || "Duty")}</strong><small>${escapeHtml(rangeText(swap.youReceive?.startDate, swap.youReceive?.endDate))}${bridge ? " · bridge" : ""}</small></span>
         </div>
-        <div class="chain-node-badges">${badges}</div>
+        <p class="chain-step-note">${escapeHtml(cp.label || "Pilot")}: ${escapeHtml(statusLabel(swap.preference?.status).toLowerCase())} · ${escapeHtml(swap.roster?.label || "roster not checked")} · Interest: ${escapeHtml(interestLabel(swap.interest?.status))}</p>
       </div>
-      <div class="chain-node-route">${escapeHtml(route)}</div>
-      <div class="chain-node-dates">${escapeHtml(dates)}</div>
-      <div class="chain-node-wants"><span>${mine ? "You want" : "Wants"}</span>${escapeHtml(wants)}</div>
-      <div class="chain-node-foot">
-        <span class="chain-node-duty">${node.dutyCode ? `Duty ${escapeHtml(node.dutyCode)}` : ""}</span>
-        ${copyButton}
-      </div>
-    </div>
-  `;
+    </div>`;
 }
 
-function legCard(link, result, nodeMap) {
-  const giver = nodeMap.get(link.from);
-  const wanter = nodeMap.get(link.to);
-  const assessment = result.assessments[link.recipient];
-  const recipientLabel = link.recipient === "A" ? "You receive" : `${link.recipient} receives`;
+function blockersBlock(result) {
+  const blockers = Array.isArray(result.blockers) ? result.blockers : [];
+  if (!blockers.length) {
+    return `<div class="chain-blockers is-clear"><p>No open blockers. Both swaps still have to be submitted on the company platform.</p></div>`;
+  }
+  return `<div class="chain-blockers">${blockers
+    .map(
+      (blocker) =>
+        `<p class="chain-blocker chain-blocker--${escapeHtml(blocker.type)}">${escapeHtml(blocker.message)}</p>`
+    )
+    .join("")}</div>`;
+}
+
+function actionButtons(result) {
+  const buttons = [];
+  const planAttrs = `data-plan-id="${result.planId ?? ""}" data-version="${result.planVersion ?? ""}"`;
+  if (result.bridgeAcceptance !== "accepted" && result.bridgeAcceptance !== "refused") {
+    buttons.push(
+      `<button class="button primary chain-action" type="button" data-accept-bridge ${planAttrs}>I’m willing to keep ${escapeHtml(result.bridge?.route || "the bridge")}</button>`
+    );
+  }
+  const s1 = result.swaps?.[0];
+  const s2 = result.swaps?.[1];
+  if (s1 && !["interested", "requested", "declined"].includes(s1.interest?.status)) {
+    buttons.push(
+      `<button class="chain-action" type="button" data-ask-step="1" ${planAttrs}>Ask ${escapeHtml(s1.counterpart?.label || "bridge pilot")} about swap 1</button>`
+    );
+  }
+  if (s2 && !["interested", "requested", "declined"].includes(s2.interest?.status)) {
+    buttons.push(
+      `<button class="chain-action" type="button" data-ask-step="2" ${planAttrs}>Ask ${escapeHtml(s2.counterpart?.label || "target pilot")} about swap 2</button>`
+    );
+  }
+  if (result.planId && result.planPhase === "swap1_submitted") {
+    buttons.push(
+      `<button class="chain-action" type="button" data-progress-step="1" data-progress-status="completed" ${planAttrs}>Record swap 1 as completed</button>`
+    );
+  } else if (result.planId && result.planPhase === "swap1_completed") {
+    buttons.push(
+      `<button class="chain-action" type="button" data-progress-step="2" data-progress-status="completed" ${planAttrs}>Record swap 2 as completed</button>`
+    );
+    buttons.push(
+      `<button class="chain-action chain-action--quiet" type="button" data-progress-step="2" data-progress-status="unavailable" ${planAttrs}>Mark swap 2 unavailable</button>`
+    );
+  } else if (result.planId) {
+    buttons.push(
+      `<button class="chain-action chain-action--quiet" type="button" data-progress-step="1" data-progress-status="submitted" ${planAttrs}>Record swap 1 as submitted</button>`
+    );
+  }
+  return buttons.length ? `<div class="chain-actions-row">${buttons.join("")}</div>` : "";
+}
+
+function routeTag(snapshot) {
+  const codes = (snapshot?.routeCodes || []).map(String).filter(Boolean);
+  const destination = codes.filter((code) => code !== "DXB" && code !== "DWC").pop();
+  if (destination) return destination.slice(0, 4);
+  const parts = String(snapshot?.route || "")
+    .split(/[–-]/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+  return (parts[parts.length - 1] || "?").slice(0, 4);
+}
+
+function doubleRopeVisual(result, index) {
+  const b = result.bridge || {};
+  const t = result.target || {};
+  const p1 = result.swaps?.[0]?.counterpart || {};
+  const p2 = result.swaps?.[1]?.counterpart || {};
+  const id = `rope-${index}`;
+  const tag = (snapshot) => escapeHtml(routeTag(snapshot));
   return `
-    <div class="chain-leg">
-      <div class="chain-leg-top">
-        <span class="chain-leg-status">${escapeHtml(statusLabel(link.status))}</span>
-        <span class="chain-leg-route">${escapeHtml(recipientLabel)} ${escapeHtml(giver?.route || "duty")}</span>
-      </div>
-      <p class="chain-leg-reason">${escapeHtml(link.reason || "")}</p>
-      <small>${escapeHtml(assessment?.rosterLabel || assessment?.dateEvidenceLabel || "")}</small>
-    </div>
-  `;
+    <div class="chain-ropes" aria-hidden="true">
+      <svg viewBox="0 0 640 420" class="chain-ropes-svg">
+        <defs>
+          <linearGradient id="${id}-gold" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#f3d488" /><stop offset="1" stop-color="#e7a94b" />
+          </linearGradient>
+          <linearGradient id="${id}-teal" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#8fdce6" /><stop offset="1" stop-color="#2f93a4" />
+          </linearGradient>
+        </defs>
+        <path id="${id}-r1a" class="rope rope--bridge" d="M 505 92 C 400 92 300 140 150 210" />
+        <path class="rope rope--bridge rope--strand" d="M 505 104 C 402 108 305 156 154 220" />
+        <path id="${id}-r2a" class="rope rope--target" d="M 150 210 C 300 270 400 328 505 328" />
+        <path class="rope rope--target rope--strand" d="M 154 220 C 305 282 402 340 505 340" />
+        <g class="rope-token rope-token--bridge">
+          <circle r="15" />
+          <text text-anchor="middle" dominant-baseline="central">${tag(b)}</text>
+          <animateMotion dur="7s" repeatCount="indefinite" keyPoints="0;1" keyTimes="0;1" calcMode="linear"><mpath href="#${id}-r1a" /></animateMotion>
+        </g>
+        <g class="rope-token rope-token--target">
+          <circle r="15" />
+          <text text-anchor="middle" dominant-baseline="central">${tag(t)}</text>
+          <animateMotion dur="7s" begin="0.8s" repeatCount="indefinite" keyPoints="1;0" keyTimes="0;1" calcMode="linear"><mpath href="#${id}-r2a" /></animateMotion>
+        </g>
+        <g class="rope-token rope-token--handoff">
+          <circle r="12" />
+          <text text-anchor="middle" dominant-baseline="central">${tag(b)}</text>
+          <animateMotion dur="7s" begin="3.5s" repeatCount="indefinite" keyPoints="0;1" keyTimes="0;1" calcMode="linear"><mpath href="#${id}-r2a" /></animateMotion>
+        </g>
+        <g class="rope-anchor rope-anchor--you"><circle cx="150" cy="210" r="26" /><text x="150" y="210" text-anchor="middle" dominant-baseline="central">YOU</text></g>
+        <g class="rope-anchor rope-anchor--p1"><circle cx="505" cy="92" r="24" /><text x="505" y="92" text-anchor="middle" dominant-baseline="central">P1</text></g>
+        <g class="rope-anchor rope-anchor--p2"><circle cx="505" cy="328" r="24" /><text x="505" y="328" text-anchor="middle" dominant-baseline="central">P2</text></g>
+        <text class="rope-label rope-label--bridge" x="322" y="70" text-anchor="middle">SWAP 1 · ${escapeHtml(p1.label || "bridge pilot")}</text>
+        <text class="rope-label rope-label--target" x="322" y="382" text-anchor="middle">SWAP 2 · ${escapeHtml(p2.label || "target pilot")}</text>
+      </svg>
+      <div class="chain-ropes-caption"><span class="dot dot--bridge"></span> bridge ${escapeHtml(b.route || "?")} <span class="dot dot--target"></span> target ${escapeHtml(t.route || "?")}</div>
+    </div>`;
 }
 
-function confirmationBlock(result) {
-  if (!result.canRequest) return "";
-  const statuses = result.confirmationStatuses || {};
-  const pairs = result.confirmationPairs || {};
-  const reachable = result.confirmationReachable || {};
-  const rows = ["B", "C"].map((role) => {
-    const pair = pairs[role];
-    const status = statuses[role] || "not_requested";
-    if (status === "confirmed") {
-      return `<div class="chain-confirm-line is-confirmed"><strong>${role}</strong><span>Replacement confirmed.</span></div>`;
-    }
-    if (status === "declined") {
-      return `<div class="chain-confirm-line is-declined"><strong>${role}</strong><span>Replacement declined.</span></div>`;
-    }
-    if (status === "expired") {
-      return `<div class="chain-confirm-line is-expired"><strong>${role}</strong><span>Confirmation expired; search again.</span></div>`;
-    }
-    if (status === "requested") {
-      return `<div class="chain-confirm-line is-requested"><strong>${role}</strong><span>Confirmation requested.</span></div>`;
-    }
-    if (!pair || !pair.userId) {
-      const node = result.nodes?.[role === "B" ? 1 : 2];
-      if (node?.staffVisible && node?.staffId) {
-        return `<div class="chain-confirm-line"><strong>${role}</strong><span>Not on CrewSouk — contact staff ${escapeHtml(node.staffId)} directly.</span></div>`;
+function planToCard(plan) {
+  const phase = plan.phase || "planning";
+  const interests = plan.interests || {};
+  return {
+    id: plan.chainId,
+    chainId: plan.chainId,
+    fingerprint: plan.fingerprint,
+    planId: plan.id,
+    planVersion: plan.version,
+    planPhase: phase,
+    dateMode: plan.mode,
+    original: plan.original,
+    bridge: plan.bridge,
+    target: plan.target,
+    swaps: (plan.swaps || []).map((swap, i) => ({
+      ...swap,
+      interest: {
+        status: interests[`swap${i + 1}`]?.status || "none",
+        conditional: i === 1
       }
-      return `<div class="chain-confirm-line"><strong>${role}</strong><span>Not on CrewSouk — the staff number is not visible to you.</span></div>`;
-    }
-    if (reachable[role] === false) {
-      return `<div class="chain-confirm-line"><strong>${role}</strong><span>In-app confirmation unavailable — contact via the staff number.</span></div>`;
-    }
-    return `<div class="chain-confirm-line"><strong>${role}</strong><button class="chain-confirm-request" type="button" data-request-confirm="${role}" data-chain-id="${escapeHtml(result.id)}">Request ${role} confirmation</button></div>`;
-  });
-  return `<div class="chain-confirmations">${rows.join("")}</div>`;
-}
-
-function pilotChipName(node) {
-  if (!node) return "Pilot";
-  if (node.mine) return "You";
-  const staff = node.staffId ? String(node.staffId) : "";
-  if (staff && !staff.includes("•")) return `Staff ${staff}`;
-  return "Another pilot";
-}
-
-function swapTimeline(result, nodeMap) {
-  const steps = result.links
-    .map((link, index) => {
-      const giver = nodeMap.get(link.from);
-      const receiver = nodeMap.get(link.to);
-      const mine = Boolean(giver?.mine || receiver?.mine);
-      const duty = [
-        giver?.route || "Duty",
-        rangeText(giver?.startDate, giver?.endDate),
-        giver?.dutyCode ? `Duty ${giver.dutyCode}` : ""
-      ].filter(Boolean);
-      return `
-        <li class="chain-swap${mine ? " chain-swap--mine" : ""}">
-          <span class="chain-swap-step">${index + 1}</span>
-          <div class="chain-swap-body">
-            <div class="chain-swap-pair">
-              <span class="chain-swap-person${giver?.mine ? " is-mine" : ""}">${escapeHtml(pilotChipName(giver))}</span>
-              <span class="chain-swap-give" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15"/><path d="m13 6 6 6-6 6"/></svg></span>
-              <span class="chain-swap-person${receiver?.mine ? " is-mine" : ""}">${escapeHtml(pilotChipName(receiver))}</span>
-            </div>
-            <div class="chain-swap-duty">
-              <strong>${escapeHtml(duty[0] || "Duty")}</strong>
-              <span>${escapeHtml(duty.slice(1).join(" · "))}</span>
-            </div>
-          </div>
-        </li>`;
-    })
-    .join("");
-  return `<div class="chain-swaps-wrap"><p class="chain-swaps-title">Swap order</p><ol class="chain-swaps">${steps}</ol></div>`;
+    })),
+    blockers: plan.blockers || [],
+    bridgeAcceptance: plan.bridgeAcceptance || "unknown",
+    netEffect: plan.netEffect,
+    progress: plan.progress || {},
+    state:
+      phase === "swap2_completed"
+        ? "contactable_lead"
+        : plan.bridgeAcceptance === "accepted"
+          ? "needs_your_action"
+          : "needs_bridge_acceptance",
+    canCopy: phase !== "blocked"
+  };
 }
 
 function chainCard(result, index, pending) {
-  const nodeMap = new Map(result.nodes.map((node) => [node.key, node]));
-  const keyToIndex = new Map(result.nodes.map((node, nodeIndex) => [node.key, nodeIndex]));
-  const arcs = result.links
-    .map((link, linkIndex) => {
-      const from = keyToIndex.get(link.from);
-      const to = keyToIndex.get(link.to);
-      const path = ARC_PATHS[`${from}:${to}`];
-      if (!path) return "";
-      const step = linkIndex + 1;
-      const id = `chain-arc-${index}-${linkIndex}`;
-      const duration = `${3.6 + step * 0.5}s`;
-      const begin = `${(step - 1) * 0.5}s`;
-      return `
-        <path id="${id}" class="chain-arc" d="${path}" style="stroke:url(#chain-grad-${index})" marker-end="url(#chain-arrow-${index})" />
-        <circle class="chain-arc-particle" r="3.2">
-          <animateMotion dur="${duration}" begin="${begin}" repeatCount="indefinite">
-            <mpath href="#${id}" />
-          </animateMotion>
-          <animate attributeName="opacity" values="0;1;1;0" dur="${duration}" begin="${begin}" repeatCount="indefinite" />
-        </circle>
-      `;
-    })
-    .join("");
-  const stepBadges = result.links
-    .map((link, linkIndex) => {
-      const from = keyToIndex.get(link.from);
-      const to = keyToIndex.get(link.to);
-      const pos = ARC_STEP_POS[`${from}:${to}`];
-      if (!pos) return "";
-      return `<span class="chain-step-badge" style="left:${((pos.x / 640) * 100).toFixed(2)}%;top:${((pos.y / 460) * 100).toFixed(2)}%">${linkIndex + 1}</span>`;
-    })
-    .join("");
-  const legs = result.links.map((link) => legCard(link, result, nodeMap)).join("");
-  const state = result.state || (pending ? "needs_pilot_confirmation" : "contactable_lead");
-  const openQuestions = [
-    ...(result.stateReasons || []),
-    ...(result.pendingReasons || []).filter(
-      (reason) => !(result.stateReasons || []).includes(reason)
-    )
-  ];
-  const openQuestionsBlock = openQuestions.length
-    ? `<div class="chain-pending-reasons">${openQuestions
-        .map((reason) => `<p>${escapeHtml(reason)}</p>`)
-        .join("")}</div>`
-    : "";
-  const modeLabel = result.dateMode === "same" ? "Same roster dates" : "Nearby dates (±1 day)";
+  const state = result.state || (pending ? "needs_your_action" : "contactable_lead");
   const title =
-    state === "contactable_lead"
-      ? "Three-way constellation"
-      : state === "needs_pilot_confirmation"
-        ? "Needs a pilot’s confirmation"
-        : state === "needs_data_correction"
-          ? "Needs a data correction"
-          : "Not actionable";
+    result.planPhase === "swap1_completed"
+      ? "Swap 1 complete — you hold the bridge"
+      : result.planPhase === "swap2_completed"
+        ? "Both swaps reported complete"
+        : result.planPhase === "blocked"
+          ? "Swap 2 blocked — swap 1 stands"
+          : state === "contactable_lead"
+            ? "Ready two-swap plan"
+            : state === "needs_pilot_confirmation"
+              ? "Waiting on a pilot"
+              : state === "needs_bridge_acceptance"
+                ? "Accept the bridge risk"
+                : state === "needs_your_action"
+                  ? "Two swaps, ready to ask"
+                  : state === "needs_data_correction"
+                    ? "Needs data correction"
+                    : "Not actionable";
   const scoreLabel =
-    state === "contactable_lead"
-      ? result.dateMode === "same"
-        ? "Same-date lead"
-        : "Nearby lead"
-      : state === "needs_pilot_confirmation"
-        ? "Needs confirmation"
-        : state === "needs_data_correction"
-          ? "Fix the data"
-          : "Closed";
-  const nextStep =
-    state === "contactable_lead"
-      ? "Next step: contact the pilots and check the exchange on the company platform. No execution order is implied."
-      : state === "needs_pilot_confirmation"
-        ? "Next step: request only the recipients who can confirm in-app, or contact them via the staff number. Discovery only."
-        : state === "needs_data_correction"
-          ? "Next step: fix the flagged owner, date or roster coverage above, then search again."
-          : "A participant declined or the evidence no longer holds; this chain is closed.";
+    result.planPhase === "swap1_completed"
+      ? "Swap 1 reported"
+      : result.planPhase === "swap2_completed"
+        ? "Reported complete"
+        : state === "contactable_lead"
+          ? "Both interested"
+          : state === "needs_pilot_confirmation"
+            ? "Waiting"
+            : state === "needs_bridge_acceptance"
+              ? "Your call"
+              : state === "needs_your_action"
+                ? "Ask both pilots"
+                : state === "needs_data_correction"
+                  ? "Fix the data"
+                  : "Closed";
+  const modeLabel = result.dateMode === "same" ? "Same-date swaps" : "Nearby swaps (±1 day each)";
+  const steps = (result.swaps || []).map(swapStepCard).join("");
+  const copyButton =
+    result.canCopy !== false
+      ? `<button class="chain-copy" type="button" data-copy-chain="${escapeHtml(result.id || result.chainId || "")}">Copy plan</button>`
+      : "";
+  const risk = `If swap 2 fails, you keep ${escapeHtml(result.bridge?.route || "the bridge duty")}. ${escapeHtml(
+    result.netEffect || ""
+  )}`.trim();
   return `
-    <article class="chain-card${pending ? " chain-card--pending" : ""}" data-chain-id="${escapeHtml(result.id)}">
+    <article class="chain-card${pending ? " chain-card--pending" : ""}" data-chain-id="${escapeHtml(result.id || result.chainId || "")}">
       <div class="chain-top">
         <div class="chain-title">
-          <span class="chain-index">CHAIN ${String(index + 1).padStart(2, "0")}</span>
+          <span class="chain-index">PLAN ${String(index + 1).padStart(2, "0")}</span>
           <strong>${title}</strong>
-          <span class="chain-sub">${modeLabel} · ${escapeHtml(rangeText(result.window.start, result.window.end))}</span>
+          <span class="chain-sub">${modeLabel} · target ${escapeHtml(rangeText(result.target?.startDate, result.target?.endDate))}</span>
         </div>
         <div class="chain-actions">
           <span class="chain-score">${scoreLabel}</span>
-          ${
-            result.canCopy !== false
-              ? `<button class="chain-copy" type="button" data-copy-chain="${escapeHtml(result.id)}">Copy chain</button>`
-              : ""
-          }
+          ${copyButton}
         </div>
       </div>
-      <div class="chain-summary">
-        <p class="chain-summary-headline">${escapeHtml(result.summary.headline)}</p>
-        <div class="chain-assessments">
-          ${assessmentLine("A", result)}
-          ${assessmentLine("B", result)}
-          ${assessmentLine("C", result)}
-        </div>
-        ${confirmationBlock(result)}
-        ${openQuestionsBlock}
-        <p class="chain-next">${nextStep}</p>
+      <div class="chain-plan-headline">
+        <div><span>Your target</span><strong>${escapeHtml(result.target?.route || "—")}</strong><small>${escapeHtml(rangeText(result.target?.startDate, result.target?.endDate))}</small></div>
+        <div><span>Your bridge</span><strong>${escapeHtml(result.bridge?.route || "—")}</strong><small>${escapeHtml(rangeText(result.bridge?.startDate, result.bridge?.endDate))}</small></div>
       </div>
-      <div class="chain-visual">
-        <svg class="chain-orbit" viewBox="0 0 640 460" preserveAspectRatio="none" aria-hidden="true">
-          <defs>
-            <linearGradient id="chain-grad-${index}" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0" stop-color="#f3d488" />
-              <stop offset="0.55" stop-color="#2f93a4" />
-              <stop offset="1" stop-color="#8fdce6" />
-            </linearGradient>
-            <marker id="chain-arrow-${index}" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
-              <path d="M 0 0 L 10 5 L 0 10 z" fill="#f3d488" />
-            </marker>
-          </defs>
-          <path class="chain-orbit-line" d="M 348 148 C 512 168 566 300 488 350 C 390 420 240 420 152 350 C 74 300 148 168 300 148 Z" />
-          ${arcs}
-        </svg>
-        <div class="chain-hub" aria-hidden="true"><span>3</span><small>WAY</small></div>
-        ${stepBadges}
-        ${result.nodes.map((node, nodeIndex) => nodeCard(node, nodeIndex)).join("")}
-      </div>
-      ${swapTimeline(result, nodeMap)}
-      <div class="chain-legs">${legs}</div>
+      ${doubleRopeVisual(result, index)}
+      <div class="chain-steps">${steps}</div>
+      <p class="chain-risk">${risk}</p>
+      ${blockersBlock(result)}
+      ${actionButtons(result)}
       <div class="chain-footer">
-        <span class="chain-legend">
-          <span><i class="solid"></i> Your duty / market offer</span>
-        </span>
-        <span>Discovery only — verify dates, duties and approvals on the company platform.</span>
+        <span class="chain-legend"><span><i class="solid"></i> Gold = swap 1 · teal = swap 2</span></span>
+        <span>Discovery only. Two separate bilateral swaps; CrewSouk cannot approve either or undo swap 1.</span>
       </div>
     </article>
   `;
@@ -690,12 +647,14 @@ function renderResults(data) {
     const s = data?.stats || {};
     const bits = [
       `${s.marketOffers ?? 0} offers`,
-      `${lastResults.length} lead${lastResults.length === 1 ? "" : "s"}`
+      `${lastResults.length} ready plan${lastResults.length === 1 ? "" : "s"}`
     ];
-    if (s.needsConfirmation) bits.push(`${s.needsConfirmation} need confirmation`);
+    if (s.needsBridge) bits.push(`${s.needsBridge} accept bridge`);
+    if (s.needsYourAction) bits.push(`${s.needsYourAction} to ask`);
+    if (s.needsConfirmation) bits.push(`${s.needsConfirmation} waiting`);
     if (s.needsData) bits.push(`${s.needsData} need data`);
     if (s.notActionable) bits.push(`${s.notActionable} closed`);
-    bits.push(data?.dateMode === "same" ? "same dates" : "±1 day");
+    bits.push(data?.dateMode === "same" ? "same-date swaps" : "±1 day per swap");
     stats.textContent = bits.join(" · ");
   }
   if (alert) {
@@ -715,19 +674,24 @@ function renderResults(data) {
   const normal = lastResults.map((result, index) => chainCard(result, index, false)).join("");
   let offset = lastResults.length;
   const pendingBlocks = [
-    ["needs_pilot_confirmation", "Needs pilot confirmation"],
+    ["needs_bridge_acceptance", "Accept the bridge risk"],
+    ["needs_your_action", "Ask the pilots"],
+    ["needs_pilot_confirmation", "Waiting on a pilot"],
     ["needs_data_correction", "Needs data correction"],
     ["not_actionable", "Not actionable"]
   ]
     .map(([state, label]) => {
-      const items = lastPending.filter(
-        (result) => (result.state || "needs_pilot_confirmation") === state
-      );
+      const items =
+        state === "needs_bridge_acceptance"
+          ? lastPending.filter(
+              (result) =>
+                (result.state || "needs_your_action") === state &&
+                result.bridgeAcceptance !== "accepted"
+            )
+          : lastPending.filter((result) => (result.state || "needs_your_action") === state);
       if (!items.length) return "";
-      const cards = items
-        .map((result) => chainCard(result, offset++, true))
-        .join("");
-      return `<details class="chain-pending-block"${state === "needs_pilot_confirmation" ? " open" : ""}><summary>${label} (${items.length})</summary>${cards}</details>`;
+      const cards = items.map((result) => chainCard(result, offset++, true)).join("");
+      return `<details class="chain-pending-block"${state === "needs_bridge_acceptance" || state === "needs_your_action" ? " open" : ""}><summary>${label} (${items.length})</summary>${cards}</details>`;
     })
     .join("");
   list.innerHTML = normal + pendingBlocks + renderDiagnostics(data?.diagnostics);
@@ -860,6 +824,97 @@ async function copyChainFresh(resultId) {
   }
 }
 
+async function ensurePlan(result) {
+  if (result.planId) return { planId: result.planId, version: result.planVersion };
+  if (!lastSearch) throw new Error("no_search");
+  const data = await api.post("/api/chains/plans", {
+    chainId: result.chainId,
+    fingerprint: result.fingerprint,
+    mode: result.dateMode || lastSearch.mode,
+    dutyIds: lastSearch.dutyIds,
+    goal: lastSearch.goal
+  });
+  return { planId: data?.plan?.id, version: data?.plan?.version };
+}
+
+function cardFor(resultId) {
+  return [...lastResults, ...lastPending, ...lastPlans.map(planToCard)].find(
+    (item) => item.id === resultId || item.chainId === resultId
+  );
+}
+
+async function acceptBridge(resultId) {
+  const result = cardFor(resultId);
+  if (!result) return;
+  try {
+    const { planId } = await ensurePlan(result);
+    if (!planId) throw new Error("plan_failed");
+    await api.post(`/api/chains/plans/${planId}/bridge`, { decision: "accept" });
+    toast(
+      `You accepted the bridge risk: if swap 2 fails, you keep ${result.bridge?.route || "the bridge"}.`
+    );
+    if (lastSearch) await runSearch(lastSearch.dutyIds, lastSearch.goal, true);
+    await loadActivePlans();
+  } catch {
+    toast("Could not record the bridge acceptance.");
+  }
+}
+
+async function askStep(resultId, step) {
+  const result = cardFor(resultId);
+  if (!result || !lastSearch) return;
+  try {
+    const { planId } = await ensurePlan(result);
+    if (!planId) throw new Error("plan_failed");
+    await api.post("/api/chains/request-confirmation", {
+      chainId: result.chainId,
+      fingerprint: result.fingerprint,
+      role: step === 1 ? "C" : "B",
+      dutyIds: lastSearch.dutyIds,
+      goal: lastSearch.goal,
+      mode: result.dateMode || lastSearch.mode
+    });
+    toast(
+      step === 2
+        ? `Asked ${result.swaps?.[1]?.counterpart?.label || "the target pilot"} — conditional on you getting the bridge first.`
+        : `Asked ${result.swaps?.[0]?.counterpart?.label || "the bridge pilot"} about swap 1.`
+    );
+    await runSearch(lastSearch.dutyIds, lastSearch.goal, true);
+    await loadActivePlans();
+  } catch (error) {
+    toast(
+      error?.message === "in_app_unavailable"
+        ? "In-app interest is unavailable for that pilot. Contact them via the staff number."
+        : "Could not send the request."
+    );
+  }
+}
+
+async function recordProgress(resultId, step, status) {
+  const result = cardFor(resultId);
+  if (!result) return;
+  try {
+    const { planId } = await ensurePlan(result);
+    if (!planId) throw new Error("plan_failed");
+    await api.post(`/api/chains/plans/${planId}/progress`, {
+      step,
+      status,
+      source: "pilot_reported"
+    });
+    toast(
+      status === "completed"
+        ? `Swap ${step} recorded as completed (pilot-reported).`
+        : status === "submitted"
+          ? `Swap ${step} recorded as submitted.`
+          : "Swap 2 marked unavailable; swap 1 stands."
+    );
+    if (lastSearch) await runSearch(lastSearch.dutyIds, lastSearch.goal, true);
+    await loadActivePlans();
+  } catch {
+    toast("Could not record progress.");
+  }
+}
+
 let loadedConfirmationId = null;
 
 function confirmationDateText(duty) {
@@ -891,11 +946,11 @@ function renderConfirmationPanel(confirmation) {
       <div class="chain-confirm-head">
         <div>
           <p class="chains-eyebrow">Private duty confirmation</p>
-          <h3>Confirm a three-way replacement</h3>
+          <h3>${confirmation.conditional ? "Conditional interest in swap 2" : "Confirm swap 1 (bridge)"}</h3>
         </div>
         <span class="chain-confirm-status-pill">${escapeHtml(statusText)}</span>
       </div>
-      <p class="chain-confirm-note">Only this specific pair is shared. Your full roster is not visible to the other pilots.</p>
+      <p class="chain-confirm-note">${escapeHtml(confirmation.note || "Only this specific pair is shared. Your full roster is not visible to the other pilots.")}</p>
       <div class="chain-confirm-pair">
         <div>
           <span>You give</span>
@@ -970,9 +1025,32 @@ async function loadConfirmationFromUrl() {
   }
 }
 
+async function loadActivePlans() {
+  const box = document.getElementById("chainPlans");
+  try {
+    const data = await api.get("/api/chains/plans");
+    lastPlans = Array.isArray(data?.plans) ? data.plans : [];
+    if (!box) return;
+    if (!lastPlans.length) {
+      box.hidden = true;
+      box.innerHTML = "";
+      return;
+    }
+    box.hidden = false;
+    box.innerHTML =
+      `<p class="chain-plans-title">Active plans</p>` +
+      lastPlans
+        .map((plan, index) => chainCard(planToCard(plan), index, false))
+        .join("");
+  } catch {
+    if (box) box.hidden = true;
+  }
+}
+
 export function refreshChains() {
   void loadConfirmationFromUrl();
   void loadMyDuties();
+  void loadActivePlans();
 }
 
 export function initChains() {
@@ -1017,6 +1095,26 @@ export function initChains() {
   document.getElementById("chainGoalMode")?.addEventListener("change", applyModeUi);
   document.getElementById("chainWatch")?.addEventListener("change", applyWatchSelection);
   document.getElementById("chainsList")?.addEventListener("click", (event) => {
+    const cardId = event.target.closest("[data-chain-id]")?.dataset.chainId;
+    const accept = event.target.closest("[data-accept-bridge]");
+    if (accept) {
+      void acceptBridge(cardId);
+      return;
+    }
+    const ask = event.target.closest("[data-ask-step]");
+    if (ask) {
+      void askStep(cardId, Number(ask.dataset.askStep));
+      return;
+    }
+    const progress = event.target.closest("[data-progress-step]");
+    if (progress) {
+      void recordProgress(
+        cardId,
+        Number(progress.dataset.progressStep),
+        progress.dataset.progressStatus
+      );
+      return;
+    }
     const request = event.target.closest("[data-request-confirm]");
     if (request) {
       void requestConfirmation(request.dataset.chainId, request.dataset.requestConfirm);

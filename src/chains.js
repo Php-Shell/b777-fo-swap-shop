@@ -182,6 +182,34 @@ export function datesModeOk(duties, mode) {
   return spreadWithin(starts, 1) && spreadWithin(ends, 1);
 }
 
+/**
+ * CrewSouk policy for ONE bilateral swap: in nearby mode the two duties may
+ * differ by at most one roster-calendar day on start and on end; in same mode
+ * they must match exactly. This is applied per swap, not across the chain, so
+ * A→M→T may legitimately drift two days in total.
+ */
+export function datesSwapOk(a, b, mode) {
+  if (!a?.startDate || !a?.endDate || !b?.startDate || !b?.endDate) return false;
+  if (mode === "same") {
+    return a.startDate === b.startDate && a.endDate === b.endDate;
+  }
+  return spreadWithin([a.startDate, b.startDate], 1) && spreadWithin([a.endDate, b.endDate], 1);
+}
+
+function dayGap(fromIso, toIso) {
+  const from = Date.parse(`${fromIso}T00:00:00Z`);
+  const to = Date.parse(`${toIso}T00:00:00Z`);
+  if (!Number.isFinite(from) || !Number.isFinite(to)) return null;
+  return Math.round((to - from) / 86_400_000);
+}
+
+function netDateEffect(original, final) {
+  const gap = dayGap(original?.startDate, final?.startDate);
+  if (gap == null) return null;
+  if (gap === 0) return "Your final duty starts on the same day.";
+  return `Your final duty starts ${Math.abs(gap)} day${Math.abs(gap) === 1 ? "" : "s"} ${gap > 0 ? "later" : "earlier"}.`;
+}
+
 function dateWindow(duties, mode) {
   const starts = duties.map((duty) => duty.startDate).filter(Boolean).sort();
   const ends = duties.map((duty) => duty.endDate).filter(Boolean).sort();
@@ -207,7 +235,19 @@ function fingerprintFor({ chainId, mode, a, b, c }) {
     datePrecision: offer.datePrecision || null
   });
   return createHash("sha256")
-    .update(JSON.stringify({ chainId, mode, a: version(a), b: version(b), c: version(c) }))
+    .update(
+      JSON.stringify({
+        // Semantics version: two bilateral swaps with a pivot. Bumping this
+        // intentionally invalidates confirmations obtained under the old
+        // three-way presentation.
+        semantics: "two-swap-v1",
+        chainId,
+        mode,
+        a: version(a),
+        b: version(b),
+        c: version(c)
+      })
+    )
     .digest("hex");
 }
 
@@ -428,16 +468,21 @@ function isProtectedDuty(duty) {
   );
 }
 
-function rosterCheck(myDuty) {
-  const incoming = myDuty.incoming;
-  const remaining = (myDuty.remaining || []).filter((duty) => Number(duty.id) !== Number(myDuty.dutyId));
+function assessIncomingAgainstRoster({
+  remaining,
+  removeId,
+  incoming,
+  coverage = {},
+  selectedUncertain = false,
+  selectedPrecision = null
+}) {
+  const retained = (remaining || []).filter((duty) => Number(duty.id) !== Number(removeId));
   const reasons = [];
   const caveats = [];
   let conflict = false;
   let unknown = false;
   let offLike = false;
 
-  const coverage = myDuty.coverage || {};
   const month = monthBounds(coverage.rosterMonth);
   const coveredStart = coverage.coverageStart || month?.start || null;
   const coveredEnd = coverage.coverageEnd || month?.end || null;
@@ -449,7 +494,7 @@ function rosterCheck(myDuty) {
     reasons.push("The incoming duty reaches outside the dates covered by your uploaded roster.");
   }
 
-  for (const duty of remaining) {
+  for (const duty of retained) {
     if (!duty.start_date || !duty.end_date) {
       if (duty.category && !["off", "rest", "avail"].includes(duty.category)) {
         unknown = true;
@@ -481,11 +526,11 @@ function rosterCheck(myDuty) {
     }
   }
 
-  if (myDuty.uncertain) {
+  if (selectedUncertain) {
     unknown = true;
     reasons.push("The duty you selected has an uncertain date or interpretation.");
   }
-  if (myDuty.datePrecision && myDuty.datePrecision !== "full") {
+  if (selectedPrecision && selectedPrecision !== "full") {
     unknown = true;
     reasons.push("The duty you selected does not have a complete date range.");
   }
@@ -497,6 +542,31 @@ function rosterCheck(myDuty) {
   caveats.push("This checks only the days visible in your uploaded roster.");
   caveats.push("Unpictured or blank days are not treated as free.");
 
+  if (conflict) {
+    return { status: "conflict", label: "A visible conflict remains.", reasons, caveats, offLike };
+  }
+  if (unknown) {
+    return { status: "unknown", label: "Your roster needs a check.", reasons, caveats, offLike };
+  }
+  return {
+    status: "no_visible_clash",
+    label: "No visible clash on your uploaded roster.",
+    reasons: ["After removing the duty you give, the incoming duty does not overlap another visible assignment."],
+    caveats: offLike ? caveats : [...caveats, "Off/rest/available is not company clearance."],
+    offLike
+  };
+}
+
+function rosterCheck(myDuty) {
+  const incoming = myDuty.incoming;
+  const result = assessIncomingAgainstRoster({
+    remaining: myDuty.remaining,
+    removeId: myDuty.dutyId,
+    incoming,
+    coverage: myDuty.coverage || {},
+    selectedUncertain: Boolean(myDuty.uncertain),
+    selectedPrecision: myDuty.datePrecision || null
+  });
   const netChange = {
     removed: {
       dutyId: myDuty.dutyId,
@@ -516,20 +586,7 @@ function rosterCheck(myDuty) {
     },
     dates: { start: incoming.startDate, end: incoming.endDate }
   };
-
-  if (conflict) {
-    return { status: "conflict", label: "A visible conflict remains.", reasons, caveats, netChange };
-  }
-  if (unknown) {
-    return { status: "unknown", label: "Your roster needs a check.", reasons, caveats, netChange };
-  }
-  return {
-    status: "no_visible_clash",
-    label: "No visible clash on your uploaded roster.",
-    reasons: ["After removing the duty you give, the incoming duty does not overlap another visible assignment."],
-    caveats: offLike ? caveats : [...caveats, "Off/rest/available is not company clearance."],
-    netChange
-  };
+  return { ...result, netChange };
 }
 
 function dateEvidenceFor(node) {
@@ -653,7 +710,9 @@ function nodeForOffer(offer, { verified }) {
     staffId: canSee && offer.staffNumber ? offer.staffNumber : maskStaffId(offer.staffNumber),
     staffVisible: Boolean(canSee && offer.staffNumber),
     staffKnown: Boolean(offer.staffNumber),
-    label: offer.staffNumber ? `Staff ${offer.staffNumber}` : "Pilot",
+    label: offer.staffNumber
+      ? `Staff ${canSee ? offer.staffNumber : maskStaffId(offer.staffNumber)}`
+      : "Pilot",
     route: offer.route,
     routeCodes: offer.routeCodes,
     freighter: offer.freighter,
@@ -675,39 +734,145 @@ function nodeForOffer(offer, { verified }) {
   };
 }
 
+/**
+ * Versioned snapshot of a duty instance. Plans persist these so a bridge duty
+ * can be rebound to the acquired roster row without trusting route text alone.
+ */
+function dutySnapshot(offer, { verified, role }) {
+  const staffKnown = Boolean(offer?.staffNumber);
+  const visible = Boolean(verified || offer?.mine);
+  return {
+    role,
+    dutyId: offer?.dutyId || null,
+    offerId: offer?.offerId || null,
+    ownerId: offer?.ownerId || null,
+    staffNumber: staffKnown ? (visible ? offer.staffNumber : maskStaffId(offer.staffNumber)) : null,
+    staffKnown,
+    staffVisible: Boolean(staffKnown && visible),
+    label: !offer
+      ? "Duty"
+      : offer.mine
+        ? "You"
+        : staffKnown
+          ? `Staff ${visible ? offer.staffNumber : maskStaffId(offer.staffNumber)}`
+          : "Another pilot",
+    route: offer?.route || null,
+    routeCodes: offer?.routeCodes || [],
+    freighter: Boolean(offer?.freighter),
+    startDate: offer?.startDate || null,
+    endDate: offer?.endDate || null,
+    times: offer?.times || [],
+    dutyCode: offer?.dutyCode || null,
+    datePrecision: offer?.datePrecision || null,
+    updatedAt: offer?.updatedAt || null
+  };
+}
+
+function snapshotIdentity(snapshot) {
+  return {
+    dutyId: snapshot?.dutyId ?? null,
+    route: snapshot?.route || null,
+    startDate: snapshot?.startDate || null,
+    endDate: snapshot?.endDate || null,
+    dutyCode: snapshot?.dutyCode || null,
+    times: snapshot?.times || []
+  };
+}
+
+function sameSnapshotIdentity(a, b) {
+  return JSON.stringify(snapshotIdentity(a)) === JSON.stringify(snapshotIdentity(b));
+}
+
+function counterpartInfo(offer, role, verified) {
+  const staffKnown = Boolean(offer?.staffNumber);
+  const visible = Boolean(verified);
+  return {
+    role,
+    userId: offer?.ownerId || null,
+    dutyId: offer?.dutyId || null,
+    offerId: offer?.offerId || null,
+    staffKnown,
+    staffVisible: Boolean(staffKnown && visible),
+    staffNumber: staffKnown ? (visible ? offer.staffNumber : maskStaffId(offer.staffNumber)) : null,
+    label: offer?.mine
+      ? "You"
+      : staffKnown
+        ? `Staff ${visible ? offer.staffNumber : maskStaffId(offer.staffNumber)}`
+        : "Another pilot"
+  };
+}
+
+function normalizeInterest(status) {
+  if (status === "confirmed") return "interested";
+  if (status === "declined") return "declined";
+  if (status === "requested") return "requested";
+  if (status === "expired") return "expired";
+  return "none";
+}
+
+function loadPlanState(db, userId, chainId, fingerprint) {
+  try {
+    const row = db
+      .prepare(
+        `SELECT id, bridge_acceptance, phase, version, payload_json FROM chain_plans
+         WHERE user_id = ? AND chain_id = ? AND fingerprint = ?`
+      )
+      .get(userId, chainId, fingerprint);
+    if (!row) {
+      return {
+        planId: null,
+        planPhase: null,
+        planVersion: null,
+        bridgeAcceptance: "unknown",
+        interests: {},
+        progress: {}
+      };
+    }
+    const payload = safeJson(row.payload_json, {});
+    return {
+      planId: row.id,
+      planPhase: row.phase || "planning",
+      planVersion: row.version,
+      bridgeAcceptance: row.bridge_acceptance || "unknown",
+      interests: payload?.interests || {},
+      progress: payload?.progress || {}
+    };
+  } catch {
+    return {
+      planId: null,
+      planPhase: null,
+      planVersion: null,
+      bridgeAcceptance: "unknown",
+      interests: {},
+      progress: {}
+    };
+  }
+}
+
+function swapLine(step) {
+  if (!step) return "";
+  const give = step.youGive || {};
+  const receive = step.youReceive || {};
+  const cp = step.counterpart || {};
+  const prefix = step.step === 1 ? "Swap 1" : "Swap 2 (after swap 1 succeeds)";
+  return `${prefix} — you ↔ ${cp.label || "counterpart"}: give ${give.route || "a duty"} (${rangeLabel(give.startDate, give.endDate)}), receive ${receive.route || "a duty"} (${rangeLabel(receive.startDate, receive.endDate)}).`;
+}
+
 function copyText(result) {
-  const nodeByKey = new Map(result.nodes.map((node) => [node.key, node]));
-  const a = result.nodes.find((node) => node.mine);
-  const b = nodeByKey.get(result.links.find((link) => link.recipient === "A")?.from);
-  const c = nodeByKey.get(result.links.find((link) => link.recipient === "B")?.from);
-  const who = (node) => (node?.staffVisible ? `Staff ${node.staffId}` : node?.staffId || "staff number not linked");
-  const route = (node) => `${node?.route || "route needs confirmation"} (${rangeLabel(node?.startDate, node?.endDate)})`;
-  const headline =
-    result.state === "contactable_lead"
-      ? "three-pilot lead"
-      : result.state === "needs_pilot_confirmation"
-        ? "three-pilot lead (needs a pilot’s confirmation)"
-        : result.state === "needs_data_correction"
-          ? "three-pilot possibility (needs a data correction)"
-          : "three-pilot possibility (not actionable)";
-  const openQuestions = [
-    ...(result.stateReasons || []),
-    ...(result.pendingReasons || []).filter((reason) => !(result.stateReasons || []).includes(reason))
-  ];
+  const bridge = result.bridge || {};
+  const target = result.target || {};
   const lines = [
-    `CrewSouk ${result.dateMode === "same" ? "same-date" : "nearby-date"} ${headline}`,
-    `You: give ${route(a)}, get ${route(b)}.`,
-    `B (${who(b)}): give ${route(b)}, get ${route(c)}. ${result.assessments.B.dateEvidenceLabel}`,
-    `C (${who(c)}): give ${route(c)}, get ${route(a)}. ${result.assessments.C.dateEvidenceLabel}`,
-    `You: ${result.assessments.A.rosterLabel}${result.assessments.A.rosterReasons.length ? ` ${result.assessments.A.rosterReasons.join(" ")}` : ""}`,
-    ...(result.confirmationStatuses?.B || result.confirmationStatuses?.C
-      ? [`Confirmations: B ${result.confirmationStatuses?.B || "not requested"}, C ${result.confirmationStatuses?.C || "not requested"}.`]
-      : []),
-    ...(openQuestions.length ? [`Open questions: ${[...new Set(openQuestions)].join(" ")}`] : []),
+    `CrewSouk two-swap plan via ${result.dateMode === "same" ? "same-date" : "nearby-date"} policy`,
+    `Your target: ${target.route || "target duty"} (${rangeLabel(target.startDate, target.endDate)}). Your bridge: ${bridge.route || "bridge duty"} (${rangeLabel(bridge.startDate, bridge.endDate)}).`,
+    swapLine(result.swaps?.[0]),
+    swapLine(result.swaps?.[1]),
+    `If swap 2 fails, you keep ${bridge.route || "the bridge duty"}. ${result.netEffect || ""}`.trim(),
+    `Your roster: ${result.swaps?.[0]?.roster?.label || "roster needs a check."}`,
+    ...(result.blockers || []).map((blocker) => `Open: ${blocker.message}`),
     "",
-    "This is a discovery lead, not an approval. Verify every duty, date and staff number, then request the exchange on the company platform. No execution order is implied."
+    "Discovery only. Each swap is a separate bilateral exchange on the company platform. CrewSouk does not approve either swap, reserve the target, or guarantee the second swap."
   ];
-  return lines.join("\n");
+  return lines.filter(Boolean).join("\n");
 }
 
 export function buildChains(
@@ -985,11 +1150,17 @@ export function buildChains(
         if (!c || c.mine || c.key === b.key) continue;
         const e3 = edges[e2.to].find((edge) => edge.to === i);
         if (!e3) continue;
-        if (!datesModeOk([offers[i], b, c], effectiveMode)) {
+        const original = offers[i];
+        const targetHolder = b; // P2 — holds the target T
+        const bridgeHolder = c; // P1 — holds the bridge M
+        // Two independent bilateral date policies: A↔M and M↔T.
+        const swap1DatesOk = datesSwapOk(original, bridgeHolder, effectiveMode);
+        const swap2DatesOk = datesSwapOk(bridgeHolder, targetHolder, effectiveMode);
+        if (!swap1DatesOk || !swap2DatesOk) {
           diagnostics.rejections.dateMode += 1;
           continue;
         }
-        const key = `${offers[i].key}|${b.key}|${c.key}`;
+        const key = `${original.key}|${targetHolder.key}|${bridgeHolder.key}`;
         if (seen.has(key)) continue;
         seen.add(key);
 
@@ -1013,140 +1184,241 @@ export function buildChains(
           confirmationStatuses = {};
         }
 
-        const roster = rosterCheck({ ...offers[i], incoming: b });
-        const bDate = dateEvidenceFor(b);
-        const cDate = dateEvidenceFor(c);
-        const aAssessment = assessReceipt({
-          recipient: "A",
-          outgoingDuty: offers[i],
-          incomingDuty: b,
-          evidence: { goal: offers[i].goal, roster },
-          policy: { mode: effectiveMode }
+        // Swap 1: remove the original A, then assess the bridge M.
+        const swap1Roster = assessIncomingAgainstRoster({
+          remaining: original.remaining,
+          removeId: original.dutyId,
+          incoming: bridgeHolder,
+          coverage: original.coverage || {},
+          selectedUncertain: Boolean(original.uncertain),
+          selectedPrecision: original.datePrecision || null
         });
-        const bAssessment = assessReceipt({
-          recipient: "B",
-          outgoingDuty: b,
-          incomingDuty: c,
-          evidence: { offer: b, date: bDate },
-          policy: { mode: effectiveMode }
+        // Swap 2: model the intermediate roster explicitly (A gone, M held),
+        // then remove M and assess the target T.
+        const intermediateRemaining = (original.remaining || [])
+          .filter((duty) => Number(duty.id) !== Number(original.dutyId))
+          .concat([
+            {
+              id: -1,
+              start_date: bridgeHolder.startDate,
+              end_date: bridgeHolder.endDate,
+              category: "flight",
+              date_precision: "full",
+              uncertain: false
+            }
+          ]);
+        const swap2Roster = assessIncomingAgainstRoster({
+          remaining: intermediateRemaining,
+          removeId: -1,
+          incoming: targetHolder,
+          coverage: original.coverage || {},
+          selectedUncertain: false,
+          selectedPrecision: null
         });
-        const cAssessment = assessReceipt({
-          recipient: "C",
-          outgoingDuty: c,
-          incomingDuty: offers[i],
-          evidence: { offer: c, date: cDate },
-          policy: { mode: effectiveMode }
-        });
-        if (aAssessment.hardConflict || bAssessment.hardConflict || cAssessment.hardConflict) {
-          if (roster.status === "conflict") diagnostics.rejections.roster += 1;
-          else if (aAssessment.preferenceFit === "conflict") diagnostics.rejections.noMatch += 1;
-          else diagnostics.rejections.openLoop += 1;
+
+        if (swap1Roster.status === "conflict" || swap2Roster.status === "conflict") {
+          diagnostics.rejections.roster += 1;
           continue;
         }
 
-        // Keep "needs a data fix" separate from "needs a pilot's availability".
-        const bIdentity = offerIdentity(b);
-        const cIdentity = offerIdentity(c);
-        const dataIssues = [
+        const bridgeIdentity = offerIdentity(bridgeHolder);
+        const targetIdentity = offerIdentity(targetHolder);
+        const dataReasons = [
           ...new Set(
             [
-              ...(roster.status === "unknown" ? roster.reasons : []),
-              !bIdentity.identified
-                ? "B’s offer has no identified owner or staff number, so it cannot yet count as a third pilot."
+              ...(swap1Roster.status === "unknown" ? swap1Roster.reasons : []),
+              ...(swap2Roster.status === "unknown" ? swap2Roster.reasons : []),
+              !bridgeIdentity.identified
+                ? "The bridge offer has no identified owner or staff number."
                 : null,
-              !cIdentity.identified
-                ? "C’s offer has no identified owner or staff number, so it cannot yet count as a third pilot."
+              !targetIdentity.identified
+                ? "The target offer has no identified owner or staff number."
                 : null,
-              bAssessment.dataIssue,
-              cAssessment.dataIssue
+              precisionProblem(bridgeHolder),
+              precisionProblem(targetHolder),
+              precisionProblem(original)
             ].filter(Boolean)
           )
         ];
-        const availabilityReasons = [
-          ...new Set(
-            [aAssessment.pendingReason, bAssessment.pendingReason, cAssessment.pendingReason].filter(
-              Boolean
-            )
-          )
-        ];
-        const declinedRoles = ["B", "C"].filter(
-          (role) => confirmationStatuses?.[role] === "declined"
-        );
-        let state;
-        let stateReasons;
-        if (declinedRoles.length) {
-          state = "not_actionable";
-          stateReasons = declinedRoles.map((role) => `${role} declined this replacement.`);
-        } else if (dataIssues.length) {
-          state = "needs_data_correction";
-          stateReasons = dataIssues;
-        } else if (availabilityReasons.length) {
-          state = "needs_pilot_confirmation";
-          stateReasons = availabilityReasons;
-        } else {
-          state = "contactable_lead";
-          stateReasons = [];
+
+        const planState = loadPlanState(db, user.id, chainId, fingerprint);
+        const bridgeAcceptance = planState.bridgeAcceptance;
+        const effectiveBridgeAcceptance =
+          bridgeAcceptance === "unknown" && original.goal?.open ? "accepted" : bridgeAcceptance;
+        // C = bridge pilot (swap 1); B = target pilot (swap 2). Plan interest wins.
+        const interest1 =
+          planState.interests?.swap1?.status || normalizeInterest(confirmationStatuses.C);
+        const interest2 =
+          planState.interests?.swap2?.status || normalizeInterest(confirmationStatuses.B);
+
+        const blockers = [];
+        for (const message of dataReasons) {
+          blockers.push({ type: "data", message, action: "fix_data" });
         }
-        const isPending = state !== "contactable_lead";
+        if (interest1 === "declined") {
+          blockers.push({
+            type: "declined",
+            step: 1,
+            message: "The bridge pilot declined this swap.",
+            action: "none"
+          });
+        }
+        if (interest2 === "declined") {
+          blockers.push({
+            type: "declined",
+            step: 2,
+            message: "The target pilot declined this swap.",
+            action: "none"
+          });
+        }
+        if (effectiveBridgeAcceptance === "refused") {
+          blockers.push({
+            type: "declined",
+            step: 0,
+            message: "You refused the bridge risk for this plan.",
+            action: "none"
+          });
+        } else if (effectiveBridgeAcceptance !== "accepted") {
+          blockers.push({
+            type: "bridge_acceptance",
+            message: `You need to accept the bridge risk: if swap 2 fails, you keep ${bridgeHolder.route || "the bridge duty"}.`,
+            action: "accept_bridge"
+          });
+        }
+        if (interest1 !== "interested" && interest1 !== "requested" && interest1 !== "declined") {
+          blockers.push({
+            type: "interest",
+            step: 1,
+            status: interest1,
+            conditional: false,
+            message: "Ask the bridge pilot whether they accept swap 1.",
+            action: "ask_swap1"
+          });
+        }
+        if (interest2 !== "interested" && interest2 !== "requested" && interest2 !== "declined") {
+          blockers.push({
+            type: "interest",
+            step: 2,
+            status: interest2,
+            conditional: true,
+            message: "Ask the target pilot about swap 2. You do not hold the bridge yet.",
+            action: "ask_swap2"
+          });
+        }
+
+        const declined = blockers.some((blocker) => blocker.type === "declined");
+        const hasData = blockers.some((blocker) => blocker.type === "data");
+        const waiting =
+          (interest1 === "requested" || interest2 === "requested") &&
+          !blockers.some((blocker) => blocker.type === "interest");
+        let state;
+        if (declined) state = "not_actionable";
+        else if (hasData) state = "needs_data_correction";
+        else if (effectiveBridgeAcceptance !== "accepted") state = "needs_bridge_acceptance";
+        else if (blockers.some((blocker) => blocker.type === "interest")) state = "needs_your_action";
+        else if (waiting) state = "needs_pilot_confirmation";
+        else state = "contactable_lead";
         const stateLabel =
           state === "contactable_lead"
-            ? "Contactable lead"
+            ? "Ready — both pilots interested"
             : state === "needs_pilot_confirmation"
-              ? "Needs pilot confirmation"
-              : state === "needs_data_correction"
-                ? "Needs data correction"
-                : "Not actionable";
-        const canCopy = state === "contactable_lead" || state === "needs_pilot_confirmation";
-        const pendingReasons = availabilityReasons;
+              ? "Waiting on a pilot"
+              : state === "needs_bridge_acceptance"
+                ? "Accept the bridge risk"
+                : state === "needs_your_action"
+                  ? "Ask the pilots"
+                  : state === "needs_data_correction"
+                    ? "Needs data correction"
+                    : "Not actionable";
+        const isPending = state !== "contactable_lead";
+        const canCopy = !declined && !hasData;
+        const canRequest = canCopy;
+        const originalSnap = dutySnapshot(original, { verified, role: "original" });
+        const bridgeSnap = dutySnapshot(bridgeHolder, { verified, role: "bridge" });
+        const targetSnap = dutySnapshot(targetHolder, { verified, role: "target" });
+        const swap1 = {
+          step: 1,
+          kind: "bridge",
+          counterpart: counterpartInfo(bridgeHolder, "bridge", verified),
+          youGive: originalSnap,
+          youReceive: bridgeSnap,
+          preference: { status: e3.status, reason: e3.reason },
+          dates: { ok: swap1DatesOk, mode: effectiveMode },
+          roster: {
+            status: swap1Roster.status,
+            label: swap1Roster.label,
+            reasons: swap1Roster.reasons
+          },
+          interest: { status: interest1, conditional: false },
+          blockers: blockers.filter((blocker) => blocker.step === 1)
+        };
+        const swap2 = {
+          step: 2,
+          kind: "target",
+          counterpart: counterpartInfo(targetHolder, "target", verified),
+          youGive: bridgeSnap,
+          youReceive: targetSnap,
+          preference: { status: e2.status, reason: e2.reason },
+          dates: { ok: swap2DatesOk, mode: effectiveMode },
+          roster: {
+            status: swap2Roster.status,
+            label: swap2Roster.label,
+            reasons: swap2Roster.reasons
+          },
+          interest: { status: interest2, conditional: true },
+          blockers: blockers.filter((blocker) => blocker.step === 2)
+        };
+        const netEffect = netDateEffect(original, targetHolder);
         const score =
           e1.weight +
           e2.weight +
           e3.weight +
-          (bAssessment.dateEvidence === "requested_dates" ? 1 : 0) +
-          (cAssessment.dateEvidence === "requested_dates" ? 1 : 0) +
-          (roster.status === "no_visible_clash" ? 1 : 0) +
-          (sameDate(offers[i], b) ? 1 : 0) +
+          (swap1Roster.status === "no_visible_clash" ? 1 : 0) +
+          (swap2Roster.status === "no_visible_clash" ? 1 : 0) +
+          (effectiveBridgeAcceptance === "accepted" ? 1 : 0) +
+          (interest1 === "interested" ? 1 : 0) +
+          (interest2 === "interested" ? 1 : 0) +
           (state === "contactable_lead" ? 2 : 0);
         const confirmationPairs = {
-          B: b.ownerId
+          B: targetHolder.ownerId
             ? {
                 role: "B",
-                userId: b.ownerId,
-                counterpartUserId: c.ownerId || null,
+                userId: targetHolder.ownerId,
+                counterpartUserId: bridgeHolder.ownerId || null,
                 give: {
-                  offerId: b.offerId,
-                  dutyId: b.dutyId,
-                  route: b.route,
-                  startDate: b.startDate,
-                  endDate: b.endDate
+                  offerId: targetHolder.offerId,
+                  dutyId: targetHolder.dutyId,
+                  route: targetHolder.route,
+                  startDate: targetHolder.startDate,
+                  endDate: targetHolder.endDate
                 },
                 receive: {
-                  offerId: c.offerId,
-                  dutyId: c.dutyId,
-                  route: c.route,
-                  startDate: c.startDate,
-                  endDate: c.endDate
+                  offerId: bridgeHolder.offerId,
+                  dutyId: bridgeHolder.dutyId,
+                  route: bridgeHolder.route,
+                  startDate: bridgeHolder.startDate,
+                  endDate: bridgeHolder.endDate
                 }
               }
             : null,
-          C: c.ownerId
+          C: bridgeHolder.ownerId
             ? {
                 role: "C",
-                userId: c.ownerId,
+                userId: bridgeHolder.ownerId,
                 counterpartUserId: user.id,
                 give: {
-                  offerId: c.offerId,
-                  dutyId: c.dutyId,
-                  route: c.route,
-                  startDate: c.startDate,
-                  endDate: c.endDate
+                  offerId: bridgeHolder.offerId,
+                  dutyId: bridgeHolder.dutyId,
+                  route: bridgeHolder.route,
+                  startDate: bridgeHolder.startDate,
+                  endDate: bridgeHolder.endDate
                 },
                 receive: {
                   offerId: null,
-                  dutyId: offers[i].dutyId,
-                  route: offers[i].route,
-                  startDate: offers[i].startDate,
-                  endDate: offers[i].endDate
+                  dutyId: original.dutyId,
+                  route: original.route,
+                  startDate: original.startDate,
+                  endDate: original.endDate
                 }
               }
             : null
@@ -1155,30 +1427,36 @@ export function buildChains(
           id: key,
           chainId,
           fingerprint,
-          anchorDutyId: offers[i].dutyId,
+          planId: planState.planId || null,
+          planPhase: planState.planPhase || null,
+          planVersion: planState.planVersion || null,
+          progress: planState.progress || {},
+          anchorDutyId: original.dutyId,
           dateMode: effectiveMode,
           status: state === "contactable_lead" ? "lead" : state,
           state,
           stateLabel,
-          stateReasons,
           canCopy,
-          canRequest: canCopy,
+          canRequest,
+          blockers,
+          bridgeAcceptance: effectiveBridgeAcceptance,
+          original: originalSnap,
+          bridge: bridgeSnap,
+          target: targetSnap,
+          swaps: [swap1, swap2],
+          netEffect,
           score,
-          window: dateWindow([offers[i], b, c], effectiveMode),
-          nodes: [offers[i], b, c].map((offer) => nodeForOffer(offer, { verified })),
-          links: [
-            { from: b.key, to: offers[i].key, recipient: "A", status: e1.status, reason: e1.reason, speculative: false },
-            { from: c.key, to: b.key, recipient: "B", status: e2.status, reason: e2.reason, speculative: false },
-            { from: offers[i].key, to: c.key, recipient: "C", status: e3.status, reason: e3.reason, speculative: false }
-          ],
-          assessments: { A: aAssessment, B: bAssessment, C: cAssessment },
+          window: dateWindow([original, bridgeHolder, targetHolder], effectiveMode),
+          nodes: [original, targetHolder, bridgeHolder].map((offer) =>
+            nodeForOffer(offer, { verified })
+          ),
           confirmationPairs,
           confirmationStatuses,
-          pendingReasons,
+          pendingReasons: blockers.map((blocker) => blocker.message),
           summary: {
-            gets: b.key,
-            gives: offers[i].key,
-            headline: `You get ${b.route || "the offered duty"} (${rangeLabel(b.startDate, b.endDate)}) · You give ${offers[i].route || "your duty"} (${rangeLabel(offers[i].startDate, offers[i].endDate)}).`
+            gets: targetHolder.key,
+            gives: original.key,
+            headline: `Target ${targetHolder.route || "?"} (${rangeLabel(targetHolder.startDate, targetHolder.endDate)}) via bridge ${bridgeHolder.route || "?"} (${rangeLabel(bridgeHolder.startDate, bridgeHolder.endDate)}).`
           }
         };
         result.copyText = copyText(result);
@@ -1196,6 +1474,8 @@ export function buildChains(
   results.sort((a, b) => b.score - a.score);
   pending.sort((a, b) => b.score - a.score);
   const pendingByState = (state) => pending.filter((item) => item.state === state).length;
+  const needsBridge = pendingByState("needs_bridge_acceptance");
+  const needsYourAction = pendingByState("needs_your_action");
   const needsConfirmation = pendingByState("needs_pilot_confirmation");
   const needsData = pendingByState("needs_data_correction");
   const notActionable = pendingByState("not_actionable");
@@ -1205,34 +1485,30 @@ export function buildChains(
   if (!marketOffers.length) {
     reason = "No active offers are visible for the coming dates yet.";
   } else if (results.length) {
-    reason = `${results.length} contactable lead${results.length === 1 ? "" : "s"} found${
-      pending.length ? `, with ${pending.length} more that need another look` : ""
+    reason = `${results.length} ready two-swap plan${results.length === 1 ? "" : "s"} found${
+      pending.length ? `, with ${pending.length} more needing action` : ""
     }.`;
   } else if (diagnostics.goalMatches === 0 && goalWanted) {
     reason = `No active offers match “${goalLabel(goal)}” yet. Try widening the route or type.`;
   } else {
     const parts = [];
-    if (rejections.dateMode) parts.push(`${rejections.dateMode} needed dates outside ±1 day`);
-    if (rejections.roster) parts.push(`${rejections.roster} clashed with your remaining roster`);
+    if (rejections.dateMode) {
+      parts.push(`${rejections.dateMode} needed dates outside the per-swap tolerance`);
+    }
+    if (rejections.roster) parts.push(`${rejections.roster} clashed with your roster`);
     if (rejections.noMatch) parts.push(`${rejections.noMatch} didn’t match what you asked for`);
-    if (rejections.openLoop) {
-      parts.push(`${rejections.openLoop} couldn’t close the loop with another pilot`);
-    }
-    if (needsConfirmation) {
-      parts.push(`${needsConfirmation} need${needsConfirmation === 1 ? "s" : ""} a pilot’s confirmation`);
-    }
-    if (needsData) {
-      parts.push(`${needsData} need${needsData === 1 ? "s" : ""} a corrected owner or date`);
-    }
-    if (notActionable) {
-      parts.push(`${notActionable} ${notActionable === 1 ? "was" : "were"} declined`);
-    }
+    if (rejections.openLoop) parts.push(`${rejections.openLoop} couldn’t close with a bridge pilot`);
+    if (needsBridge) parts.push(`${needsBridge} need your bridge-risk acceptance`);
+    if (needsYourAction) parts.push(`${needsYourAction} need you to ask the pilots`);
+    if (needsConfirmation) parts.push(`${needsConfirmation} are waiting on a pilot`);
+    if (needsData) parts.push(`${needsData} need corrected owner/date/roster data`);
+    if (notActionable) parts.push(`${notActionable} ${notActionable === 1 ? "was" : "were"} declined`);
     reason = parts.length
-      ? `We found offers that fit, but none complete a three-pilot swap: ${parts.join(", ")}.`
-      : "No active offers complete a three-pilot swap yet.";
+      ? `We found bridge options but none are ready yet: ${parts.join(", ")}.`
+      : "No bridge options are available yet.";
   }
   diagnostics.reason = reason;
-  diagnostics.breakdown = { needsConfirmation, needsData, notActionable };
+  diagnostics.breakdown = { needsBridge, needsYourAction, needsConfirmation, needsData, notActionable };
   return {
     results,
     pending,
@@ -1241,6 +1517,8 @@ export function buildChains(
       marketOffers: marketOffers.length,
       results: results.length,
       pending: pending.length,
+      needsBridge,
+      needsYourAction,
       needsConfirmation,
       needsData,
       notActionable,
@@ -1251,8 +1529,8 @@ export function buildChains(
     dateMode: effectiveMode,
     note:
       effectiveMode === "same"
-        ? "Same roster dates only; the freeze requires exact day-for-day replacement. Discovery, not approval."
-        : "Nearby dates: start and end dates may vary by at most one day across the three duties. Discovery, not approval."
+        ? "A freeze is active: each bilateral swap must match start and end dates exactly. Two swaps, not a three-way exchange."
+        : "Two bilateral swaps through you as pivot. Each swap may differ by at most one day on start and end. If swap 2 fails, you keep the bridge."
   };
 }
 
