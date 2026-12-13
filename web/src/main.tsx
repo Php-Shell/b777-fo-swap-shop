@@ -210,7 +210,12 @@ const TABS: GlassTabOption<string>[] = [
   },
   {
     value: "roster",
-    label: "My roster",
+    label: (
+      <>
+        <span className="hidden sm:inline">My roster</span>
+        <span className="sm:hidden">Roster</span>
+      </>
+    ),
     icon: (
       <svg {...TAB_SVG_PROPS}>
         <rect x="3" y="4" width="18" height="18" rx="2" /><path d="M16 2v4M8 2v4M3 10h18" />
@@ -5712,7 +5717,7 @@ function App() {
               }}
               options={tabs}
               size="lg"
-              className="!w-fit !rounded-[20px] !border !border-black/10 !bg-white/45 shadow-sm backdrop-blur-xl dark:!border-white/15 dark:!bg-neutral-900/45"
+              className="crewsouk-tabs !w-fit !max-w-[calc(100vw-2rem)] !rounded-[20px] !border !border-black/10 !bg-white/45 shadow-sm backdrop-blur-xl dark:!border-white/15 dark:!bg-neutral-900/45"
               highlightClassName="bg-white shadow-[0_2px_12px_rgba(10,40,54,0.14)] dark:bg-neutral-700"
             />
           </div>
