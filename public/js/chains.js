@@ -1210,6 +1210,40 @@ export function refreshChains() {
   if (!searched) void loadActivePlans();
 }
 
+export function resetChains() {
+  lastResults = [];
+  lastPending = [];
+  lastPlans = [];
+  lastDiagnostics = null;
+  lastSearch = null;
+  lastGoal = null;
+  lastMode = "nearby";
+  lastSelectedIds = [];
+  desiredIds = null;
+  lastCriteriaSignature = null;
+  // Keep the plan list from auto-reloading until the pilot runs a fresh search.
+  searched = true;
+  loading = false;
+  clearActivePlans();
+  const list = document.getElementById("chainsList");
+  if (list) list.innerHTML = "";
+  const stats = document.getElementById("chainsStats");
+  if (stats) stats.textContent = "Pick a duty and what you want";
+  const alert = document.getElementById("chainsAlert");
+  if (alert) {
+    alert.hidden = true;
+    alert.textContent = "";
+  }
+  const panel = document.getElementById("chainConfirmPanel");
+  if (panel) {
+    panel.hidden = true;
+    panel.innerHTML = "";
+  }
+  loadedConfirmationId = null;
+  renderEmpty(false);
+  updateAnchorHint();
+}
+
 export function initChains() {
   // Entering the chains tab refreshes the duty picker so roster edits show up,
   // while polling and in-tab criterion changes never refetch it.
@@ -1263,7 +1297,7 @@ export function initChains() {
   });
   document.getElementById("chainGoalMode")?.addEventListener("change", applyModeUi);
   document.getElementById("chainWatch")?.addEventListener("change", applyWatchSelection);
-  document.getElementById("chainsList")?.addEventListener("click", (event) => {
+  const handleChainsClick = (event) => {
     const cardId = event.target.closest("[data-chain-id]")?.dataset.chainId;
     const ask = event.target.closest("[data-ask-step]");
     if (ask) {
@@ -1306,7 +1340,9 @@ export function initChains() {
         () => toast("Could not copy. Select it manually.")
       );
     }
-  });
+  };
+  document.getElementById("chainsList")?.addEventListener("click", handleChainsClick);
+  document.getElementById("chainPlans")?.addEventListener("click", handleChainsClick);
   renderEmpty(false);
   applyModeUi();
   void loadConfirmationFromUrl();

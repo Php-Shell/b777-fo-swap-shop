@@ -29,7 +29,7 @@ import { initSettings, refreshSettings } from "./settings.js";
 import { initStats, refreshStats } from "./stats.js";
 import { initReferralTree, refreshReferralTree } from "./referralTree.js";
 import { initAirlabs, refreshAirlabs } from "./airlabs.js";
-import { initChains, refreshChains } from "./chains.js";
+import { initChains, refreshChains, resetChains } from "./chains.js";
 import { initSectionAccordions } from "./accordion.js";
 import { enhancePasswordFields, passwordProblem } from "./passwords.js";
 import { initReferral, setReferralAccount } from "./referral.js";
@@ -882,8 +882,10 @@ function trackView(view) {
 
 function setView(view) {
   if (!allowedViews().has(view)) view = "market";
+  const previousView = currentView;
   const changed = currentView !== view;
   currentView = view;
+  if (previousView === "chains" && view !== "chains") resetChains();
   for (const section of document.querySelectorAll(".view")) section.hidden = true;
   const target = document.getElementById(`view-${view}`);
   if (target) {

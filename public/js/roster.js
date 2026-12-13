@@ -1,6 +1,7 @@
 import { api } from "./api.js";
 import { applyBillingState, isMarketLocked } from "./billing.js";
 import { uploadRosterFiles } from "./rosterUpload.js";
+import { resetChains } from "./chains.js";
 import { autoEnableNotifications } from "./push.js";
 import { passwordProblem } from "./passwords.js";
 import { enhanceDatePicker } from "./datepicker.js";
@@ -653,6 +654,7 @@ async function uploadRoster(event) {
     files,
     button,
     onUploaded: async (result) => {
+      resetChains();
       document.getElementById("personalUploadForm").reset();
       calendarMonthKey = null;
       pendingRosterScroll = true;
