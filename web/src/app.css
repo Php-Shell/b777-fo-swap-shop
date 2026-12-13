@@ -342,8 +342,37 @@ html[data-theme="dark"] .fine-print { color: #9aa6ad; }
 }
 .consent-nudge { animation: consent-shake 700ms ease-in-out; }
 
+/* Segmented tabs: bigger labels and a side radius equal to the pills. */
+.crewsouk-tabs {
+  border-radius: 22px !important;
+}
+
+.crewsouk-tabs button,
+.crewsouk-tabs [role="radio"] {
+  height: 2.75rem;
+  padding-left: 1.1rem;
+  padding-right: 1.1rem;
+  font-size: 0.95rem;
+  gap: 0.5rem;
+}
+
+.crewsouk-tabs button svg,
+.crewsouk-tabs [role="radio"] svg {
+  width: 1.15rem;
+  height: 1.15rem;
+}
+
 /* Segmented tabs: keep the rounded bar inside the screen on narrow phones. */
 @media (max-width: 640px) {
+  .crewsouk-tabs {
+    border-radius: 20px !important;
+  }
+
+  .crewsouk-tabs button,
+  .crewsouk-tabs [role="radio"] {
+    height: 2.5rem;
+  }
+
   .crewsouk-tabs {
     max-width: calc(100vw - 2rem);
     gap: 0.2rem !important;
@@ -377,5 +406,150 @@ html[data-theme="dark"] .fine-print { color: #9aa6ad; }
   .crewsouk-tabs [role="radio"] svg {
     width: 0.85rem;
     height: 0.85rem;
+  }
+}
+
+/* Chains port: the double-rope diagram and glass tokens. */
+.chains-port-ropes {
+  overflow: hidden;
+  border: 1px solid rgba(15, 51, 69, 0.1);
+  border-radius: 18px;
+  background:
+    radial-gradient(90% 120% at 20% 40%, rgba(200, 164, 92, 0.1), transparent 55%),
+    radial-gradient(90% 120% at 85% 70%, rgba(47, 147, 164, 0.1), transparent 55%),
+    rgba(255, 255, 255, 0.35);
+}
+
+.dark .chains-port-ropes {
+  border-color: rgba(255, 255, 255, 0.1);
+  background:
+    radial-gradient(90% 120% at 20% 40%, rgba(200, 164, 92, 0.08), transparent 55%),
+    radial-gradient(90% 120% at 85% 70%, rgba(143, 220, 230, 0.08), transparent 55%),
+    rgba(4, 20, 27, 0.4);
+}
+
+.chains-port-ropes-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.chains-port-rope {
+  fill: none;
+  stroke-width: 6;
+  stroke-linecap: round;
+  opacity: 0.92;
+}
+
+.chains-port-rope--bridge {
+  stroke: #c8a45c;
+  filter: drop-shadow(0 0 6px rgba(200, 164, 92, 0.45));
+}
+
+.chains-port-rope--target {
+  stroke: #2f93a4;
+  filter: drop-shadow(0 0 6px rgba(47, 147, 164, 0.4));
+}
+
+.chains-port-rope--strand {
+  stroke-width: 2;
+  opacity: 0.5;
+  stroke-dasharray: 3 9;
+  animation: chains-port-flow 5s linear infinite;
+}
+
+@keyframes chains-port-flow {
+  to {
+    stroke-dashoffset: -96;
+  }
+}
+
+.chains-port-token circle {
+  fill: #0a2d36;
+  stroke-width: 2;
+}
+
+.chains-port-token--bridge circle {
+  stroke: #c8a45c;
+}
+
+.chains-port-token--target circle {
+  stroke: #2f93a4;
+}
+
+.chains-port-token--handoff circle {
+  stroke: #c8a45c;
+  stroke-dasharray: 3 3;
+}
+
+.chains-port-token--outgoing circle {
+  stroke: #f7f2e8;
+}
+
+.chains-port-token text {
+  fill: #ffffff;
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+
+.chains-port-anchor circle {
+  fill: #0a2d36;
+  stroke: #c8a45c;
+  stroke-width: 1.5;
+}
+
+.chains-port-anchor--p2 circle {
+  stroke: #2f93a4;
+}
+
+.chains-port-anchor text {
+  fill: #c8a45c;
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+}
+
+.chains-port-anchor--you text {
+  font-size: 15px;
+}
+
+.chains-port-anchor--p2 text {
+  fill: #8fdce6;
+}
+
+.chains-port-label {
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.chains-port-label--bridge {
+  fill: #8a6a1f;
+}
+
+.chains-port-label--target {
+  fill: #1f7a8a;
+}
+
+.dark .chains-port-label--bridge {
+  fill: #e7c77c;
+}
+
+.dark .chains-port-label--target {
+  fill: #8fdce6;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chains-port-token {
+    display: none;
+  }
+
+  .chains-port-rope--strand {
+    animation: none !important;
   }
 }

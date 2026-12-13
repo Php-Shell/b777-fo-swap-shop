@@ -4,8 +4,9 @@
 > `docs/ARCHITECTURE.md`.
 >
 > - Live workspace: the classic app at **`/app/#chains`**.
-> - The React app now has a **Chains** tab as the porting placeholder; it links
->   to the classic workspace until the port lands.
+> - The React app now has an **admin-only Chains tab** with the ported two-swap
+>   workspace (search, glass plan cards, double-rope, copy, ask, progress).
+>   The classic workspace remains at `/app/#chains`.
 > - Product contract: CrewSouk finds a route to a target duty through **two
 >   separate bilateral swaps** on the company platform.
 > - CrewSouk can show interest, assess known constraints, and track
@@ -216,6 +217,10 @@ decision at creation is not permanent authorization.
   selected duty and criteria stay so you can search again immediately.
 - Uploading a new roster also resets the Chains results and plans.
 - Reduced motion disables the rope particles and pulsing badges.
+- **React admin port**: the new app exposes the same search and plan cards to
+  the admin (`000000`) under the Chains tab, built with the project's glass
+  components and light/dark styles. Switching tabs unmounts it, so the search
+  and results reset on every visit.
 
 ## 8. Files
 
@@ -233,7 +238,8 @@ decision at creation is not permanent authorization.
 - `public/js/app.js`, `public/js/roster.js` — reset-on-leave and
   reset-on-roster-upload.
 - `web/src/main.tsx` — React notification center inline Yes/No, install banner,
-  and the **Chains** tab placeholder for the port.
+  and the **admin-only React Chains port** (search, glass cards, double-rope,
+  copy, ask, progress).
 - `tests/chains.test.js` — the chain/plan regression suite.
 
 ## 9. Tests (19 chain tests)
@@ -263,6 +269,6 @@ Covered:
   replacement.
 - Telegram interest messages carry a link, not inline buttons.
 - Plan-list revalidation is direct; discovery still runs a candidate search.
-- The React **Chains** tab is a placeholder until the port; the live workspace
-  is `/app/#chains`.
+- The React Chains tab is **admin-only** while it is validated; the classic
+  workspace remains available at `/app/#chains`.
 - No execution order or company-approval guarantee is implied anywhere.

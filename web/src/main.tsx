@@ -5568,7 +5568,420 @@ function SettingsView({ demo, session }: { demo: boolean; session: Session | nul
   );
 }
 
-function ChainsView() {
+type ChainsResponse = {
+  results?: any[];
+  pending?: any[];
+  diagnostics?: { reason?: string };
+  dateMode?: string;
+  note?: string;
+  stats?: any;
+};
+
+function chainRange(duty: any) {
+  if (!duty?.startDate) return "date TBC";
+  if (!duty?.endDate || duty.endDate === duty.startDate) return duty.startDate;
+  return `${duty.startDate} → ${duty.endDate}`;
+}
+
+function chainRouteTag(duty: any) {
+  const codes = (duty?.routeCodes || []).map(String).filter(Boolean);
+  const dest = codes.filter((code: string) => code !== "DXB" && code !== "DWC").pop();
+  if (dest) return dest.slice(0, 4);
+  const parts = String(duty?.route || "").split(/[–-]/).map((part) => part.trim()).filter(Boolean);
+  return (parts[parts.length - 1] || "?").slice(0, 4);
+}
+
+function chainInterestLabel(status?: string) {
+  if (status === "interested") return "Interested";
+  if (status === "requested") return "Asked — waiting";
+  if (status === "declined") return "Declined";
+  if (status === "expired") return "Expired — ask again";
+  return "Not asked yet";
+}
+
+function chainPreferenceLabel(status?: string) {
+  if (status === "fit") return "Fits their request";
+  if (status === "possible") return "Possible fit";
+  if (status === "open") return "Open to anything";
+  if (status === "ambiguous") return "Request unclear";
+  return "Check";
+}
+
+function chainCopyText(chain: any) {
+  const range = (duty: any) => chainRange(duty);
+  const step = (swap: any) => {
+    if (!swap) return "";
+    const heading =
+      swap.step === 1
+        ? "Step 1 (swap 1 — bridge)"
+        : "Step 2 (swap 2 — target, after swap 1 succeeds)";
+    return [
+      heading,
+      `  You give out your ${swap.youGive?.route || "duty"} (${range(swap.youGive)}) in exchange for ${swap.counterpart?.label || "the other pilot"}'s ${swap.youReceive?.route || "duty"} (${range(swap.youReceive)}).`,
+      `  Roster: ${swap.roster?.label || "not checked"}`,
+      `  Interest: ${chainInterestLabel(swap.interest?.status)}${swap.interest?.conditional ? " (conditional)" : ""}`
+    ].join("\n");
+  };
+  return [
+    "CrewSouk — two-swap plan",
+    `Your target: ${chain.target?.route || "target"} (${range(chain.target)}).`,
+    `Your bridge: ${chain.bridge?.route || "bridge"} (${range(chain.bridge)}).`,
+    `Your original duty: ${chain.original?.route || "your duty"} (${range(chain.original)}).`,
+    "",
+    step(chain.swaps?.[0]),
+    "",
+    step(chain.swaps?.[1]),
+    "",
+    `If swap 2 fails, you keep ${chain.bridge?.route || "the bridge"}. ${chain.netEffect || ""}`.trim(),
+    ...((chain.blockers || []).length
+      ? ["", "Open items:", ...(chain.blockers || []).map((blocker: any) => `- ${blocker.message}`)]
+      : []),
+    "",
+    "Discovery only. Each swap is a separate bilateral exchange on the company platform."
+  ].join("\n");
+}
+
+async function chainCopyToClipboard(text: string) {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // fall through
+  }
+  try {
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.setAttribute("readonly", "");
+    area.style.position = "fixed";
+    area.style.opacity = "0";
+    document.body.appendChild(area);
+    area.select();
+    const ok = document.execCommand("copy");
+    area.remove();
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+function ChainRopes({ chain }: { chain: any }) {
+  const bridge = chain.bridge || {};
+  const target = chain.target || {};
+  const original = chain.original || {};
+  const p1 = chain.swaps?.[0]?.counterpart || {};
+  const p2 = chain.swaps?.[1]?.counterpart || {};
+  const id = `port-${String(chain.chainId || chain.id || "chain").replace(/[^a-zA-Z0-9_-]/g, "")}`;
+  return (
+    <div className="chains-port-ropes">
+      <svg viewBox="0 0 640 420" className="chains-port-ropes-svg" aria-hidden="true">
+        <path id={`${id}-r1`} className="chains-port-rope chains-port-rope--bridge" d="M 505 92 C 400 92 300 140 150 210" />
+        <path className="chains-port-rope chains-port-rope--bridge chains-port-rope--strand" d="M 505 104 C 402 108 305 156 154 220" />
+        <path id={`${id}-r2`} className="chains-port-rope chains-port-rope--target" d="M 150 210 C 300 270 400 328 505 328" />
+        <path className="chains-port-rope chains-port-rope--target chains-port-rope--strand" d="M 154 220 C 305 282 402 340 505 340" />
+        <g className="chains-port-token chains-port-token--bridge">
+          <circle r="15" />
+          <text textAnchor="middle" dominantBaseline="central">{chainRouteTag(bridge)}</text>
+          <animateMotion dur="7s" repeatCount="indefinite" keyPoints="0;1" keyTimes="0;1" calcMode="linear"><mpath href={`#${id}-r1`} /></animateMotion>
+        </g>
+        <g className="chains-port-token chains-port-token--outgoing">
+          <circle r="14" />
+          <text textAnchor="middle" dominantBaseline="central">{chainRouteTag(original)}</text>
+          <animateMotion dur="7s" begin="1.6s" repeatCount="indefinite" keyPoints="1;0" keyTimes="0;1" calcMode="linear"><mpath href={`#${id}-r1`} /></animateMotion>
+        </g>
+        <g className="chains-port-token chains-port-token--target">
+          <circle r="15" />
+          <text textAnchor="middle" dominantBaseline="central">{chainRouteTag(target)}</text>
+          <animateMotion dur="7s" begin="0.8s" repeatCount="indefinite" keyPoints="1;0" keyTimes="0;1" calcMode="linear"><mpath href={`#${id}-r2`} /></animateMotion>
+        </g>
+        <g className="chains-port-token chains-port-token--handoff">
+          <circle r="12" />
+          <text textAnchor="middle" dominantBaseline="central">{chainRouteTag(bridge)}</text>
+          <animateMotion dur="7s" begin="3.5s" repeatCount="indefinite" keyPoints="0;1" keyTimes="0;1" calcMode="linear"><mpath href={`#${id}-r2`} /></animateMotion>
+        </g>
+        <g className="chains-port-anchor chains-port-anchor--you"><circle cx="150" cy="210" r="34" /><text x="150" y="210" textAnchor="middle" dominantBaseline="central">YOU</text></g>
+        <g className="chains-port-anchor chains-port-anchor--p1"><circle cx="505" cy="92" r="26" /><text x="505" y="92" textAnchor="middle" dominantBaseline="central">P1</text></g>
+        <g className="chains-port-anchor chains-port-anchor--p2"><circle cx="505" cy="328" r="26" /><text x="505" y="328" textAnchor="middle" dominantBaseline="central">P2</text></g>
+        <text className="chains-port-label chains-port-label--bridge" x="322" y="70" textAnchor="middle">SWAP 1 · {p1.label || "bridge pilot"}</text>
+        <text className="chains-port-label chains-port-label--target" x="322" y="382" textAnchor="middle">SWAP 2 · {p2.label || "target pilot"}</text>
+      </svg>
+    </div>
+  );
+}
+
+function ChainStep({ swap }: { swap: any }) {
+  if (!swap) return null;
+  const bridge = swap.kind === "bridge";
+  return (
+    <div className={`rounded-2xl border p-3 ${bridge ? "border-[#c8a45c]/45 bg-[#c8a45c]/10" : "border-[#2f93a4]/40 bg-[#2f93a4]/10"}`}>
+      <div className="flex items-center gap-2">
+        <span className={`grid size-7 shrink-0 place-items-center rounded-full border text-xs font-bold ${bridge ? "border-[#c8a45c] text-[#8a6a1f] dark:text-[#e7c77c]" : "border-[#2f93a4] text-[#1f7a8a] dark:text-[#8fdce6]"}`}>{swap.step}</span>
+        <p className="text-xs font-bold text-neutral-900 dark:text-white">
+          Swap {swap.step} · you ↔ {swap.counterpart?.label || "pilot"}{swap.interest?.conditional ? " (conditional)" : ""}
+        </p>
+      </div>
+      <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-[1fr_auto_1fr] sm:items-center">
+        <div className="rounded-xl bg-white/55 p-2 dark:bg-white/[0.06]">
+          <span className="block text-[9px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">You give</span>
+          <strong className="block text-sm text-neutral-900 dark:text-white">{swap.youGive?.route || "Duty"}</strong>
+          <span className="text-[11px] text-neutral-500 dark:text-neutral-400">{chainRange(swap.youGive)}</span>
+        </div>
+        <span className="text-center text-lg text-[#c8a45c] dark:text-[#e7c77c]">⇄</span>
+        <div className={`rounded-xl p-2 ${bridge ? "bg-[#c8a45c]/15" : "bg-[#2f93a4]/15"}`}>
+          <span className="block text-[9px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">You get</span>
+          <strong className="block text-sm text-neutral-900 dark:text-white">{swap.youReceive?.route || "Duty"}</strong>
+          <span className="text-[11px] text-neutral-500 dark:text-neutral-400">{chainRange(swap.youReceive)}{bridge ? " · bridge" : ""}</span>
+        </div>
+      </div>
+      <p className="mt-2 text-[11px] leading-snug text-neutral-600 dark:text-neutral-300">
+        {swap.counterpart?.label}: {chainPreferenceLabel(swap.preference?.status).toLowerCase()} · {swap.roster?.label || "roster not checked"} · Interest: {chainInterestLabel(swap.interest?.status)}
+      </p>
+    </div>
+  );
+}
+
+function ChainPlanCard({ chain, onAsk, onCopy, onDismiss, onProgress }: { chain: any; onAsk: (step: number) => void; onCopy: () => void; onDismiss: () => void; onProgress: (step: number, status: string) => void }) {
+  const title =
+    chain.planPhase === "swap1_completed"
+      ? "Swap 1 complete — you hold the bridge"
+      : chain.planPhase === "blocked"
+        ? "Swap 2 blocked — swap 1 stands"
+        : chain.state === "contactable_lead"
+          ? "Ready two-swap plan"
+          : chain.state === "needs_data_correction"
+            ? "Needs data correction"
+            : "Two swaps, ready to ask";
+  const score =
+    chain.planPhase === "swap1_completed"
+      ? "Swap 1 reported"
+      : chain.state === "contactable_lead"
+        ? "Both interested"
+        : chain.state === "needs_pilot_confirmation"
+          ? "Waiting"
+          : "Ask both pilots";
+  const s1 = chain.swaps?.[0];
+  const s2 = chain.swaps?.[1];
+  const canAsk1 = s1 && !["interested", "requested", "declined"].includes(s1.interest?.status);
+  const canAsk2 = s2 && !["interested", "requested", "declined"].includes(s2.interest?.status);
+  return (
+    <div className="relative">
+      <button
+        type="button"
+        onClick={onDismiss}
+        aria-label="Remove this plan"
+        className="absolute -right-2 -top-2 z-10 grid size-8 place-items-center rounded-full border border-red-400/60 bg-red-500 text-white shadow-lg transition hover:bg-red-400"
+      >
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M6 6l12 12M18 6 6 18" /></svg>
+      </button>
+      <GlassCard className="flex flex-col gap-3 p-4">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-neutral-500 dark:text-neutral-400">Two-swap plan</p>
+            <p className="text-lg font-bold tracking-tight text-neutral-900 dark:text-white">{title}</p>
+            <p className="text-[11px] text-neutral-500 dark:text-neutral-400">{chain.dateMode === "same" ? "Same-date swaps" : "Nearby swaps (±1 day each)"} · target {chainRange(chain.target)}</p>
+          </div>
+          <div className="flex shrink-0 flex-col items-end gap-2">
+            <span className="rounded-full bg-neutral-900/5 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-neutral-600 dark:bg-white/10 dark:text-neutral-300">{score}</span>
+            <GlassButton size="sm" onClick={onCopy}>Copy plan</GlassButton>
+          </div>
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <div className="rounded-xl border border-black/10 bg-white/55 p-2.5 dark:border-white/10 dark:bg-white/[0.05]">
+            <span className="block text-[9px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">Your target</span>
+            <strong className="block text-base text-neutral-900 dark:text-white">{chain.target?.route || "—"}</strong>
+            <span className="text-[11px] text-neutral-500 dark:text-neutral-400">{chainRange(chain.target)}</span>
+          </div>
+          <div className="rounded-xl border border-[#c8a45c]/35 bg-[#c8a45c]/10 p-2.5">
+            <span className="block text-[9px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">Your bridge</span>
+            <strong className="block text-base text-neutral-900 dark:text-white">{chain.bridge?.route || "—"}</strong>
+            <span className="text-[11px] text-neutral-500 dark:text-neutral-400">{chainRange(chain.bridge)}</span>
+          </div>
+        </div>
+        <ChainRopes chain={chain} />
+        <ChainStep swap={s1} />
+        <ChainStep swap={s2} />
+        <p className="rounded-xl border border-dashed border-[#c8a45c]/45 bg-[#c8a45c]/10 px-3 py-2 text-xs font-semibold text-[#7a5a14] dark:text-[#e7c77c]">
+          If swap 2 fails, you keep {chain.bridge?.route || "the bridge"}. {chain.netEffect || ""}
+        </p>
+        {(chain.blockers || []).length > 0 && (
+          <div className="grid gap-1.5">
+            {(chain.blockers || []).map((blocker: any, index: number) => (
+              <p key={`${blocker.type}-${index}`} className="rounded-lg border-l-2 border-[#c8a45c] bg-white/50 px-2.5 py-1.5 text-[11px] leading-snug text-neutral-700 dark:bg-white/[0.05] dark:text-neutral-300">
+                {blocker.message}
+              </p>
+            ))}
+          </div>
+        )}
+        <div className="flex flex-wrap gap-2">
+          {canAsk1 && <GlassButton size="sm" onClick={() => onAsk(1)}>Ask {s1.counterpart?.label || "bridge pilot"}</GlassButton>}
+          {canAsk2 && <GlassButton size="sm" onClick={() => onAsk(2)}>Ask {s2?.counterpart?.label || "target pilot"}</GlassButton>}
+          {chain.planId && chain.planPhase === "swap1_submitted" && <GlassButton size="sm" onClick={() => onProgress(1, "completed")}>Record swap 1 completed</GlassButton>}
+          {chain.planId && chain.planPhase === "swap1_completed" && (
+            <>
+              {chain.progress?.swap2?.status !== "submitted" && <GlassButton size="sm" onClick={() => onProgress(2, "submitted")}>Record swap 2 submitted</GlassButton>}
+              <GlassButton size="sm" onClick={() => onProgress(2, "completed")}>Record swap 2 completed</GlassButton>
+              <GlassButton size="sm" onClick={() => onProgress(2, "unavailable")}>Mark swap 2 unavailable</GlassButton>
+            </>
+          )}
+          {chain.planId && !chain.planPhase && <GlassButton size="sm" onClick={() => onProgress(1, "submitted")}>Record swap 1 submitted</GlassButton>}
+        </div>
+        <p className="text-[10px] leading-relaxed text-neutral-500 dark:text-neutral-400">
+          Discovery only. Two separate bilateral swaps; CrewSouk cannot approve either or undo swap 1.
+        </p>
+      </GlassCard>
+    </div>
+  );
+}
+
+function ChainsView({ demo }: { demo: boolean }) {
+  const notify = useContext(ToastContext);
+  const [duties, setDuties] = useState<CalendarDuty[]>([]);
+  const [selectedIds, setSelectedIds] = useState<number[]>([]);
+  const [loading, setLoading] = useState(!demo);
+  const [open, setOpen] = useState(false);
+  const [route, setRoute] = useState("");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [mode, setMode] = useState<"nearby" | "same">("nearby");
+  const [type, setType] = useState("");
+  const [searching, setSearching] = useState(false);
+  const [response, setResponse] = useState<ChainsResponse | null>(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (demo) {
+      const list = aggregateRosterDuties([DEMO_ROSTER]).filter((duty) => duty.route || duty.dutyCode).slice(0, 6);
+      setDuties(list);
+      setSelectedIds(list.map((duty) => Number(duty.id)));
+      setLoading(false);
+      return;
+    }
+    let alive = true;
+    api<{ rosters: Roster[] }>("/api/my-roster")
+      .then((data) => {
+        if (!alive) return;
+        const list = aggregateRosterDuties(data.rosters || []).filter(
+          (duty) => duty.selected && !duty.archived && (duty.route || duty.dutyCode)
+        );
+        setDuties(list);
+        setSelectedIds(list.map((duty) => Number(duty.id)));
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (alive) setLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [demo]);
+
+  const goal = () => ({
+    open,
+    routes: route ? [route] : [],
+    types: type ? [type] : [],
+    dates:
+      from && to
+        ? [{ start: from, end: to }]
+        : from
+          ? [{ start: from, end: from }]
+          : to
+            ? [{ start: to, end: to }]
+            : []
+  });
+
+  const run = async () => {
+    if (!selectedIds.length) {
+      notify("Select at least one duty.");
+      return;
+    }
+    setSearching(true);
+    setError("");
+    try {
+      const data = await api<ChainsResponse>("/api/chains", {
+        method: "POST",
+        body: { dutyIds: selectedIds, goal: goal(), mode }
+      });
+      setResponse(data);
+    } catch {
+      setError("Could not search chains. Try again.");
+    } finally {
+      setSearching(false);
+    }
+  };
+
+  const ensurePlan = async (chain: any): Promise<number | null> => {
+    if (chain.planId) return Number(chain.planId);
+    try {
+      const data = await api<{ plan?: { id?: number } }>("/api/chains/plans", {
+        method: "POST",
+        body: { chainId: chain.chainId, fingerprint: chain.fingerprint, mode, dutyIds: selectedIds, goal: goal() }
+      });
+      return data?.plan?.id ? Number(data.plan.id) : null;
+    } catch {
+      return null;
+    }
+  };
+
+  const ask = async (chain: any, step: number) => {
+    try {
+      await ensurePlan(chain);
+      await api("/api/chains/request-confirmation", {
+        method: "POST",
+        body: { chainId: chain.chainId, fingerprint: chain.fingerprint, role: step === 1 ? "C" : "B", dutyIds: selectedIds, goal: goal(), mode }
+      });
+      notify(step === 2 ? "Asked the target pilot — conditional on you getting the bridge first." : "Asked the bridge pilot about swap 1.");
+      await run();
+    } catch {
+      notify("Could not send the request.");
+    }
+  };
+
+  const copy = async (chain: any) => {
+    const ok = await chainCopyToClipboard(chainCopyText(chain));
+    notify(ok ? "Plan copied — paste it into your notes." : "Could not copy. Select the plan text manually.");
+  };
+
+  const dismiss = async (chain: any) => {
+    if (chain.planId) {
+      try {
+        await api(`/api/chains/plans/${chain.planId}`, { method: "DELETE" });
+      } catch {
+        // remove locally anyway
+      }
+    }
+    setResponse((prev) =>
+      prev
+        ? {
+            ...prev,
+            results: (prev.results || []).filter((item) => item.id !== chain.id),
+            pending: (prev.pending || []).filter((item) => item.id !== chain.id)
+          }
+        : prev
+    );
+    notify("Removed.");
+  };
+
+  const progress = async (chain: any, step: number, status: string) => {
+    const planId = await ensurePlan(chain);
+    if (!planId) {
+      notify("Could not record progress.");
+      return;
+    }
+    try {
+      await api(`/api/chains/plans/${planId}/progress`, {
+        method: "POST",
+        body: { step, status, source: "pilot_reported" }
+      });
+      notify(status === "completed" ? `Swap ${step} recorded as completed.` : status === "submitted" ? `Swap ${step} recorded as submitted.` : "Swap 2 marked unavailable.");
+      await run();
+    } catch {
+      notify("Could not record progress.");
+    }
+  };
+
+  const plans = response ? [...(response.results || []), ...(response.pending || [])] : [];
+
   return (
     <section className="flex flex-col gap-4">
       <div className="flex items-end justify-between gap-4">
@@ -5576,17 +5989,117 @@ function ChainsView() {
           <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-neutral-500 dark:text-neutral-400">Two bilateral swaps</p>
           <h2 className="text-3xl font-bold tracking-tight text-neutral-900 dark:text-white">Chains</h2>
         </div>
+        <span className="rounded-full bg-[#0f3345]/10 px-3 py-1 text-[11px] font-bold text-[#0f3345] dark:bg-[#8fdce6]/10 dark:text-[#8fdce6]">Admin preview</span>
       </div>
-      <GlassCard className="flex flex-col items-start gap-3 p-6">
-        <div className="grid size-12 place-items-center rounded-2xl bg-[#0f3345]/10 text-[#0f3345] dark:bg-[#8fdce6]/10 dark:text-[#8fdce6]">
-          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <circle cx="6" cy="6" r="2.1" /><circle cx="18" cy="6" r="2.1" /><circle cx="12" cy="18" r="2.1" /><path d="M7.5 7.7 10.7 16M16.5 7.7 13.3 16M8.2 6h7.6" />
-          </svg>
+
+      <GlassCard className="flex flex-col gap-4 p-5">
+        <div>
+          <p className="text-sm font-bold text-neutral-900 dark:text-white">What I’ll give</p>
+          <p className="text-xs text-neutral-500 dark:text-neutral-400">Pick the duty you hand over. Each search takes exactly one duty off your roster.</p>
         </div>
-        <p className="text-sm font-semibold text-neutral-900 dark:text-white">The Chains workspace is being ported here.</p>
-        <p className="max-w-xl text-sm leading-relaxed text-neutral-600 dark:text-neutral-300">Until it lands in this app, the full two-swap workspace — bridge duty, target, private confirmations and progress — is live in the classic app.</p>
-        <a href="/app/#chains"><GlassButton>Open Chains workspace</GlassButton></a>
+        {loading ? (
+          <p className="text-sm text-neutral-500 dark:text-neutral-400">Loading your roster…</p>
+        ) : duties.length === 0 ? (
+          <p className="text-sm text-neutral-500 dark:text-neutral-400">No selected flight duties yet. Add or select duties in My roster, then come back.</p>
+        ) : (
+          <div className="grid max-h-64 gap-2 overflow-y-auto pr-1">
+            {duties.map((duty) => {
+              const id = Number(duty.id);
+              const checked = selectedIds.includes(id);
+              return (
+                <label key={id} className={`flex cursor-pointer items-center gap-3 rounded-xl border px-3 py-2 transition ${checked ? "border-[#c8a45c]/60 bg-[#c8a45c]/10" : "border-black/10 bg-white/50 dark:border-white/10 dark:bg-white/[0.04]"}`}>
+                  <Checkbox size="sm" label="" theme="light" checked={checked} color="#2f8fa1" onChange={(next) => setSelectedIds((prev) => (next ? [...prev, id] : prev.filter((value) => value !== id)))} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-xs font-bold text-neutral-900 dark:text-white">{duty.route || duty.dutyCode || "Duty"}</span>
+                    <span className="text-[11px] text-neutral-500 dark:text-neutral-400">{chainRange(duty)}{duty.dutyCode ? ` · ${duty.dutyCode}` : ""}</span>
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+        )}
+
+        <div className="border-t border-black/10 pt-3 dark:border-white/10">
+          <p className="text-sm font-bold text-neutral-900 dark:text-white">What I want</p>
+          <label className="mt-2 flex items-center gap-2 text-xs font-semibold text-neutral-700 dark:text-neutral-300">
+            <Checkbox size="sm" label="" theme="light" checked={open} color="#2f8fa1" onChange={(value) => setOpen(value)} />
+            Open to anything
+          </label>
+          <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <label className="flex flex-col gap-1">
+              <FieldLabel>Target route</FieldLabel>
+              <input className={inputClass} value={route} onChange={(event) => setRoute(event.target.value.toUpperCase().replace(/[^A-Z]/g, "").slice(0, 3))} placeholder="e.g. HKG" maxLength={3} disabled={open} />
+            </label>
+            <label className="flex flex-col gap-1">
+              <FieldLabel>Date mode</FieldLabel>
+              <select className={inputClass} value={mode} onChange={(event) => setMode(event.target.value === "same" ? "same" : "nearby")}>
+                <option value="nearby">Nearby (±1 day per swap)</option>
+                <option value="same">Same dates</option>
+              </select>
+            </label>
+            <label className="flex flex-col gap-1">
+              <FieldLabel>Target from</FieldLabel>
+              <input type="date" className={inputClass} value={from} onChange={(event) => setFrom(event.target.value)} />
+            </label>
+            <label className="flex flex-col gap-1">
+              <FieldLabel>Target to</FieldLabel>
+              <input type="date" className={inputClass} value={to} onChange={(event) => setTo(event.target.value)} />
+            </label>
+          </div>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {[
+              ["EUROPE", "Europe"],
+              ["FREIGHTER", "Freighter (DWC)"],
+              ["UNITED_STATES", "United States"],
+              ["EAST", "East (Asia + Oceania)"]
+            ].map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                disabled={open}
+                onClick={() => setType((current) => (current === value ? "" : value))}
+                className={`rounded-full border px-3 py-1.5 text-[11px] font-bold transition disabled:opacity-40 ${type === value ? "border-[#c8a45c] bg-[#c8a45c] text-white" : "border-black/10 bg-white/55 text-neutral-700 hover:border-[#c8a45c]/60 dark:border-white/10 dark:bg-white/[0.06] dark:text-neutral-200"}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3">
+          <GlassButton onClick={run} disabled={searching || !selectedIds.length}>{searching ? "Finding…" : "Find bridge plans"}</GlassButton>
+          <span className="text-[11px] text-neutral-500 dark:text-neutral-400">{selectedIds.length} dut{selectedIds.length === 1 ? "y" : "ies"} selected</span>
+          {error && <span className="text-xs font-medium text-red-600 dark:text-red-300">{error}</span>}
+        </div>
       </GlassCard>
+
+      {response ? (
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm font-bold text-neutral-900 dark:text-white">{plans.length} plan{plans.length === 1 ? "" : "s"}</p>
+            <p className="text-xs text-neutral-500 dark:text-neutral-400">{response.diagnostics?.reason}</p>
+          </div>
+          {response.note && <p className="text-[11px] text-neutral-500 dark:text-neutral-400">{response.note}</p>}
+          {plans.length ? (
+            plans.map((chain) => (
+              <ChainPlanCard
+                key={chain.id}
+                chain={chain}
+                onAsk={(step) => void ask(chain, step)}
+                onCopy={() => void copy(chain)}
+                onDismiss={() => void dismiss(chain)}
+                onProgress={(step, status) => void progress(chain, step, status)}
+              />
+            ))
+          ) : (
+            <GlassCard className="p-6 text-sm text-neutral-600 dark:text-neutral-300">{response.diagnostics?.reason || "No bridge plan found. Try another duty, widen the route or type, or tick Open to anything."}</GlassCard>
+          )}
+        </div>
+      ) : (
+        <GlassCard className="p-6 text-sm leading-relaxed text-neutral-600 dark:text-neutral-300">
+          Pick the duty you are willing to give and what you want. We find a bridge duty you can acquire first, then trade it for your target in a second swap.
+        </GlassCard>
+      )}
     </section>
   );
 }
@@ -5656,8 +6169,8 @@ function App() {
   const user = demo ? { displayName: "Demo crew" } : session?.user || null;
   const account = demo ? ({ referralId: "ABCD2345", verified: true } as SettingsAccount) : session?.account || null;
   const isAdmin = !demo && session?.user?.role === "admin";
-  const tabs = isAdmin ? [...TABS, ...ADMIN_TABS] : TABS;
-  const activeTab = !isAdmin && (tab === "review" || tab === "airlabs") ? "market" : tab;
+  const tabs = isAdmin ? [...TABS, ...ADMIN_TABS] : TABS.filter((item) => item.value !== "chains");
+  const activeTab = !isAdmin && ["review", "airlabs", "chains"].includes(tab) ? "market" : tab;
 
   useEffect(() => {
     if (!user) return;
@@ -5717,7 +6230,7 @@ function App() {
               }}
               options={tabs}
               size="lg"
-              className="crewsouk-tabs !w-fit !max-w-[calc(100vw-2rem)] !rounded-[20px] !border !border-black/10 !bg-white/45 shadow-sm backdrop-blur-xl dark:!border-white/15 dark:!bg-neutral-900/45"
+              className="crewsouk-tabs !w-fit !max-w-[calc(100vw-2rem)] !border !border-black/10 !bg-white/45 shadow-sm backdrop-blur-xl dark:!border-white/15 dark:!bg-neutral-900/45"
               highlightClassName="bg-white shadow-[0_2px_12px_rgba(10,40,54,0.14)] dark:bg-neutral-700"
             />
           </div>
