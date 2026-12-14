@@ -1283,6 +1283,7 @@ function enrichPersonalFlightNumbers(duties = []) {
     }
     const flightDate = flightDateForDuty({
       startDate: duty.startDate,
+      endDate: duty.endDate,
       evidence: duty.evidence
     });
     const inferred = findFlightCandidates(db, {

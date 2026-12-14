@@ -2943,6 +2943,20 @@ function dutyChipTone(category?: string) {
   }
 }
 
+function calendarDutyStart(duty: CalendarDuty) {
+  const start = duty.startDate || "";
+  const end = duty.endDate || duty.startDate || "";
+  if (
+    duty.category === "flight" &&
+    duty.flightDate &&
+    duty.flightDate >= start &&
+    duty.flightDate <= end
+  ) {
+    return duty.flightDate;
+  }
+  return duty.startDate;
+}
+
 function dutyIataCodes(duty: CalendarDuty) {
   const source = Array.isArray(duty.routeCodes) && duty.routeCodes.length ? duty.routeCodes : String(duty.route || "").toUpperCase().match(/\b[A-Z]{3}\b/g) || [];
   const seen = new Set<string>();
@@ -2974,7 +2988,7 @@ function RosterCalendar({ monthKey, duties, splitMode, onEdit, onCreate, onSplit
         const nextIso = new Date(date.getTime() + 86_400_000).toISOString().slice(0, 10);
         const dayDuties = duties.filter((duty) => {
           const end = duty.endDate || duty.startDate;
-          const displayStart = duty.category === "flight" && duty.flightDate ? duty.flightDate : duty.startDate;
+          const displayStart = calendarDutyStart(duty);
           return displayStart && iso >= displayStart && iso <= end!;
         });
         const priority: Record<string, number> = { flight: 9, training: 8, sim: 7, sby: 6, rsv: 5, avbl: 4, office: 3, rest: 2, off: 1 };
@@ -2984,7 +2998,7 @@ function RosterCalendar({ monthKey, duties, splitMode, onEdit, onCreate, onSplit
         const spanning = splitMode && index % 7 !== 6 ? duties.find((duty) => {
           if (duty.archived) return false;
           const end = duty.endDate || duty.startDate;
-          const displayStart = duty.category === "flight" && duty.flightDate ? duty.flightDate : duty.startDate;
+          const displayStart = calendarDutyStart(duty);
           return displayStart && displayStart <= iso && end! >= nextIso;
         }) : null;
         const addable = inMonth && !dayDuties.length;
@@ -3018,11 +3032,11 @@ function RosterCalendar({ monthKey, duties, splitMode, onEdit, onCreate, onSplit
                   {duty.category === "flight" && dutyIataCodes(duty).length ? (
                     <span className="flex flex-col gap-0.5">
                       {dutyIataCodes(duty).map((code) => (
-                        <span key={code} className={`block whitespace-nowrap rounded-[4px] border px-1 py-0.5 text-center text-[10px] font-bold ${dutyChipTone(duty.category)} ${duty.uncertain ? "border-amber-400/70" : duty.selected ? "border-emerald-500/60" : "border-transparent"}`}>{code}</span>
+                        <span key={code} className={`block whitespace-nowrap rounded-[4px] border px-1 py-0.5 text-center text-[10px] font-bold ${dutyChipTone(duty.category)} ${duty.uncertain ? "border-amber-400/70" : duty.selected ? "border-emerald-500/60" : "border-transparent"} ${duty.selected && duty.uncertain ? "shadow-[inset_0_0_0_1px_rgba(16,185,129,0.55)]" : ""}`}>{code}</span>
                       ))}
                     </span>
                   ) : (
-                    <span className={`block whitespace-nowrap rounded-[4px] border px-1 py-0.5 text-center text-[10px] font-bold ${dutyChipTone(duty.category)} ${duty.uncertain ? "border-amber-400/70" : duty.selected ? "border-emerald-500/60" : "border-transparent"}`}>{dutyChipLabel(duty)}</span>
+                    <span className={`block whitespace-nowrap rounded-[4px] border px-1 py-0.5 text-center text-[10px] font-bold ${dutyChipTone(duty.category)} ${duty.uncertain ? "border-amber-400/70" : duty.selected ? "border-emerald-500/60" : "border-transparent"} ${duty.selected && duty.uncertain ? "shadow-[inset_0_0_0_1px_rgba(16,185,129,0.55)]" : ""}`}>{dutyChipLabel(duty)}</span>
                   )}
                   {duty.uncertain && <span className="absolute -right-0.5 -top-0.5 size-2 rounded-full bg-amber-500" />}
                 </button>
@@ -5871,6 +5885,18 @@ function ChainsEmpty({ searched, mode, reason }: { searched: boolean; mode: "nea
   );
 }
 
+function chainGiveDutyEligible(duty: CalendarDuty) {
+  return Boolean(
+    duty.selected &&
+      !duty.archived &&
+      duty.category === "flight" &&
+      duty.startDate &&
+      duty.endDate &&
+      duty.startDate <= duty.endDate &&
+      (duty.route || duty.dutyCode)
+  );
+}
+
 function ChainsView({ demo }: { demo: boolean }) {
   const notify = useContext(ToastContext);
   const [duties, setDuties] = useState<CalendarDuty[]>([]);
@@ -5887,31 +5913,50 @@ function ChainsView({ demo }: { demo: boolean }) {
   const [response, setResponse] = useState<ChainsResponse | null>(null);
   const [error, setError] = useState("");
   const [freeze, setFreeze] = useState<{ active?: boolean; startAt?: string } | null>(null);
+  const selectedTouchedRef = useRef(false);
 
   useEffect(() => {
     if (demo) {
-      const list = aggregateRosterDuties([DEMO_ROSTER]).filter((duty) => duty.route || duty.dutyCode).slice(0, 6);
+      const list = aggregateRosterDuties([DEMO_ROSTER])
+        .filter((duty) => duty.route || duty.dutyCode)
+        .slice(0, 6);
       setDuties(list);
       setSelectedIds(list.map((duty) => Number(duty.id)));
       setLoading(false);
       return;
     }
     let alive = true;
-    api<{ rosters: Roster[] }>("/api/my-roster")
-      .then((data) => {
-        if (!alive) return;
-        const list = aggregateRosterDuties(data.rosters || []).filter(
-          (duty) => duty.selected && !duty.archived && (duty.route || duty.dutyCode)
-        );
-        setDuties(list);
-        setSelectedIds(list.map((duty) => Number(duty.id)));
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (alive) setLoading(false);
-      });
+    const load = () =>
+      api<{ rosters: Roster[] }>("/api/my-roster")
+        .then((data) => {
+          if (!alive) return;
+          const list = aggregateRosterDuties(data.rosters || [])
+            .filter(chainGiveDutyEligible)
+            .sort(
+              (a, b) =>
+                String(a.startDate || "").localeCompare(String(b.startDate || "")) ||
+                Number(a.id) - Number(b.id)
+            );
+          setDuties(list);
+          const known = new Set(list.map((duty) => Number(duty.id)));
+          setSelectedIds((prev) =>
+            selectedTouchedRef.current ? prev.filter((id) => known.has(id)) : [...known]
+          );
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (alive) setLoading(false);
+        });
+    void load();
+    const refresh = () => {
+      if (!document.hidden) void load();
+    };
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
     return () => {
       alive = false;
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
     };
   }, [demo]);
 
@@ -6067,7 +6112,7 @@ function ChainsView({ demo }: { demo: boolean }) {
               const checked = selectedIds.includes(id);
               return (
                 <label key={id} className={`flex cursor-pointer items-center gap-3 rounded-xl border px-3 py-2 transition ${checked ? "border-[#c8a45c]/60 bg-[#c8a45c]/10" : "border-black/10 bg-white/50 dark:border-white/10 dark:bg-white/[0.04]"}`}>
-                  <Checkbox size="sm" label="" theme="light" checked={checked} color="#2f8fa1" onChange={(next) => setSelectedIds((prev) => (next ? [...prev, id] : prev.filter((value) => value !== id)))} />
+                  <Checkbox size="sm" label="" theme="light" checked={checked} color="#2f8fa1" onChange={(next) => { selectedTouchedRef.current = true; setSelectedIds((prev) => (next ? [...prev, id] : prev.filter((value) => value !== id))); }} />
                   <span className="min-w-0 flex-1">
                     <span className="block text-xs font-bold text-neutral-900 dark:text-white">{duty.route || duty.dutyCode || "Duty"}</span>
                     <span className="text-[11px] text-neutral-500 dark:text-neutral-400">{chainRange(duty)}{duty.dutyCode ? ` · ${duty.dutyCode}` : ""}</span>

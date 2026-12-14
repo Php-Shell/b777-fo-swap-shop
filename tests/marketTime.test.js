@@ -121,3 +121,48 @@ test("flight date prefers an explicit parser field and falls back to the trip st
     "2026-12-22"
   );
 });
+
+test("manual date edits and splits ignore stale OCR lead-in hints", () => {
+  assert.equal(
+    flightDateForDuty({
+      startDate: "2026-12-21",
+      endDate: "2026-12-24",
+      evidence: {
+        manualDates: true,
+        flightStartDate: "2026-12-18",
+        tripGroup: { sourceParts: [{ date: "2026-12-18", routes: ["DXB"] }] }
+      }
+    }),
+    "2026-12-21"
+  );
+  assert.equal(
+    flightDateForDuty({
+      startDate: "2026-12-23",
+      endDate: "2026-12-24",
+      evidence_json: JSON.stringify({
+        manualSplit: true,
+        evidence: { tripGroup: { sourceParts: [{ date: "2026-12-18", routes: ["DXB"] }] } }
+      })
+    }),
+    "2026-12-23"
+  );
+});
+
+test("flight date never sits outside the duty date range", () => {
+  assert.equal(
+    flightDateForDuty({
+      startDate: "2026-12-21",
+      endDate: "2026-12-22",
+      evidence: { flightStartDate: "2026-12-18" }
+    }),
+    "2026-12-21"
+  );
+  assert.equal(
+    flightDateForDuty({
+      startDate: "2026-12-21",
+      endDate: "2026-12-22",
+      evidence: { flightStartDate: "2026-12-28" }
+    }),
+    "2026-12-21"
+  );
+});

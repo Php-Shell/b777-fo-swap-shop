@@ -193,7 +193,11 @@ function prepareDuties(rows) {
       const times = safeJson(row.times_json, []);
       const flightDate =
         category === "flight"
-          ? flightDateForDuty({ startDate: start, evidence_json: row.evidence_json })
+          ? flightDateForDuty({
+              startDate: start,
+              endDate: end,
+              evidence_json: row.evidence_json
+            })
           : null;
       const calendarStart = flightDate && flightDate >= start ? flightDate : start;
       const duty = {

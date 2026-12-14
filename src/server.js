@@ -1366,6 +1366,7 @@ function serializeMarketOffer(
   const numericDutyCode = (String(row.duty_code || "").match(/^(\d{1,6})/) || [])[1] || "";
   const flightStartDate = flightDateForDuty({
     startDate: row.start_date,
+    endDate: row.end_date || row.start_date,
     evidence_json: row.evidence_json
   });
   const tripKind = classifyTripKind(index, numericDutyCode, routeCodes);
@@ -1777,6 +1778,7 @@ app.get("/api/my-roster", requireAuth, (req, res) => {
         if (duty.category === "flight") {
           const flightDate = flightDateForDuty({
             startDate: duty.start_date,
+            endDate: duty.end_date || duty.start_date,
             evidence_json: duty.evidence_json
           });
           const inferred = findFlightCandidates(db, {
@@ -1998,7 +2000,46 @@ app.put("/api/my-roster/duties/:id", requireAuth, (req, res, next) => {
       fields.flight_number = base || null;
     }
     if (!Object.keys(fields).length) return res.status(400).json({ error: "no_editable_fields" });
+    const nextStart = Object.prototype.hasOwnProperty.call(fields, "start_date")
+      ? fields.start_date
+      : duty.start_date;
+    const nextEnd = Object.prototype.hasOwnProperty.call(fields, "end_date")
+      ? fields.end_date
+      : duty.end_date || duty.start_date;
+    const dateChanged =
+      String(nextStart || "") !== String(duty.start_date || "") ||
+      String(nextEnd || "") !== String(duty.end_date || duty.start_date || "");
+    // Saving the editor confirms the duty contents, so extraction uncertainty
+    // no longer applies. A changed date also invalidates old OCR lead-in hints.
+    fields.uncertain = 0;
+    if (dateChanged) {
+      let evidence = {};
+      try {
+        evidence = JSON.parse(duty.evidence_json || "{}") || {};
+      } catch {
+        evidence = {};
+      }
+      evidence.manualDates = true;
+      fields.evidence_json = JSON.stringify(evidence);
+    }
     setDutyOverrides(duty.id, fields, req.user.id);
+    if (
+      Object.prototype.hasOwnProperty.call(fields, "category") &&
+      fields.category !== duty.category
+    ) {
+      if (fields.category === "flight") {
+        db.prepare("UPDATE duties SET selected = 1, updated_at = ? WHERE id = ?").run(
+          nowIso(),
+          duty.id
+        );
+      } else {
+        db.prepare("UPDATE duties SET selected = 0, updated_at = ? WHERE id = ?").run(
+          nowIso(),
+          duty.id
+        );
+        withdrawPersonalDutyOffer(db, duty.id, req.user.id);
+      }
+    }
     publishEvent("roster_duty_corrected", "duty", duty.id, {});
     res.json({ ok: true });
   } catch (error) {
@@ -2211,22 +2252,30 @@ app.post("/api/my-roster/duties/:id/split", requireAuth, (req, res, next) => {
       originalEvidence = {};
     }
     originalEvidence.manualSplit = true;
+    originalEvidence.manualDates = true;
     originalEvidence.splitDate = splitDate;
+    const childSelected = Boolean(duty.selected && duty.category === "flight") ? 1 : 0;
+    const childEvidence = {
+      manualSplit: true,
+      manualDates: true,
+      splitFrom: duty.id,
+      splitDate
+    };
+    let childId = null;
     db.transaction(() => {
       db.prepare(
-        "UPDATE duties SET end_date = ?, uncertain = 1, evidence_json = ?, updated_at = ? WHERE id = ?"
+        "UPDATE duties SET end_date = ?, uncertain = 0, evidence_json = ?, updated_at = ? WHERE id = ?"
       ).run(previousIso, JSON.stringify(originalEvidence), timestamp, duty.id);
-      db.prepare(
+      const inserted = db.prepare(
         `INSERT INTO duties
           (source_id, parse_id, offer_id, owner_user_id, group_key, stable_key, kind,
            category, duty_code, flight_number, route, route_codes_json, start_date, end_date,
            date_precision, year_inferred, weekday, times_json, confidence, uncertain, bbox_json,
            evidence_json, selected, removed, created_at, updated_at, card_dismissed, augmenting)
-         VALUES (?, ?, ?, ?, ?, ?, 'roster_duty', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, NULL, ?, 0, 0, ?, ?, 0, ?)`
+         VALUES (?, ?, NULL, ?, ?, ?, 'roster_duty', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, ?, ?, 0, ?, ?, 0, ?)`
       ).run(
         duty.source_id,
         duty.parse_id,
-        duty.offer_id,
         duty.owner_user_id,
         duty.group_key,
         `split-${duty.id}-${splitDate}-${crypto.randomUUID().slice(0, 8)}`,
@@ -2244,12 +2293,27 @@ app.post("/api/my-roster/duties/:id/split", requireAuth, (req, res, next) => {
         duty.weekday,
         duty.times_json || "[]",
         Math.min(Number(duty.confidence) || 0.5, 0.6),
-        JSON.stringify({ manualSplit: true, splitFrom: duty.id, splitDate }),
+        JSON.stringify(childEvidence),
+        childSelected,
         timestamp,
         timestamp,
         duty.augmenting || 0
       );
+      childId = Number(inserted.lastInsertRowid);
     })();
+    setDutyOverrides(
+      duty.id,
+      {
+        end_date: previousIso,
+        uncertain: 0,
+        evidence_json: JSON.stringify(originalEvidence)
+      },
+      req.user.id
+    );
+    if (childSelected && duty.offer_id && childId) {
+      const child = db.prepare("SELECT * FROM duties WHERE id = ?").get(childId);
+      if (child) publishPersonalDutyOffer(db, child, req.user);
+    }
     publishEvent("roster_duty_split", "duty", duty.id, { splitDate });
     res.json({ ok: true });
   } catch (error) {
@@ -2303,22 +2367,42 @@ app.post("/api/my-roster/duties/:id/merge", requireAuth, (req, res, next) => {
     delete mergedEvidence.manualSplit;
     delete mergedEvidence.splitFrom;
     delete mergedEvidence.splitDate;
+    mergedEvidence.manualDates = true;
+    const firstRoute = first.route || null;
+    const lastRoute = last.route || null;
+    const mergedRoute = firstRoute || lastRoute || null;
+    const firstCodes = parseTimes(first.route_codes_json);
+    const lastCodes = parseTimes(last.route_codes_json);
+    let mergedCodes = [];
+    if (firstRoute && firstCodes.length) mergedCodes = firstCodes;
+    else if (lastRoute && firstRoute === lastRoute && lastCodes.length) mergedCodes = lastCodes;
+    else if (!firstRoute && lastRoute) mergedCodes = lastCodes;
+    if (!mergedCodes.length && mergedRoute) {
+      mergedCodes = String(mergedRoute).toUpperCase().match(/\b[A-Z]{3}\b/g) || [];
+    }
+    const mergedDutyCode = first.duty_code || last.duty_code || null;
+    const mergedFlightNumber = first.flight_number || last.flight_number || null;
+    const combinedSelected = first.selected || last.selected ? 1 : 0;
+    const hadOffer = Boolean(first.offer_id || last.offer_id);
     const timestamp = nowIso();
     db.transaction(() => {
       db.prepare(
         `UPDATE duties SET
-           start_date = ?, end_date = ?, times_json = ?, uncertain = 1, evidence_json = ?,
-           route = COALESCE(route, ?), duty_code = COALESCE(duty_code, ?),
-           flight_number = COALESCE(flight_number, ?), updated_at = ?
+           start_date = ?, end_date = ?, date_precision = 'full', year_inferred = 0,
+           times_json = ?, uncertain = 0, evidence_json = ?,
+           route = ?, route_codes_json = ?, duty_code = ?, flight_number = ?,
+           selected = ?, updated_at = ?
          WHERE id = ?`
       ).run(
         combinedStart,
         combinedEnd,
         JSON.stringify(times),
         JSON.stringify(mergedEvidence),
-        last.route,
-        last.duty_code,
-        last.flight_number,
+        mergedRoute,
+        JSON.stringify(mergedCodes),
+        mergedDutyCode,
+        mergedFlightNumber,
+        combinedSelected,
         timestamp,
         first.id
       );
@@ -2332,6 +2416,27 @@ app.post("/api/my-roster/duties/:id/merge", requireAuth, (req, res, next) => {
         last.id
       );
     })();
+    setDutyOverrides(
+      first.id,
+      {
+        start_date: combinedStart,
+        end_date: combinedEnd,
+        date_precision: "full",
+        year_inferred: 0,
+        times_json: JSON.stringify(times),
+        uncertain: 0,
+        evidence_json: JSON.stringify(mergedEvidence),
+        route: mergedRoute,
+        route_codes_json: JSON.stringify(mergedCodes),
+        duty_code: mergedDutyCode,
+        flight_number: mergedFlightNumber
+      },
+      req.user.id
+    );
+    if (combinedSelected && hadOffer) {
+      const merged = db.prepare("SELECT * FROM duties WHERE id = ?").get(first.id);
+      if (merged) publishPersonalDutyOffer(db, merged, req.user);
+    }
     publishEvent("roster_duty_merged", "duty", first.id, { mergedWith: last.id });
     res.json({ ok: true, id: first.id });
   } catch (error) {
@@ -2541,6 +2646,7 @@ app.get("/api/admin/airlabs/duties", requireAdmin, (req, res) => {
     const numeric = (String(row.duty_code || "").match(/^(\d{1,6})/) || [])[1] || "";
     const flightDate = flightDateForDuty({
       startDate: row.start_date,
+      endDate: row.end_date || row.start_date,
       evidence_json: row.evidence_json
     });
     const kind = classifyTripKind(routeIndex, numeric, routeCodes);

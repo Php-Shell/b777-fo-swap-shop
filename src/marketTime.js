@@ -28,9 +28,18 @@ export function addDaysToDateKey(dateKey, days) {
  * The duty start date may include a rest or standby lead-in so swaps match the
  * full trip. Airlabs schedules must use the first actual flight day instead.
  */
-export function flightDateForDuty({ startDate, start_date, evidence, evidence_json } = {}) {
+export function flightDateForDuty({
+  startDate,
+  start_date,
+  endDate,
+  end_date,
+  evidence,
+  evidence_json
+} = {}) {
   const baseSource = String(startDate || start_date || "");
   const base = DATE_KEY.test(baseSource) ? baseSource : null;
+  const endSource = String(endDate || end_date || "");
+  const end = DATE_KEY.test(endSource) ? endSource : null;
   let parsedEvidence = evidence;
   if (!parsedEvidence && evidence_json) {
     try {
@@ -40,6 +49,13 @@ export function flightDateForDuty({ startDate, start_date, evidence, evidence_js
     }
   }
   const iso = (value) => (DATE_KEY.test(String(value || "")) ? String(value) : null);
+  const resolve = (value) => {
+    if (!base) return value;
+    if (!value) return base;
+    if (value < base) return base;
+    if (end && value > end) return base;
+    return value;
+  };
 
   // Layout evidence sits at the top level, while parser evidence (tripGroup,
   // standby) is nested under `evidence`. Read both shapes.
@@ -51,9 +67,13 @@ export function flightDateForDuty({ startDate, start_date, evidence, evidence_js
     }
   }
 
+  // A manually edited or split duty has user-confirmed dates. Stale OCR
+  // lead-in hints must not move its flight date outside the edited range.
+  if (layers.some((layer) => layer.manualDates || layer.manualSplit)) return resolve(base);
+
   for (const layer of layers) {
     const explicit = iso(layer.flightStartDate);
-    if (explicit) return explicit;
+    if (explicit) return resolve(explicit);
   }
 
   for (const layer of layers) {
@@ -61,22 +81,22 @@ export function flightDateForDuty({ startDate, start_date, evidence, evidence_js
     if (!Array.isArray(parts)) continue;
     for (const part of parts) {
       if (Array.isArray(part?.routes) && part.routes.length && iso(part.date)) {
-        return part.date;
+        return resolve(part.date);
       }
     }
   }
 
   for (const layer of layers) {
     const standbyEnd = iso(layer.standby?.endDate) || iso(layer.standby?.startDate);
-    if (standbyEnd) return addDateKey(standbyEnd, 1);
+    if (standbyEnd) return resolve(addDateKey(standbyEnd, 1));
   }
 
   for (const layer of layers) {
     const restEnd = iso(layer.restDayBefore?.endDate) || iso(layer.restDayBefore?.startDate);
-    if (restEnd) return addDateKey(restEnd, 1);
+    if (restEnd) return resolve(addDateKey(restEnd, 1));
   }
 
-  return base;
+  return resolve(base);
 }
 
 export function startOfDubaiDay(dateKey) {

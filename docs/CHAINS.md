@@ -37,7 +37,13 @@ pilot) as the pivot**. Roles are never expressed as A/B/C in the UI or copy.
 ## 2. Search
 
 Entry point: anchor on one or more selected roster duties ("What I'll give")
-and a goal ("What I want").
+and a goal ("What I want"). The duty picker mirrors the calendar's offered
+flight duties: it refreshes when the tab is entered or focused, ignores
+non-flight/incomplete/archived rows, and stays in sync with calendar edits.
+Manual date edits and splits/merges mark dates as authoritative so stale OCR
+lead-in dates cannot move a duty on the calendar, split parts inherit the
+parent's offering state, and merged trips keep the combined dates and
+offering state. Manual corrections clear the extraction-uncertain flag.
 
 - **Duty instances, not routes** are identities. Two BOM duties on different
   dates are not interchangeable.
