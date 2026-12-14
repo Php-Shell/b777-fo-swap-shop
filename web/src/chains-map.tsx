@@ -8,6 +8,7 @@ const BASE_CODES = new Set(["DXB", "DWC"]);
 const SWAP_1 = "#c8a45c";
 const SWAP_2 = "#2f93a4";
 const TARGET = "#7c63c9";
+const STEP_MS = 2900;
 
 function routeCodes(duty: any): string[] {
   return (duty?.routeCodes || []).map((code: any) => String(code).toUpperCase()).filter(Boolean);
@@ -47,6 +48,7 @@ export function ChainsWorldMap({ chain }: { chain: any }) {
   const [dark, setDark] = useState(
     () => typeof document !== "undefined" && document.documentElement.getAttribute("data-theme") === "dark"
   );
+  const [activeStep, setActiveStep] = useState(0);
   const rawId = useId();
   const uid = rawId.replace(/[^a-zA-Z0-9_-]/g, "");
 
@@ -102,12 +104,21 @@ export function ChainsWorldMap({ chain }: { chain: any }) {
     );
     const bases = [...new Set(trips.map((trip) => trip.from))].map((code) => ({ code, point: pin(code) }));
     const destinations = [
-      { key: "original", label: "Swap 1 · give", code: trips[0].to, point: pin(trips[0].to), duty: duties[0].duty, color: SWAP_1 },
-      { key: "bridge", label: "Bridge", code: trips[1].to, point: pin(trips[1].to), duty: duties[1].duty, color: "#64748b" },
-      { key: "target", label: "You get", code: trips[3].to, point: pin(trips[3].to), duty: duties[2].duty, color: TARGET }
+      { key: "original", code: trips[0].to, point: pin(trips[0].to), duty: duties[0].duty },
+      { key: "bridge", code: trips[1].to, point: pin(trips[1].to), duty: duties[1].duty },
+      { key: "target", code: trips[3].to, point: pin(trips[3].to), duty: duties[2].duty }
     ];
     return { trips: drawn, points, vb, bases, destinations };
   }, [chain]);
+
+  useEffect(() => {
+    if (!data) return;
+    const timer = window.setInterval(
+      () => setActiveStep((step) => (step + 1) % data.trips.length),
+      STEP_MS
+    );
+    return () => window.clearInterval(timer);
+  }, [data]);
 
   if (!data) {
     return (
@@ -117,24 +128,34 @@ export function ChainsWorldMap({ chain }: { chain: any }) {
     );
   }
 
-  const targetDestination = data.destinations.find((item) => item.key === "target")!;
+  const activeTrip = data.trips[activeStep % data.trips.length];
+  const activeDestination = data.destinations.find((item) => item.code === activeTrip.to) || data.destinations[0];
+  const isTarget = activeTrip.key === "s2get";
+  const path = curve(activeTrip.fromPoint, activeTrip.toPoint, activeTrip.side);
+  const pathId = `${uid}-active`;
+  const bubbleLeft = ((activeTrip.toPoint.x - data.vb.x) / data.vb.w) * 100;
+  const bubbleTop = ((activeTrip.toPoint.y - data.vb.y) / data.vb.h) * 100;
 
   return (
     <div className="overflow-hidden rounded-2xl border border-black/10 bg-white/40 dark:border-white/10 dark:bg-white/[0.04]">
       <div className="flex flex-wrap items-center justify-between gap-2 px-3 pt-2.5 text-[10px] font-semibold text-neutral-500 dark:text-neutral-400">
-        <span className="uppercase tracking-[0.16em]">Route map</span>
+        <span className="flex items-center gap-2 uppercase tracking-[0.16em]">
+          Route map
+          <span className="rounded-full bg-black/[0.05] px-2 py-0.5 text-[9px] tracking-normal text-neutral-500 dark:bg-white/10 dark:text-neutral-300">
+            Step {activeStep + 1}/{data.trips.length}
+          </span>
+        </span>
         <span className="flex flex-wrap items-center gap-3">
           <span className="flex items-center gap-1.5"><i className="size-1.5 rounded-full bg-[#c8a45c]" /> Swap 1</span>
           <span className="flex items-center gap-1.5"><i className="size-1.5 rounded-full bg-[#2f93a4]" /> Swap 2</span>
           <span className="flex items-center gap-1.5"><i className="size-1.5 rounded-full bg-[#7c63c9]" /> You get</span>
-          <span className="text-[9px] font-medium uppercase tracking-wider opacity-70">dashed give · solid get</span>
         </span>
       </div>
       <div className="relative mt-1 w-full" style={{ aspectRatio: `${data.vb.w} / ${data.vb.h}` }}>
         <svg viewBox={`${data.vb.x} ${data.vb.y} ${data.vb.w} ${data.vb.h}`} preserveAspectRatio="none" className="absolute inset-0 h-full w-full" aria-hidden="true">
           <defs>
             <filter id={`map-glow-${uid}`} x="-50%" y="-50%" width="200%" height="200%">
-              <feGaussianBlur stdDeviation="0.45" result="blur" />
+              <feGaussianBlur stdDeviation="0.3" result="blur" />
               <feMerge>
                 <feMergeNode in="blur" />
                 <feMergeNode in="SourceGraphic" />
@@ -142,51 +163,55 @@ export function ChainsWorldMap({ chain }: { chain: any }) {
             </filter>
           </defs>
           {data.points.map((point, index) => (
-            <circle key={`dot-${index}`} cx={point.x} cy={point.y} r={0.26} fill={dark ? "#ffffff55" : "#0a2d3622"} />
+            <circle key={`dot-${index}`} cx={point.x} cy={point.y} r={0.16} fill={dark ? "#ffffff44" : "#0a2d361f"} />
           ))}
-          {data.trips.map((trip) => {
-            const path = curve(trip.fromPoint, trip.toPoint, trip.side);
-            const id = `${uid}-${trip.key}`;
+          <g key={`active-${activeStep}`}>
+            <motion.path
+              id={pathId}
+              d={path}
+              fill="none"
+              stroke={activeTrip.color}
+              strokeWidth={0.52}
+              strokeLinecap="round"
+              strokeDasharray={activeTrip.dashed ? "1.4 1.6" : undefined}
+              filter={`url(#map-glow-${uid})`}
+              initial={{ pathLength: 0, opacity: 0.4 }}
+              animate={{ pathLength: 1, opacity: 1 }}
+              transition={{ duration: 1.4, ease: "easeInOut" }}
+            />
+            <circle r="0.5" fill={activeTrip.color} filter={`url(#map-glow-${uid})`}>
+              <animateMotion dur="2.4s" repeatCount="indefinite">
+                <mpath href={`#${pathId}`} />
+              </animateMotion>
+            </circle>
+          </g>
+          {data.bases.map((base) => (
+            <g key={`base-${base.code}`}>
+              <circle cx={base.point.x} cy={base.point.y} r="0.7" fill={dark ? "#e7c77c" : "#8a6a1f"} />
+              <circle cx={base.point.x} cy={base.point.y} r="1.6" fill="none" stroke={dark ? "#e7c77c" : "#8a6a1f"} strokeWidth="0.2" opacity="0.45" />
+            </g>
+          ))}
+          {data.destinations.map((item) => {
+            const active = item.code === activeTrip.to;
+            const showTarget = isTarget && item.key === "target";
             return (
-              <g key={trip.key}>
-                <motion.path
-                  id={id}
-                  d={path}
-                  fill="none"
-                  stroke={trip.color}
-                  strokeWidth={0.72}
-                  strokeLinecap="round"
-                  strokeDasharray={trip.dashed ? "1.3 1.4" : undefined}
-                  filter={`url(#map-glow-${uid})`}
-                  initial={{ pathLength: 0, opacity: 0.35 }}
-                  animate={{ pathLength: [0, 1, 1, 0], opacity: [0.35, 1, 0.9, 0.15] }}
-                  transition={{ duration: 4.2, times: [0, 0.34, 0.7, 1], delay: trip.key.startsWith("s2") ? 0.7 : 0, repeat: Infinity, ease: "easeInOut" }}
-                />
-                <circle r="0.85" fill={trip.color} filter={`url(#map-glow-${uid})`}>
-                  <animateMotion dur="2.8s" begin={trip.key.startsWith("s2") ? "0.7s" : "0s"} repeatCount="indefinite">
-                    <mpath href={`#${id}`} />
-                  </animateMotion>
-                </circle>
+              <g key={`dest-dot-${item.key}`}>
+                <circle cx={item.point.x} cy={item.point.y} r={active ? 0.8 : 0.5} fill={showTarget ? TARGET : active ? activeTrip.color : dark ? "#cbd5e1" : "#64748b"} opacity={active ? 1 : 0.7} />
+                {showTarget && (
+                  <>
+                    <circle cx={item.point.x} cy={item.point.y} r="1.7" fill="none" stroke={TARGET} strokeWidth="0.3" opacity="0.8">
+                      <animate attributeName="r" values="1.6;4.6;1.6" dur="2.6s" repeatCount="indefinite" />
+                      <animate attributeName="opacity" values="0.7;0;0.7" dur="2.6s" repeatCount="indefinite" />
+                    </circle>
+                    <circle cx={item.point.x} cy={item.point.y} r="1.7" fill="none" stroke={TARGET} strokeWidth="0.25" opacity="0.5">
+                      <animate attributeName="r" values="1.6;4.6;1.6" dur="2.6s" begin="1.3s" repeatCount="indefinite" />
+                      <animate attributeName="opacity" values="0.5;0;0.5" dur="2.6s" begin="1.3s" repeatCount="indefinite" />
+                    </circle>
+                  </>
+                )}
               </g>
             );
           })}
-          {data.bases.map((base) => (
-            <g key={`base-${base.code}`}>
-              <circle cx={base.point.x} cy={base.point.y} r="1.1" fill={dark ? "#e7c77c" : "#8a6a1f"} />
-              <circle cx={base.point.x} cy={base.point.y} r="2.4" fill="none" stroke={dark ? "#e7c77c" : "#8a6a1f"} strokeWidth="0.25" opacity="0.5" />
-            </g>
-          ))}
-          <g>
-            <circle cx={targetDestination.point.x} cy={targetDestination.point.y} r="1.5" fill={TARGET} />
-            <circle cx={targetDestination.point.x} cy={targetDestination.point.y} r="2.6" fill="none" stroke={TARGET} strokeWidth="0.35" opacity="0.8">
-              <animate attributeName="r" values="2.4;7;2.4" dur="2.8s" repeatCount="indefinite" />
-              <animate attributeName="opacity" values="0.75;0;0.75" dur="2.8s" repeatCount="indefinite" />
-            </circle>
-            <circle cx={targetDestination.point.x} cy={targetDestination.point.y} r="2.6" fill="none" stroke={TARGET} strokeWidth="0.3" opacity="0.6">
-              <animate attributeName="r" values="2.4;7;2.4" dur="2.8s" begin="1.4s" repeatCount="indefinite" />
-              <animate attributeName="opacity" values="0.6;0;0.6" dur="2.8s" begin="1.4s" repeatCount="indefinite" />
-            </circle>
-          </g>
         </svg>
         {data.bases.map((base) => {
           const left = ((base.point.x - data.vb.x) / data.vb.w) * 100;
@@ -194,30 +219,28 @@ export function ChainsWorldMap({ chain }: { chain: any }) {
           return (
             <div
               key={`base-label-${base.code}`}
-              className="absolute z-10 -translate-x-1/2 -translate-y-[135%] rounded-lg border border-black/10 bg-white/90 px-2 py-1 shadow-sm backdrop-blur dark:border-white/15 dark:bg-neutral-900/90"
+              className="absolute z-10 -translate-x-1/2 -translate-y-[140%] rounded-md border border-black/10 bg-white/90 px-1.5 py-0.5 shadow-sm backdrop-blur dark:border-white/15 dark:bg-neutral-900/90"
               style={{ left: `${Math.min(90, Math.max(10, left))}%`, top: `${Math.min(88, Math.max(12, top))}%` }}
             >
-              <span className="block whitespace-nowrap text-[9px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">Dubai · {base.code}</span>
+              <span className="block whitespace-nowrap text-[8px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">Dubai · {base.code}</span>
             </div>
           );
         })}
-        {data.destinations.map((item) => {
-          const left = ((item.point.x - data.vb.x) / data.vb.w) * 100;
-          const top = ((item.point.y - data.vb.y) / data.vb.h) * 100;
-          const isTarget = item.key === "target";
-          return (
-            <div
-              key={`dest-${item.key}`}
-              className={`absolute z-10 -translate-x-1/2 translate-y-2 rounded-lg border bg-white/90 px-2 py-1 shadow-sm backdrop-blur dark:bg-neutral-900/90 ${isTarget ? "border-[#7c63c9]/60" : "border-black/10 dark:border-white/15"}`}
-              style={{ left: `${Math.min(90, Math.max(10, left))}%`, top: `${Math.min(86, Math.max(6, top))}%` }}
-            >
-              <span className="block whitespace-nowrap text-[9px] font-bold uppercase tracking-wider" style={{ color: isTarget ? TARGET : undefined }}>
-                {item.label} · {item.code}
-              </span>
-              <span className="block whitespace-nowrap text-[10px] font-bold text-neutral-900 dark:text-white">Staff {staffOf(item.duty)}</span>
-            </div>
-          );
-        })}
+        <motion.div
+          key={`bubble-${activeStep}`}
+          initial={{ opacity: 0, y: 4 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.3 }}
+          className={`absolute z-20 -translate-x-1/2 translate-y-2 rounded-md border bg-white/95 px-2 py-1 shadow-sm backdrop-blur dark:bg-neutral-900/95 ${isTarget ? "border-[#7c63c9]/60" : "border-black/10 dark:border-white/15"}`}
+          style={{ left: `${Math.min(90, Math.max(10, bubbleLeft))}%`, top: `${Math.min(86, Math.max(6, bubbleTop))}%` }}
+        >
+          <span className="block whitespace-nowrap text-[8px] font-bold uppercase tracking-wider" style={{ color: isTarget ? TARGET : activeTrip.color }}>
+            {activeTrip.label} · {activeDestination.code}
+          </span>
+          <span className="block whitespace-nowrap text-[9px] font-bold text-neutral-900 dark:text-white">
+            {activeTrip.person} · Staff {staffOf(activeTrip.duty)}
+          </span>
+        </motion.div>
       </div>
     </div>
   );
