@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import { createPortal, flushSync } from "react-dom";
+import { flushSync } from "react-dom";
 
 import { GlassButton } from "../../glass/liquid-glass/glass-button";
 import { GlassCard } from "../../glass/liquid-glass/glass-card";
@@ -13,7 +13,6 @@ import { Checkbox } from "../../glass/liquid-glass/controls/Checkbox";
 import { Switch } from "../../glass/liquid-glass/controls/Switch";
 import { browserSupportsWebAuthn, platformAuthenticatorIsAvailable, startAuthentication, startRegistration } from "@simplewebauthn/browser";
 import { PolarEmbedCheckout } from "@polar-sh/checkout/embed";
-import { GlassDialog, GlassDialogContent, GlassDialogTitle, GlassDialogFooter, GlassDialogClose } from "../../glass/liquid-glass/glass-dialog";
 import { sweepPage, sweepFrom } from "../../glass/liquid-glass/glass-sweep";
 import { ChainsWorldMap } from "./chains-map";
 import { CenterMorphModal, CenterMorphModalContent } from "./components/ui/center-morph-modal";
@@ -1325,12 +1324,15 @@ function FlightClock({ dep, arr, depUtc, arrUtc, durationMinutes }: { dep: strin
   return <canvas ref={ref} className="rounded-full" role="img" aria-label={`Departure ${dep}, arrival ${arr}`} />;
 }
 
-function OfferDetailModal({ offerId, demo, onClose, onOpen, isAdmin, onEdit, onScreenshot }: { offerId: number; demo: boolean; onClose: () => void; onOpen: (id: number) => void; isAdmin?: boolean; onEdit?: (id: number) => void; onScreenshot?: (id: number) => void }) {
+function OfferDetailModal({ open, offerId, demo, onClose, onOpen, isAdmin, onEdit, onScreenshot }: { open: boolean; offerId: number | null; demo: boolean; onClose: () => void; onOpen: (id: number) => void; isAdmin?: boolean; onEdit?: (id: number) => void; onScreenshot?: (id: number) => void }) {
   const [offer, setOffer] = useState<Offer | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    if (offerId == null) return;
     let alive = true;
+    setLoading(true);
+    setOffer(null);
     if (demo) {
       setOffer(DEMO_OFFERS.find((item) => item.offerId === offerId) || null);
       setLoading(false);
@@ -1350,24 +1352,6 @@ function OfferDetailModal({ offerId, demo, onClose, onOpen, isAdmin, onEdit, onS
       alive = false;
     };
   }, [offerId, demo]);
-
-  useEffect(() => {
-    const handler = (event: KeyboardEvent) => event.key === "Escape" && onClose();
-    window.addEventListener("keydown", handler);
-    return () => window.removeEventListener("keydown", handler);
-  }, [onClose]);
-
-  useEffect(() => {
-    const html = document.documentElement;
-    const previousHtml = html.style.overflow;
-    const previousBody = document.body.style.overflow;
-    html.style.overflow = "hidden";
-    document.body.style.overflow = "hidden";
-    return () => {
-      html.style.overflow = previousHtml;
-      document.body.style.overflow = previousBody;
-    };
-  }, []);
 
   const match = offer?.match || {};
   const times = (offer?.flightCandidates || []).filter((candidate) => candidate.depTime || candidate.arrTime);
@@ -1399,11 +1383,15 @@ function OfferDetailModal({ offerId, demo, onClose, onOpen, isAdmin, onEdit, onS
   };
 
   return (
-    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/45 backdrop-blur-md sm:items-center sm:p-6" onClick={onClose}>
-      <div className="max-h-[92vh] w-full max-w-2xl overflow-x-hidden overflow-y-auto" onClick={(event) => event.stopPropagation()}>
+    <CenterMorphModal open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
+      <CenterMorphModalContent
+        ariaLabel="Offer details"
+        showCloseButton={false}
+        className="max-w-2xl! border-transparent! bg-transparent! shadow-none! backdrop-blur-none! dark:border-transparent! dark:bg-transparent!"
+      >
         <GlassCard
           material="tinted"
-          className="relative flex w-full flex-col gap-4 overflow-hidden bg-white p-6 text-neutral-900 shadow-[0_40px_90px_-40px_rgba(10,40,54,0.7)] dark:bg-neutral-900 dark:text-white"
+          className="relative flex max-h-[86vh] w-full flex-col gap-4 overflow-x-hidden overflow-y-auto rounded-[30px] bg-white p-6 text-neutral-900 shadow-[0_40px_90px_-40px_rgba(10,40,54,0.7)] dark:bg-neutral-900 dark:text-white"
         >
           <span aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-[linear-gradient(90deg,#f5b73c,#2f8fa1,#123c50)]" />
           <span aria-hidden className="pointer-events-none absolute -right-16 -top-20 size-56 rounded-full bg-amber-300/25 blur-3xl dark:bg-amber-300/10" />
@@ -1522,8 +1510,8 @@ function OfferDetailModal({ offerId, demo, onClose, onOpen, isAdmin, onEdit, onS
             </>
           )}
         </GlassCard>
-      </div>
-    </div>
+      </CenterMorphModalContent>
+    </CenterMorphModal>
   );
 }
 
@@ -2290,7 +2278,6 @@ function DateInput({ value, onChange, label }: { value: string; onChange: (value
     window.clearTimeout(doneTimer.current);
     doneTimer.current = window.setTimeout(closeWithPending, 350);
   };
-  useLockBodyScroll(open);
   const weekday = preview
     ? new Date(`${preview}T00:00:00Z`).toLocaleDateString("en-GB", { weekday: "long", day: "2-digit", month: "long", year: "numeric", timeZone: "UTC" })
     : "";
@@ -2305,38 +2292,40 @@ function DateInput({ value, onChange, label }: { value: string; onChange: (value
         <span className={value ? "" : "text-neutral-500 dark:text-neutral-400"}>{value || "DD/MM/YYYY"}</span>
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 opacity-60"><rect x="3" y="4" width="18" height="18" rx="2" /><path d="M16 2v4M8 2v4M3 10h18" /></svg>
       </button>
-      {open && createPortal((
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 backdrop-blur-sm sm:items-center sm:p-6" onClick={closeWithPending}>
-          <div className="w-full max-w-xl" onClick={(event) => event.stopPropagation()}>
-            <GlassCard material="tinted" className="flex w-full flex-col gap-3 bg-white p-5 text-neutral-900 dark:bg-neutral-900 dark:text-white">
-              <div className="flex items-center justify-between">
-                <div className="text-lg font-bold tracking-tight">Choose a date</div>
-                <button type="button" onClick={closeWithPending} className="grid size-8 place-items-center rounded-full border border-black/10 bg-white/80 text-neutral-600 hover:bg-white dark:border-white/15 dark:bg-white/10 dark:text-neutral-200">×</button>
-              </div>
-              {weekday && <div className="text-center text-sm font-semibold text-neutral-700 dark:text-neutral-200">{weekday}</div>}
-              <div className="glass-reel-wrap flex w-full justify-center overflow-x-auto py-2 [&_[data-reel]]:px-4">
-                <GlassDateReel
-                  mode="date"
-                  key={reelKey}
-                  intro={false}
-                  defaultValue={parsed || isoToday()}
-                  onValueChange={(next) => {
-                    const iso = String(next || "").slice(0, 10);
-                    if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) {
-                      onChange(`${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`);
-                      setPreview(iso);
-                      if (pendingDoneRef.current) closeWithPending();
-                    }
-                  }}
-                />
-              </div>
-              <div className="flex justify-end">
-                <button type="button" onClick={done} className="inline-flex items-center justify-center rounded-full border border-[#b8960c]/40 bg-[#f3d488] px-3.5 py-2 text-sm font-semibold text-[#3d2c00] shadow-sm hover:bg-[#f7dfa3]">Done</button>
-              </div>
-            </GlassCard>
-          </div>
-        </div>
-      ), document.body)}
+      <CenterMorphModal open={open} onOpenChange={(next) => { if (!next) closeWithPending(); }}>
+        <CenterMorphModalContent
+          ariaLabel="Choose a date"
+          showCloseButton={false}
+          className="max-w-xl! border-transparent! bg-transparent! shadow-none! backdrop-blur-none! dark:border-transparent! dark:bg-transparent!"
+        >
+          <GlassCard material="tinted" className="flex w-full flex-col gap-3 overflow-hidden rounded-[30px] bg-white p-5 text-neutral-900 dark:bg-neutral-900 dark:text-white">
+            <div className="flex items-center justify-between">
+              <div className="text-lg font-bold tracking-tight">Choose a date</div>
+              <button type="button" onClick={closeWithPending} aria-label="Close date picker" className="grid size-8 place-items-center rounded-full border border-black/10 bg-white/80 text-neutral-600 hover:bg-white dark:border-white/15 dark:bg-white/10 dark:text-neutral-200">×</button>
+            </div>
+            {weekday && <div className="text-center text-sm font-semibold text-neutral-700 dark:text-neutral-200">{weekday}</div>}
+            <div className="glass-reel-wrap flex w-full justify-center overflow-x-auto py-2 [&_[data-reel]]:px-4">
+              <GlassDateReel
+                mode="date"
+                key={reelKey}
+                intro={false}
+                defaultValue={parsed || isoToday()}
+                onValueChange={(next) => {
+                  const iso = String(next || "").slice(0, 10);
+                  if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) {
+                    onChange(`${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`);
+                    setPreview(iso);
+                    if (pendingDoneRef.current) closeWithPending();
+                  }
+                }}
+              />
+            </div>
+            <div className="flex justify-end">
+              <button type="button" onClick={done} className="inline-flex items-center justify-center rounded-full border border-[#b8960c]/40 bg-[#f3d488] px-3.5 py-2 text-sm font-semibold text-[#3d2c00] shadow-sm hover:bg-[#f7dfa3]">Done</button>
+            </div>
+          </GlassCard>
+        </CenterMorphModalContent>
+      </CenterMorphModal>
     </div>
   );
 }
@@ -2839,10 +2828,21 @@ function MarketView({ demo, isAdmin, onOpenRoster, initialFreeze }: { demo: bool
             {watches.map((watch) => {
               const matches = offers.filter((offer) => watchMatches(offer, watch)).length;
               return (
-                <div key={watch.id} className="flex items-center justify-between gap-3 border-t border-black/10 pt-2 first:border-0 first:pt-0 dark:border-white/10">
-                  <div className="min-w-0">
-                    <strong className="block truncate text-sm text-neutral-900 dark:text-white">{watchLabel(watch)}</strong>
-                    <span className="text-xs text-neutral-500 dark:text-neutral-400">{matches ? `${matches} open offer${matches === 1 ? "" : "s"} match now` : "No open matches right now"}</span>
+                <div key={watch.id} className="watch-live-card flex items-center justify-between gap-3 rounded-2xl border border-emerald-500/20 bg-emerald-500/[0.045] p-2.5 dark:border-emerald-400/15 dark:bg-emerald-400/[0.055]">
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <span className="watch-radar" aria-hidden="true">
+                      <span className="watch-radar-ring" />
+                      <span className="watch-radar-ring watch-radar-ring--late" />
+                      <span className="watch-radar-core" />
+                    </span>
+                    <div className="min-w-0">
+                      <strong className="block truncate text-sm text-neutral-900 dark:text-white">{watchLabel(watch)}</strong>
+                      <span className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-neutral-500 dark:text-neutral-400">
+                        <span className="watch-active-badge"><span className="watch-active-dot" />Active</span>
+                        <span>{matches ? `${matches} open offer${matches === 1 ? "" : "s"} match now` : "No open matches right now"}</span>
+                      </span>
+                      <span className="mt-0.5 block text-[11px] leading-snug text-neutral-500 dark:text-neutral-400">We'll notify you when new matching duties land in the Market.</span>
+                    </div>
                   </div>
                   <GlassButton size="sm" onClick={() => removeWatch(watch.id)}>Remove</GlassButton>
                 </div>
@@ -2903,17 +2903,16 @@ function MarketView({ demo, isAdmin, onOpenRoster, initialFreeze }: { demo: bool
         </>
       )}
 
-      {detailId && (
-        <OfferDetailModal
-          offerId={detailId}
-          demo={demo}
-          isAdmin={isAdmin}
-          onClose={() => setDetailId(null)}
-          onOpen={(id) => setDetailId(id)}
-          onEdit={(id) => { setDetailId(null); setEditOfferId(id); }}
-          onScreenshot={(id) => { setDetailId(null); setScreenshotOfferId(id); }}
-        />
-      )}
+      <OfferDetailModal
+        open={detailId !== null}
+        offerId={detailId}
+        demo={demo}
+        isAdmin={isAdmin}
+        onClose={() => setDetailId(null)}
+        onOpen={(id) => setDetailId(id)}
+        onEdit={(id) => { setDetailId(null); setEditOfferId(id); }}
+        onScreenshot={(id) => { setDetailId(null); setScreenshotOfferId(id); }}
+      />
       {editOfferId && (
         <AdminOfferEditorModal
           offerId={editOfferId}
@@ -4646,7 +4645,6 @@ function RosterView({ demo }: { demo: boolean }) {
   const rosterImage = latest?.imageUrl || null;
   const rosterWarnings = latest?.warnings || [];
   const needsReview = Boolean(latest && (latest.status === "needs_review" || latest.calendarRejected || rosterWarnings.length));
-  useLockBodyScroll(imageOpen);
 
   return (
     <section className="flex flex-col gap-4">
@@ -4836,16 +4834,22 @@ function RosterView({ demo }: { demo: boolean }) {
         />
       )}
       <ShareDialog open={shareOpen} sourceId={shareSourceId} initial={shareSettings} onClose={() => setShareOpen(false)} notify={notify} onSaved={(next) => setShareSettings(next)} />
-      {imageOpen && rosterImage && (
-        <GlassDialog open={imageOpen} onOpenChange={setImageOpen}>
-          <GlassDialogContent tint={0.85} className="max-w-3xl!">
-            <GlassDialogTitle>Roster image</GlassDialogTitle>
-            <ZoomableImage src={rosterImage} />
-            <GlassDialogFooter>
-              <GlassDialogClose variant="solid" className="bg-[#0b0b0d]! text-amber-200! focus-visible:ring-0! focus-visible:ring-offset-0!">Close</GlassDialogClose>
-            </GlassDialogFooter>
-          </GlassDialogContent>
-        </GlassDialog>
+      {rosterImage && (
+        <CenterMorphModal open={imageOpen} onOpenChange={(next) => { if (!next) setImageOpen(false); }}>
+          <CenterMorphModalContent
+            ariaLabel="Roster image"
+            showCloseButton={false}
+            className="max-w-3xl! border-transparent! bg-transparent! shadow-none! backdrop-blur-none! dark:border-transparent! dark:bg-transparent!"
+          >
+            <GlassCard material="tinted" className="flex w-full flex-col gap-3 overflow-hidden rounded-[30px] bg-white p-6 text-neutral-900 dark:bg-neutral-900 dark:text-white">
+              <div className="flex items-center justify-between gap-3">
+                <div className="text-lg font-bold tracking-tight">Roster image</div>
+                <DialogButton onClick={() => setImageOpen(false)}>Close</DialogButton>
+              </div>
+              <ZoomableImage src={rosterImage} />
+            </GlassCard>
+          </CenterMorphModalContent>
+        </CenterMorphModal>
       )}
     </section>
   );
@@ -5518,8 +5522,7 @@ const BILLING_FAQS = [
   ["Is this per person?", "Yes. One membership covers one crew account. The price is shown in your local currency."]
 ] as const;
 
-function BillingModal({ billing, demo, onClose, onBilling, onManage, notify }: { billing: BillingInfo | null; demo: boolean; onClose: () => void; onBilling: (next: BillingInfo) => void; onManage: () => void; notify: (message: string) => void }) {
-  useLockBodyScroll(true);
+function BillingModal({ open, billing, demo, onClose, onBilling, onManage, notify }: { open: boolean; billing: BillingInfo | null; demo: boolean; onClose: () => void; onBilling: (next: BillingInfo) => void; onManage: () => void; notify: (message: string) => void }) {
   const modalRef = useRef<HTMLDivElement | null>(null);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState(false);
@@ -5528,12 +5531,11 @@ function BillingModal({ billing, demo, onClose, onBilling, onManage, notify }: {
   useEffect(() => {
     if (!yearConfigured) setInterval("month");
   }, [yearConfigured]);
-
   useEffect(() => {
-    const handler = (event: KeyboardEvent) => event.key === "Escape" && onClose();
-    window.addEventListener("keydown", handler);
-    return () => window.removeEventListener("keydown", handler);
-  }, [onClose]);
+    if (!open) return;
+    setError("");
+    setSuccess(false);
+  }, [open]);
 
   const state = billing?.state;
   const isActive = state === "active" || state === "trialing_subscription";
@@ -5665,9 +5667,14 @@ function BillingModal({ billing, demo, onClose, onBilling, onManage, notify }: {
   };
 
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center overflow-y-auto bg-black/60 p-3 backdrop-blur-md sm:p-6" onClick={onClose}>
-      <div ref={modalRef} className="my-auto w-full max-w-4xl" onClick={(event) => event.stopPropagation()}>
-        <GlassCard material="tinted" className="relative max-h-[90vh] w-full overflow-y-auto rounded-3xl bg-white p-0 text-neutral-900 dark:bg-neutral-900 dark:text-white">
+    <CenterMorphModal open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
+      <CenterMorphModalContent
+        ariaLabel="CrewSouk membership"
+        showCloseButton={false}
+        className="max-w-4xl! border-transparent! bg-transparent! shadow-none! backdrop-blur-none! dark:border-transparent! dark:bg-transparent!"
+      >
+        <div ref={modalRef} className="w-full">
+        <GlassCard material="tinted" className="relative max-h-[86vh] w-full overflow-y-auto rounded-[30px] bg-white p-0 text-neutral-900 dark:bg-neutral-900 dark:text-white">
           <button type="button" onClick={onClose} aria-label="Close membership" className="absolute right-3 top-3 z-10 grid size-9 place-items-center rounded-full border border-black/10 bg-white/80 text-neutral-500 shadow-sm backdrop-blur transition hover:text-neutral-900 dark:border-white/15 dark:bg-white/10 dark:text-neutral-300 dark:hover:text-white">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round"><path d="m6 6 12 12M18 6 6 18" /></svg>
           </button>
@@ -5754,8 +5761,9 @@ function BillingModal({ billing, demo, onClose, onBilling, onManage, notify }: {
             </div>
           )}
         </GlassCard>
-      </div>
-    </div>
+        </div>
+      </CenterMorphModalContent>
+    </CenterMorphModal>
   );
 }
 
@@ -6333,16 +6341,15 @@ function SettingsView({ demo, session }: { demo: boolean; session: Session | nul
           </>
         )}
       </SettingsSection>
-      {billingOpen && (
-        <BillingModal
-          billing={billing}
-          demo={demo}
-          onClose={() => setBillingOpen(false)}
-          onBilling={(next) => setBilling(next)}
-          onManage={manage}
-          notify={notify}
-        />
-      )}
+      <BillingModal
+        open={billingOpen}
+        billing={billing}
+        demo={demo}
+        onClose={() => setBillingOpen(false)}
+        onBilling={(next) => setBilling(next)}
+        onManage={manage}
+        notify={notify}
+      />
       {cancelOpen && (
         <CancelMembershipModal
           billing={billing}
@@ -7008,11 +7015,25 @@ function ChainsView({ demo }: { demo: boolean }) {
             </label>
             <label className="flex flex-col gap-1">
               <FieldLabel>Target from</FieldLabel>
-              <input type="date" className={inputClass} value={from} onChange={(event) => setFrom(event.target.value)} />
+              <DateInput
+                value={isoToDmy(from)}
+                onChange={(value) => {
+                  const parsed = parseDmy(value);
+                  setFrom(parsed.iso || "");
+                }}
+                label="Target from date"
+              />
             </label>
             <label className="flex flex-col gap-1">
               <FieldLabel>Target to</FieldLabel>
-              <input type="date" className={inputClass} value={to} onChange={(event) => setTo(event.target.value)} />
+              <DateInput
+                value={isoToDmy(to)}
+                onChange={(value) => {
+                  const parsed = parseDmy(value);
+                  setTo(parsed.iso || "");
+                }}
+                label="Target to date"
+              />
             </label>
           </div>
           <div className="mt-3 flex flex-wrap gap-2">
