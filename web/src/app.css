@@ -21,6 +21,7 @@ body {
 .app-bg {
   position: relative;
   min-height: 100vh;
+  min-height: 100dvh;
   background:
     radial-gradient(58rem 34rem at 8% 0%, #bfe9ef 0%, transparent 58%),
     radial-gradient(50rem 30rem at 96% 6%, #d9e0ff 0%, transparent 58%),

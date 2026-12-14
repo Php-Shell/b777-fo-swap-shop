@@ -99,6 +99,43 @@
               <h4>New accounts by month</h4>
               <div class="signup-bars" id="signupBars"></div>
             </div>
+            <div class="panel" aria-labelledby="inviteStatsTitle">
+              <h4 id="inviteStatsTitle">Invitation performance</h4>
+              <div class="stats-grid" id="inviteStatsSummary"></div>
+              <div class="table-wrap">
+                <table class="stats-table">
+                  <thead>
+                    <tr>
+                      <th>Invitation</th>
+                      <th>Created by</th>
+                      <th>To whom</th>
+                      <th>Created</th>
+                      <th>Opened</th>
+                      <th>Account created</th>
+                      <th>Account logged in</th>
+                      <th>Status</th>
+                    </tr>
+                  </thead>
+                  <tbody id="inviteStatsTable"></tbody>
+                </table>
+              </div>
+              <div class="table-wrap">
+                <table class="stats-table">
+                  <thead>
+                    <tr>
+                      <th>Creator</th>
+                      <th>Codes created</th>
+                      <th>Codes opened</th>
+                      <th>Total opens</th>
+                      <th>Codes redeemed</th>
+                      <th>Accounts created</th>
+                      <th>Accounts logged in</th>
+                    </tr>
+                  </thead>
+                  <tbody id="inviterStatsTable"></tbody>
+                </table>
+              </div>
+            </div>
             <div class="table-wrap">
               <table class="stats-table">
                 <thead>
@@ -109,6 +146,8 @@
                     <th>Subscribed</th>
                     <th>Last login</th>
                     <th>Roster</th>
+                    <th>Notifications</th>
+                    <th>Passkeys</th>
                     <th>Referrer</th>
                     <th>Invited</th>
                     <th>Verified</th>
@@ -119,6 +158,10 @@
                 </thead>
                 <tbody id="crewStatsTable"></tbody>
               </table>
+            </div>
+            <div class="panel" aria-labelledby="recentActivityTitle">
+              <h4 id="recentActivityTitle">Recent admin &amp; account activity</h4>
+              <div id="recentActivityList" class="account-list"></div>
             </div>
           </section>
 
@@ -300,6 +343,10 @@
                   <label>
                     Referral label (for your tracking)
                     <input id="inviteLabel" maxlength="80" placeholder="e.g. B777 FO December class" />
+                  </label>
+                  <label>
+                    Invited person (email or staff number, optional)
+                    <input id="inviteInvitedTo" maxlength="254" placeholder="e.g. 123456 or name@example.com" />
                   </label>
                   <div class="field-grid">
                     <label>

@@ -106,7 +106,8 @@ export function createInvite({
   label = "",
   maxUses = 1,
   expiresInDays = 7,
-  staffNumber = null
+  staffNumber = null,
+  invitedTo = null
 }) {
   const db = getDb();
   const uses = Number.parseInt(maxUses, 10);
@@ -115,6 +116,7 @@ export function createInvite({
   if (!Number.isInteger(days) || days < 1 || days > 90) throw accountError("invalid_invite_expiry");
   const boundStaffNumber = staffNumber ? validateStaffNumber(staffNumber) : null;
   const cleanLabel = String(label || "").trim().slice(0, 80);
+  const cleanInvitedTo = String(invitedTo || "").trim().slice(0, 254) || null;
   const timestamp = nowIso();
   const expiresAt = new Date(Date.now() + days * 86_400_000).toISOString();
   const code = randomCode("CS", 2);
@@ -123,8 +125,8 @@ export function createInvite({
     .prepare(
       `INSERT INTO invites
         (code_hash, code_hint, label, role, max_uses, uses, expires_at, created_by,
-         referral_id, staff_number, created_at)
-       VALUES (?, ?, ?, 'crew', ?, 0, ?, ?, ?, ?, ?)`
+         referral_id, staff_number, invited_to, created_at)
+       VALUES (?, ?, ?, 'crew', ?, 0, ?, ?, ?, ?, ?, ?)`
     )
     .run(
       codeHash(code),
@@ -135,23 +137,56 @@ export function createInvite({
       createdBy,
       referralId,
       boundStaffNumber,
+      cleanInvitedTo,
       timestamp
     );
   const inviteId = Number(result.lastInsertRowid);
   db.prepare(
     "INSERT INTO audit_log (actor_user_id, action, entity_type, entity_id, meta_json, created_at) VALUES (?, 'invite_created', 'invite', ?, ?, ?)"
-  ).run(createdBy, inviteId, JSON.stringify({ label: cleanLabel, maxUses: uses, expiresAt }), timestamp);
+  ).run(
+    createdBy,
+    inviteId,
+    JSON.stringify({ label: cleanLabel, maxUses: uses, expiresAt, invitedTo: cleanInvitedTo }),
+    timestamp
+  );
   return {
     code,
     invite: getInvite(inviteId)
   };
 }
 
+export function markInviteOpened(code) {
+  const db = getDb();
+  const normalized = normalizeCode(code);
+  if (!normalized) return null;
+  const invite = db
+    .prepare("SELECT id, first_opened_at FROM invites WHERE code_hash = ?")
+    .get(codeHash(normalized));
+  if (!invite) return null;
+  const timestamp = nowIso();
+  db.transaction(() => {
+    db.prepare(
+      `UPDATE invites SET
+         first_opened_at = COALESCE(first_opened_at, ?),
+         last_opened_at = ?,
+         open_count = open_count + 1
+       WHERE id = ?`
+    ).run(timestamp, timestamp, invite.id);
+    if (!invite.first_opened_at) {
+      db.prepare(
+        "INSERT INTO audit_log (actor_user_id, action, entity_type, entity_id, meta_json, created_at) VALUES (NULL, 'invite_opened', 'invite', ?, ?, ?)"
+      ).run(invite.id, JSON.stringify({ codeHint: normalized.slice(-4) }), timestamp);
+    }
+  })();
+  return invite.id;
+}
+
 export function getInvite(id) {
   const db = getDb();
   const row = db
     .prepare(
-      `SELECT i.*, u.display_name AS creator_name
+      `SELECT i.*, u.display_name AS creator_name, u.username AS creator_username,
+              u.staff_number AS creator_staff_number
        FROM invites i LEFT JOIN users u ON u.id = i.created_by WHERE i.id = ?`
     )
     .get(id);
@@ -162,7 +197,8 @@ export function listInvites(limit = 100) {
   const db = getDb();
   const rows = db
     .prepare(
-      `SELECT i.*, u.display_name AS creator_name
+      `SELECT i.*, u.display_name AS creator_name, u.username AS creator_username,
+              u.staff_number AS creator_staff_number
        FROM invites i LEFT JOIN users u ON u.id = i.created_by
        ORDER BY i.created_at DESC LIMIT ?`
     )
@@ -174,16 +210,26 @@ function serializeInvite(row) {
   const db = getDb();
   const redemptions = db
     .prepare(
-      `SELECT r.created_at, u.username, u.display_name
+      `SELECT r.created_at, u.username, u.display_name, u.last_login_at, u.staff_number
        FROM invite_redemptions r JOIN users u ON u.id = r.user_id
        WHERE r.invite_id = ? ORDER BY r.created_at`
     )
-    .all(row.id);
+    .all(row.id)
+    .map((redemption) => ({
+      createdAt: redemption.created_at,
+      username: redemption.username,
+      displayName: redemption.display_name,
+      staffNumber: redemption.staff_number || null,
+      lastLoginAt: redemption.last_login_at || null,
+      hasLoggedIn: Boolean(redemption.last_login_at)
+    }));
+  const openCount = Number(row.open_count || 0);
   return {
     id: row.id,
     codeHint: row.code_hint,
     referralId: row.referral_id,
     staffNumber: row.staff_number || null,
+    invitedTo: row.invited_to || row.staff_number || null,
     label: row.label,
     role: row.role,
     maxUses: row.max_uses,
@@ -192,7 +238,15 @@ function serializeInvite(row) {
     revokedAt: row.revoked_at,
     status: inviteStatus(row),
     createdBy: row.creator_name || null,
+    createdByUsername: row.creator_username || null,
+    createdByStaffNumber: row.creator_staff_number || null,
     createdAt: row.created_at,
+    opened: openCount > 0,
+    openedAt: row.first_opened_at || null,
+    lastOpenedAt: row.last_opened_at || null,
+    openCount,
+    accountCreated: redemptions.length > 0,
+    accountLoggedIn: redemptions.some((redemption) => redemption.hasLoggedIn),
     redemptions
   };
 }

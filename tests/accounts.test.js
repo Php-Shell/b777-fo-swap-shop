@@ -14,6 +14,9 @@ const {
   createInvite,
   createPasswordReset,
   findValidPasswordResetCode,
+  getInvite,
+  listInvites,
+  markInviteOpened,
   registerWithInvite,
   resetPasswordWithCode,
   revokeInvite,
@@ -300,4 +303,43 @@ test("password reset codes are one-time, invalidate older codes, and clear sessi
     resetCode: second.code,
     newPassword: "another replacement password 1"
   })), "invalid_reset_code");
+});
+
+test("invitations track recipient, link opens, account creation and login", () => {
+  const admin = adminUser();
+  const { code, invite } = createInvite({
+    createdBy: admin.id,
+    label: "Tracked invite",
+    invitedTo: "pilot@example.com",
+    maxUses: 1,
+    expiresInDays: 7
+  });
+  assert.equal(invite.invitedTo, "pilot@example.com");
+  assert.equal(invite.opened, false);
+  assert.equal(invite.openCount, 0);
+  assert.equal(invite.accountCreated, false);
+  assert.equal(invite.createdByStaffNumber, admin.staff_number);
+
+  markInviteOpened(code);
+  markInviteOpened(code);
+  const opened = getInvite(invite.id);
+  assert.equal(opened.opened, true);
+  assert.equal(opened.openCount, 2);
+  assert.ok(opened.openedAt);
+  assert.ok(opened.lastOpenedAt >= opened.openedAt);
+
+  const user = registerWithInvite({
+    inviteCode: code,
+    username: "555555",
+    displayName: "Tracked Pilot",
+    password: "initial password long 1"
+  });
+  assert.ok(user.id);
+  const tracked = listInvites(200).find((item) => item.id === invite.id);
+  assert.ok(tracked);
+  assert.equal(tracked.accountCreated, true);
+  assert.equal(tracked.accountLoggedIn, true);
+  assert.equal(tracked.redemptions.length, 1);
+  assert.equal(tracked.redemptions[0].username, "555555");
+  assert.equal(tracked.redemptions[0].hasLoggedIn, true);
 });

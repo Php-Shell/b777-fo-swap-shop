@@ -1322,11 +1322,16 @@ function attachDutyFlightTimes(duties = []) {
     const numbers = [number];
     if (/^[58]\d{3,4}$/.test(number)) numbers.push(number.slice(1));
     if (/^[58]\d{4}$/.test(number)) numbers.push(number.slice(2));
+    const flightDate = flightDateForDuty({
+      startDate: duty.startDate,
+      endDate: duty.endDate,
+      evidence: duty.evidence
+    });
     let times = null;
     for (const candidate of numbers) {
       times = flightTimesForDuty(db, {
         flightNumber: candidate,
-        startDate: duty.startDate,
+        startDate: flightDate,
         arrIata
       });
       if (times) break;

@@ -1257,9 +1257,19 @@ function FlightClock({ dep, arr, depUtc, arrUtc, durationMinutes }: { dep: strin
     }
     if (depMin !== null && arrMin !== null) {
       const startAngle = ((depMin % 720) / 720) * Math.PI * 2 - Math.PI / 2;
-      const endAngle = ((arrMin % 720) / 720) * Math.PI * 2 - Math.PI / 2;
       let duration = (arrMin - depMin + 1440) % 1440;
       if (duration === 0) duration = 1440;
+      const utcDuration =
+        depUtcMin !== null && arrUtcMin !== null
+          ? (arrUtcMin - depUtcMin + 1440) % 1440 || 1440
+          : null;
+      const apiDuration =
+        Number.isFinite(durationMinutes) && Number(durationMinutes) > 0
+          ? Number(durationMinutes)
+          : null;
+      const totalMinutes = apiDuration ?? utcDuration ?? duration;
+      const endAngle =
+        startAngle + (Math.min(totalMinutes, 720) / 720) * Math.PI * 2;
       ctx.save();
       ctx.beginPath();
       ctx.arc(cx, cy, r - 20, startAngle, endAngle, false);
@@ -1291,8 +1301,6 @@ function FlightClock({ dep, arr, depUtc, arrUtc, durationMinutes }: { dep: strin
       ctx.arc(ex, ey, 4.5, 0, Math.PI * 2);
       ctx.fillStyle = endColor;
       ctx.fill();
-      const apiDuration = Number.isFinite(durationMinutes) && Number(durationMinutes) > 0 ? Number(durationMinutes) : null;
-      const totalMinutes = apiDuration ?? duration;
       const hours = Math.floor(totalMinutes / 60);
       const minutes = totalMinutes % 60;
       ctx.textAlign = "center";
@@ -1406,6 +1414,11 @@ function OfferDetailModal({ offerId, demo, onClose, onOpen, isAdmin, onEdit, onS
                 {offer?.continent && <Badge kind="neutral">{offer.continent}</Badge>}
               </div>
               {offer && <div className="mt-1 text-sm font-semibold tabular-nums text-neutral-700 dark:text-neutral-200">{formatRange(offer.startDate, offer.endDate)}</div>}
+              {offer?.flightStartDate && offer.startDate && offer.flightStartDate !== offer.startDate && (
+                <div className="mt-0.5 text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
+                  Flight date {formatRange(offer.flightStartDate, offer.flightStartDate)} · trip starts {formatRange(offer.startDate, offer.startDate)} with lead-in days.
+                </div>
+              )}
             </div>
             <div className="flex flex-wrap items-center justify-end gap-2">
               {isAdmin && onScreenshot && (
@@ -1547,13 +1560,127 @@ function adminOfferErrorText(code: string) {
   }
 }
 
+type AdminLeadKind = "rest" | "sby";
+
+function adminShiftIso(iso: string, days: number) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return "";
+  const date = new Date(`${iso}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+function adminIsoDates(startIso: string, endIso: string) {
+  const out: string[] = [];
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(startIso) || !/^\d{4}-\d{2}-\d{2}$/.test(endIso) || startIso > endIso) {
+    return out;
+  }
+  let current = startIso;
+  for (let index = 0; index < 366 && current <= endIso; index += 1) {
+    out.push(current);
+    current = adminShiftIso(current, 1);
+  }
+  return out;
+}
+
+function adminDayDiff(fromIso: string, toIso: string) {
+  return Math.round(
+    (Date.parse(`${toIso}T00:00:00Z`) - Date.parse(`${fromIso}T00:00:00Z`)) / 86_400_000
+  );
+}
+
+function adminEvidenceLayers(evidence: any) {
+  const layers: any[] = [];
+  if (evidence && typeof evidence === "object") {
+    layers.push(evidence);
+    if (evidence.evidence && typeof evidence.evidence === "object") {
+      layers.push(evidence.evidence);
+      if (evidence.evidence.evidence && typeof evidence.evidence.evidence === "object") {
+        layers.push(evidence.evidence.evidence);
+      }
+    }
+  }
+  return layers;
+}
+
+function adminLeadState(
+  evidence: any,
+  startDate: string,
+  endDate: string,
+  flightDate: string
+) {
+  const empty = {
+    flightStart: startDate,
+    flightEnd: endDate >= startDate && endDate ? endDate : startDate,
+    before: [] as AdminLeadKind[],
+    after: [] as AdminLeadKind[]
+  };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate)) return empty;
+  const layers = adminEvidenceLayers(evidence);
+  const explicitFlightStart =
+    /^\d{4}-\d{2}-\d{2}$/.test(flightDate) && flightDate >= startDate
+      ? flightDate
+      : layers
+          .map((layer) => String(layer.flightStartDate || ""))
+          .find((value) => /^\d{4}-\d{2}-\d{2}$/.test(value) && value >= startDate) ||
+        startDate;
+  const flightStart =
+    endDate && explicitFlightStart > endDate ? startDate : explicitFlightStart;
+  const beforeMap = new Map<string, AdminLeadKind>();
+  for (const layer of layers) {
+    for (const [key, kind] of [
+      ["restDayBefore", "rest"],
+      ["standby", "sby"]
+    ] as const) {
+      const marker = layer[key];
+      if (!marker) continue;
+      for (const date of adminIsoDates(String(marker.startDate || ""), String(marker.endDate || marker.startDate || ""))) {
+        if (date < flightStart) beforeMap.set(date, kind);
+      }
+    }
+  }
+  const before = [...beforeMap.entries()]
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([, kind]) => kind);
+  const beforeGap = startDate < flightStart ? adminDayDiff(startDate, flightStart) : 0;
+  while (before.length < beforeGap) before.unshift("rest");
+  if (before.length > beforeGap) before.splice(0, before.length - beforeGap);
+
+  const afterMap = new Map<string, AdminLeadKind>();
+  for (const layer of layers) {
+    for (const [key, kind] of [
+      ["restDayAfter", "rest"],
+      ["standbyAfter", "sby"]
+    ] as const) {
+      const marker = layer[key];
+      if (!marker) continue;
+      for (const date of adminIsoDates(String(marker.startDate || ""), String(marker.endDate || marker.startDate || ""))) {
+        if (date > flightStart) afterMap.set(date, kind);
+      }
+    }
+  }
+  const afterDates = [...afterMap.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+  const flightEnd = afterDates.length
+    ? adminShiftIso(afterDates[0][0], -1)
+    : endDate && endDate >= flightStart
+      ? endDate
+      : flightStart;
+  const after = afterDates.map(([, kind]) => kind);
+  const afterGap = flightEnd < endDate ? adminDayDiff(flightEnd, endDate) : 0;
+  while (after.length < afterGap) after.push("rest");
+  if (after.length > afterGap) after.splice(afterGap);
+  return { flightStart, flightEnd, before, after };
+}
+
 function AdminOfferEditorModal({ offerId, onClose, onSaved }: { offerId: number; onClose: () => void; onSaved: () => void }) {
   const notify = useContext(ToastContext);
   useLockBodyScroll(true);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
-  const [start, setStart] = useState("");
-  const [end, setEnd] = useState("");
+  const [flightStartIso, setFlightStartIso] = useState("");
+  const [flightEndIso, setFlightEndIso] = useState("");
+  const [beforeMarkers, setBeforeMarkers] = useState<AdminLeadKind[]>([]);
+  const [afterMarkers, setAfterMarkers] = useState<AdminLeadKind[]>([]);
+  const [evidence, setEvidence] = useState<any>({});
   const [code, setCode] = useState("");
   const [route, setRoute] = useState("");
   const [category, setCategory] = useState("flight");
@@ -1566,14 +1693,42 @@ function AdminOfferEditorModal({ offerId, onClose, onSaved }: { offerId: number;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
+  const visibleStartIso = flightStartIso
+    ? adminShiftIso(flightStartIso, -beforeMarkers.length)
+    : "";
+  const visibleEndIso = flightEndIso
+    ? adminShiftIso(flightEndIso, afterMarkers.length)
+    : "";
+  const leadBeforeDate = (index: number) =>
+    adminShiftIso(flightStartIso, -(beforeMarkers.length - index));
+  const leadAfterDate = (index: number) =>
+    adminShiftIso(flightEndIso, index + 1);
+
   useEffect(() => {
     let alive = true;
     api<{ offer: any }>(`/api/admin/offers/${offerId}`)
       .then((payload) => {
         if (!alive) return;
         const detail = payload.offer || {};
-        setStart(isoToDmy(detail.startDate));
-        setEnd(isoToDmy(detail.endDate || detail.startDate));
+        const startIso = /^\d{4}-\d{2}-\d{2}$/.test(String(detail.startDate || ""))
+          ? String(detail.startDate)
+          : "";
+        const endIso = /^\d{4}-\d{2}-\d{2}$/.test(String(detail.endDate || ""))
+          ? String(detail.endDate)
+          : startIso;
+        const offerEvidence =
+          detail.evidence && typeof detail.evidence === "object" ? detail.evidence : {};
+        const lead = adminLeadState(
+          offerEvidence,
+          startIso,
+          endIso,
+          String(detail.flightDate || "")
+        );
+        setFlightStartIso(lead.flightStart);
+        setFlightEndIso(lead.flightEnd);
+        setBeforeMarkers(lead.before);
+        setAfterMarkers(lead.after);
+        setEvidence(offerEvidence);
         setCode(detail.dutyCode || "");
         setRoute(detail.route || "");
         setCategory(detail.category || "flight");
@@ -1602,20 +1757,76 @@ function AdminOfferEditorModal({ offerId, onClose, onSaved }: { offerId: number;
     return () => window.removeEventListener("keydown", handler);
   }, [onClose]);
 
+  const buildEvidence = () => {
+    const next = JSON.parse(JSON.stringify(evidence || {}));
+    const beforeRest = beforeMarkers
+      .map((kind, index) => (kind === "rest" ? leadBeforeDate(index) : ""))
+      .filter(Boolean);
+    const beforeSby = beforeMarkers
+      .map((kind, index) => (kind === "sby" ? leadBeforeDate(index) : ""))
+      .filter(Boolean);
+    const afterRest = afterMarkers
+      .map((kind, index) => (kind === "rest" ? leadAfterDate(index) : ""))
+      .filter(Boolean);
+    const afterSby = afterMarkers
+      .map((kind, index) => (kind === "sby" ? leadAfterDate(index) : ""))
+      .filter(Boolean);
+    const apply = (layer: any) => {
+      if (!layer || typeof layer !== "object") return;
+      delete layer.manualDates;
+      delete layer.restDayBefore;
+      delete layer.restDayAfter;
+      delete layer.standby;
+      delete layer.standbyAfter;
+      layer.flightStartDate = flightStartIso;
+      layer.flightEndDate = flightEndIso;
+      if (beforeRest.length) {
+        layer.restDayBefore = {
+          startDate: beforeRest[0],
+          endDate: beforeRest[beforeRest.length - 1]
+        };
+      }
+      if (beforeSby.length) {
+        layer.standby = {
+          startDate: beforeSby[0],
+          endDate: beforeSby[beforeSby.length - 1],
+          times: [],
+          rawText: "SBY lead-in"
+        };
+      }
+      if (afterRest.length) {
+        layer.restDayAfter = {
+          startDate: afterRest[0],
+          endDate: afterRest[afterRest.length - 1]
+        };
+      }
+      if (afterSby.length) {
+        layer.standbyAfter = {
+          startDate: afterSby[0],
+          endDate: afterSby[afterSby.length - 1]
+        };
+      }
+    };
+    apply(next);
+    if (next.evidence && typeof next.evidence === "object") apply(next.evidence);
+    if (next.evidence?.evidence && typeof next.evidence.evidence === "object") {
+      apply(next.evidence.evidence);
+    }
+    return next;
+  };
+
   const save = async () => {
     setError("");
-    const startParsed = parseDmy(start);
-    const endParsed = parseDmy(end || start);
-    if (startParsed.error || !startParsed.iso) {
-      setError(startParsed.error || "A start date is required.");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(flightStartIso)) {
+      setError("Choose the first flight date.");
       return;
     }
-    if (endParsed.error) {
-      setError(endParsed.error);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(flightEndIso)) {
+      setError("Choose the last flight date.");
       return;
     }
-    if (endParsed.iso && endParsed.iso < startParsed.iso) {
-      setError("End date must be on or after the start date.");
+    if (flightEndIso < flightStartIso) {
+      setError("Flight end date must be on or after the start date.");
       return;
     }
     const staffValue = staffId.trim();
@@ -1628,15 +1839,16 @@ function AdminOfferEditorModal({ offerId, onClose, onSaved }: { offerId: number;
       await api(`/api/admin/offers/${offerId}`, {
         method: "PUT",
         body: {
-          start_date: startParsed.iso,
-          end_date: endParsed.iso || startParsed.iso,
+          start_date: visibleStartIso,
+          end_date: visibleEndIso || visibleStartIso,
           duty_code: code.trim(),
           route: route.trim(),
           category,
           staffId: staffValue,
           wantedText: wanted,
           conditionsText: conditions,
-          times: [timeFrom, timeTo].filter(Boolean).concat(extraTimes)
+          times: [timeFrom, timeTo].filter(Boolean).concat(extraTimes),
+          evidence_json: JSON.stringify(buildEvidence())
         }
       });
       notify("Offer saved.");
@@ -1666,12 +1878,100 @@ function AdminOfferEditorModal({ offerId, onClose, onSaved }: { offerId: number;
             <>
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="flex flex-col gap-1.5 rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm sm:col-span-2 dark:border-white/10 dark:bg-white/[0.05]">
-                  <FieldLabel>Dates</FieldLabel>
+                  <FieldLabel>Flight dates</FieldLabel>
                   <div className="flex items-center gap-2">
-                    <DateInput value={start} onChange={setStart} label="Offer start date" />
+                    <DateInput
+                      value={isoToDmy(flightStartIso)}
+                      onChange={(value) => {
+                        const parsed = parseDmy(value);
+                        if (parsed.iso) setFlightStartIso(parsed.iso);
+                      }}
+                      label="Flight start date"
+                    />
                     <span className="text-neutral-400">→</span>
-                    <DateInput value={end} onChange={setEnd} label="Offer end date" />
+                    <DateInput
+                      value={isoToDmy(flightEndIso)}
+                      onChange={(value) => {
+                        const parsed = parseDmy(value);
+                        if (parsed.iso) setFlightEndIso(parsed.iso);
+                      }}
+                      label="Flight end date"
+                    />
                   </div>
+                  <p className="text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
+                    Market shows {formatRange(visibleStartIso, visibleEndIso) || "—"} · schedule lookup uses flight date {formatRange(flightStartIso, flightStartIso) || "—"}.
+                  </p>
+                </div>
+                <div className="rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm sm:col-span-2 dark:border-white/10 dark:bg-white/[0.05]">
+                  <FieldLabel>Rest / SBY days</FieldLabel>
+                  <div className="mt-2 grid gap-3 sm:grid-cols-2">
+                    {(([
+                      ["before", beforeMarkers, setBeforeMarkers, "Before flight", "before"],
+                      ["after", afterMarkers, setAfterMarkers, "After flight", "after"]
+                    ] as const).map(([side, markers, setMarkers, label, suffix]) => (
+                      <div key={side} className="rounded-xl border border-black/10 bg-white/50 p-2.5 dark:border-white/10 dark:bg-white/[0.04]">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-600 dark:text-neutral-300">{label}</span>
+                          <span className="text-[10px] font-semibold text-neutral-500 dark:text-neutral-400">
+                            {markers.length ? `${markers.length} day${markers.length === 1 ? "" : "s"}` : "None"}
+                          </span>
+                        </div>
+                        <div className="mt-1.5 flex flex-wrap gap-1.5">
+                          {markers.map((marker, index) => {
+                            const dateIso = side === "before" ? leadBeforeDate(index) : leadAfterDate(index);
+                            return (
+                              <span
+                                key={`${side}-${marker}-${index}`}
+                                className="inline-flex items-center gap-1 rounded-full border border-[#c8a45c]/45 bg-[#c8a45c]/12 px-2 py-1 text-[10px] font-bold text-neutral-800 dark:border-[#c8a45c]/30 dark:bg-[#c8a45c]/10 dark:text-neutral-100"
+                              >
+                                {marker === "rest" ? "REST" : "SBY"} · {isoToDmy(dateIso)}
+                                <button
+                                  type="button"
+                                  aria-label={`Remove ${marker} day on ${isoToDmy(dateIso)}`}
+                                  onClick={() => setMarkers((prev) => prev.filter((_, markerIndex) => markerIndex !== index))}
+                                  className="ml-0.5 text-neutral-500 hover:text-red-600 dark:text-neutral-300 dark:hover:text-red-300"
+                                >
+                                  ×
+                                </button>
+                              </span>
+                            );
+                          })}
+                          {!markers.length && (
+                            <span className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                              No {side === "before" ? "lead-in" : "lead-out"} days
+                            </span>
+                          )}
+                        </div>
+                        <div className="mt-2 flex flex-wrap gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setMarkers((prev) =>
+                                side === "before" ? ["rest" as AdminLeadKind, ...prev] : [...prev, "rest" as AdminLeadKind]
+                              )
+                            }
+                            className="rounded-full border border-black/10 bg-white/75 px-2.5 py-1 text-[10px] font-bold text-neutral-700 shadow-sm transition hover:bg-white dark:border-white/15 dark:bg-white/10 dark:text-neutral-100 dark:hover:bg-white/15"
+                          >
+                            + Rest {suffix}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setMarkers((prev) =>
+                                side === "before" ? ["sby" as AdminLeadKind, ...prev] : [...prev, "sby" as AdminLeadKind]
+                              )
+                            }
+                            className="rounded-full border border-black/10 bg-white/75 px-2.5 py-1 text-[10px] font-bold text-neutral-700 shadow-sm transition hover:bg-white dark:border-white/15 dark:bg-white/10 dark:text-neutral-100 dark:hover:bg-white/15"
+                          >
+                            + SBY {suffix}
+                          </button>
+                        </div>
+                      </div>
+                    )))}
+                  </div>
+                  <p className="mt-2 text-[11px] text-neutral-500 dark:text-neutral-400">
+                    Lead-in and lead-out days extend the Market dates while keeping the first actual flight day for flight number and times.
+                  </p>
                 </div>
                 <label className="flex flex-col gap-1.5 rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
                   <FieldLabel>Code</FieldLabel>
@@ -3093,7 +3393,7 @@ function AuthView({ onAuthenticated, initialError }: { onAuthenticated: () => Pr
   };
 
   return (
-    <div className="app-bg flex min-h-screen flex-col items-center justify-start px-4 pb-10 pt-6">
+    <div className="app-bg flex min-h-dvh flex-col items-center justify-start px-4 pb-10 pt-6">
       <div className="w-full max-w-[28.5rem]">
         <InstallBanner />
         <GlassCard className="relative flex w-full flex-col gap-3 overflow-hidden p-7">
@@ -6785,7 +7085,7 @@ function App() {
 
   return (
     <ToastContext.Provider value={notify}>
-      <div className="app-bg min-h-screen">
+      <div className="app-bg min-h-dvh">
         <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-8 sm:px-6">
           <InstallBanner />
           <header className="flex flex-wrap items-center justify-between gap-3">

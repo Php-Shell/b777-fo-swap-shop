@@ -27,6 +27,7 @@ import {
   findValidPasswordResetCode,
   listInvites,
   listUsers,
+  markInviteOpened,
   registerWithInvite,
   resetPasswordWithCode,
   revokeInvite
@@ -1617,7 +1618,8 @@ app.post("/api/referrals/invite", requireAuth, async (req, res, next) => {
       label: "Friend invitation",
       maxUses: 1,
       expiresInDays: 14,
-      staffNumber
+      staffNumber,
+      invitedTo: target
     });
     const mail = await sendInvitationEmail({
       to: email,
@@ -3020,6 +3022,7 @@ app.get("/api/admin/offers/:id", requireAdmin, (req, res) => {
     )
     .get(Number(req.params.id));
   if (!row) return res.status(404).json({ error: "offer_not_found" });
+  const evidence = safeJson(row.evidence_json, {});
   res.json({
     offer: {
       id: row.offer_id,
@@ -3031,12 +3034,18 @@ app.get("/api/admin/offers/:id", requireAdmin, (req, res) => {
       route: row.route,
       startDate: row.start_date,
       endDate: row.end_date,
+      flightDate: flightDateForDuty({
+        startDate: row.start_date,
+        endDate: row.end_date || row.start_date,
+        evidence
+      }),
       category: row.category,
       staffId: row.staff_number || "",
       wantedText: row.wanted_text || "",
       wantedTypes: safeJson(row.wanted_types_json, []),
       conditionsText: row.conditions_text || "",
       times: safeJson(row.times_json, []),
+      evidence,
       compensation: Boolean(row.compensation_flag)
     }
   });
@@ -3105,6 +3114,22 @@ function updateOfferFromBody(req, res, next) {
       : null;
     if (!duty) return res.status(409).json({ error: "offer_has_no_editable_duty" });
     const dutyFields = buildDutyEditFields(req.body || {});
+    if (isAdmin && req.body && Object.hasOwn(req.body, "evidence_json")) {
+      const raw = req.body.evidence_json;
+      try {
+        const parsed =
+          typeof raw === "string"
+            ? raw.trim()
+              ? JSON.parse(raw)
+              : {}
+            : raw && typeof raw === "object"
+              ? raw
+              : {};
+        dutyFields.evidence_json = JSON.stringify(parsed || {});
+      } catch {
+        return res.status(400).json({ error: "invalid_evidence" });
+      }
+    }
     if (Object.keys(dutyFields).length) {
       setDutyOverrides(duty.id, dutyFields, req.user.id);
     }
@@ -3894,6 +3919,7 @@ app.post("/api/admin/reprocess", requireAdmin, (req, res) => {
 
 app.get("/api/admin/stats", requireAdmin, (req, res) => {
   const db = getDb();
+  const timestamp = nowIso();
   const users = db
     .prepare(
       `SELECT u.id, u.username, u.display_name, u.role, u.active, u.created_at, u.last_login_at,
@@ -3909,14 +3935,24 @@ app.get("/api/admin/stats", requireAdmin, (req, res) => {
               (SELECT pr.coverage_start FROM personal_rosters pr
                WHERE pr.user_id = u.id AND pr.status <> 'deleted' ORDER BY pr.created_at DESC LIMIT 1) AS roster_start,
               (SELECT pr.coverage_end FROM personal_rosters pr
-               WHERE pr.user_id = u.id AND pr.status <> 'deleted' ORDER BY pr.created_at DESC LIMIT 1) AS roster_end
+               WHERE pr.user_id = u.id AND pr.status <> 'deleted' ORDER BY pr.created_at DESC LIMIT 1) AS roster_end,
+              (SELECT COUNT(*) FROM push_subscriptions ps WHERE ps.user_id = u.id) AS push_subscriptions,
+              (SELECT MAX(ps.created_at) FROM push_subscriptions ps WHERE ps.user_id = u.id) AS push_subscribed_at,
+              (SELECT MAX(ps.last_used_at) FROM push_subscriptions ps WHERE ps.user_id = u.id) AS push_last_used_at,
+              (SELECT COUNT(*) FROM webauthn_credentials wc WHERE wc.user_id = u.id) AS passkey_count,
+              (SELECT MAX(wc.created_at) FROM webauthn_credentials wc WHERE wc.user_id = u.id) AS passkey_created_at,
+              (SELECT MAX(wc.last_used_at) FROM webauthn_credentials wc WHERE wc.user_id = u.id) AS passkey_last_used_at,
+              (SELECT COUNT(*) FROM sessions se WHERE se.user_id = u.id AND se.expires_at > ?) AS active_sessions,
+              (SELECT MAX(se.last_seen_at) FROM sessions se WHERE se.user_id = u.id) AS last_seen_at,
+              (SELECT COUNT(*) FROM notifications n WHERE n.user_id = u.id) AS notification_count,
+              (SELECT COUNT(*) FROM notifications n WHERE n.user_id = u.id AND n.read_at IS NULL) AS unread_notifications
        FROM users u
        LEFT JOIN users ref ON ref.id = u.referred_by_user_id
        LEFT JOIN telegram_links tl ON tl.user_id = u.id
        WHERE lower(u.username) NOT IN ('admin', 'crew')
        ORDER BY u.created_at ASC, u.id ASC`
     )
-    .all()
+    .all(timestamp)
     .map((row) => {
       const access = getBillingAccess(db, { id: row.id, role: row.role }, { startTrial: false });
       return {
@@ -3929,6 +3965,18 @@ app.get("/api/admin/stats", requireAdmin, (req, res) => {
       referralId: row.referral_id,
       telegramConnected: Boolean(row.chat_id),
       telegramUsername: row.telegram_username || null,
+      notificationsActive: Number(row.push_subscriptions || 0) > 0,
+      pushSubscriptions: Number(row.push_subscriptions || 0),
+      pushSubscribedAt: row.push_subscribed_at || null,
+      pushLastUsedAt: row.push_last_used_at || null,
+      hasPasskeys: Number(row.passkey_count || 0) > 0,
+      passkeyCount: Number(row.passkey_count || 0),
+      passkeyCreatedAt: row.passkey_created_at || null,
+      passkeyLastUsedAt: row.passkey_last_used_at || null,
+      activeSessions: Number(row.active_sessions || 0),
+      lastSeenAt: row.last_seen_at || null,
+      notificationCount: Number(row.notification_count || 0),
+      unreadNotifications: Number(row.unread_notifications || 0),
       referrerName: row.referrer_name,
       referrerUsername: row.referrer_username,
       referrerStaffNumber: row.referrer_staff_number,
@@ -3951,7 +3999,6 @@ app.get("/api/admin/stats", requireAdmin, (req, res) => {
       };
     });
   const invites = db.prepare("SELECT * FROM invites").all();
-  const timestamp = nowIso();
   const inviteCounts = { total: invites.length, active: 0, revoked: 0, exhausted: 0, expired: 0 };
   for (const invite of invites) {
     if (invite.revoked_at) inviteCounts.revoked += 1;
@@ -3959,6 +4006,82 @@ app.get("/api/admin/stats", requireAdmin, (req, res) => {
     else if (invite.expires_at <= timestamp) inviteCounts.expired += 1;
     else inviteCounts.active += 1;
   }
+  const inviteDetails = listInvites(250);
+  const inviteOpenedCount = invites.filter((invite) => Number(invite.open_count || 0) > 0).length;
+  const inviteOpenTotal = invites.reduce((total, invite) => total + Number(invite.open_count || 0), 0);
+  const inviteLast30 = invites.filter(
+    (invite) => Date.parse(invite.created_at || "") >= Date.now() - 30 * 86_400_000
+  ).length;
+  const redemptionRows = db
+    .prepare(
+      `SELECT ir.invite_id, ir.user_id, ir.created_at, u.last_login_at
+       FROM invite_redemptions ir JOIN users u ON u.id = ir.user_id`
+    )
+    .all();
+  const redeemedInviteIds = new Set(redemptionRows.map((row) => row.invite_id));
+  const inviteAccountsCreated = redemptionRows.length;
+  const inviteAccountsLoggedIn = redemptionRows.filter((row) => row.last_login_at).length;
+  const inviteOpenedNotRedeemed = invites.filter(
+    (invite) => Number(invite.open_count || 0) > 0 && !redeemedInviteIds.has(invite.id)
+  ).length;
+  const inviteByCreator = db
+    .prepare(
+      `SELECT i.created_by AS user_id, u.display_name, u.username, u.staff_number,
+              COUNT(*) AS created,
+              SUM(CASE WHEN i.open_count > 0 THEN 1 ELSE 0 END) AS opened,
+              SUM(CASE WHEN i.uses > 0 THEN 1 ELSE 0 END) AS redeemed,
+              SUM(i.open_count) AS opens,
+              COALESCE((
+                SELECT COUNT(*) FROM invite_redemptions r
+                JOIN invites i2 ON i2.id = r.invite_id
+                JOIN users ru ON ru.id = r.user_id
+                WHERE i2.created_by = i.created_by
+              ), 0) AS accounts_created,
+              COALESCE((
+                SELECT COUNT(*) FROM invite_redemptions r
+                JOIN invites i2 ON i2.id = r.invite_id
+                JOIN users ru ON ru.id = r.user_id
+                WHERE i2.created_by = i.created_by AND ru.last_login_at IS NOT NULL
+              ), 0) AS accounts_logged_in
+       FROM invites i
+       LEFT JOIN users u ON u.id = i.created_by
+       GROUP BY i.created_by
+       ORDER BY created DESC, accounts_logged_in DESC`
+    )
+    .all()
+    .map((row) => ({
+      userId: row.user_id,
+      displayName: row.display_name || "Unknown",
+      username: row.username || null,
+      staffNumber: row.staff_number || null,
+      created: Number(row.created || 0),
+      opened: Number(row.opened || 0),
+      redeemed: Number(row.redeemed || 0),
+      opens: Number(row.opens || 0),
+      accountsCreated: Number(row.accounts_created || 0),
+      accountsLoggedIn: Number(row.accounts_logged_in || 0)
+    }));
+  const offerStatusCounts = Object.fromEntries(
+    db
+      .prepare("SELECT status, COUNT(*) AS n FROM offers GROUP BY status")
+      .all()
+      .map((row) => [row.status, Number(row.n || 0)])
+  );
+  const recentActivity = db
+    .prepare(
+      `SELECT a.id, a.action, a.entity_type, a.entity_id, a.meta_json, a.created_at,
+              u.display_name AS actor_name, u.username AS actor_username
+       FROM audit_log a LEFT JOIN users u ON u.id = a.actor_user_id
+       ORDER BY a.id DESC LIMIT 30`
+    )
+    .all();
+  const activeSessionsTotal = db
+    .prepare("SELECT COUNT(*) AS n FROM sessions WHERE expires_at > ?")
+    .get(timestamp).n;
+  const totalNotifications = db.prepare("SELECT COUNT(*) AS n FROM notifications").get().n;
+  const unreadNotificationsTotal = db
+    .prepare("SELECT COUNT(*) AS n FROM notifications WHERE read_at IS NULL")
+    .get().n;
   const signupRows = db
     .prepare(
       `SELECT substr(created_at, 1, 7) AS month, COUNT(*) AS count
@@ -4039,7 +4162,31 @@ app.get("/api/admin/stats", requireAdmin, (req, res) => {
       subscribedLast30Days: users.filter(
         (user) => new Date(user.subscribedAt).getTime() >= Date.now() - 30 * 86_400_000
       ).length,
+      subscribedLast7Days: users.filter(
+        (user) => new Date(user.subscribedAt).getTime() >= Date.now() - 7 * 86_400_000
+      ).length,
+      usersLoggedInLast7Days: users.filter(
+        (user) => user.lastLoginAt && Date.parse(user.lastLoginAt) >= Date.now() - 7 * 86_400_000
+      ).length,
+      usersLoggedInLast30Days: users.filter(
+        (user) => user.lastLoginAt && Date.parse(user.lastLoginAt) >= Date.now() - 30 * 86_400_000
+      ).length,
+      usersNeverLoggedIn: users.filter((user) => !user.lastLoginAt).length,
+      usersWithTelegram: users.filter((user) => user.telegramConnected).length,
+      usersWithNotifications: users.filter((user) => user.notificationsActive).length,
+      pushSubscriptionsTotal: users.reduce((total, user) => total + user.pushSubscriptions, 0),
+      usersWithPasskeys: users.filter((user) => user.hasPasskeys).length,
+      passkeysTotal: users.reduce((total, user) => total + user.passkeyCount, 0),
+      activeSessions: activeSessionsTotal,
+      totalNotifications,
+      unreadNotifications: unreadNotificationsTotal,
       totalInvites: inviteCounts.total,
+      invitesOpened: inviteOpenedCount,
+      inviteOpensTotal: inviteOpenTotal,
+      invitesLast30Days: inviteLast30,
+      invitesOpenedNotRedeemed: inviteOpenedNotRedeemed,
+      inviteAccountsCreated,
+      inviteAccountsLoggedIn,
       joinedViaInvite: db
         .prepare(
           `SELECT COUNT(*) AS n FROM invite_redemptions r
@@ -4053,10 +4200,39 @@ app.get("/api/admin/stats", requireAdmin, (req, res) => {
       expiredInviteCodes: inviteCounts.expired,
       rosterUploads,
       activeOffers,
+      pendingOffers: offerStatusCounts.pending || 0,
+      needsReviewOffers: offerStatusCounts.needs_review || 0,
+      totalOffers: Object.values(offerStatusCounts).reduce((total, count) => total + count, 0),
       reviewOffers
     },
     traffic,
     signupsByMonth: signupRows,
+    inviteStats: {
+      total: inviteCounts.total,
+      active: inviteCounts.active,
+      revoked: inviteCounts.revoked,
+      exhausted: inviteCounts.exhausted,
+      expired: inviteCounts.expired,
+      opened: inviteOpenedCount,
+      neverOpened: inviteCounts.total - inviteOpenedCount,
+      opensTotal: inviteOpenTotal,
+      openedNotRedeemed: inviteOpenedNotRedeemed,
+      accountsCreated: inviteAccountsCreated,
+      accountsLoggedIn: inviteAccountsLoggedIn,
+      createdLast30Days: inviteLast30,
+      openRate: inviteCounts.total
+        ? Math.round((inviteOpenedCount / inviteCounts.total) * 100)
+        : 0,
+      redemptionRate: inviteCounts.total
+        ? Math.round((inviteAccountsCreated / inviteCounts.total) * 100)
+        : 0,
+      loginRate: inviteAccountsCreated
+        ? Math.round((inviteAccountsLoggedIn / inviteAccountsCreated) * 100)
+        : 0
+    },
+    invites: inviteDetails,
+    inviteByCreator,
+    recentActivity,
     users
   });
 });
@@ -4174,7 +4350,8 @@ app.post("/api/admin/invites", requireAdmin, (req, res, next) => {
       label: req.body?.label,
       maxUses: req.body?.maxUses,
       expiresInDays: req.body?.expiresInDays,
-      staffNumber: req.body?.staffNumber
+      staffNumber: req.body?.staffNumber,
+      invitedTo: req.body?.invitedTo
     });
     publishEvent("invite_created", "invite", created.invite.id, {});
     res.status(201).json(created);
@@ -4466,6 +4643,11 @@ app.get("/index.html", (req, res) => {
   res.sendFile(path.join(publicDir, "index.html"));
 });
 app.get("/invite/:code", (req, res) => {
+  try {
+    markInviteOpened(decodeURIComponent(String(req.params.code || "")));
+  } catch {
+    // invalid or encoded invite codes still serve the signup page
+  }
   res.setHeader("Cache-Control", "no-store");
   res.sendFile(path.join(publicDir, "index.html"));
 });

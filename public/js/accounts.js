@@ -48,11 +48,14 @@ async function createInvitation(event) {
   try {
     const created = await api.post("/api/admin/invites", {
       label: document.getElementById("inviteLabel").value,
+      invitedTo: document.getElementById("inviteInvitedTo")?.value || "",
       maxUses: Number(document.getElementById("inviteMaxUses").value),
       expiresInDays: Number(document.getElementById("inviteExpiryDays").value)
     });
     showSecret("inviteResult", "inviteCode", created.code);
     toast("Invitation created. Copy the code now; it will not be shown again.");
+    const invitedTo = document.getElementById("inviteInvitedTo");
+    if (invitedTo) invitedTo.value = "";
     await refreshAccounts();
   } catch (error) {
     setFormError(errorNode, error);
@@ -69,9 +72,23 @@ function renderInvites(invites) {
     return;
   }
   for (const invite of invites) {
-    const redeemed = invite.redemptions?.length
-      ? invite.redemptions.map((item) => `${item.display_name} (@${item.username})`).join(", ")
+    const redemptions = invite.redemptions || [];
+    const redeemed = redemptions.length
+      ? redemptions
+          .map(
+            (item) =>
+              `${item.displayName || item.display_name} (@${item.username}) · ${
+                item.hasLoggedIn || item.lastLoginAt
+                  ? `logged in ${formatDateTime(item.lastLoginAt)}`
+                  : "account created, never logged in"
+              }`
+          )
+          .join(", ")
       : "No redemptions yet";
+    const creator = `${invite.createdBy || "unknown"}${invite.createdByUsername ? ` (@${invite.createdByUsername})` : ""}`;
+    const openedText = invite.opened
+      ? `Opened ${invite.openCount}×${invite.openedAt ? ` • first ${formatDateTime(invite.openedAt)}` : ""}${invite.lastOpenedAt && invite.lastOpenedAt !== invite.openedAt ? ` • last ${formatDateTime(invite.lastOpenedAt)}` : ""}`
+      : "Not opened yet";
     const item = el(
       "div",
       { class: "account-item" },
@@ -82,8 +99,10 @@ function renderInvites(invites) {
         el("span", {
           text: `Referral ID ${invite.referralId || "not assigned"} • code ending ••••-${invite.codeHint}${invite.staffNumber ? ` • staff ${invite.staffNumber}` : ""}`
         }),
+        el("span", { text: `To: ${invite.invitedTo || invite.staffNumber || "not specified"}` }),
         el("span", { text: `${invite.uses} / ${invite.maxUses} uses • expires ${formatDateTime(invite.expiresAt)}` }),
-        el("span", { text: `Created by ${invite.createdBy || "unknown"} • ${relativeTime(invite.createdAt)}` }),
+        el("span", { text: `Created by ${creator} • ${relativeTime(invite.createdAt)}` }),
+        el("span", { class: "fine-print", text: openedText }),
         el("span", { class: "fine-print", text: `Redeemed by: ${redeemed}` })
       ),
       el(
