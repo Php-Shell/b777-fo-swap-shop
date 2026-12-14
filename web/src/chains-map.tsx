@@ -15,7 +15,11 @@ function routeCodes(duty: any): string[] {
 
 function baseCode(duty: any) {
   const codes = routeCodes(duty);
-  return codes.find((code) => BASE_CODES.has(code)) || codes[0] || "";
+  const found = codes.find((code) => BASE_CODES.has(code));
+  if (found) return found;
+  // CrewSouk duties are B777 trips out of Dubai: fall back to the home base
+  // when the stored route has stripped it (freighters use DWC).
+  return duty?.freighter ? "DWC" : "DXB";
 }
 
 function destinationCode(duty: any) {

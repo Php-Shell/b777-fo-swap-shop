@@ -4106,7 +4106,7 @@ function HeaderControls({ user, account, demo }: { user: User; account: Settings
   const [theme, setTheme] = useState<string>(() => (document.documentElement.dataset.theme === "dark" ? "dark" : "light"));
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [unread, setUnread] = useState(0);
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(false);
   const [autoUnchecked, setAutoUnchecked] = useState(false);
   const [exiting, setExiting] = useState<Set<number>>(new Set());
   const [dismissedNotifications, setDismissedNotifications] = useState<Set<number>>(() => {
