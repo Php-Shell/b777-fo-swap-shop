@@ -557,6 +557,13 @@ app.post("/api/push/unsubscribe", requireAuth, (req, res) => {
   res.json({ ok: true });
 });
 
+app.post("/api/push/prompt-seen", requireAuth, (req, res) => {
+  getDb()
+    .prepare("UPDATE users SET push_prompted_at = COALESCE(push_prompted_at, ?) WHERE id = ?")
+    .run(nowIso(), req.user.id);
+  res.json({ ok: true });
+});
+
 app.post("/api/push/test", requireAuth, async (req, res, next) => {
   try {
     const sent = await sendPushToUser(getDb(), req.user.id, {

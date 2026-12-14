@@ -57,7 +57,8 @@ export function publicUser(user) {
     displayName: user.display_name,
     role: user.role,
     staffNumber: user.staff_number || null,
-    previewOnboarding: Boolean(user.preview_onboarding)
+    previewOnboarding: Boolean(user.preview_onboarding),
+    pushPromptPending: user.push_prompted_at == null
   };
 }
 
@@ -75,7 +76,7 @@ export function loadUser(req, _res, next) {
     .prepare(
       `SELECT s.id AS session_id, s.csrf_token, s.expires_at, s.last_seen_at,
               u.id, u.username, u.display_name, u.role, u.active, u.staff_number, u.referral_id,
-              u.preview_onboarding
+              u.preview_onboarding, u.push_prompted_at
        FROM sessions s JOIN users u ON u.id = s.user_id
        WHERE s.id = ?`
     )
@@ -88,7 +89,8 @@ export function loadUser(req, _res, next) {
     role: row.role,
     active: row.active,
     staff_number: row.staff_number,
-    preview_onboarding: row.preview_onboarding
+    preview_onboarding: row.preview_onboarding,
+    push_prompted_at: row.push_prompted_at
   };
   req.session = { id: row.session_id, csrfToken: row.csrf_token };
   const sessionMeta = buildClientMeta(req);

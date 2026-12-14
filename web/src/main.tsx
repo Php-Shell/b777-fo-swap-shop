@@ -40,7 +40,7 @@ function playSuccessSweep(host: Element | null, during?: () => void, after?: () 
 
 /* ------------------------------------------------------------------ types */
 
-type User = { displayName?: string | null; username?: string | null; role?: string | null } | null;
+type User = { id?: number; displayName?: string | null; username?: string | null; role?: string | null; pushPromptPending?: boolean } | null;
 type Billing = { marketLocked?: boolean; [key: string]: unknown } | null;
 type Session = { user: User; account?: SettingsAccount | null; csrfToken?: string | null; billing?: BillingInfo | null; freeze?: { active?: boolean; startAt?: string } | null };
 
@@ -3043,7 +3043,36 @@ function ResetSuccessModal({ onContinue }: { onContinue: () => void }) {
   );
 }
 
-async function enablePushAfterSignup() {
+function FirstLoginNotificationsModal({ onEnable, onSkip, busy }: { onEnable: () => void; onSkip: () => void; busy: boolean }) {
+  useLockBodyScroll(true);
+  return (
+    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/45 p-4 backdrop-blur-md">
+      <GlassCard material="tinted" className="flex w-full max-w-sm flex-col items-center gap-3 bg-white p-6 text-center text-neutral-900 dark:bg-neutral-900 dark:text-white">
+        <div className="grid size-14 place-items-center rounded-full bg-[#2f8fa1]/12 text-[#2f8fa1] dark:bg-white/10 dark:text-[#8fd4de]">
+          <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8" /><path d="M10.3 21a2 2 0 0 0 3.4 0" /></svg>
+        </div>
+        <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-neutral-500 dark:text-neutral-400">Notifications</p>
+        <h2 className="text-2xl font-bold tracking-tight">Don’t miss a swap</h2>
+        <p className="text-sm text-neutral-600 dark:text-neutral-300">
+          Allow notifications so we can alert you when a match, watchlist item, or chain update needs your attention.
+        </p>
+        <p className="text-[11px] text-neutral-500 dark:text-neutral-400">
+          On iPhone, add CrewSouk to your Home Screen first. You can change this anytime in Settings.
+        </p>
+        <div className="mt-1 flex w-full flex-col gap-2">
+          <button type="button" onClick={onEnable} disabled={busy} className={AUTH_PRIMARY}>
+            {busy ? "Turning on…" : "Enable notifications"}
+          </button>
+          <button type="button" onClick={onSkip} disabled={busy} className={AUTH_LINK + " text-center"}>
+            Not now
+          </button>
+        </div>
+      </GlassCard>
+    </div>
+  );
+}
+
+async function enablePushForDevice() {
   try {
     if (
       typeof Notification === "undefined" ||
@@ -3336,12 +3365,7 @@ function AuthView({ onAuthenticated, initialError }: { onAuthenticated: () => Pr
       }
       const added = await askBiometric();
       await finish(session);
-      notify(
-        added
-          ? "Crew account created with biometric sign-in. Allow notifications so we can alert you when a swap matches your preferences."
-          : "Crew account created. Allow notifications so we can alert you when a swap matches your preferences."
-      );
-      void enablePushAfterSignup();
+      notify(added ? "Crew account created with biometric sign-in." : "Crew account created.");
     } catch (error) {
       setRegisterError(authErrorText(error));
     } finally {
@@ -6994,6 +7018,9 @@ function App() {
     return ["roster", "chains", "settings", "review", "airlabs"].includes(normalized) ? normalized : "market";
   });
   const [toasts, setToasts] = useState<{ id: number; message: string }[]>([]);
+  const [pushPromptOpen, setPushPromptOpen] = useState(false);
+  const [pushPromptBusy, setPushPromptBusy] = useState(false);
+  const pushPromptCheckedRef = useRef<string | null>(null);
   useEffect(() => {
     const onHash = () => {
       const hash = location.hash.replace("#", "");
@@ -7044,6 +7071,68 @@ function App() {
       document.removeEventListener("visibilitychange", refresh);
     };
   }, [reloadSession]);
+
+  useEffect(() => {
+    if (demo || loading || !session?.user?.pushPromptPending) return;
+    const key = `${session.user.id || session.user.username || "user"}`;
+    if (pushPromptCheckedRef.current === key) return;
+    pushPromptCheckedRef.current = key;
+    let alive = true;
+    const markPrompted = async () => {
+      await api("/api/push/prompt-seen", { method: "POST", body: {} }).catch(() => {});
+      if (alive) {
+        setSession((prev) =>
+          prev && prev.user ? { ...prev, user: { ...prev.user, pushPromptPending: false } } : prev
+        );
+      }
+    };
+    const check = async () => {
+      try {
+        if (
+          typeof Notification === "undefined" ||
+          !("serviceWorker" in navigator) ||
+          !("PushManager" in window) ||
+          Notification.permission === "denied"
+        ) {
+          await markPrompted();
+          return;
+        }
+        const info = await api<PushInfo>("/api/push/config").catch(() => null);
+        if (!info?.enabled || !info.publicKey) {
+          await markPrompted();
+          return;
+        }
+        if (Notification.permission === "granted") {
+          await enablePushForDevice();
+          await markPrompted();
+          return;
+        }
+        if (alive) setPushPromptOpen(true);
+      } catch {
+        if (alive) setPushPromptOpen(false);
+      }
+    };
+    void check();
+    return () => {
+      alive = false;
+    };
+  }, [demo, loading, session?.user?.id, session?.user?.username, session?.user?.pushPromptPending]);
+
+  const finishPushPrompt = async (enable: boolean) => {
+    setPushPromptBusy(true);
+    try {
+      if (enable) await enablePushForDevice();
+      const enabled = enable && typeof Notification !== "undefined" && Notification.permission === "granted";
+      if (enable && !enabled) notify("Notifications were not enabled. You can turn them on in Settings.");
+      await api("/api/push/prompt-seen", { method: "POST", body: {} }).catch(() => {});
+      setSession((prev) =>
+        prev && prev.user ? { ...prev, user: { ...prev.user, pushPromptPending: false } } : prev
+      );
+    } finally {
+      setPushPromptBusy(false);
+      setPushPromptOpen(false);
+    }
+  };
 
   const user = demo ? { displayName: "Demo crew" } : session?.user || null;
   const account = demo ? ({ referralId: "ABCD2345", verified: true } as SettingsAccount) : session?.account || null;
@@ -7136,6 +7225,13 @@ function App() {
           </footer>
         </div>
         <Toasts items={toasts} onDone={removeToast} />
+        {pushPromptOpen && (
+          <FirstLoginNotificationsModal
+            onEnable={() => void finishPushPrompt(true)}
+            onSkip={() => void finishPushPrompt(false)}
+            busy={pushPromptBusy}
+          />
+        )}
       </div>
     </ToastContext.Provider>
   );
