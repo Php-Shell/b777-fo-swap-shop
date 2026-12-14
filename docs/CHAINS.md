@@ -3,10 +3,12 @@
 > Focused reference for the **Chains** feature. For the full system, see
 > `docs/ARCHITECTURE.md`.
 >
-> - Live workspace: the classic app at **`/app/#chains`**.
-> - The React app now has an **admin-only Chains tab** with the ported two-swap
->   workspace (search, glass plan cards, double-rope, copy, ask, progress).
->   The classic workspace remains at `/app/#chains`.
+> - Live workspaces: the React app's **Chains tab** is visible to all signed-in
+>   crew (search, glass plan cards, double-rope, route map, copy, ask, progress),
+>   and the classic workspace remains at `/app/#chains`.
+> - Chains is a membership feature like Market; the API returns
+>   `subscription_required` (402) when billing access is locked, and the React
+>   tab explains that instead of failing silently.
 > - Product contract: CrewSouk finds a route to a target duty through **two
 >   separate bilateral swaps** on the company platform.
 > - CrewSouk can show interest, assess known constraints, and track
@@ -188,6 +190,15 @@ decision at creation is not permanent authorization.
 
 - “Ask P1/P2” sends: “Staff X is interested in your **BOM** duty for their
   **HKT** in exchange. Would you accept this swap?”
+- Ask button labels show the counterpart’s staff label (e.g. **Ask Staff
+  123456**). If the counterpart offer has **no staff number**
+  (`counterpart.staffKnown === false`), the button becomes **“Find staff number
+  on the company app”** and is disabled/unusable; the pilot must look up the
+  staff number before asking.
+- If a request targets an offer whose pilot is not registered on CrewSouk
+  (`pilot_not_registered`), the toast says **“This pilot isn't on the platform
+  yet. Invite him?”**. Other failures get readable toasts (alerts unavailable,
+  plan changed, already answered, not actionable).
 - Swap 2 is explicitly **conditional**: “they don’t hold the bridge duty yet.”
 - Delivered to web push, Telegram (mirrored), and the notification center.
 - The notification center (React) and classic inbox render **Yes / No** inline.
@@ -221,9 +232,15 @@ decision at creation is not permanent authorization.
   pivot.
 - Two ordered swap cards beneath: “You give / You get” with route, dates,
   roster result and interest.
-- Actions: “Ask P1 about swap 1”, “Ask P2 about swap 2”, then “Record swap 1/2
-  as submitted”, “completed”, or “Mark swap 2 unavailable”. The bridge risk is
-  always stated on the card; there is no separate acceptance button.
+- Actions: **Ask Staff XXXXXX** for swap 1 and swap 2, then “Record swap 1/2
+  as submitted”, “completed”, or “Mark swap 2 unavailable”. When the
+  counterpart has no staff number, the ask button becomes a disabled **“Find
+  staff number on the company app”** button. The bridge risk is always stated
+  on the card; there is no separate acceptance button.
+- After a search completes, the React tab **smooth-scrolls** to the first chain
+  plan when results are found, or to the “No bridge plan found” card when no
+  results exist. Background refreshes after asking or recording progress do not
+  trigger the scroll.
 - **Copy plan** produces a long, note-ready text: target/bridge/original duty
   with the **staff number for every trip** (yours, the bridge pilot and the
   target pilot), “Step 1 … give out your X in exchange for Staff …'s Y”, the
@@ -256,10 +273,11 @@ decision at creation is not permanent authorization.
   follows the chevron (“Step N: Give/Get CITY to/from Staff …”), every city dot
   carries a filled 3-letter code pill above the map markings, with the active
   leg highlighted and other destinations dimmed, and the active trip details
-  sit in a fixed footer so they never cover the map. The map starts when it scrolls into view: a
-  short floating-dots intro, then a fade into step 1; after step 4 a 4-second
-  recap card summarises both swaps and the animation cycles. The map appears
-  only when the airports have known coordinates (OpenFlights IATA dataset).
+  sit in a fixed footer so they never cover the map. The map starts when it
+  scrolls into view: a short floating-dots intro, then a fade into step 1;
+  after step 4 a 4-second recap card summarises both swaps and the animation
+  cycles. The map appears only when the airports have known coordinates
+  (OpenFlights IATA dataset).
 - The swap cards show the exchange as two duty panels with route tags, staff
   chips and an animated swap node.
 - The initial and empty states use the legacy **floating-dots card** (“Your
@@ -271,10 +289,10 @@ decision at creation is not permanent authorization.
 - Card containers use one neutral glass treatment; gold/teal are reserved for
   the double-rope and the step badges.
 - Reduced motion disables the rope particles, step pulses and floating dots.
-- **React admin port**: the new app exposes the same search and plan cards to
-  the admin (`000000`) under the Chains tab, built with the project's glass
-  components and light/dark styles. Switching tabs unmounts it, so the search
-  and results reset on every visit.
+- **React Chains tab**: all signed-in crew see the Chains tab (no admin
+  preview badge). The tab uses the project's glass components and light/dark
+  styles; switching tabs unmounts it, so the search and results reset on every
+  visit. Admin-only tabs remain Review and Airlabs.
 
 ## 8. Files
 
@@ -287,13 +305,14 @@ decision at creation is not permanent authorization.
 - `src/migrations/052_chain_confirmations.sql`,
   `053_chain_confirmation_params.sql`, `054_chain_plans.sql`,
   `055_notification_action.sql`.
-- `public/classic.html`, `public/js/chains.js`, `public/styles.css` — chains UI.
+- `public/classic.html`, `public/js/chains.js`, `public/styles.css` — classic
+  chains UI (same ask-button staff-number handling and toast copy).
 - `public/js/inbox.js` — classic notification center inline Yes/No.
 - `public/js/app.js`, `public/js/roster.js` — reset-on-leave and
   reset-on-roster-upload.
 - `web/src/main.tsx` — React notification center inline Yes/No, install banner,
-  and the **admin-only React Chains port** (search, glass cards, double-rope,
-  route map, copy, ask, progress).
+  and the all-crew React Chains tab (search, glass cards, double-rope, route
+  map, copy, ask, progress, smooth scroll to results).
 - `web/src/chains-map.tsx` — the zoomed, animated route map (dotted-map +
   framer-motion) used under the double-rope.
 - `web/src/airportCoords.ts` — the full OpenFlights IATA→coordinate dataset (6,000+ airports) for the map preview.
@@ -328,6 +347,9 @@ Covered:
   replacement.
 - Telegram interest messages carry a link, not inline buttons.
 - Plan-list revalidation is direct; discovery still runs a candidate search.
-- The React Chains tab is **admin-only** while it is validated; the classic
-  workspace remains available at `/app/#chains`.
+- Chains shares Market's membership gating; locked accounts get a membership
+  message rather than search results.
+- A counterpart with no staff number cannot be asked from Chains until the
+  staff number is found in the company app; an unregistered pilot is invited
+  instead.
 - No execution order or company-approval guarantee is implied anywhere.

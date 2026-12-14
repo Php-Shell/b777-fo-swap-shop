@@ -434,12 +434,16 @@ function actionButtons(result) {
   const s2 = result.swaps?.[1];
   if (s1 && !["interested", "requested", "declined"].includes(s1.interest?.status)) {
     buttons.push(
-      `<button class="chain-action" type="button" data-ask-step="1" ${planAttrs}>Ask ${escapeHtml(s1.counterpart?.label || "bridge pilot")} about swap 1</button>`
+      s1.counterpart?.staffKnown === false
+        ? `<button class="chain-action" type="button" disabled title="Find the staff number in the company app before asking.">Find staff number on the company app</button>`
+        : `<button class="chain-action" type="button" data-ask-step="1" ${planAttrs}>Ask ${escapeHtml(s1.counterpart?.label || "bridge pilot")} about swap 1</button>`
     );
   }
   if (s2 && !["interested", "requested", "declined"].includes(s2.interest?.status)) {
     buttons.push(
-      `<button class="chain-action" type="button" data-ask-step="2" ${planAttrs}>Ask ${escapeHtml(s2.counterpart?.label || "target pilot")} about swap 2</button>`
+      s2.counterpart?.staffKnown === false
+        ? `<button class="chain-action" type="button" disabled title="Find the staff number in the company app before asking.">Find staff number on the company app</button>`
+        : `<button class="chain-action" type="button" data-ask-step="2" ${planAttrs}>Ask ${escapeHtml(s2.counterpart?.label || "target pilot")} about swap 2</button>`
     );
   }
   if (result.planId && result.planPhase === "swap1_submitted") {
@@ -797,9 +801,9 @@ async function requestConfirmation(resultId, role) {
       error?.message === "chain_changed"
         ? "That chain changed. Search again before requesting confirmation."
         : error?.message === "pilot_not_registered"
-          ? "That pilot is not on CrewSouk. Contact them via the staff number."
+          ? "This pilot isn't on the platform yet. Invite him?"
           : error?.message === "in_app_unavailable"
-            ? "In-app confirmation is unavailable for that pilot. Contact them via the staff number."
+            ? "This pilot can't receive CrewSouk alerts yet."
             : error?.message === "already_answered"
               ? "That pilot already answered this replacement."
               : error?.message === "not_actionable"
@@ -948,9 +952,17 @@ async function askStep(resultId, step) {
     await loadActivePlans();
   } catch (error) {
     toast(
-      error?.message === "in_app_unavailable"
-        ? "In-app interest is unavailable for that pilot. Contact them via the staff number."
-        : "Could not send the request."
+      error?.message === "pilot_not_registered"
+        ? "This pilot isn't on the platform yet. Invite him?"
+        : error?.message === "in_app_unavailable"
+          ? "This pilot can't receive CrewSouk alerts yet."
+          : error?.message === "chain_changed"
+            ? "This plan changed. Run the search again."
+            : error?.message === "not_actionable"
+              ? "This plan can't be requested right now."
+              : error?.message === "already_answered"
+                ? "This pilot has already answered."
+                : "Could not send the request."
     );
   }
 }

@@ -6605,8 +6605,30 @@ function ChainPlanCard({ chain, index, onAsk, onCopy, onDismiss, onProgress }: {
           </div>
         )}
         <div className="flex flex-wrap gap-2">
-          {canAsk1 && <GlassButton size="sm" onClick={() => onAsk(1)}>Ask {s1.counterpart?.label || "bridge pilot"}</GlassButton>}
-          {canAsk2 && <GlassButton size="sm" onClick={() => onAsk(2)}>Ask {s2?.counterpart?.label || "target pilot"}</GlassButton>}
+          {canAsk1 && (
+            <GlassButton
+              size="sm"
+              onClick={() => onAsk(1)}
+              disabled={s1.counterpart?.staffKnown === false}
+              title={s1.counterpart?.staffKnown === false ? "Find the staff number in the company app before asking." : undefined}
+            >
+              {s1.counterpart?.staffKnown === false
+                ? "Find staff number on the company app"
+                : `Ask ${s1.counterpart?.label || "bridge pilot"}`}
+            </GlassButton>
+          )}
+          {canAsk2 && (
+            <GlassButton
+              size="sm"
+              onClick={() => onAsk(2)}
+              disabled={s2?.counterpart?.staffKnown === false}
+              title={s2?.counterpart?.staffKnown === false ? "Find the staff number in the company app before asking." : undefined}
+            >
+              {s2?.counterpart?.staffKnown === false
+                ? "Find staff number on the company app"
+                : `Ask ${s2?.counterpart?.label || "target pilot"}`}
+            </GlassButton>
+          )}
           {chain.planId && chain.planPhase === "swap1_submitted" && <GlassButton size="sm" onClick={() => onProgress(1, "completed")}>Record swap 1 completed</GlassButton>}
           {chain.planId && chain.planPhase === "swap1_completed" && (
             <>
@@ -6769,9 +6791,14 @@ function ChainsView({ demo }: { demo: boolean }) {
       });
       if (shouldScroll) searchScrollRef.current = true;
       setResponse(data);
-    } catch {
+    } catch (error) {
       searchScrollRef.current = false;
-      setError("Could not search chains. Try again.");
+      const failure = error as Error & { status?: number };
+      if (failure?.message === "subscription_required" || failure?.status === 402) {
+        setError("Chains are a membership feature. Activate CrewSouk in Settings to explore two-swap plans.");
+      } else {
+        setError("Could not search chains. Try again.");
+      }
     } finally {
       setSearching(false);
     }
@@ -6811,8 +6838,21 @@ function ChainsView({ demo }: { demo: boolean }) {
       });
       notify(step === 2 ? "Asked the target pilot — conditional on you getting the bridge first." : "Asked the bridge pilot about swap 1.");
       await run(false);
-    } catch {
-      notify("Could not send the request.");
+    } catch (error) {
+      const code = (error as Error)?.message || "";
+      if (code === "pilot_not_registered") {
+        notify("This pilot isn't on the platform yet. Invite him?");
+      } else if (code === "in_app_unavailable") {
+        notify("This pilot can't receive CrewSouk alerts yet.");
+      } else if (code === "chain_changed") {
+        notify("This plan changed. Run the search again.");
+      } else if (code === "not_actionable") {
+        notify("This plan can't be requested right now.");
+      } else if (code === "already_answered") {
+        notify("This pilot has already answered.");
+      } else {
+        notify("Could not send the request.");
+      }
     }
   };
 
@@ -6868,7 +6908,6 @@ function ChainsView({ demo }: { demo: boolean }) {
           <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-neutral-500 dark:text-neutral-400">Two bilateral swaps</p>
           <h2 className="text-3xl font-bold tracking-tight text-neutral-900 dark:text-white">Chains</h2>
         </div>
-        <span className="rounded-full bg-[#0f3345]/10 px-3 py-1 text-[11px] font-bold text-[#0f3345] dark:bg-[#8fdce6]/10 dark:text-[#8fdce6]">Admin preview</span>
       </div>
 
       <GlassCard className="flex flex-col gap-4 p-5">
@@ -7159,8 +7198,8 @@ function App() {
   const user = demo ? { displayName: "Demo crew" } : session?.user || null;
   const account = demo ? ({ referralId: "ABCD2345", verified: true } as SettingsAccount) : session?.account || null;
   const isAdmin = !demo && session?.user?.role === "admin";
-  const tabs = isAdmin ? [...TABS, ...ADMIN_TABS] : TABS.filter((item) => item.value !== "chains");
-  const activeTab = !isAdmin && ["review", "airlabs", "chains"].includes(tab) ? "market" : tab;
+  const tabs = isAdmin ? [...TABS, ...ADMIN_TABS] : TABS;
+  const activeTab = !isAdmin && ["review", "airlabs"].includes(tab) ? "market" : tab;
 
   useEffect(() => {
     if (!user) return;
