@@ -167,3 +167,33 @@ export function extractWantedRoutes(rawText) {
   }
   return [];
 }
+
+/**
+ * Prefer the complete trip route over a single leg/turnaround. The roster's
+ * tripGroup evidence keeps every source route; flatten them and remove the
+ * duplicate boundary codes so a trip like DXB-BCN-MEX-BCN-DXB stays whole.
+ */
+export function fullRouteCodes(rawCodes, rawEvidence) {
+  const parse = (value) => {
+    if (value == null) return null;
+    if (typeof value === "object") return value;
+    try {
+      return JSON.parse(value);
+    } catch {
+      return null;
+    }
+  };
+  const clean = (list) =>
+    (Array.isArray(list) ? list : [])
+      .map((code) => String(code || "").toUpperCase())
+      .filter((code) => /^[A-Z]{3}$/.test(code));
+  let codes = clean(parse(rawCodes));
+  const evidence = parse(rawEvidence) || {};
+  const sourceRoutes = evidence?.evidence?.tripGroup?.sourceRoutes;
+  if (Array.isArray(sourceRoutes)) {
+    const flat = sourceRoutes.flatMap((route) => clean(route));
+    const merged = flat.filter((code, index) => index === 0 || code !== flat[index - 1]);
+    if (merged.length > codes.length) codes = merged;
+  }
+  return codes.filter((code, index) => index === 0 || code !== codes[index - 1]);
+}

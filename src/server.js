@@ -84,6 +84,7 @@ import {
 } from "./rosterMonth.js";
 import { deleteMediaFile, safeMediaPath, validateAndStoreImage } from "./media.js";
 import { maskStaffId } from "./pipeline/staffIds.js";
+import { fullRouteCodes } from "./pipeline/routes.js";
 import { isFreighterEvidence } from "./freighters.js";
 import { evaluateOfferForUser } from "./pipeline/matching.js";
 import { replayDemoEvents } from "./adapters/demo.js";
@@ -1360,12 +1361,7 @@ function serializeMarketOffer(
   } catch {
     wantedRoutes = [];
   }
-  let routeCodes = [];
-  try {
-    routeCodes = JSON.parse(row.route_codes_json || "[]");
-  } catch {
-    routeCodes = [];
-  }
+  const routeCodes = fullRouteCodes(row.route_codes_json, row.evidence_json);
   const index = routeIndex || loadRouteIndex(db);
   const numericDutyCode = (String(row.duty_code || "").match(/^(\d{1,6})/) || [])[1] || "";
   const flightStartDate = flightDateForDuty({

@@ -222,14 +222,15 @@ decision at creation is not permanent authorization.
 - Leaving the Chains tab **resets the results and plans** (clean slate). The
   selected duty and criteria stay so you can search again immediately.
 - Uploading a new roster also resets the Chains results and plans.
-- Under the double-rope, an experimental **route map** zooms to Dubai and the
-  three duty destinations. The four trips are shown **one at a time, in the
-  order they happen** (Swap 1 give → get, Swap 2 give → get) with a chevron
-  pointing along the exchange: give trips fly Dubai → destination, get trips
-  fly destination → Dubai. Swap 1 is gold, Swap 2 teal; the target city gets
-  smaller purple pulsing rings plus success particles. Only the active trip’s
-  info bubble is shown, offset from its point. The map appears only when the
-  airports have known coordinates (OpenFlights IATA dataset).
+- Under the double-rope, an experimental **route map** draws each trip’s
+  **complete itinerary** from its full route codes (all legs, not just
+  Dubai→turnaround). The four trips are shown **one at a time, in the order
+  they happen** (Swap 1 give → get, Swap 2 give → get) with a chevron pointing
+  along the exchange: give trips fly Dubai → destination, get trips fly
+  destination → Dubai. Swap 1 is gold, Swap 2 teal; the target city gets smaller
+  purple rings plus ClickSpark-style line sparks. Only the active trip’s info
+  bubble is shown, side-offset and clamped inside the card. The map appears only
+  when the airports have known coordinates (OpenFlights IATA dataset).
 - The swap cards show the exchange as two duty panels with route tags, staff
   chips and an animated swap node.
 - The initial and empty states use the legacy **floating-dots card** (“Your
@@ -267,6 +268,8 @@ decision at creation is not permanent authorization.
 - `web/src/chains-map.tsx` — the zoomed, animated route map (dotted-map +
   framer-motion) used under the double-rope.
 - `web/src/airportCoords.ts` — the full OpenFlights IATA→coordinate dataset (6,000+ airports) for the map preview.
+- `src/pipeline/routes.js` — `fullRouteCodes` restores a trip’s complete route
+  from the roster tripGroup evidence when the offer’s stored codes were a leg.
 - `tests/chains.test.js` — the chain/plan regression suite.
 
 ## 9. Tests (19 chain tests)

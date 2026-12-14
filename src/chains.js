@@ -10,6 +10,7 @@ import { isFreighterEvidence } from "./freighters.js";
 import { classifyTripKind, loadRouteIndex } from "./airlabs.js";
 import { minimumVisibleDutyDate } from "./marketTime.js";
 import { maskStaffId } from "./pipeline/staffIds.js";
+import { fullRouteCodes } from "./pipeline/routes.js";
 import { dedupeMarketRows } from "./pipeline/marketDedupe.js";
 import { evaluateReciprocal } from "./pipeline/matching.js";
 import { currentRosterMonth } from "./rosterMonth.js";
@@ -954,7 +955,7 @@ export function buildChains(
   goal.mode = effectiveMode;
   const mine = myRows
     .map((row) => {
-      const routeCodes = safeJson(row.route_codes_json, []).map((code) => String(code).toUpperCase());
+      const routeCodes = fullRouteCodes(row.route_codes_json, row.evidence_json);
       const freighter = isFreighterEvidence(row.evidence_json);
       const numeric = (String(row.duty_code || "").match(/^(\d{1,6})/) || [])[1] || "";
       const tripKind = classifyTripKind(routeIndex, numeric, routeCodes);
@@ -1055,7 +1056,7 @@ export function buildChains(
   const candidateRows = usableRows.filter((row) => row.start_date >= minDutyDate);
   const beforeMinimum = usableRows.length - candidateRows.length;
   const marketOffers = candidateRows.map((row) => {
-      const routeCodes = safeJson(row.route_codes_json, []).map((code) => String(code).toUpperCase());
+      const routeCodes = fullRouteCodes(row.route_codes_json, row.evidence_json);
       const freighter = isFreighterEvidence(row.evidence_json);
       const numeric = (String(row.duty_code || "").match(/^(\d{1,6})/) || [])[1] || "";
       const tripKind = classifyTripKind(routeIndex, numeric, routeCodes);
