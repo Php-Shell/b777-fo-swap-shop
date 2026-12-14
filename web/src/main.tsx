@@ -16,6 +16,7 @@ import { PolarEmbedCheckout } from "@polar-sh/checkout/embed";
 import { GlassDialog, GlassDialogContent, GlassDialogTitle, GlassDialogFooter, GlassDialogClose } from "../../glass/liquid-glass/glass-dialog";
 import { sweepPage, sweepFrom } from "../../glass/liquid-glass/glass-sweep";
 import { ChainsWorldMap } from "./chains-map";
+import { CenterMorphModal, CenterMorphModalContent } from "./components/ui/center-morph-modal";
 
 
 const SWEEP_GREEN = ["#009646", "#35ba00", "#8ceb5a", "#c4ff78"];
@@ -4048,8 +4049,7 @@ const SHARE_ROLES = [
   { value: "family", label: "Family" }
 ];
 
-function ShareDialog({ sourceId, initial, onClose, notify, onSaved }: { sourceId: string | null; initial: RosterShareSettings; onClose: () => void; notify: (message: string) => void; onSaved?: (next: { contacts: { email: string; role: string }[]; gender: string | null }) => void }) {
-  useLockBodyScroll(true);
+function ShareDialog({ open, sourceId, initial, onClose, notify, onSaved }: { open: boolean; sourceId: string | null; initial: RosterShareSettings; onClose: () => void; notify: (message: string) => void; onSaved?: (next: { contacts: { email: string; role: string }[]; gender: string | null }) => void }) {
   const idRef = useRef(0);
   const gender = initial?.gender || null;
   const makeRow = (contact?: { email?: string; role?: string } | null) => ({ id: idRef.current++, email: contact?.email || "", role: contact?.role || "partner" });
@@ -4065,10 +4065,27 @@ function ShareDialog({ sourceId, initial, onClose, notify, onSaved }: { sourceId
   const saveTimer = useRef(0);
   const mounted = useRef(false);
   const pending = useRef(false);
+  const openedRef = useRef(false);
+  const resettingRef = useRef(false);
   const contactsRef = useRef(contacts);
   contactsRef.current = contacts;
   const onSavedRef = useRef(onSaved);
   onSavedRef.current = onSaved;
+
+  useEffect(() => {
+    if (!open) {
+      openedRef.current = false;
+      return;
+    }
+    if (openedRef.current) return;
+    openedRef.current = true;
+    const rows = (initial?.contacts || []).filter((contact) => contact?.email).map((contact) => makeRow(contact));
+    resettingRef.current = true;
+    setContacts(rows.length ? rows : [makeRow(null)]);
+    setStatus("");
+    setRevealed(null);
+    setSaveState("idle");
+  }, [open, initial]);
 
   const updateContact = (id: number, patch: Partial<{ email: string; role: string }>) => {
     setContacts((prev) => prev.map((entry) => (entry.id === id ? { ...entry, ...patch } : entry)));
@@ -4105,6 +4122,10 @@ function ShareDialog({ sourceId, initial, onClose, notify, onSaved }: { sourceId
   }, []);
 
   useEffect(() => {
+    if (resettingRef.current) {
+      resettingRef.current = false;
+      return;
+    }
     if (!mounted.current) {
       mounted.current = true;
       return;
@@ -4146,9 +4167,13 @@ function ShareDialog({ sourceId, initial, onClose, notify, onSaved }: { sourceId
   };
 
   return (
-    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/45 backdrop-blur-md sm:items-center sm:p-6" onClick={onClose}>
-      <div className="w-full max-w-xl" onClick={(event) => event.stopPropagation()}>
-        <GlassCard material="tinted" className="flex w-full flex-col gap-4 bg-white p-6 text-neutral-900 dark:bg-neutral-900 dark:text-white">
+    <CenterMorphModal open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
+      <CenterMorphModalContent
+        ariaLabel="Share your roster"
+        showCloseButton={false}
+        className="max-w-xl! border-transparent! bg-transparent! shadow-none! backdrop-blur-none! dark:border-transparent! dark:bg-transparent!"
+      >
+        <GlassCard material="tinted" className="flex w-full flex-col gap-4 overflow-hidden rounded-[30px] bg-white p-6 text-neutral-900 dark:bg-neutral-900 dark:text-white">
           <div className="flex items-start justify-between gap-4">
             <div>
               <div className="text-[10px] font-bold uppercase tracking-[0.18em] opacity-60">Share</div>
@@ -4219,8 +4244,8 @@ function ShareDialog({ sourceId, initial, onClose, notify, onSaved }: { sourceId
             </GlassSlideToConfirm>
           </div>
         </GlassCard>
-      </div>
-    </div>
+      </CenterMorphModalContent>
+    </CenterMorphModal>
   );
 }
 
@@ -4810,7 +4835,7 @@ function RosterView({ demo }: { demo: boolean }) {
           onUndoable={pushUndo}
         />
       )}
-      {shareOpen && <ShareDialog sourceId={shareSourceId} initial={shareSettings} onClose={() => setShareOpen(false)} notify={notify} onSaved={(next) => setShareSettings(next)} />}
+      <ShareDialog open={shareOpen} sourceId={shareSourceId} initial={shareSettings} onClose={() => setShareOpen(false)} notify={notify} onSaved={(next) => setShareSettings(next)} />
       {imageOpen && rosterImage && (
         <GlassDialog open={imageOpen} onOpenChange={setImageOpen}>
           <GlassDialogContent tint={0.85} className="max-w-3xl!">
