@@ -1,4 +1,5 @@
 const DISMISS_KEY = "installBannerDismissedAt";
+const DISMISS_DAYS = 14;
 
 function isStandalone() {
   return (
@@ -13,7 +14,10 @@ function isIos() {
 
 function wasDismissed() {
   try {
-    return Boolean(localStorage.getItem(DISMISS_KEY));
+    const stored = localStorage.getItem(DISMISS_KEY);
+    if (stored === "installed") return true;
+    const value = Number(stored || 0);
+    return value && Date.now() - value < DISMISS_DAYS * 86_400_000;
   } catch {
     return false;
   }

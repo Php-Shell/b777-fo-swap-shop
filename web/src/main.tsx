@@ -3102,6 +3102,7 @@ declare const __BUILD_ID__: string;
 const APP_BUILD_ID = typeof __BUILD_ID__ === "string" ? __BUILD_ID__ : "dev";
 
 const INSTALL_DISMISS_KEY = "crewsouk_install_dismissed";
+const INSTALL_DISMISS_DAYS = 14;
 
 function InstallBanner() {
   const [prompt, setPrompt] = useState<any>(null);
@@ -3114,7 +3115,10 @@ function InstallBanner() {
       (window.navigator as any).standalone === true;
     if (standalone) return;
     try {
-      if (localStorage.getItem(INSTALL_DISMISS_KEY)) return;
+      const stored = localStorage.getItem(INSTALL_DISMISS_KEY);
+      if (stored === "installed") return;
+      const dismissedAt = Number(stored || 0);
+      if (dismissedAt && Date.now() - dismissedAt < INSTALL_DISMISS_DAYS * 86_400_000) return;
     } catch {
       // ignore
     }
@@ -7398,7 +7402,7 @@ function App() {
             <HeaderControls user={user as User} account={account} demo={demo} />
           </header>
 
-          <div className="flex justify-center">
+          <div className="-mx-2 flex justify-center sm:mx-0">
             <GlassTabs
               aria-label="Sections"
               value={activeTab}
@@ -7408,7 +7412,7 @@ function App() {
               }}
               options={tabs}
               size="lg"
-              className="crewsouk-tabs !w-fit !max-w-[calc(100vw-2rem)] !border !border-black/10 !bg-white/45 shadow-sm backdrop-blur-xl dark:!border-white/15 dark:!bg-neutral-900/45"
+              className="crewsouk-tabs !w-fit max-sm:!w-full !max-w-[calc(100vw-1rem)] !border !border-black/10 !bg-white/45 shadow-sm backdrop-blur-xl dark:!border-white/15 dark:!bg-neutral-900/45"
               highlightClassName="bg-white shadow-[0_2px_12px_rgba(10,40,54,0.14)] dark:bg-neutral-700"
             />
           </div>
