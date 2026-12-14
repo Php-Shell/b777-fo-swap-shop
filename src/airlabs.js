@@ -491,54 +491,89 @@ export function firstRouteCode(routeCodes, route) {
   return match ? match[0] : null;
 }
 
-function departureCandidates(routeCodes) {
-  const codes = Array.isArray(routeCodes) ? routeCodes.map((code) => String(code).toUpperCase()) : [];
-  return codes.includes("DWC") ? ["DWC", "DXB"] : ["DXB", "DWC"];
+function uniqueRouteCodes(routeCodes) {
+  return [
+    ...new Set(
+      (Array.isArray(routeCodes) ? routeCodes : [])
+        .map((code) => String(code || "").toUpperCase())
+        .filter((code) => /^[A-Z]{3}$/.test(code))
+    )
+  ];
+}
+
+function routePairs(routeCodes) {
+  const airports = [
+    ...new Set([...uniqueRouteCodes(routeCodes), "DXB", "DWC"])
+  ].filter((code) => /^[A-Z]{3}$/.test(code));
+  const bases = ["DXB", "DWC"].filter((code) => airports.includes(code));
+  const others = airports.filter((code) => !bases.includes(code));
+  const ordered = [...bases, ...others];
+  const pairs = [];
+  for (const dep of ordered) {
+    for (const arr of ordered) {
+      if (dep !== arr) pairs.push([dep, arr]);
+    }
+  }
+  return pairs;
+}
+
+function tripCandidates(trip) {
+  const candidates = [];
+  if (/^\d{1,6}$/.test(trip)) {
+    candidates.push({ flight: trip, kind: "standard", basis: "full" });
+  }
+  if (/^[58]\d{3,5}$/.test(trip)) {
+    candidates.push({ flight: trip.slice(1), kind: TRIP_PREFIX[trip[0]], basis: "prefix" });
+    if (trip.length >= 5) {
+      // Some augmenting/deadheading trip numbers carry an extra digit after
+      // the marker (e.g. 5 + 9 + 209). The route lookup below decides which
+      // candidate is the real flight.
+      candidates.push({ flight: trip.slice(2), kind: TRIP_PREFIX[trip[0]], basis: "prefix-extra" });
+    }
+  }
+  return candidates;
 }
 
 export function classifyTripKind(routeIndex, tripNumber, routeCodes) {
   const trip = String(tripNumber || "").trim();
-  const destination = firstRouteCode(routeCodes);
-  const candidates = [];
-  if (/^[58]\d{3}$/.test(trip)) {
-    candidates.push({ flight: trip.slice(1), kind: TRIP_PREFIX[trip[0]], basis: "prefix" });
-    candidates.push({ flight: trip, kind: "standard", basis: "full" });
-  } else if (/^\d{1,4}$/.test(trip)) {
-    candidates.push({ flight: trip, kind: "standard", basis: "full" });
-  }
+  const candidates = tripCandidates(trip);
+  const pairs = routePairs(routeCodes);
   const matched = [];
-  if (destination && routeIndex) {
+  if (routeIndex && candidates.length && pairs.length) {
     for (const candidate of candidates) {
-      for (const dep of departureCandidates(routeCodes)) {
-        const route = routeIndex.get(`${candidate.flight}|${dep}|${destination}`);
+      for (const [dep, arrival] of pairs) {
+        const route = routeIndex.get(`${candidate.flight}|${dep}|${arrival}`);
         if (route) {
-          matched.push({ ...candidate, dep, route });
+          matched.push({ ...candidate, dep, arrival, route });
           break;
         }
       }
     }
   }
-  const prefixMatch = matched.find((match) => match.basis === "prefix");
   const fullMatch = matched.find((match) => match.basis === "full");
-  if (prefixMatch && fullMatch) {
+  const prefixMatches = matched.filter((match) => match.basis !== "full");
+  if (fullMatch && prefixMatches.length) {
+    const chosen = prefixMatches[prefixMatches.length - 1];
     return {
       kind: "ambiguous",
-      flightNumber: prefixMatch.flight,
+      flightNumber: chosen.flight,
       verified: true,
       ambiguous: true,
       matched,
-      departure: prefixMatch.dep,
-      route: prefixMatch.route
+      departure: chosen.dep,
+      route: chosen.route
     };
   }
-  if (prefixMatch) {
+  if (prefixMatches.length) {
+    const chosen = prefixMatches[prefixMatches.length - 1];
     return {
-      kind: prefixMatch.kind,
-      flightNumber: prefixMatch.flight,
+      kind: prefixMatches.length > 1 ? "ambiguous" : chosen.kind,
+      flightNumber: chosen.flight,
       verified: true,
-      matched: [prefixMatch],
-      departure: prefixMatch.dep,
-      route: prefixMatch.route
+      ambiguous: prefixMatches.length > 1,
+      matched,
+      departure: chosen.dep,
+      route: chosen.route
     };
   }
   if (fullMatch) {
@@ -551,18 +586,19 @@ export function classifyTripKind(routeIndex, tripNumber, routeCodes) {
       route: fullMatch.route
     };
   }
-  if (/^[58]\d{3}$/.test(trip)) {
+  if (/^[58]\d{3,5}$/.test(trip)) {
+    const flight = trip.length >= 5 && trip[1] === "9" ? trip.slice(2) : trip.slice(1);
     return {
       kind: TRIP_PREFIX[trip[0]],
-      flightNumber: trip.slice(1),
+      flightNumber: flight,
       verified: false,
       heuristic: true,
       matched: []
     };
   }
   return {
-    kind: /^\d{1,4}$/.test(trip) ? "standard" : "unknown",
-    flightNumber: /^\d{1,4}$/.test(trip) ? trip : null,
+    kind: /^\d{1,6}$/.test(trip) ? "standard" : "unknown",
+    flightNumber: /^\d{1,6}$/.test(trip) ? trip : null,
     verified: false,
     heuristic: false,
     matched: []
@@ -631,7 +667,7 @@ export function toIsoDate(value) {
 // Prefers the exact-date cache, then falls back to the weekday schedule.
 export function flightTimesForDuty(db, { flightNumber, startDate, arrIata } = {}) {
   const number = String(flightNumber || "").trim();
-  if (!/^\d{1,4}$/.test(number)) return null;
+  if (!/^\d{1,5}$/.test(number)) return null;
   const iso = toIsoDate(startDate);
   const arr = arrIata ? String(arrIata).toUpperCase() : null;
   let row = null;

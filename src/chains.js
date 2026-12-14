@@ -956,7 +956,7 @@ export function buildChains(
     .map((row) => {
       const routeCodes = safeJson(row.route_codes_json, []).map((code) => String(code).toUpperCase());
       const freighter = isFreighterEvidence(row.evidence_json);
-      const numeric = (String(row.duty_code || "").match(/^(\d{1,4})/) || [])[1] || "";
+      const numeric = (String(row.duty_code || "").match(/^(\d{1,6})/) || [])[1] || "";
       const tripKind = classifyTripKind(routeIndex, numeric, routeCodes);
       const rowDuty = {
         startDate: row.start_date,
@@ -1057,7 +1057,7 @@ export function buildChains(
   const marketOffers = candidateRows.map((row) => {
       const routeCodes = safeJson(row.route_codes_json, []).map((code) => String(code).toUpperCase());
       const freighter = isFreighterEvidence(row.evidence_json);
-      const numeric = (String(row.duty_code || "").match(/^(\d{1,4})/) || [])[1] || "";
+      const numeric = (String(row.duty_code || "").match(/^(\d{1,6})/) || [])[1] || "";
       const tripKind = classifyTripKind(routeIndex, numeric, routeCodes);
       const wants = {
         dates: wantedDateRanges(row),

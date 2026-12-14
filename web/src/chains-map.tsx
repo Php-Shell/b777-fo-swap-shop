@@ -44,6 +44,19 @@ function curve(a: { x: number; y: number }, b: { x: number; y: number }, side = 
   return `M ${a.x} ${a.y} Q ${midX} ${midY - lift} ${b.x} ${b.y}`;
 }
 
+function bubblePlacement(leftPct: number, jitter = 0) {
+  let placeLeft = leftPct < 50;
+  if (leftPct < 10) placeLeft = false;
+  if (leftPct > 90) placeLeft = true;
+  const gap = 16 + jitter;
+  return {
+    placeLeft,
+    transform: placeLeft
+      ? `translate(calc(-100% - ${gap}px), calc(-50% - 6px))`
+      : `translate(${gap}px, calc(-50% - 6px))`
+  };
+}
+
 export function ChainsWorldMap({ chain }: { chain: any }) {
   const [dark, setDark] = useState(
     () => typeof document !== "undefined" && document.documentElement.getAttribute("data-theme") === "dark"
@@ -143,9 +156,9 @@ export function ChainsWorldMap({ chain }: { chain: any }) {
   const pathId = `${uid}-active`;
   const targetDestination = data.destinations.find((item) => item.key === "target")!;
   const bubbleSeed = [...activeTrip.city].reduce((sum, char) => sum + char.charCodeAt(0), 0);
-  const bubbleJitter = ((bubbleSeed % 9) - 4) * 0.9;
-  const bubbleLeft = ((activeDestination.point.x - data.vb.x) / data.vb.w) * 100 + bubbleJitter;
+  const bubbleLeft = ((activeDestination.point.x - data.vb.x) / data.vb.w) * 100;
   const bubbleTop = ((activeDestination.point.y - data.vb.y) / data.vb.h) * 100;
+  const bubbleSide = bubblePlacement(bubbleLeft, bubbleSeed % 7);
 
   return (
     <div className="overflow-hidden rounded-2xl border border-black/10 bg-white/40 dark:border-white/10 dark:bg-white/[0.04]">
@@ -192,10 +205,10 @@ export function ChainsWorldMap({ chain }: { chain: any }) {
             />
             <g>
               <path
-                d="M -1.1 -0.85 L 1.1 0 L -1.1 0.85"
+                d="M -0.75 -0.55 L 0.75 0 L -0.75 0.55"
                 fill="none"
                 stroke={activeTrip.color}
-                strokeWidth={0.3}
+                strokeWidth={0.22}
                 strokeLinecap="round"
                 strokeLinejoin="round"
                 filter={`url(#map-glow-${uid})`}
@@ -247,31 +260,30 @@ export function ChainsWorldMap({ chain }: { chain: any }) {
         {data.bases.map((base) => {
           const left = ((base.point.x - data.vb.x) / data.vb.w) * 100;
           const top = ((base.point.y - data.vb.y) / data.vb.h) * 100;
+          const side = bubblePlacement(left, 2);
           return (
-            <div
-              key={`base-label-${base.code}`}
-              className="absolute z-10 -translate-x-1/2 -translate-y-[140%] rounded-md border border-black/10 bg-white/90 px-1.5 py-0.5 shadow-sm backdrop-blur dark:border-white/15 dark:bg-neutral-900/90"
-              style={{ left: `${Math.min(90, Math.max(10, left))}%`, top: `${Math.min(88, Math.max(12, top))}%` }}
-            >
-              <span className="block whitespace-nowrap text-[8px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">Dubai · {base.code}</span>
+            <div key={`base-label-${base.code}`} className="absolute z-10" style={{ left: `${left}%`, top: `${top}%`, transform: side.transform }}>
+              <div className="rounded-md border border-black/10 bg-white/90 px-1.5 py-0.5 shadow-sm backdrop-blur dark:border-white/15 dark:bg-neutral-900/90">
+                <span className="block whitespace-nowrap text-[8px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">Dubai · {base.code}</span>
+              </div>
             </div>
           );
         })}
-        <motion.div
-          key={`bubble-${activeStep}`}
-          initial={{ opacity: 0, y: 5 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.3 }}
-          className={`absolute z-20 -translate-x-1/2 translate-y-3 rounded-md border bg-white/95 px-2 py-1 shadow-sm backdrop-blur dark:bg-neutral-900/95 ${isTarget ? "border-[#7c63c9]/60" : "border-black/10 dark:border-white/15"}`}
-          style={{ left: `${Math.min(92, Math.max(8, bubbleLeft))}%`, top: `${Math.min(84, Math.max(6, bubbleTop))}%` }}
-        >
-          <span className="block whitespace-nowrap text-[8px] font-bold uppercase tracking-wider" style={{ color: isTarget ? TARGET : activeTrip.color }}>
-            {activeTrip.label} · {activeDestination.code}
-          </span>
-          <span className="block whitespace-nowrap text-[9px] font-bold text-neutral-900 dark:text-white">
-            {activeTrip.person} · Staff {staffOf(activeTrip.duty)}
-          </span>
-        </motion.div>
+        <div key={`bubble-wrap-${activeStep}`} className="absolute z-20" style={{ left: `${bubbleLeft}%`, top: `${bubbleTop}%`, transform: bubbleSide.transform }}>
+          <motion.div
+            initial={{ opacity: 0, y: 5 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.3 }}
+            className={`rounded-md border bg-white/95 px-2 py-1 shadow-sm backdrop-blur dark:bg-neutral-900/95 ${isTarget ? "border-[#7c63c9]/60" : "border-black/10 dark:border-white/15"}`}
+          >
+            <span className="block whitespace-nowrap text-[8px] font-bold uppercase tracking-wider" style={{ color: isTarget ? TARGET : activeTrip.color }}>
+              {activeTrip.label} · {activeDestination.code}
+            </span>
+            <span className="block whitespace-nowrap text-[9px] font-bold text-neutral-900 dark:text-white">
+              {activeTrip.person} · Staff {staffOf(activeTrip.duty)}
+            </span>
+          </motion.div>
+        </div>
       </div>
     </div>
   );

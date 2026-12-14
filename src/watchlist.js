@@ -209,7 +209,7 @@ export async function notifyWatchMatches(db, sourceId, now = new Date()) {
     } catch {
       routeCodes = [];
     }
-    const numeric = (String(offer.duty_code || "").match(/^(\d{1,4})/) || [])[1] || "";
+    const numeric = (String(offer.duty_code || "").match(/^(\d{1,6})/) || [])[1] || "";
     const tripKind = classifyTripKind(routeIndex, numeric, routeCodes).kind;
     const normalized = { ...offer, routeCodes, tripKind, freighter: isFreighterEvidence(offer.evidence_json) };
     for (const watch of watches) {

@@ -1367,7 +1367,7 @@ function serializeMarketOffer(
     routeCodes = [];
   }
   const index = routeIndex || loadRouteIndex(db);
-  const numericDutyCode = (String(row.duty_code || "").match(/^(\d{1,4})/) || [])[1] || "";
+  const numericDutyCode = (String(row.duty_code || "").match(/^(\d{1,6})/) || [])[1] || "";
   const flightStartDate = flightDateForDuty({
     startDate: row.start_date,
     evidence_json: row.evidence_json
@@ -2542,7 +2542,7 @@ app.get("/api/admin/airlabs/duties", requireAdmin, (req, res) => {
   const missing = [];
   for (const row of rows) {
     const routeCodes = safeJson(row.route_codes_json, []);
-    const numeric = (String(row.duty_code || "").match(/^(\d{1,4})/) || [])[1] || "";
+    const numeric = (String(row.duty_code || "").match(/^(\d{1,6})/) || [])[1] || "";
     const flightDate = flightDateForDuty({
       startDate: row.start_date,
       evidence_json: row.evidence_json

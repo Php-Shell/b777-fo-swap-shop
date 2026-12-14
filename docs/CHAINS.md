@@ -49,6 +49,11 @@ and a goal ("What I want").
   policies. Explicit target dates and watch constraints still apply to T.
 - The solver returns a candidate with two ordered swaps, all blockers, and a
   headline; it does not hide direct swaps from Market.
+- Trip classification verifies the candidate flight/trip number against the
+  route’s actual departure→arrival legs, not just the number. It handles 5/8
+  augmenting/deadheading markers, including 5-digit trip numbers such as
+  `59209` (verified against the route as flight `209`), and marks a number
+  ambiguous when both the full and stripped candidates exist on the route.
 
 ### Date policy (per swap, not across the chain)
 
