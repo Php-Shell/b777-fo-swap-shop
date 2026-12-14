@@ -697,3 +697,45 @@ test("market dedupe keeps only the freshest identical trip for the same staff nu
   assert.equal(withMissingCode.length, 1);
   assert.equal(withMissingCode[0].id, 6);
 });
+
+test("solo MEX, EWR, KTI, and CRK trips are flagged for review", () => {
+  const expected = {
+    MEX: "BCN–MEX–BCN–DXB",
+    EWR: "ATH–EWR–ATH–DXB",
+    KTI: "SIN–KTI–SIN–DXB",
+    CRK: "CEB–CRK–CEB–DXB"
+  };
+  for (const [code, fullRoute] of Object.entries(expected)) {
+    const [grouped] = groupCalendarTrips([tripDuty("2026-12-20", [code])]);
+    assert.equal(grouped.uncertain, true);
+    assert.match(grouped.uncertainReasons.join(" "), new RegExp(`${code}.*${fullRoute}`));
+  }
+  const full = groupCalendarTrips([
+    tripDuty("2026-12-20", ["BCN", "MEX", "BCN"]),
+    tripDuty("2026-12-21", ["DXB"])
+  ]);
+  assert.equal(full[0].uncertain, false);
+  assert.equal(full[0].route, "BCN–MEX–BCN");
+});
+
+test("a parse producing a lone MEX duty adds a review warning", () => {
+  const tokens = [
+    token("B777 FO ROSTER - DECEMBER 2026", 50, 40, 500, 34),
+    token("THU 17 DEC 2026", 50, 130),
+    token("045", 420, 130),
+    token("MEX", 620, 130),
+    token("07:30 - 18:45", 900, 130),
+    token("FRI 18 DEC 2026", 50, 220),
+    token("255", 420, 220),
+    token("BCN-MEX-BCN", 620, 220)
+  ];
+  const parsed = parseLayout(ocrResult(tokens));
+  assert.equal(parsed.layoutType, "list");
+  const sole = parsed.duties.find((duty) => duty.route === "MEX");
+  assert.ok(sole);
+  assert.equal(sole.uncertain, true);
+  assert.ok(parsed.warnings.some((warning) => /MEX.*BCN–MEX–BCN–DXB/.test(warning)));
+  const complete = parsed.duties.find((duty) => duty.route === "BCN–MEX–BCN");
+  assert.ok(complete);
+  assert.equal(complete.uncertain, false);
+});

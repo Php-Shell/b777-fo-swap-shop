@@ -45,6 +45,20 @@ lead-in dates cannot move a duty on the calendar, split parts inherit the
 parent's offering state, and merged trips keep the combined dates and
 offering state. Manual corrections clear the extraction-uncertain flag.
 
+A parse that brings up `MEX`, `EWR`, `KTI`, or `CRK` alone is flagged for
+review instead of being trusted as a solo destination: MEX is
+`BCN–MEX–BCN–DXB`, EWR is `ATH–EWR–ATH–DXB`, KTI is `SIN–KTI–SIN–DXB`, and
+CRK is `CEB–CRK–CEB–DXB`. The duty becomes uncertain with that full-route
+reason and the parse warning is shown in the roster review card and the admin
+review queue; complete multi-sector routes are not flagged.
+
+On the Market page, admins see **View screenshot** and **Edit offer** on every
+offer card and detail modal. View screenshot shows the source image with the
+read-area highlight plus the extracted fields; Edit offer loads the admin offer
+editor (dates, code, route, category, staff ID, times, wanted text, conditions)
+and saves through the admin offer endpoint. Both controls are hidden from
+non-admin users.
+
 - **Duty instances, not routes** are identities. Two BOM duties on different
   dates are not interchangeable.
 - Freeze forces the effective date mode to `same` on every uncompleted step.
@@ -235,8 +249,10 @@ decision at creation is not permanent authorization.
   the chevron. The four trips are shown **one at a time, in the order they
   happen** (Swap 1 give → get, Swap 2 give → get) with a chevron pointing along
   the exchange: give trips fly Dubai → destination, get trips fly
-  destination → Dubai. Swap 1 is gold, Swap 2 teal; the target city gets smaller
-  purple rings plus small ClickSpark-style line sparks. A small step bubble
+  destination → Dubai. Swap 1 is gold, Swap 2 teal; the active destination dot
+  and chevron follow the current swap (gold on step 2 while the bridge is
+  received, then blue on step 3 when the bridge is given), and the target city
+  gets smaller purple rings plus small ClickSpark-style line sparks. A small step bubble
   follows the chevron (“Step N: Give/Get CITY to/from Staff …”), every city dot
   carries a filled 3-letter code pill above the map markings, with the active
   leg highlighted and other destinations dimmed, and the active trip details

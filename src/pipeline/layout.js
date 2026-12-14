@@ -28,6 +28,57 @@ const DUTY_LABELS = {
   other: /\b(GND|GROUND|RESERVE|RES|ADMIN|MEETING|MEDICAL|APT)\b/i
 };
 
+export const MULTI_SECTOR_SOLO_ROUTES = {
+  MEX: "BCN–MEX–BCN–DXB",
+  EWR: "ATH–EWR–ATH–DXB",
+  KTI: "SIN–KTI–SIN–DXB",
+  CRK: "CEB–CRK–CEB–DXB"
+};
+
+export function multiSectorAloneReason(duty) {
+  if (!duty || duty.category !== "flight") return null;
+  let codes = (Array.isArray(duty.routeCodes) ? duty.routeCodes : [])
+    .map((code) => String(code || "").toUpperCase())
+    .filter((code) => /^[A-Z]{3}$/.test(code));
+  if (!codes.length && duty.route) {
+    codes = String(duty.route).toUpperCase().match(/\b[A-Z]{3}\b/g) || [];
+  }
+  const unique = [...new Set(codes)];
+  if (!unique.length) return null;
+  const nonBase = unique.filter((code) => !BASE_AIRPORTS.has(code));
+  const candidates = nonBase.length ? nonBase : unique;
+  const code = candidates.length === 1 ? candidates[0] : null;
+  const fullRoute = code ? MULTI_SECTOR_SOLO_ROUTES[code] : null;
+  if (!fullRoute) return null;
+  return `${code} can never be alone — it is part of the multi-sector trip ${fullRoute}. Review this duty.`;
+}
+
+function warnMultiSectorDuty(duty) {
+  const reason = multiSectorAloneReason(duty);
+  if (!reason) return duty;
+  const reasons = Array.isArray(duty.uncertainReasons) ? [...duty.uncertainReasons] : [];
+  if (!reasons.includes(reason)) reasons.push(reason);
+  duty.uncertainReasons = reasons;
+  duty.uncertain = true;
+  return duty;
+}
+
+function applyRouteSectorWarnings(layout) {
+  if (!layout || !Array.isArray(layout.duties)) return layout;
+  const warnings = [];
+  for (const duty of layout.duties) {
+    warnMultiSectorDuty(duty);
+    for (const reason of duty.uncertainReasons || []) {
+      if (reason.includes("multi-sector trip") && !warnings.includes(reason)) warnings.push(reason);
+    }
+  }
+  if (warnings.length) {
+    const existing = Array.isArray(layout.warnings) ? layout.warnings : [];
+    layout.warnings = [...new Set([...existing, ...warnings])];
+  }
+  return layout;
+}
+
 function overlap(a1, a2, b1, b2) {
   return Math.max(0, Math.min(a2, b2) - Math.max(a1, b1));
 }
@@ -734,7 +785,7 @@ export function groupCalendarTrips(duties, breakDates = []) {
     buffer.push(duty);
     if (BASE_AIRPORTS.has(lastCode)) finalize([...buffer], lastCode);
   }
-  if (!consumed.size) return duties;
+  if (!consumed.size) return duties.map(warnMultiSectorDuty);
   const result = [];
   for (const duty of duties) {
     if (consumed.has(duty)) {
@@ -743,7 +794,7 @@ export function groupCalendarTrips(duties, breakDates = []) {
     }
     result.push(duty);
   }
-  return result;
+  return result.map(warnMultiSectorDuty);
 }
 
 function rectOverlapArea(a, b) {
@@ -2455,11 +2506,12 @@ export function parseLayout(
       layout.warnings.push("Date evidence is partial; confirmation is required.");
       layout.confidence = Math.min(layout.confidence, 0.45);
     }
+    applyRouteSectorWarnings(layout);
     return maybeUncertainFromCalendar(layout, calendar);
   }
   const strip = buildCalendarStrip(rawTokens, context, referenceDate, width, height, captionInfo);
   if (strip) {
-    return {
+    const layout = {
       ...strip,
       width,
       height,
@@ -2474,10 +2526,11 @@ export function parseLayout(
         box: line.box
       }))
     };
+    return applyRouteSectorWarnings(layout);
   }
   const list = buildList(lines, rawTokens, context);
   if (list) {
-    return {
+    const layout = {
       ...list,
       width,
       height,
@@ -2492,6 +2545,7 @@ export function parseLayout(
         box: line.box
       }))
     };
+    return applyRouteSectorWarnings(layout);
   }
   const dateLike = lines.some((line) => parseDateText(line.text, context).length > 0);
   const rosterWords = lines.some((line) =>
@@ -2545,7 +2599,12 @@ function maybeUncertainFromCalendar(layout, calendar) {
 }
 
 export function parseDutyFromText(text, { date = null, context = {} } = {}) {
-  return parseDutyDetails(text, { date, context });
+  const duty = parseDutyDetails(text, { date, context });
+  if (duty && duty.route) {
+    if (duty.category === "unknown") duty.category = "flight";
+    warnMultiSectorDuty(duty);
+  }
+  return duty;
 }
 
 export function detectUntrustedRosterOverlay(tokens) {

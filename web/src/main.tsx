@@ -130,7 +130,7 @@ type RosterDuty = {
   dismissed?: boolean;
   uncertain?: boolean;
   flightDate?: string | null;
-  evidence?: { manualSplit?: boolean; splitDate?: string; splitFrom?: string } | null;
+  evidence?: { manualSplit?: boolean; splitDate?: string; splitFrom?: string; uncertainReasons?: string[] } | null;
   inferredFlights?: { flightNumber?: string; depTime?: string; arrTime?: string; days?: string[] }[];
 };
 type Roster = {
@@ -1031,7 +1031,7 @@ function CardMeta({ offer }: { offer: Offer }) {
   );
 }
 
-function OfferCard({ offer, onOpen }: { offer: Offer; onOpen: (id: number) => void }) {
+function OfferCard({ offer, onOpen, isAdmin, onEdit, onScreenshot }: { offer: Offer; onOpen: (id: number) => void; isAdmin?: boolean; onEdit?: (id: number) => void; onScreenshot?: (id: number) => void }) {
   const date = formatRange(offer.startDate, offer.endDate);
   const departure = offer.departure?.confidence === "exact" ? offer.departure.time : null;
   const inferredNumbers = offer.dutyCode ? [] : (offer.flightCandidates || []).map((candidate) => candidate.flightNumber).filter(Boolean);
@@ -1126,9 +1126,21 @@ function OfferCard({ offer, onOpen }: { offer: Offer; onOpen: (id: number) => vo
           <span>Offer #{offer.offerId}</span>
           {offer.attributionStatus === "provisional" && <span className="text-amber-700 dark:text-amber-300">Poster's staff ID not yet confirmed</span>}
         </div>
-        <GlassButton size="sm" onClick={() => onOpen(offer.offerId)}>
-          Details
-        </GlassButton>
+        <div className="flex flex-wrap items-center gap-2">
+          <GlassButton size="sm" onClick={() => onOpen(offer.offerId)}>
+            Details
+          </GlassButton>
+          {isAdmin && onScreenshot && (
+            <GlassButton size="sm" onClick={() => onScreenshot(offer.offerId)}>
+              View screenshot
+            </GlassButton>
+          )}
+          {isAdmin && onEdit && (
+            <GlassButton size="sm" onClick={() => onEdit(offer.offerId)}>
+              Edit offer
+            </GlassButton>
+          )}
+        </div>
       </div>
     </GlassCard>
   );
@@ -1302,7 +1314,7 @@ function FlightClock({ dep, arr, depUtc, arrUtc, durationMinutes }: { dep: strin
   return <canvas ref={ref} className="rounded-full" role="img" aria-label={`Departure ${dep}, arrival ${arr}`} />;
 }
 
-function OfferDetailModal({ offerId, demo, onClose, onOpen }: { offerId: number; demo: boolean; onClose: () => void; onOpen: (id: number) => void }) {
+function OfferDetailModal({ offerId, demo, onClose, onOpen, isAdmin, onEdit, onScreenshot }: { offerId: number; demo: boolean; onClose: () => void; onOpen: (id: number) => void; isAdmin?: boolean; onEdit?: (id: number) => void; onScreenshot?: (id: number) => void }) {
   const [offer, setOffer] = useState<Offer | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -1395,9 +1407,21 @@ function OfferDetailModal({ offerId, demo, onClose, onOpen }: { offerId: number;
               </div>
               {offer && <div className="mt-1 text-sm font-semibold tabular-nums text-neutral-700 dark:text-neutral-200">{formatRange(offer.startDate, offer.endDate)}</div>}
             </div>
-            <GlassButton size="sm" onClick={onClose}>
-              Close
-            </GlassButton>
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              {isAdmin && onScreenshot && (
+                <GlassButton size="sm" onClick={() => onScreenshot(offerId)}>
+                  View screenshot
+                </GlassButton>
+              )}
+              {isAdmin && onEdit && (
+                <GlassButton size="sm" onClick={() => onEdit(offerId)}>
+                  Edit offer
+                </GlassButton>
+              )}
+              <GlassButton size="sm" onClick={onClose}>
+                Close
+              </GlassButton>
+            </div>
           </div>
 
           {loading && <div className="text-sm text-neutral-600 dark:text-neutral-300">Loading offer…</div>}
@@ -1479,6 +1503,370 @@ function OfferDetailModal({ offerId, demo, onClose, onOpen }: { offerId: number;
               <p className="text-[11px] leading-relaxed text-neutral-500 dark:text-neutral-400">
                 Informational only. Verify dates, duty codes and approvals with the operator and your airline. This tool never approves a swap.
               </p>
+            </>
+          )}
+        </GlassCard>
+      </div>
+    </div>
+  );
+}
+
+const ADMIN_OFFER_CATEGORY_OPTIONS = [
+  { value: "flight", label: "Flight" },
+  { value: "off", label: "Off" },
+  { value: "training", label: "Training" },
+  { value: "office", label: "Office" },
+  { value: "sim", label: "SIM" },
+  { value: "sby", label: "SBY" },
+  { value: "rest", label: "Rest" },
+  { value: "rsv", label: "Reserve" },
+  { value: "avbl", label: "Available" },
+  { value: "other", label: "Other duty" },
+  { value: "unknown", label: "Unknown" }
+];
+
+function adminOfferErrorText(code: string) {
+  switch (code) {
+    case "invalid_start_date":
+    case "invalid_end_date":
+    case "date_range_reversed":
+      return "Check the start and end dates.";
+    case "invalid_duty_code":
+      return "Use 2–6 digits for the duty code, optionally followed by -A.";
+    case "invalid_route":
+      return "Use 3-letter airport codes separated by dashes.";
+    case "invalid_times":
+      return "Use valid HH:MM times.";
+    case "staff_id_must_be_exactly_six_digits":
+    case "invalid_staff_number":
+      return "Staff ID must be exactly 6 digits.";
+    case "offer_has_no_editable_duty":
+      return "This offer has no editable duty.";
+    default:
+      return "Could not save the offer.";
+  }
+}
+
+function AdminOfferEditorModal({ offerId, onClose, onSaved }: { offerId: number; onClose: () => void; onSaved: () => void }) {
+  const notify = useContext(ToastContext);
+  useLockBodyScroll(true);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [start, setStart] = useState("");
+  const [end, setEnd] = useState("");
+  const [code, setCode] = useState("");
+  const [route, setRoute] = useState("");
+  const [category, setCategory] = useState("flight");
+  const [staffId, setStaffId] = useState("");
+  const [wanted, setWanted] = useState("");
+  const [conditions, setConditions] = useState("");
+  const [timeFrom, setTimeFrom] = useState("");
+  const [timeTo, setTimeTo] = useState("");
+  const [extraTimes, setExtraTimes] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let alive = true;
+    api<{ offer: any }>(`/api/admin/offers/${offerId}`)
+      .then((payload) => {
+        if (!alive) return;
+        const detail = payload.offer || {};
+        setStart(isoToDmy(detail.startDate));
+        setEnd(isoToDmy(detail.endDate || detail.startDate));
+        setCode(detail.dutyCode || "");
+        setRoute(detail.route || "");
+        setCategory(detail.category || "flight");
+        setStaffId(detail.staffId || "");
+        setWanted(detail.wantedText || "");
+        setConditions(detail.conditionsText || "");
+        const list = Array.isArray(detail.times) ? detail.times.filter(Boolean).map(String) : [];
+        setTimeFrom(list[0] || "");
+        setTimeTo(list[1] || "");
+        setExtraTimes(list.slice(2));
+      })
+      .catch((err) => {
+        if (alive) setLoadError(adminOfferErrorText((err as Error).message));
+      })
+      .finally(() => {
+        if (alive) setLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [offerId]);
+
+  useEffect(() => {
+    const handler = (event: KeyboardEvent) => event.key === "Escape" && onClose();
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [onClose]);
+
+  const save = async () => {
+    setError("");
+    const startParsed = parseDmy(start);
+    const endParsed = parseDmy(end || start);
+    if (startParsed.error || !startParsed.iso) {
+      setError(startParsed.error || "A start date is required.");
+      return;
+    }
+    if (endParsed.error) {
+      setError(endParsed.error);
+      return;
+    }
+    if (endParsed.iso && endParsed.iso < startParsed.iso) {
+      setError("End date must be on or after the start date.");
+      return;
+    }
+    const staffValue = staffId.trim();
+    if (staffValue && !/^\d{6}$/.test(staffValue)) {
+      setError("Staff ID must be exactly 6 digits.");
+      return;
+    }
+    setBusy(true);
+    try {
+      await api(`/api/admin/offers/${offerId}`, {
+        method: "PUT",
+        body: {
+          start_date: startParsed.iso,
+          end_date: endParsed.iso || startParsed.iso,
+          duty_code: code.trim(),
+          route: route.trim(),
+          category,
+          staffId: staffValue,
+          wantedText: wanted,
+          conditionsText: conditions,
+          times: [timeFrom, timeTo].filter(Boolean).concat(extraTimes)
+        }
+      });
+      notify("Offer saved.");
+      onSaved();
+      onClose();
+    } catch (err) {
+      setError(adminOfferErrorText((err as Error).message));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/45 backdrop-blur-md sm:items-center sm:p-6" onClick={onClose}>
+      <div className="max-h-[92vh] w-full max-w-2xl overflow-x-hidden overflow-y-auto" onClick={(event) => event.stopPropagation()}>
+        <GlassCard material="tinted" className="relative flex w-full flex-col gap-4 bg-white p-6 text-neutral-900 shadow-[0_40px_90px_-40px_rgba(10,40,54,0.7)] dark:bg-neutral-900 dark:text-white">
+          <div className="flex items-start justify-between gap-4">
+            <div>
+              <div className="text-[10px] font-bold uppercase tracking-[0.18em] text-amber-700 dark:text-amber-300">Admin · Market offer #{offerId}</div>
+              <div className="text-2xl font-bold tracking-tight">Edit offer</div>
+            </div>
+            <GlassButton size="sm" onClick={onClose}>Close</GlassButton>
+          </div>
+          {loading && <div className="text-sm text-neutral-600 dark:text-neutral-300">Loading offer…</div>}
+          {!loading && loadError && <div className="text-sm text-red-600 dark:text-red-300">{loadError}</div>}
+          {!loading && !loadError && (
+            <>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="flex flex-col gap-1.5 rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm sm:col-span-2 dark:border-white/10 dark:bg-white/[0.05]">
+                  <FieldLabel>Dates</FieldLabel>
+                  <div className="flex items-center gap-2">
+                    <DateInput value={start} onChange={setStart} label="Offer start date" />
+                    <span className="text-neutral-400">→</span>
+                    <DateInput value={end} onChange={setEnd} label="Offer end date" />
+                  </div>
+                </div>
+                <label className="flex flex-col gap-1.5 rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
+                  <FieldLabel>Code</FieldLabel>
+                  <input className={inputClass} value={code} onChange={(event) => setCode(event.target.value.toUpperCase().slice(0, 6))} placeholder="045" maxLength={6} />
+                </label>
+                <label className="flex flex-col gap-1.5 rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
+                  <FieldLabel>Staff ID</FieldLabel>
+                  <input className={inputClass} inputMode="numeric" value={staffId} onChange={(event) => setStaffId(event.target.value.replace(/\D/g, "").slice(0, 6))} placeholder="123456" maxLength={6} />
+                </label>
+                <label className="flex flex-col gap-1.5 rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm sm:col-span-2 dark:border-white/10 dark:bg-white/[0.05]">
+                  <FieldLabel>Route</FieldLabel>
+                  <input className={inputClass} value={route} onChange={(event) => setRoute(event.target.value.toUpperCase())} placeholder="GIG-EZE-GIG" />
+                </label>
+                <FilterDropdown label="Category" value={category} options={ADMIN_OFFER_CATEGORY_OPTIONS} onChange={setCategory} align="center" />
+                <div className="rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
+                  <FieldLabel>Duty times</FieldLabel>
+                  <div className="mt-2 flex items-end gap-2">
+                    <label className="flex min-w-0 flex-1 flex-col gap-1">
+                      <span className="text-[10px] font-semibold text-neutral-500 dark:text-neutral-400">Check-in</span>
+                      <input type="time" className={inputClass} value={timeFrom} onChange={(event) => setTimeFrom(event.target.value)} />
+                    </label>
+                    <span className="pb-2 text-neutral-400">→</span>
+                    <label className="flex min-w-0 flex-1 flex-col gap-1">
+                      <span className="text-[10px] font-semibold text-neutral-500 dark:text-neutral-400">Check-out</span>
+                      <input type="time" className={inputClass} value={timeTo} onChange={(event) => setTimeTo(event.target.value)} />
+                    </label>
+                  </div>
+                  <p className="mt-2 text-[11px] text-neutral-500 dark:text-neutral-400">
+                    {extraTimes.length ? "Extra parsed times are kept unchanged." : "Use local duty times. Leave blank if unknown."}
+                  </p>
+                </div>
+                <label className="flex flex-col gap-1.5 rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm sm:col-span-2 dark:border-white/10 dark:bg-white/[0.05]">
+                  <FieldLabel>Wanted text</FieldLabel>
+                  <textarea className={`${inputClass} min-h-20 resize-y`} rows={2} value={wanted} onChange={(event) => setWanted(event.target.value)} />
+                </label>
+                <label className="flex flex-col gap-1.5 rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm sm:col-span-2 dark:border-white/10 dark:bg-white/[0.05]">
+                  <FieldLabel>Conditions</FieldLabel>
+                  <textarea className={`${inputClass} min-h-20 resize-y`} rows={2} value={conditions} onChange={(event) => setConditions(event.target.value)} />
+                </label>
+              </div>
+              {error && <p className="text-xs font-medium text-red-600 dark:text-red-300">{error}</p>}
+              <div className="flex items-center justify-end gap-2">
+                <DialogButton onClick={onClose} disabled={busy}>Cancel</DialogButton>
+                <DialogButton tone="gold" onClick={save} disabled={busy}>{busy ? "Saving…" : "Save changes"}</DialogButton>
+              </div>
+            </>
+          )}
+        </GlassCard>
+      </div>
+    </div>
+  );
+}
+
+type AdminSourceInspector = {
+  offerId: number;
+  sourceId: number;
+  status: string;
+  intent?: string | null;
+  attributionStatus?: string | null;
+  blockedReason?: string | null;
+  duty?: {
+    category?: string | null;
+    dutyCode?: string | null;
+    route?: string | null;
+    startDate?: string | null;
+    endDate?: string | null;
+    times?: string[];
+    bbox?: { x: number; y: number; width: number; height: number } | null;
+    yearInferred?: boolean;
+    uncertain?: boolean;
+    confidence?: number | null;
+    evidence?: any;
+  };
+  staff?: string | null;
+  caption?: string | null;
+  occurredAt?: string | null;
+  mediaWidth?: number | null;
+  mediaHeight?: number | null;
+  imageUrl?: string | null;
+};
+
+function AdminOfferSourceModal({ offerId, onClose, onEdit }: { offerId: number; onClose: () => void; onEdit?: (id: number) => void }) {
+  useLockBodyScroll(true);
+  const [data, setData] = useState<AdminSourceInspector | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [imageSize, setImageSize] = useState<{ width: number; height: number } | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    api<AdminSourceInspector>(`/api/admin/offers/${offerId}/source`)
+      .then((payload) => {
+        if (alive) setData(payload);
+      })
+      .catch(() => {
+        if (alive) setError("Could not load the source screenshot.");
+      })
+      .finally(() => {
+        if (alive) setLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [offerId]);
+
+  useEffect(() => {
+    const handler = (event: KeyboardEvent) => event.key === "Escape" && onClose();
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [onClose]);
+
+  const duty = data?.duty || {};
+  const bbox = duty.bbox;
+  const naturalWidth = imageSize?.width || data?.mediaWidth || 0;
+  const naturalHeight = imageSize?.height || data?.mediaHeight || 0;
+  const rawText = duty.evidence?.rawText || duty.evidence?.evidence?.rawText || "";
+
+  return (
+    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/45 backdrop-blur-md sm:items-center sm:p-6" onClick={onClose}>
+      <div className="max-h-[92vh] w-full max-w-2xl overflow-x-hidden overflow-y-auto" onClick={(event) => event.stopPropagation()}>
+        <GlassCard material="tinted" className="relative flex w-full flex-col gap-4 bg-white p-6 text-neutral-900 shadow-[0_40px_90px_-40px_rgba(10,40,54,0.7)] dark:bg-neutral-900 dark:text-white">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <div className="text-[10px] font-bold uppercase tracking-[0.18em] text-amber-700 dark:text-amber-300">Admin · Screenshot review</div>
+              <div className="text-2xl font-bold tracking-tight">Source review</div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {onEdit && <GlassButton size="sm" onClick={() => onEdit(offerId)}>Edit offer</GlassButton>}
+              <GlassButton size="sm" onClick={onClose}>Close</GlassButton>
+            </div>
+          </div>
+          {loading && <div className="text-sm text-neutral-600 dark:text-neutral-300">Loading source image…</div>}
+          {!loading && error && <div className="text-sm text-red-600 dark:text-red-300">{error}</div>}
+          {data && (
+            <>
+              <div className="flex flex-wrap gap-2 text-[11px] font-semibold">
+                <span className="rounded-full bg-black/[0.06] px-2.5 py-1 dark:bg-white/10">Offer #{data.offerId}</span>
+                <span className="rounded-full bg-black/[0.06] px-2.5 py-1 dark:bg-white/10">Source #{data.sourceId}</span>
+                <span className="rounded-full bg-black/[0.06] px-2.5 py-1 dark:bg-white/10">{data.status}</span>
+                {data.blockedReason && <span className="rounded-full bg-amber-400/20 px-2.5 py-1 text-amber-900 dark:text-amber-100">{data.blockedReason}</span>}
+              </div>
+              {data.imageUrl ? (
+                <>
+                  <div className="relative inline-block max-w-full self-start overflow-hidden rounded-xl border border-black/10 bg-black/[0.03] dark:border-white/10">
+                    <img
+                      src={data.imageUrl}
+                      alt={`Original source screenshot for offer ${data.offerId}`}
+                      className="block max-h-[55vh] w-auto max-w-full object-contain"
+                      onLoad={(event) => {
+                        const target = event.currentTarget;
+                        setImageSize({
+                          width: target.naturalWidth || data.mediaWidth || 1,
+                          height: target.naturalHeight || data.mediaHeight || 1
+                        });
+                      }}
+                    />
+                    {bbox && bbox.width && bbox.height && naturalWidth && naturalHeight && (
+                      <div
+                        className="pointer-events-none absolute border-2 border-[#2f8fa1] shadow-[0_0_0_1px_rgba(255,255,255,0.65)]"
+                        style={{
+                          left: `${(bbox.x / naturalWidth) * 100}%`,
+                          top: `${(bbox.y / naturalHeight) * 100}%`,
+                          width: `${(bbox.width / naturalWidth) * 100}%`,
+                          height: `${(bbox.height / naturalHeight) * 100}%`
+                        }}
+                      />
+                    )}
+                  </div>
+                  <p className="text-[11px] text-neutral-500 dark:text-neutral-400">The highlighted box is the part we read. Compare it with the fields below.</p>
+                </>
+              ) : (
+                <p className="rounded-xl border border-dashed border-black/10 p-4 text-sm text-neutral-600 dark:border-white/10 dark:text-neutral-300">
+                  Source image unavailable (removed by retention or never downloaded).
+                </p>
+              )}
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                <DetailField label="Category" value={duty.category || "—"} />
+                <DetailField label="Duty code" value={duty.dutyCode || "—"} />
+                <DetailField label="Route" value={duty.route || "—"} />
+                <DetailField label="Dates" value={formatRange(duty.startDate, duty.endDate) || "—"} />
+                <DetailField label="Staff ID" value={data.staff || "—"} />
+                <DetailField label="Intent" value={data.intent || "—"} />
+                <DetailField label="Attribution" value={data.attributionStatus || "—"} />
+                <DetailField label="Confidence" value={duty.confidence != null ? String(duty.confidence) : "—"} />
+              </div>
+              {duty.uncertain && (
+                <p className="rounded-xl bg-amber-400/15 px-3 py-2 text-xs font-medium text-amber-900 dark:text-amber-100">This duty looks unsure. Check it.</p>
+              )}
+              {data.caption && (
+                <div className="rounded-xl border border-black/10 bg-black/[0.03] p-3 text-sm text-neutral-800 dark:border-white/10 dark:bg-white/[0.04] dark:text-neutral-100">
+                  {data.caption}
+                </div>
+              )}
+              {rawText && <p className="text-[11px] text-neutral-500 dark:text-neutral-400">Screenshot text: {rawText}</p>}
+              {data.occurredAt && <p className="text-[11px] text-neutral-500 dark:text-neutral-400">Posted {formatDateTime(data.occurredAt)}</p>}
             </>
           )}
         </GlassCard>
@@ -1717,10 +2105,13 @@ function FilterDropdown({ label, value, options, onChange, align = "start" }: { 
   );
 }
 
-function MarketView({ demo, onOpenRoster, initialFreeze }: { demo: boolean; onOpenRoster?: () => void; initialFreeze?: { active?: boolean; startAt?: string } | null }) {
+function MarketView({ demo, isAdmin, onOpenRoster, initialFreeze }: { demo: boolean; isAdmin?: boolean; onOpenRoster?: () => void; initialFreeze?: { active?: boolean; startAt?: string } | null }) {
   const notify = useContext(ToastContext);
   const [offers, setOffers] = useState<Offer[]>(() => (demo ? DEMO_OFFERS : []));
   const [loading, setLoading] = useState(!demo);
+  const [marketVersion, setMarketVersion] = useState(0);
+  const [editOfferId, setEditOfferId] = useState<number | null>(null);
+  const [screenshotOfferId, setScreenshotOfferId] = useState<number | null>(null);
   const [filters, setFilters] = useState<Filters>(DEFAULT_FILTERS);
   const [renderedCount, setRenderedCount] = useState(0);
   const [freeze, setFreeze] = useState<Freeze>(() => initialFreeze ?? (new URLSearchParams(location.search).has("freeze") ? { active: true, startAt: new Date().toISOString() } : null));
@@ -1791,7 +2182,7 @@ function MarketView({ demo, onOpenRoster, initialFreeze }: { demo: boolean; onOp
     return () => {
       alive = false;
     };
-  }, [demo]);
+  }, [demo, marketVersion]);
 
   const loadWatches = useCallback(() => {
     if (demo) return;
@@ -2196,7 +2587,14 @@ function MarketView({ demo, onOpenRoster, initialFreeze }: { demo: boolean; onOp
         <>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {shown.map((offer) => (
-              <OfferCard key={offer.offerId} offer={offer} onOpen={(id) => setDetailId(id)} />
+              <OfferCard
+                key={offer.offerId}
+                offer={offer}
+                onOpen={(id) => setDetailId(id)}
+                isAdmin={isAdmin}
+                onEdit={(id) => { setDetailId(null); setEditOfferId(id); }}
+                onScreenshot={(id) => { setDetailId(null); setScreenshotOfferId(id); }}
+              />
             ))}
           </div>
           <div ref={sentinelRef} />
@@ -2208,7 +2606,31 @@ function MarketView({ demo, onOpenRoster, initialFreeze }: { demo: boolean; onOp
         </>
       )}
 
-      {detailId && <OfferDetailModal offerId={detailId} demo={demo} onClose={() => setDetailId(null)} onOpen={(id) => setDetailId(id)} />}
+      {detailId && (
+        <OfferDetailModal
+          offerId={detailId}
+          demo={demo}
+          isAdmin={isAdmin}
+          onClose={() => setDetailId(null)}
+          onOpen={(id) => setDetailId(id)}
+          onEdit={(id) => { setDetailId(null); setEditOfferId(id); }}
+          onScreenshot={(id) => { setDetailId(null); setScreenshotOfferId(id); }}
+        />
+      )}
+      {editOfferId && (
+        <AdminOfferEditorModal
+          offerId={editOfferId}
+          onClose={() => setEditOfferId(null)}
+          onSaved={() => setMarketVersion((version) => version + 1)}
+        />
+      )}
+      {screenshotOfferId && (
+        <AdminOfferSourceModal
+          offerId={screenshotOfferId}
+          onClose={() => setScreenshotOfferId(null)}
+          onEdit={(id) => { setScreenshotOfferId(null); setEditOfferId(id); }}
+        />
+      )}
     </section>
   );
 }
@@ -3240,7 +3662,14 @@ function DutyDialog({ initial, create, roster, nextDuty, onClose, onSaved, notif
             <DialogButton onClick={onClose}>Close</DialogButton>
           </div>
           {initial?.uncertain && (
-            <p className="rounded-xl bg-amber-400/15 px-3 py-2 text-xs text-amber-900 sm:col-span-2 dark:text-amber-100">This duty may have been misread — double-check the dates and the duty code.</p>
+            <div className="rounded-xl bg-amber-400/15 px-3 py-2 text-xs text-amber-900 sm:col-span-2 dark:text-amber-100">
+              <p>This duty may have been misread — double-check the dates and the duty code.</p>
+              {Array.isArray(initial.evidence?.uncertainReasons) && initial.evidence.uncertainReasons.length > 0 && (
+                <ul className="mt-1 list-disc space-y-0.5 pl-4">
+                  {initial.evidence.uncertainReasons.map((reason, index) => <li key={index}>{reason}</li>)}
+                </ul>
+              )}
+            </div>
           )}
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="flex flex-col gap-1.5 rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm sm:col-span-2 dark:border-white/10 dark:bg-white/[0.05]">
@@ -3870,7 +4299,8 @@ function RosterView({ demo }: { demo: boolean }) {
 
   const shareSourceId = latest?.sourceId || null;
   const rosterImage = latest?.imageUrl || null;
-  const needsReview = Boolean(latest && (latest.status === "needs_review" || latest.calendarRejected));
+  const rosterWarnings = latest?.warnings || [];
+  const needsReview = Boolean(latest && (latest.status === "needs_review" || latest.calendarRejected || rosterWarnings.length));
   useLockBodyScroll(imageOpen);
 
   return (
@@ -3955,6 +4385,11 @@ function RosterView({ demo }: { demo: boolean }) {
           <div>
             <div className="text-sm font-bold text-neutral-900 dark:text-white">Review this roster</div>
             <div className="text-xs text-neutral-600 dark:text-neutral-300">Some duties need a quick check. Tap a trip in the calendar to fix it, or view the screenshot.</div>
+            {rosterWarnings.length > 0 && (
+              <ul className="mt-2 list-disc space-y-1 pl-4 text-xs font-medium text-amber-900 dark:text-amber-100">
+                {rosterWarnings.map((warning, index) => <li key={index}>{warning}</li>)}
+              </ul>
+            )}
           </div>
           {rosterImage && <GlassButton size="sm" onClick={() => setImageOpen(true)}>View image</GlassButton>}
         </GlassCard>
@@ -6384,7 +6819,7 @@ function App() {
           {loading && !demo ? (
             <GlassCard className="p-6 text-sm text-neutral-700 dark:text-neutral-300">Loading…</GlassCard>
           ) : activeTab === "market" ? (
-            <MarketView demo={demo} initialFreeze={session?.freeze ?? null} onOpenRoster={() => { setTab("roster"); history.replaceState(null, "", "#roster"); }} />
+            <MarketView demo={demo} isAdmin={isAdmin} initialFreeze={session?.freeze ?? null} onOpenRoster={() => { setTab("roster"); history.replaceState(null, "", "#roster"); }} />
           ) : activeTab === "roster" ? (
             <RosterView demo={demo} />
           ) : activeTab === "chains" ? (

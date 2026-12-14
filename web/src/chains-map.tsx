@@ -406,7 +406,7 @@ export function ChainsWorldMap({ chain }: { chain: any }) {
                 cx={item.point.x}
                 cy={item.point.y}
                 r={active ? 0.6 : 0.45}
-                fill={item.key === "original" ? SWAP_1 : SWAP_2}
+                fill={active ? activeTrip.color : item.key === "original" ? SWAP_1 : SWAP_2}
                 opacity={active ? 1 : 0.22}
               />
             );
