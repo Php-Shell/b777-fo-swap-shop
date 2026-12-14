@@ -217,10 +217,12 @@ decision at creation is not permanent authorization.
 - Leaving the Chains tab **resets the results and plans** (clean slate). The
   selected duty and criteria stay so you can search again immediately.
 - Uploading a new roster also resets the Chains results and plans.
-- Under the double-rope, an experimental **route map** zooms to the three duty
-  destinations and animates Swap 1 (gold), Swap 2 (teal) and the net outcome
-  “You achieve” (purple), with staff labels. It appears only when all three
-  airports have known coordinates.
+- Under the double-rope, an experimental **route map** zooms to Dubai and the
+  three duty destinations. Each swap shows two Dubai-origin trips in its own
+  colour — dashed for the duty you give, solid for the one you get (Swap 1
+  gold, Swap 2 teal). The target city is highlighted in purple with pulsing
+  position rings, and every destination carries its staff number. It appears
+  only when the airports have known coordinates (OpenFlights IATA dataset).
 - The swap cards show the exchange as two duty panels with route tags, staff
   chips and an animated swap node.
 - The initial and empty states use the legacy **floating-dots card** (“Your
