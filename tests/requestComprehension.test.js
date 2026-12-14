@@ -84,6 +84,30 @@ test("'anything to extend leave' is open and mentions the leave preference", () 
   assert.match(result.reason, /extends their leave/i);
 });
 
+test("an offer with no stated request fits any outgoing duty", () => {
+  const result = evaluateReciprocal({
+    offer: offer({ wanted_text: "" }),
+    outgoing: outgoing()
+  });
+  assert.equal(result.status, "fit");
+  assert.match(result.reason, /any outgoing duty/i);
+});
+
+test("a freighter request matches freighter evidence without DWC in route codes", () => {
+  const result = evaluateReciprocal({
+    offer: offer({ wanted_text: "for a freighter" }),
+    outgoing: outgoing({
+      route: "FRA",
+      route_codes_json: '["FRA"]',
+      evidence_json: JSON.stringify({
+        evidence: { tripGroup: { droppedBase: "DWC", sourceRoutes: [["FRA"], ["DWC"]] } }
+      })
+    })
+  });
+  assert.equal(result.status, "fit");
+  assert.match(result.reason, /freighter/i);
+});
+
 test("Europe / earlier / freighter request is an OR of preferences", () => {
   const fit = evaluateReciprocal({
     offer: offer({ wanted_text: "EU/something earlier/freighter" }),

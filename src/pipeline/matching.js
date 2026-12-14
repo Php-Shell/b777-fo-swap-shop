@@ -1,5 +1,6 @@
 import { addDays, dayDiff, formatDate, isValidDate } from "./dates.js";
 import { continentForRoute } from "../continents.js";
+import { isFreighterEvidence } from "../freighters.js";
 import { currentRosterMonth } from "../rosterMonth.js";
 
 const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -606,7 +607,10 @@ export function evaluateReciprocal({ offer, outgoing }) {
   const prefs = wantedPreferencesFromText(rawText);
   const hasWanted = Boolean(rawText || wantedDates.length || wantedRoutes.length || wantedTypes.length);
   if (!hasWanted) {
-    return { status: "missing", reason: "The poster did not state a specific request." };
+    return {
+      status: "fit",
+      reason: "The poster did not state a specific request, so any outgoing duty matches."
+    };
   }
   if (!outgoing.start_date || !outgoing.end_date) {
     return { status: "missing", reason: "Your outgoing duty date is incomplete." };
@@ -718,7 +722,9 @@ export function evaluateReciprocal({ offer, outgoing }) {
       (continentForRoute(routeCodes) === "Europe" ? matched : unmatched).push("a Europe flight");
     }
     if (prefs.includes("freighter")) {
-      (routeCodes.includes("DWC") ? matched : unmatched).push("a freighter (DWC)");
+      const isFreighter =
+        routeCodes.includes("DWC") || isFreighterEvidence(outgoing.evidence_json);
+      (isFreighter ? matched : unmatched).push("a freighter (DWC)");
     }
     if (prefs.includes("earlier")) {
       (offer.start_date && outgoing.start_date < offer.start_date ? matched : unmatched).push(
@@ -800,7 +806,7 @@ function buildSwapFactors({ offer, outgoing, incoming, reciprocal, knownDuties }
       status: factorStatus(reciprocal.status),
       detail: (() => {
         if (!hasWantedRequest(offer)) {
-          return "No specific request was stated, so any outgoing duty is possible.";
+          return "No specific request was stated, so any outgoing duty fits.";
         }
         const summary = wantedSummary(offer);
         const conclusion =

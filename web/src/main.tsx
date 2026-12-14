@@ -2726,14 +2726,8 @@ function MarketView({ demo, isAdmin, onOpenRoster, initialFreeze }: { demo: bool
           <FilterDropdown label="Status" value={filters.status} onChange={(next) => set("status", next || "active")} options={[{ value: "active", label: "Open offers" }, { value: "expiring", label: "Expiring soon (<72h)" }]} />
           <FilterDropdown label="Matches" value={filters.match} onChange={(next) => set("match", next || "")} options={[{ value: "", label: "All" }, { value: "fit", label: "Perfect match" }, { value: "possible", label: "Possible match" }, { value: "conflict", label: "Conflicts" }]} />
           <div className="flex flex-col gap-2 rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
-            <div className="flex items-center gap-2">
-              <Checkbox size="sm" label="" theme="light" checked={filters.compensation} onChange={(checked) => set("compensation", checked)} color="#2f8fa1" />
-              <span className="text-sm font-medium text-neutral-700 dark:text-neutral-300">Compensation offered</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <Checkbox size="sm" label="" theme="light" checked={filters.safetyPilot} onChange={(checked) => set("safetyPilot", checked)} color="#2f8fa1" />
-              <span className="text-sm font-medium text-neutral-700 dark:text-neutral-300">Safety pilot</span>
-            </div>
+            <Checkbox size="sm" label="Compensation offered" theme="light" checked={filters.compensation} onChange={(checked) => set("compensation", checked)} color="#2f8fa1" />
+            <Checkbox size="sm" label="Safety pilot" theme="light" checked={filters.safetyPilot} onChange={(checked) => set("safetyPilot", checked)} color="#2f8fa1" />
           </div>
           <FilterDropdown label="Continent" value={filters.continent} onChange={(next) => set("continent", next || "")} options={[{ value: "", label: "All continents" }, ...CONTINENTS.map((name) => ({ value: name, label: name }))]} />
           <FilterDropdown label="Trip type" value={filters.tripType} onChange={(next) => set("tripType", next || "")} options={[{ value: "", label: "All trip types" }, { value: "augmenting", label: "Augmenting" }, { value: "deadheading", label: "Deadheading" }, { value: "standard", label: "Standard" }, { value: "freighter", label: "Freighter (DWC)" }]} />
@@ -2828,10 +2822,10 @@ function MarketView({ demo, isAdmin, onOpenRoster, initialFreeze }: { demo: bool
                 ["augmenting", "Augmenting trips"],
                 ["deadheading", "Deadheading trips"]
               ] as const).map(([key, label]) => (
-                <div key={key} className="flex min-w-0 items-center gap-2">
+                <label key={key} className="flex min-w-0 cursor-pointer items-center gap-2">
                   <Checkbox size="sm" label="" theme="light" checked={watchFlags[key]} onChange={(checked) => setWatchFlags((prev) => ({ ...prev, [key]: checked }))} color="#2f8fa1" />
                   <span className="min-w-0 text-sm font-medium text-neutral-700 dark:text-neutral-300">{label}</span>
-                </div>
+                </label>
               ))}
             </div>
             {watchError && <p className="col-span-2 text-xs font-medium text-red-600 dark:text-red-300 md:col-span-4">{watchError}</p>}
