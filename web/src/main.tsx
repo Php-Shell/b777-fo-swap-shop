@@ -6061,7 +6061,7 @@ function ChainsView({ demo }: { demo: boolean }) {
         ) : duties.length === 0 ? (
           <p className="text-sm text-neutral-500 dark:text-neutral-400">No selected flight duties yet. Add or select duties in My roster, then come back.</p>
         ) : (
-          <div className="grid max-h-64 gap-2 overflow-y-auto pr-1">
+          <div className="grid gap-2">
             {duties.map((duty) => {
               const id = Number(duty.id);
               const checked = selectedIds.includes(id);
