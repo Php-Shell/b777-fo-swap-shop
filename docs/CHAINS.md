@@ -230,10 +230,13 @@ decision at creation is not permanent authorization.
   happen** (Swap 1 give → get, Swap 2 give → get) with a chevron pointing along
   the exchange: give trips fly Dubai → destination, get trips fly
   destination → Dubai. Swap 1 is gold, Swap 2 teal; the target city gets smaller
-  purple rings plus small ClickSpark-style line sparks. The active trip details
-  sit in a fixed footer (staff number, destination, base) so they never cover
-  the map, points or lines. The map appears only when the airports have known
-  coordinates (OpenFlights IATA dataset).
+  purple rings plus small ClickSpark-style line sparks. A small step bubble
+  follows the chevron (“Step N: Give/Get CITY to/from Staff …”), every city dot
+  carries its 3-letter code, and the active trip details sit in a fixed footer
+  so they never cover the map. The map starts when it scrolls into view: a
+  short floating-dots intro, then a fade into step 1; after step 4 a 4-second
+  recap card summarises both swaps and the animation cycles. The map appears
+  only when the airports have known coordinates (OpenFlights IATA dataset).
 - The swap cards show the exchange as two duty panels with route tags, staff
   chips and an animated swap node.
 - The initial and empty states use the legacy **floating-dots card** (“Your

@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import DottedMap from "dotted-map";
 import { motion } from "framer-motion";
 
@@ -8,9 +8,15 @@ const BASE_CODES = new Set(["DXB", "DWC"]);
 const SWAP_1 = "#c8a45c";
 const SWAP_2 = "#2f93a4";
 const TARGET = "#7c63c9";
-const STEP_MS = 2900;
+const STEP_MS = 5000;
+const VIEW_DELAY_MS = 700;
+const INTRO_MS = 1000;
+const FADE_MS = 600;
+const RECAP_MS = 4000;
 const MIN_CAMERA_HEIGHT = 16;
 const MAX_CAMERA_HEIGHT = 28;
+
+type Phase = "idle" | "intro" | "fade" | "playing" | "recap";
 
 function routeCodes(duty: any): string[] {
   return (duty?.routeCodes || [])
@@ -102,7 +108,6 @@ function cameraFor(points: { x: number; y: number }[], aspect: number) {
       pan: false
     };
   }
-  // Long trips keep a fixed, limited zoom and the camera follows the chevron.
   return { cx: 0, cy: 0, height: MAX_CAMERA_HEIGHT, pan: true };
 }
 
@@ -110,6 +115,7 @@ export function ChainsWorldMap({ chain }: { chain: any }) {
   const [dark, setDark] = useState(
     () => typeof document !== "undefined" && document.documentElement.getAttribute("data-theme") === "dark"
   );
+  const [phase, setPhase] = useState<Phase>("idle");
   const [activeStep, setActiveStep] = useState(0);
   const [aspect, setAspect] = useState(1.9);
   const rawId = useId();
@@ -118,8 +124,17 @@ export function ChainsWorldMap({ chain }: { chain: any }) {
   const pathRef = useRef<SVGPathElement | null>(null);
   const chevronRef = useRef<SVGGElement | null>(null);
   const targetRef = useRef<SVGGElement | null>(null);
+  const stepBubbleRef = useRef<HTMLDivElement | null>(null);
   const mapWrapRef = useRef<HTMLDivElement | null>(null);
   const aspectRef = useRef(1.9);
+  const stepStartRef = useRef(0);
+  const advanceRef = useRef(false);
+  const timersRef = useRef<number[]>([]);
+
+  const clearTimers = useCallback(() => {
+    timersRef.current.forEach((timer) => window.clearTimeout(timer));
+    timersRef.current = [];
+  }, []);
 
   useEffect(() => {
     if (typeof document === "undefined") return;
@@ -127,6 +142,69 @@ export function ChainsWorldMap({ chain }: { chain: any }) {
       setDark(document.documentElement.getAttribute("data-theme") === "dark");
     });
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    return () => observer.disconnect();
+  }, []);
+
+  const beginSequence = useCallback(() => {
+    clearTimers();
+    setActiveStep(0);
+    setPhase("intro");
+    timersRef.current.push(window.setTimeout(() => setPhase("fade"), VIEW_DELAY_MS + INTRO_MS));
+    timersRef.current.push(
+      window.setTimeout(() => {
+        setPhase("playing");
+        stepStartRef.current = performance.now();
+      }, VIEW_DELAY_MS + INTRO_MS + FADE_MS)
+    );
+  }, [clearTimers]);
+
+  useEffect(() => {
+    const el = mapWrapRef.current;
+    if (!el) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            beginSequence();
+          } else {
+            clearTimers();
+            setPhase("idle");
+          }
+        }
+      },
+      { threshold: 0.35 }
+    );
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+      clearTimers();
+    };
+  }, [beginSequence, clearTimers]);
+
+  useEffect(() => {
+    if (phase !== "recap") return;
+    const timer = window.setTimeout(() => {
+      setActiveStep(0);
+      stepStartRef.current = performance.now();
+      setPhase("playing");
+    }, RECAP_MS);
+    return () => window.clearTimeout(timer);
+  }, [phase]);
+
+  useEffect(() => {
+    const el = mapWrapRef.current;
+    if (!el) return;
+    const update = () => {
+      const width = el.clientWidth;
+      const height = el.clientHeight;
+      if (width && height) {
+        aspectRef.current = width / height;
+        setAspect(width / height);
+      }
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
     return () => observer.disconnect();
   }, []);
 
@@ -177,50 +255,28 @@ export function ChainsWorldMap({ chain }: { chain: any }) {
     return { trips, bases, airportDots, targetPoint };
   }, [chain]);
 
-  useEffect(() => {
-    if (!data) return;
-    const timer = window.setInterval(
-      () => setActiveStep((step) => (step + 1) % data.trips.length),
-      STEP_MS
-    );
-    return () => window.clearInterval(timer);
-  }, [data]);
-
-  useEffect(() => {
-    const el = mapWrapRef.current;
-    if (!el) return;
-    const update = () => {
-      const width = el.clientWidth;
-      const height = el.clientHeight;
-      if (width && height) {
-        aspectRef.current = width / height;
-        setAspect(width / height);
-      }
-    };
-    update();
-    const observer = new ResizeObserver(update);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
-
   const activeTrip = data?.trips[(activeStep % (data?.trips.length || 1))] || null;
 
   useEffect(() => {
     if (!data || !activeTrip) return;
+    advanceRef.current = false;
     let raf = 0;
-    let start = performance.now();
     const animate = (now: number) => {
+      const playable = phase === "playing" || phase === "fade";
       const path = pathRef.current;
       const svg = svgRef.current;
-      if (path && svg) {
+      if (playable && path && svg) {
         const length = path.getTotalLength();
-        const progress = ((now - start) % STEP_MS) / STEP_MS;
+        const progress = phase === "fade" ? 0 : Math.min((now - stepStartRef.current) / STEP_MS, 1);
         const distance = progress * length;
         const point = path.getPointAtLength(distance);
         const ahead = path.getPointAtLength(Math.min(length, distance + 0.8));
         const angle = (Math.atan2(ahead.y - point.y, ahead.x - point.x) * 180) / Math.PI;
         const camera = cameraFor(activeTrip.points, aspectRef.current || 1.9);
         const scale = camera.height / MAX_CAMERA_HEIGHT;
+        const width = camera.height * (aspectRef.current || 1.9);
+        const vbX = (camera.pan ? point.x : camera.cx) - width / 2;
+        const vbY = (camera.pan ? point.y : camera.cy) - camera.height / 2;
         if (chevronRef.current) {
           chevronRef.current.setAttribute(
             "transform",
@@ -233,19 +289,36 @@ export function ChainsWorldMap({ chain }: { chain: any }) {
             `translate(${data.targetPoint.x.toFixed(2)} ${data.targetPoint.y.toFixed(2)}) scale(${scale.toFixed(3)})`
           );
         }
-        const cx = camera.pan ? point.x : camera.cx;
-        const cy = camera.pan ? point.y : camera.cy;
-        const width = camera.height * (aspectRef.current || 1.9);
+        if (stepBubbleRef.current) {
+          const bx = ((point.x - vbX) / width) * 100;
+          const by = ((point.y - vbY) / camera.height) * 100;
+          stepBubbleRef.current.style.left = `${Math.min(90, Math.max(10, bx))}%`;
+          stepBubbleRef.current.style.top = `${Math.min(86, Math.max(14, by))}%`;
+        }
+        svg.querySelectorAll<SVGGElement>("[data-airport-label]").forEach((node) => {
+          const x = Number(node.getAttribute("data-x"));
+          const y = Number(node.getAttribute("data-y"));
+          node.setAttribute("transform", `translate(${x.toFixed(2)} ${y.toFixed(2)}) scale(${scale.toFixed(3)})`);
+        });
         svg.setAttribute(
           "viewBox",
-          `${(cx - width / 2).toFixed(2)} ${(cy - camera.height / 2).toFixed(2)} ${width.toFixed(2)} ${camera.height}`
+          `${vbX.toFixed(2)} ${vbY.toFixed(2)} ${width.toFixed(2)} ${camera.height}`
         );
+        if (phase === "playing" && progress >= 1 && !advanceRef.current) {
+          advanceRef.current = true;
+          if (activeStep < data.trips.length - 1) {
+            setActiveStep((step) => step + 1);
+            stepStartRef.current = now;
+          } else {
+            setPhase("recap");
+          }
+        }
       }
       raf = requestAnimationFrame(animate);
     };
     raf = requestAnimationFrame(animate);
     return () => cancelAnimationFrame(raf);
-  }, [activeStep, activeTrip, data, aspect]);
+  }, [phase, activeStep, activeTrip, data, aspect]);
 
   if (!data || !activeTrip) {
     return (
@@ -258,9 +331,17 @@ export function ChainsWorldMap({ chain }: { chain: any }) {
   const isTarget = activeTrip.key === "s2get";
   const path = curvePath(activeTrip.points, activeTrip.side);
   const pathId = `${uid}-active`;
+  const stepDirection = activeTrip.key.endsWith("give") ? "Give" : "Get";
+  const stepStaff = activeTrip.key.startsWith("s1") ? staffOf(chain.bridge) : staffOf(chain.target);
+  const originalCity = data.trips[0].city;
+  const bridgeCity = data.trips[1].city;
+  const targetCity = data.trips[3].city;
+  const p1Staff = staffOf(chain.bridge);
+  const p2Staff = staffOf(chain.target);
+  const mapVisible = phase === "fade" || phase === "playing" || phase === "recap";
 
   return (
-    <div className="flex h-[26rem] flex-col overflow-hidden rounded-2xl border border-black/10 bg-white/40 dark:border-white/10 dark:bg-white/[0.04] sm:h-[30rem]">
+    <div data-phase={phase} className="flex h-[26rem] flex-col overflow-hidden rounded-2xl border border-black/10 bg-white/40 dark:border-white/10 dark:bg-white/[0.04] sm:h-[30rem]">
       <div className="flex flex-wrap items-center justify-between gap-2 px-3 pt-2.5 text-[10px] font-semibold text-neutral-500 dark:text-neutral-400">
         <span className="flex items-center gap-2 uppercase tracking-[0.16em]">
           Route map
@@ -275,7 +356,13 @@ export function ChainsWorldMap({ chain }: { chain: any }) {
         </span>
       </div>
       <div ref={mapWrapRef} className="relative min-h-0 flex-1">
-        <svg ref={svgRef} viewBox="0 0 198 100" preserveAspectRatio="xMidYMid slice" className="absolute inset-0 h-full w-full" aria-hidden="true">
+        <svg
+          ref={svgRef}
+          viewBox="0 0 198 100"
+          preserveAspectRatio="xMidYMid slice"
+          className={`absolute inset-0 h-full w-full transition-opacity duration-500 ${mapVisible ? "opacity-100" : "opacity-0"}`}
+          aria-hidden="true"
+        >
           <defs>
             <filter id={`map-glow-${uid}`} x="-50%" y="-50%" width="200%" height="200%">
               <feGaussianBlur stdDeviation="0.3" result="blur" />
@@ -297,13 +384,22 @@ export function ChainsWorldMap({ chain }: { chain: any }) {
               strokeLinecap="round"
               strokeDasharray={activeTrip.dashed ? "1.2 1.4" : undefined}
               filter={`url(#map-glow-${uid})`}
-              initial={{ pathLength: 0, opacity: 0.4 }}
-              animate={{ pathLength: 1, opacity: 1 }}
-              transition={{ duration: 1.4, ease: "easeInOut" }}
+              initial={{ pathLength: 0, opacity: 0.3 }}
+              animate={mapVisible ? { pathLength: 1, opacity: 1 } : { pathLength: 0, opacity: 0 }}
+              transition={{ duration: phase === "fade" ? 0.8 : 1.2, ease: "easeInOut" }}
             />
           </g>
           {data.airportDots.map((airport) => (
-            <circle key={`airport-${airport.code}`} cx={airport.point.x} cy={airport.point.y} r={0.34} fill={dark ? "#cbd5e1" : "#64748b"} opacity="0.65" />
+            <g
+              key={`label-${airport.code}`}
+              data-airport-label=""
+              data-x={airport.point.x}
+              data-y={airport.point.y}
+              transform={`translate(${airport.point.x} ${airport.point.y})`}
+            >
+              <rect x="-1.15" y="-2.7" width="2.3" height="1.4" rx="0.4" fill={dark ? "#0f172a" : "#ffffff"} stroke={dark ? "#ffffff22" : "#0a2d3620"} strokeWidth="0.06" opacity="0.92" />
+              <text x="0" y="-1.72" textAnchor="middle" fontSize="0.8" fontWeight="700" fill={dark ? "#f8fafc" : "#0f3345"}>{airport.code}</text>
+            </g>
           ))}
           {data.bases.map((base) => (
             <g key={`base-${base.code}`}>
@@ -351,7 +447,7 @@ export function ChainsWorldMap({ chain }: { chain: any }) {
               </g>
             )}
           </g>
-          <g ref={chevronRef}>
+          <g ref={chevronRef} className={`transition-opacity duration-300 ${phase === "playing" ? "opacity-100" : "opacity-0"}`}>
             <path
               d="M -0.7 -0.5 L 0.7 0 L -0.7 0.5"
               fill="none"
@@ -363,6 +459,37 @@ export function ChainsWorldMap({ chain }: { chain: any }) {
             />
           </g>
         </svg>
+        <div
+          className={`pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center gap-2 bg-white/70 backdrop-blur-sm transition-opacity duration-500 dark:bg-neutral-950/70 ${phase === "idle" || phase === "intro" ? "opacity-100" : "opacity-0"}`}
+        >
+          <div className="chainsv-empty-orbit" aria-hidden="true"><span /><span /><span /></div>
+          <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-neutral-500 dark:text-neutral-400">Mapping your route…</p>
+        </div>
+        <div
+          ref={stepBubbleRef}
+          className={`pointer-events-none absolute z-30 -translate-x-1/2 -translate-y-[140%] whitespace-nowrap rounded-full border px-2.5 py-1 text-[9px] font-bold shadow-sm backdrop-blur transition-opacity duration-300 ${phase === "playing" ? "opacity-100" : "opacity-0"} ${isTarget ? "border-[#7c63c9]/60 bg-[#7c63c9]/10 text-[#7c63c9] dark:text-[#c4b5fd]" : "border-black/10 bg-white/90 text-neutral-700 dark:border-white/15 dark:bg-neutral-900/90 dark:text-neutral-200"}`}
+          style={{ left: "50%", top: "50%" }}
+        >
+          Step {activeStep + 1}: {stepDirection} {activeTrip.city} {stepDirection === "Give" ? "to" : "from"} Staff {stepStaff}
+        </div>
+        {phase === "recap" && (
+          <motion.div
+            initial={{ opacity: 0, scale: 0.96 }}
+            animate={{ opacity: 1, scale: 1 }}
+            className="absolute inset-x-3 top-1/2 z-40 -translate-y-1/2"
+          >
+            <div className="rounded-2xl border border-[#c8a45c]/40 bg-white/95 p-4 shadow-xl backdrop-blur dark:border-[#c8a45c]/30 dark:bg-neutral-900/95">
+              <p className="text-[9px] font-bold uppercase tracking-[0.18em] text-neutral-500 dark:text-neutral-400">Plan recap</p>
+              <p className="mt-1 text-xs leading-relaxed text-neutral-800 dark:text-neutral-100">
+                <strong>Swap 1</strong> — give {originalCity} to P1 (Staff {p1Staff}); get {bridgeCity} from P1.
+              </p>
+              <p className="mt-1 text-xs leading-relaxed text-neutral-800 dark:text-neutral-100">
+                <strong>Swap 2</strong> — give {bridgeCity} to P2 (Staff {p2Staff}); get {targetCity} from P2.
+              </p>
+              <p className="mt-2 text-xs font-bold text-[#7c63c9] dark:text-[#c4b5fd]">You end with {targetCity}.</p>
+            </div>
+          </motion.div>
+        )}
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-black/10 px-3 py-2 dark:border-white/10">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
