@@ -67,11 +67,18 @@ export function ChainsWorldMap({ chain }: { chain: any }) {
       { key: "bridge", label: "P1", duty: chain.bridge },
       { key: "target", label: "P2", duty: chain.target }
     ];
+    const originalBase = baseCode(duties[0].duty);
+    const originalDest = destinationCode(duties[0].duty);
+    const bridgeBase = baseCode(duties[1].duty);
+    const bridgeDest = destinationCode(duties[1].duty);
+    const targetBase = baseCode(duties[2].duty);
+    const targetDest = destinationCode(duties[2].duty);
+    // Give trips fly Dubai -> destination; get trips fly destination -> Dubai.
     const trips = [
-      { key: "s1give", color: SWAP_1, dashed: true, side: -1, duty: duties[0].duty, label: "Swap 1 · give", from: baseCode(duties[0].duty), to: destinationCode(duties[0].duty), person: duties[0].label },
-      { key: "s1get", color: SWAP_1, dashed: false, side: 1, duty: duties[1].duty, label: "Swap 1 · get", from: baseCode(duties[1].duty), to: destinationCode(duties[1].duty), person: duties[1].label },
-      { key: "s2give", color: SWAP_2, dashed: true, side: -1, duty: duties[1].duty, label: "Swap 2 · give", from: baseCode(duties[1].duty), to: destinationCode(duties[1].duty), person: duties[1].label },
-      { key: "s2get", color: SWAP_2, dashed: false, side: 1, duty: duties[2].duty, label: "Swap 2 · get", from: baseCode(duties[2].duty), to: destinationCode(duties[2].duty), person: duties[2].label }
+      { key: "s1give", color: SWAP_1, dashed: true, side: -1, from: originalBase, to: originalDest, city: originalDest, duty: duties[0].duty, person: duties[0].label, label: "Swap 1 · give" },
+      { key: "s1get", color: SWAP_1, dashed: false, side: 1, from: bridgeDest, to: bridgeBase, city: bridgeDest, duty: duties[1].duty, person: duties[1].label, label: "Swap 1 · get" },
+      { key: "s2give", color: SWAP_2, dashed: true, side: -1, from: bridgeBase, to: bridgeDest, city: bridgeDest, duty: duties[1].duty, person: duties[1].label, label: "Swap 2 · give" },
+      { key: "s2get", color: SWAP_2, dashed: false, side: 1, from: targetDest, to: targetBase, city: targetDest, duty: duties[2].duty, person: duties[2].label, label: "Swap 2 · get" }
     ];
     if (trips.some((trip) => !trip.from || !trip.to || !AIRPORT_COORDS[trip.from] || !AIRPORT_COORDS[trip.to])) {
       return null;
@@ -85,7 +92,8 @@ export function ChainsWorldMap({ chain }: { chain: any }) {
     const drawn = trips.map((trip) => ({
       ...trip,
       fromPoint: pin(trip.from),
-      toPoint: pin(trip.to)
+      toPoint: pin(trip.to),
+      cityPoint: pin(trip.city)
     }));
     const all = [...pins.values()];
     const xs = all.map((point) => point.x);
@@ -102,11 +110,11 @@ export function ChainsWorldMap({ chain }: { chain: any }) {
     const points = map.getPoints().filter(
       (point) => point.x >= vb.x - 2 && point.x <= vb.x + vb.w + 2 && point.y >= vb.y - 2 && point.y <= vb.y + vb.h + 2
     );
-    const bases = [...new Set(trips.map((trip) => trip.from))].map((code) => ({ code, point: pin(code) }));
+    const bases = [...new Set([originalBase, bridgeBase, targetBase])].map((code) => ({ code, point: pin(code) }));
     const destinations = [
-      { key: "original", code: trips[0].to, point: pin(trips[0].to), duty: duties[0].duty },
-      { key: "bridge", code: trips[1].to, point: pin(trips[1].to), duty: duties[1].duty },
-      { key: "target", code: trips[3].to, point: pin(trips[3].to), duty: duties[2].duty }
+      { key: "original", code: originalDest, point: pin(originalDest), duty: duties[0].duty },
+      { key: "bridge", code: bridgeDest, point: pin(bridgeDest), duty: duties[1].duty },
+      { key: "target", code: targetDest, point: pin(targetDest), duty: duties[2].duty }
     ];
     return { trips: drawn, points, vb, bases, destinations };
   }, [chain]);
@@ -129,12 +137,15 @@ export function ChainsWorldMap({ chain }: { chain: any }) {
   }
 
   const activeTrip = data.trips[activeStep % data.trips.length];
-  const activeDestination = data.destinations.find((item) => item.code === activeTrip.to) || data.destinations[0];
+  const activeDestination = data.destinations.find((item) => item.code === activeTrip.city) || data.destinations[0];
   const isTarget = activeTrip.key === "s2get";
   const path = curve(activeTrip.fromPoint, activeTrip.toPoint, activeTrip.side);
   const pathId = `${uid}-active`;
-  const bubbleLeft = ((activeTrip.toPoint.x - data.vb.x) / data.vb.w) * 100;
-  const bubbleTop = ((activeTrip.toPoint.y - data.vb.y) / data.vb.h) * 100;
+  const targetDestination = data.destinations.find((item) => item.key === "target")!;
+  const bubbleSeed = [...activeTrip.city].reduce((sum, char) => sum + char.charCodeAt(0), 0);
+  const bubbleJitter = ((bubbleSeed % 9) - 4) * 0.9;
+  const bubbleLeft = ((activeDestination.point.x - data.vb.x) / data.vb.w) * 100 + bubbleJitter;
+  const bubbleTop = ((activeDestination.point.y - data.vb.y) / data.vb.h) * 100;
 
   return (
     <div className="overflow-hidden rounded-2xl border border-black/10 bg-white/40 dark:border-white/10 dark:bg-white/[0.04]">
@@ -179,11 +190,20 @@ export function ChainsWorldMap({ chain }: { chain: any }) {
               animate={{ pathLength: 1, opacity: 1 }}
               transition={{ duration: 1.4, ease: "easeInOut" }}
             />
-            <circle r="0.5" fill={activeTrip.color} filter={`url(#map-glow-${uid})`}>
-              <animateMotion dur="2.4s" repeatCount="indefinite">
+            <g>
+              <path
+                d="M -1.1 -0.85 L 1.1 0 L -1.1 0.85"
+                fill="none"
+                stroke={activeTrip.color}
+                strokeWidth={0.3}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                filter={`url(#map-glow-${uid})`}
+              />
+              <animateMotion dur="2.4s" repeatCount="indefinite" rotate="auto">
                 <mpath href={`#${pathId}`} />
               </animateMotion>
-            </circle>
+            </g>
           </g>
           {data.bases.map((base) => (
             <g key={`base-${base.code}`}>
@@ -192,22 +212,33 @@ export function ChainsWorldMap({ chain }: { chain: any }) {
             </g>
           ))}
           {data.destinations.map((item) => {
-            const active = item.code === activeTrip.to;
+            const active = item.code === activeTrip.city;
             const showTarget = isTarget && item.key === "target";
             return (
               <g key={`dest-dot-${item.key}`}>
                 <circle cx={item.point.x} cy={item.point.y} r={active ? 0.8 : 0.5} fill={showTarget ? TARGET : active ? activeTrip.color : dark ? "#cbd5e1" : "#64748b"} opacity={active ? 1 : 0.7} />
                 {showTarget && (
-                  <>
-                    <circle cx={item.point.x} cy={item.point.y} r="1.7" fill="none" stroke={TARGET} strokeWidth="0.3" opacity="0.8">
-                      <animate attributeName="r" values="1.6;4.6;1.6" dur="2.6s" repeatCount="indefinite" />
+                  <g>
+                    <circle cx={item.point.x} cy={item.point.y} r="1.1" fill="none" stroke={TARGET} strokeWidth="0.24" opacity="0.8">
+                      <animate attributeName="r" values="1.0;3.0;1.0" dur="2.6s" repeatCount="indefinite" />
                       <animate attributeName="opacity" values="0.7;0;0.7" dur="2.6s" repeatCount="indefinite" />
                     </circle>
-                    <circle cx={item.point.x} cy={item.point.y} r="1.7" fill="none" stroke={TARGET} strokeWidth="0.25" opacity="0.5">
-                      <animate attributeName="r" values="1.6;4.6;1.6" dur="2.6s" begin="1.3s" repeatCount="indefinite" />
+                    <circle cx={item.point.x} cy={item.point.y} r="1.1" fill="none" stroke={TARGET} strokeWidth="0.2" opacity="0.5">
+                      <animate attributeName="r" values="1.0;3.0;1.0" dur="2.6s" begin="1.3s" repeatCount="indefinite" />
                       <animate attributeName="opacity" values="0.5;0;0.5" dur="2.6s" begin="1.3s" repeatCount="indefinite" />
                     </circle>
-                  </>
+                    {[0, 60, 120, 180, 240, 300].map((angle, index) => {
+                      const radians = (angle * Math.PI) / 180;
+                      const dx = (Math.cos(radians) * 2.2).toFixed(2);
+                      const dy = (Math.sin(radians) * 2.2).toFixed(2);
+                      return (
+                        <circle key={`spark-${index}`} cx={item.point.x} cy={item.point.y} r="0.26" fill={TARGET}>
+                          <animateTransform attributeName="transform" type="translate" values={`0 0;${dx} ${dy}`} dur="2.4s" begin={`${index * 0.16}s`} repeatCount="indefinite" />
+                          <animate attributeName="opacity" values="0;0.95;0" dur="2.4s" begin={`${index * 0.16}s`} repeatCount="indefinite" />
+                        </circle>
+                      );
+                    })}
+                  </g>
                 )}
               </g>
             );
@@ -228,11 +259,11 @@ export function ChainsWorldMap({ chain }: { chain: any }) {
         })}
         <motion.div
           key={`bubble-${activeStep}`}
-          initial={{ opacity: 0, y: 4 }}
+          initial={{ opacity: 0, y: 5 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.3 }}
-          className={`absolute z-20 -translate-x-1/2 translate-y-2 rounded-md border bg-white/95 px-2 py-1 shadow-sm backdrop-blur dark:bg-neutral-900/95 ${isTarget ? "border-[#7c63c9]/60" : "border-black/10 dark:border-white/15"}`}
-          style={{ left: `${Math.min(90, Math.max(10, bubbleLeft))}%`, top: `${Math.min(86, Math.max(6, bubbleTop))}%` }}
+          className={`absolute z-20 -translate-x-1/2 translate-y-3 rounded-md border bg-white/95 px-2 py-1 shadow-sm backdrop-blur dark:bg-neutral-900/95 ${isTarget ? "border-[#7c63c9]/60" : "border-black/10 dark:border-white/15"}`}
+          style={{ left: `${Math.min(92, Math.max(8, bubbleLeft))}%`, top: `${Math.min(84, Math.max(6, bubbleTop))}%` }}
         >
           <span className="block whitespace-nowrap text-[8px] font-bold uppercase tracking-wider" style={{ color: isTarget ? TARGET : activeTrip.color }}>
             {activeTrip.label} · {activeDestination.code}
