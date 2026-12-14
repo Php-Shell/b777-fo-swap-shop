@@ -819,13 +819,15 @@ function ComparePreview({ preview, compact = false }: { preview: CalendarPreview
         {preview.days.map((day) => {
           const category = day.roster?.category || "free";
           const tone =
-            category === "flight"
-              ? "bg-cyan-500/15 text-cyan-900 dark:text-cyan-100"
-              : category === "off"
-                ? "bg-neutral-500/10 text-neutral-700 dark:text-neutral-300"
-                : category === "sim"
-                  ? "bg-amber-400/20 text-amber-900 dark:text-amber-100"
-                  : "border-dashed border-black/10 bg-black/[0.02] text-neutral-500 dark:border-white/10 dark:bg-white/[0.02] dark:text-neutral-400";
+            category === "outgoing"
+              ? "border-amber-500/50 bg-amber-300/45 text-amber-950 shadow-[inset_0_0_0_1px_rgba(245,183,60,0.25)] dark:border-amber-300/40 dark:bg-amber-400/20 dark:text-amber-100"
+              : category === "flight"
+                ? "bg-cyan-500/15 text-cyan-900 dark:text-cyan-100"
+                : category === "off"
+                  ? "bg-neutral-500/10 text-neutral-700 dark:text-neutral-300"
+                  : category === "sim"
+                    ? "bg-amber-400/20 text-amber-900 dark:text-amber-100"
+                    : "border-dashed border-black/10 bg-black/[0.02] text-neutral-500 dark:border-white/10 dark:bg-white/[0.02] dark:text-neutral-400";
           return (
             <div key={`roster-${day.date}`} className={`flex min-h-8 items-center justify-center rounded-md border border-transparent px-1 text-[10px] font-semibold ${tone}`}>
               {((day.roster?.codes || []).join(" ") || day.roster?.label || "Free").slice(0, 10)}
@@ -6673,6 +6675,9 @@ function ChainsView({ demo }: { demo: boolean }) {
   const [error, setError] = useState("");
   const [freeze, setFreeze] = useState<{ active?: boolean; startAt?: string } | null>(null);
   const selectedTouchedRef = useRef(false);
+  const searchScrollRef = useRef(false);
+  const firstPlanRef = useRef<HTMLDivElement | null>(null);
+  const noResultsRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (demo) {
@@ -6750,7 +6755,7 @@ function ChainsView({ demo }: { demo: boolean }) {
             : []
   });
 
-  const run = async () => {
+  const run = async (shouldScroll = true) => {
     if (!selectedIds.length) {
       notify("Select at least one duty.");
       return;
@@ -6762,13 +6767,27 @@ function ChainsView({ demo }: { demo: boolean }) {
         method: "POST",
         body: { dutyIds: selectedIds, goal: goal(), mode }
       });
+      if (shouldScroll) searchScrollRef.current = true;
       setResponse(data);
     } catch {
+      searchScrollRef.current = false;
       setError("Could not search chains. Try again.");
     } finally {
       setSearching(false);
     }
   };
+
+  useEffect(() => {
+    if (!searchScrollRef.current || searching || !response) return;
+    searchScrollRef.current = false;
+    const hasPlans = (response.results?.length || 0) + (response.pending?.length || 0) > 0;
+    const target = hasPlans ? firstPlanRef.current : noResultsRef.current;
+    if (!target) return;
+    const timer = window.setTimeout(() => {
+      target.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 60);
+    return () => window.clearTimeout(timer);
+  }, [response, searching]);
 
   const ensurePlan = async (chain: any): Promise<number | null> => {
     if (chain.planId) return Number(chain.planId);
@@ -6791,7 +6810,7 @@ function ChainsView({ demo }: { demo: boolean }) {
         body: { chainId: chain.chainId, fingerprint: chain.fingerprint, role: step === 1 ? "C" : "B", dutyIds: selectedIds, goal: goal(), mode }
       });
       notify(step === 2 ? "Asked the target pilot — conditional on you getting the bridge first." : "Asked the bridge pilot about swap 1.");
-      await run();
+      await run(false);
     } catch {
       notify("Could not send the request.");
     }
@@ -6834,7 +6853,7 @@ function ChainsView({ demo }: { demo: boolean }) {
         body: { step, status, source: "pilot_reported" }
       });
       notify(status === "completed" ? `Swap ${step} recorded as completed.` : status === "submitted" ? `Swap ${step} recorded as submitted.` : "Swap 2 marked unavailable.");
-      await run();
+      await run(false);
     } catch {
       notify("Could not record progress.");
     }
@@ -6968,7 +6987,7 @@ function ChainsView({ demo }: { demo: boolean }) {
           <GlassButton
             material="tinted"
             className="w-full justify-center bg-[#f3d488] text-[#3d2c00] hover:bg-[#f7e0a6] disabled:opacity-50"
-            onClick={run}
+            onClick={() => void run(true)}
             disabled={searching || !selectedIds.length}
           >
             {searching ? "Finding…" : "Find bridge plans"}
@@ -6986,18 +7005,21 @@ function ChainsView({ demo }: { demo: boolean }) {
           {response.note && <p className="text-[11px] text-neutral-500 dark:text-neutral-400">{response.note}</p>}
           {plans.length ? (
             plans.map((chain, index) => (
-              <ChainPlanCard
-                key={chain.id}
-                chain={chain}
-                index={index}
-                onAsk={(step) => void ask(chain, step)}
-                onCopy={() => void copy(chain)}
-                onDismiss={() => void dismiss(chain)}
-                onProgress={(step, status) => void progress(chain, step, status)}
-              />
+              <div key={chain.id} ref={index === 0 ? firstPlanRef : undefined} className="scroll-mt-4">
+                <ChainPlanCard
+                  chain={chain}
+                  index={index}
+                  onAsk={(step) => void ask(chain, step)}
+                  onCopy={() => void copy(chain)}
+                  onDismiss={() => void dismiss(chain)}
+                  onProgress={(step, status) => void progress(chain, step, status)}
+                />
+              </div>
             ))
           ) : (
-            <ChainsEmpty searched mode={response.dateMode === "same" ? "same" : mode} reason={response.diagnostics?.reason} />
+            <div ref={noResultsRef} className="scroll-mt-4">
+              <ChainsEmpty searched mode={response.dateMode === "same" ? "same" : mode} reason={response.diagnostics?.reason} />
+            </div>
           )}
         </div>
       ) : (
