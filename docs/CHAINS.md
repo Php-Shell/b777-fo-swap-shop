@@ -232,8 +232,9 @@ decision at creation is not permanent authorization.
   destination → Dubai. Swap 1 is gold, Swap 2 teal; the target city gets smaller
   purple rings plus small ClickSpark-style line sparks. A small step bubble
   follows the chevron (“Step N: Give/Get CITY to/from Staff …”), every city dot
-  carries its 3-letter code, and the active trip details sit in a fixed footer
-  so they never cover the map. The map starts when it scrolls into view: a
+  carries a filled 3-letter code pill above the map markings, with the active
+  leg highlighted and other destinations dimmed, and the active trip details
+  sit in a fixed footer so they never cover the map. The map starts when it scrolls into view: a
   short floating-dots intro, then a fade into step 1; after step 4 a 4-second
   recap card summarises both swaps and the animation cycles. The map appears
   only when the airports have known coordinates (OpenFlights IATA dataset).

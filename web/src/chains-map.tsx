@@ -243,16 +243,22 @@ export function ChainsWorldMap({ chain }: { chain: any }) {
     }));
     const [original, bridge, target] = routeData;
     const trips = [
-      { key: "s1give", color: SWAP_1, dashed: true, side: -1, points: original.points, city: original.turnaround, duty: original.duty, person: original.label, label: "Swap 1 · give" },
-      { key: "s1get", color: SWAP_1, dashed: false, side: 1, points: [...bridge.points].reverse(), city: bridge.turnaround, duty: bridge.duty, person: bridge.label, label: "Swap 1 · get" },
-      { key: "s2give", color: SWAP_2, dashed: true, side: -1, points: bridge.points, city: bridge.turnaround, duty: bridge.duty, person: bridge.label, label: "Swap 2 · give" },
-      { key: "s2get", color: SWAP_2, dashed: false, side: 1, points: [...target.points].reverse(), city: target.turnaround, duty: target.duty, person: target.label, label: "Swap 2 · get" }
+      { key: "s1give", color: SWAP_1, dashed: true, side: -1, points: original.points, codes: original.codes, city: original.turnaround, duty: original.duty, person: original.label, label: "Swap 1 · give" },
+      { key: "s1get", color: SWAP_1, dashed: false, side: 1, points: [...bridge.points].reverse(), codes: bridge.codes, city: bridge.turnaround, duty: bridge.duty, person: bridge.label, label: "Swap 1 · get" },
+      { key: "s2give", color: SWAP_2, dashed: true, side: -1, points: bridge.points, codes: bridge.codes, city: bridge.turnaround, duty: bridge.duty, person: bridge.label, label: "Swap 2 · give" },
+      { key: "s2get", color: SWAP_2, dashed: false, side: 1, points: [...target.points].reverse(), codes: target.codes, city: target.turnaround, duty: target.duty, person: target.label, label: "Swap 2 · get" }
     ];
     const baseCodes = [...new Set(prepared.flatMap((entry) => entry.codes.filter((code) => BASE_CODES.has(code))))];
     const bases = baseCodes.map((code) => ({ code, point: pin(code) }));
     const targetPoint = target.turnaroundPoint;
     const airportDots = [...pins.entries()].map(([code, point]) => ({ code, point }));
-    return { trips, bases, airportDots, targetPoint };
+    const turnarounds = routeData.map((entry) => ({
+      key: entry.key,
+      code: entry.turnaround,
+      point: entry.turnaroundPoint,
+      duty: entry.duty
+    }));
+    return { trips, bases, airportDots, turnarounds, targetPoint };
   }, [chain]);
 
   const activeTrip = data?.trips[(activeStep % (data?.trips.length || 1))] || null;
@@ -329,6 +335,9 @@ export function ChainsWorldMap({ chain }: { chain: any }) {
   }
 
   const isTarget = activeTrip.key === "s2get";
+  const activeCodes = new Set(activeTrip.codes || []);
+  const targetTurn = data.turnarounds.find((item) => item.key === "target");
+  const targetActive = Boolean(targetTurn && activeCodes.has(targetTurn.code));
   const path = curvePath(activeTrip.points, activeTrip.side);
   const pathId = `${uid}-active`;
   const stepDirection = activeTrip.key.endsWith("give") ? "Give" : "Get";
@@ -389,25 +398,26 @@ export function ChainsWorldMap({ chain }: { chain: any }) {
               transition={{ duration: phase === "fade" ? 0.8 : 1.2, ease: "easeInOut" }}
             />
           </g>
-          {data.airportDots.map((airport) => (
-            <g
-              key={`label-${airport.code}`}
-              data-airport-label=""
-              data-x={airport.point.x}
-              data-y={airport.point.y}
-              transform={`translate(${airport.point.x} ${airport.point.y})`}
-            >
-              <rect x="-1.15" y="-2.7" width="2.3" height="1.4" rx="0.4" fill={dark ? "#0f172a" : "#ffffff"} stroke={dark ? "#ffffff22" : "#0a2d3620"} strokeWidth="0.06" opacity="0.92" />
-              <text x="0" y="-1.72" textAnchor="middle" fontSize="0.8" fontWeight="700" fill={dark ? "#f8fafc" : "#0f3345"}>{airport.code}</text>
-            </g>
-          ))}
+          {data.turnarounds.filter((item) => item.key !== "target").map((item) => {
+            const active = activeCodes.has(item.code);
+            return (
+              <circle
+                key={`turn-${item.key}`}
+                cx={item.point.x}
+                cy={item.point.y}
+                r={active ? 0.6 : 0.45}
+                fill={item.key === "original" ? SWAP_1 : SWAP_2}
+                opacity={active ? 1 : 0.22}
+              />
+            );
+          })}
           {data.bases.map((base) => (
             <g key={`base-${base.code}`}>
               <circle cx={base.point.x} cy={base.point.y} r="0.62" fill={dark ? "#e7c77c" : "#8a6a1f"} />
               <circle cx={base.point.x} cy={base.point.y} r="1.4" fill="none" stroke={dark ? "#e7c77c" : "#8a6a1f"} strokeWidth="0.18" opacity="0.45" />
             </g>
           ))}
-          <g ref={targetRef} transform={`translate(${data.targetPoint.x} ${data.targetPoint.y})`}>
+          <g ref={targetRef} opacity={targetActive ? 1 : 0.3} transform={`translate(${data.targetPoint.x} ${data.targetPoint.y})`}>
             <circle cx="0" cy="0" r={isTarget ? 0.72 : 0.4} fill={isTarget ? TARGET : dark ? "#cbd5e1" : "#64748b"} opacity={isTarget ? 1 : 0.6} />
             {isTarget && (
               <g>
@@ -458,6 +468,22 @@ export function ChainsWorldMap({ chain }: { chain: any }) {
               filter={`url(#map-glow-${uid})`}
             />
           </g>
+          {data.airportDots.map((airport) => {
+            const active = activeCodes.has(airport.code);
+            return (
+              <g
+                key={`label-${airport.code}`}
+                data-airport-label=""
+                data-x={airport.point.x}
+                data-y={airport.point.y}
+                opacity={active ? 1 : 0.32}
+                transform={`translate(${airport.point.x} ${airport.point.y})`}
+              >
+                <rect x="-1.2" y="-2.85" width="2.4" height="1.45" rx="0.45" fill={dark ? "#0b151d" : "#ffffff"} stroke={active ? activeTrip.color : dark ? "#ffffff33" : "#0a2d3626"} strokeWidth={active ? 0.12 : 0.06} />
+                <text x="0" y="-1.82" textAnchor="middle" fontSize="0.8" fontWeight="700" fill={dark ? "#f8fafc" : "#0f3345"}>{airport.code}</text>
+              </g>
+            );
+          })}
         </svg>
         <div
           className={`pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center gap-2 bg-white/70 backdrop-blur-sm transition-opacity duration-500 dark:bg-neutral-950/70 ${phase === "idle" || phase === "intro" ? "opacity-100" : "opacity-0"}`}

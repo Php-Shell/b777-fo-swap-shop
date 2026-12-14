@@ -412,7 +412,7 @@ html[data-theme="dark"] .fine-print { color: #9aa6ad; }
     rgba(255, 255, 255, 0.35);
 }
 
-.dark .chains-port-ropes {
+html[data-theme="dark"] .chains-port-ropes {
   border-color: rgba(255, 255, 255, 0.1);
   background:
     radial-gradient(90% 120% at 20% 40%, rgba(200, 164, 92, 0.08), transparent 55%),
@@ -528,11 +528,11 @@ html[data-theme="dark"] .fine-print { color: #9aa6ad; }
   fill: #1f7a8a;
 }
 
-.dark .chains-port-label--bridge {
+html[data-theme="dark"] .chains-port-label--bridge {
   fill: #e7c77c;
 }
 
-.dark .chains-port-label--target {
+html[data-theme="dark"] .chains-port-label--target {
   fill: #8fdce6;
 }
 
@@ -638,7 +638,7 @@ html[data-theme="dark"] .fine-print { color: #9aa6ad; }
   padding: 0.6rem;
 }
 
-.dark .chainsv-duty-panel {
+html[data-theme="dark"] .chainsv-duty-panel {
   border-color: rgba(255, 255, 255, 0.1);
   background: rgba(255, 255, 255, 0.06);
 }
@@ -655,7 +655,7 @@ html[data-theme="dark"] .fine-print { color: #9aa6ad; }
   letter-spacing: 0.04em;
 }
 
-.dark .chainsv-route-tag {
+html[data-theme="dark"] .chainsv-route-tag {
   background: rgba(255, 255, 255, 0.1);
   color: #f7f2e8;
 }
@@ -670,7 +670,7 @@ html[data-theme="dark"] .fine-print { color: #9aa6ad; }
   font-weight: 700;
 }
 
-.dark .chainsv-staff-chip {
+html[data-theme="dark"] .chainsv-staff-chip {
   border-color: rgba(255, 255, 255, 0.15);
   color: #cbd5e1;
 }
@@ -689,7 +689,7 @@ html[data-theme="dark"] .fine-print { color: #9aa6ad; }
   animation: chainsv-swap-pulse 2.4s ease-in-out infinite;
 }
 
-.dark .chainsv-swap-node {
+html[data-theme="dark"] .chainsv-swap-node {
   color: #e7c77c;
   background: rgba(200, 164, 92, 0.16);
 }
