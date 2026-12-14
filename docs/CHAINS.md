@@ -224,13 +224,16 @@ decision at creation is not permanent authorization.
 - Uploading a new roster also resets the Chains results and plans.
 - Under the double-rope, an experimental **route map** draws each trip’s
   **complete itinerary** from its full route codes (all legs, not just
-  Dubai→turnaround). The four trips are shown **one at a time, in the order
-  they happen** (Swap 1 give → get, Swap 2 give → get) with a chevron pointing
-  along the exchange: give trips fly Dubai → destination, get trips fly
+  Dubai→turnaround). It is a **fixed-height glass card** with a camera: short
+  trips zoom to fit, while long trips hold a limited zoom and the view follows
+  the chevron. The four trips are shown **one at a time, in the order they
+  happen** (Swap 1 give → get, Swap 2 give → get) with a chevron pointing along
+  the exchange: give trips fly Dubai → destination, get trips fly
   destination → Dubai. Swap 1 is gold, Swap 2 teal; the target city gets smaller
-  purple rings plus ClickSpark-style line sparks. Only the active trip’s info
-  bubble is shown, side-offset and clamped inside the card. The map appears only
-  when the airports have known coordinates (OpenFlights IATA dataset).
+  purple rings plus small ClickSpark-style line sparks. The active trip details
+  sit in a fixed footer (staff number, destination, base) so they never cover
+  the map, points or lines. The map appears only when the airports have known
+  coordinates (OpenFlights IATA dataset).
 - The swap cards show the exchange as two duty panels with route tags, staff
   chips and an animated swap node.
 - The initial and empty states use the legacy **floating-dots card** (“Your
