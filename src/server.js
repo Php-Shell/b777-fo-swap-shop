@@ -4638,7 +4638,14 @@ app.use(
     index: false,
     etag: false,
     lastModified: false,
-    maxAge: 0
+    maxAge: 0,
+    setHeaders(res, filePath) {
+      if (filePath.endsWith("version.json")) {
+        res.setHeader("Cache-Control", "no-store");
+      } else if (filePath.endsWith(".js") || filePath.endsWith(".css")) {
+        res.setHeader("Cache-Control", "no-cache");
+      }
+    }
   })
 );
 app.get("/", (req, res) => {

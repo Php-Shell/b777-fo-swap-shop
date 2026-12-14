@@ -153,6 +153,10 @@ export interface CenterMorphModalContentProps {
   closeButtonLabel?: string;
   className?: string;
   backdropClassName?: string;
+  /** Vertical placement of the panel. Defaults to centered. */
+  align?: "center" | "top";
+  /** Extra padding utility classes for the top-aligned layer. */
+  topOffsetClassName?: string;
 }
 
 const FOCUSABLE_SELECTOR = [
@@ -192,6 +196,8 @@ export function CenterMorphModalContent({
   closeButtonLabel = "Close modal",
   className,
   backdropClassName,
+  align = "center",
+  topOffsetClassName,
 }: CenterMorphModalContentProps) {
   const context = useCenterMorphModalContext("CenterMorphModalContent");
   const reduce = useReducedMotion() ?? false;
@@ -279,11 +285,25 @@ export function CenterMorphModalContent({
                   events, so it carries `inert` alone. */}
               <div
                 inert={!isPresent}
-                className="pointer-events-none fixed inset-4 z-[100] flex items-center justify-center overflow-y-auto drop-shadow-2xl"
+                className={cn(
+                  "pointer-events-none fixed z-[100] flex justify-center overflow-y-auto drop-shadow-2xl",
+                  align === "top"
+                    ? cn(
+                        "inset-0 items-start px-4 sm:px-6",
+                        topOffsetClassName ??
+                          "pb-4 pt-[max(1rem,env(safe-area-inset-top))] sm:pb-6"
+                      )
+                    : "inset-4 items-center"
+                )}
               >
                 {/* Drop-shadow reads the clipped child's alpha, so depth follows the
                     unfolding silhouette without introducing another panel layer. */}
-                <div className="flex w-full flex-col items-center py-8">
+                <div
+                  className={cn(
+                    "flex w-full flex-col items-center",
+                    align === "top" ? "py-0" : "py-8"
+                  )}
+                >
                   <motion.div
                     ref={panelRef}
                     id={context.contentId}

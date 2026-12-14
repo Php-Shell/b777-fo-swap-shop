@@ -3098,8 +3098,10 @@ async function enablePushForDevice() {
   }
 }
 
+declare const __BUILD_ID__: string;
+const APP_BUILD_ID = typeof __BUILD_ID__ === "string" ? __BUILD_ID__ : "dev";
+
 const INSTALL_DISMISS_KEY = "crewsouk_install_dismissed";
-const INSTALL_DISMISS_DAYS = 14;
 
 function InstallBanner() {
   const [prompt, setPrompt] = useState<any>(null);
@@ -3112,8 +3114,7 @@ function InstallBanner() {
       (window.navigator as any).standalone === true;
     if (standalone) return;
     try {
-      const dismissedAt = Number(localStorage.getItem(INSTALL_DISMISS_KEY) || 0);
-      if (dismissedAt && Date.now() - dismissedAt < INSTALL_DISMISS_DAYS * 86_400_000) return;
+      if (localStorage.getItem(INSTALL_DISMISS_KEY)) return;
     } catch {
       // ignore
     }
@@ -3124,17 +3125,35 @@ function InstallBanner() {
       setPrompt(event);
       setVisible(true);
     };
+    const onReady = () => {
+      const deferred = (window as any).__deferredInstallPrompt;
+      if (deferred) {
+        setPrompt(deferred);
+        setVisible(true);
+      }
+    };
+    const onInstalled = () => {
+      try {
+        localStorage.setItem(INSTALL_DISMISS_KEY, "installed");
+      } catch {
+        // ignore
+      }
+      (window as any).__deferredInstallPrompt = null;
+      setPrompt(null);
+      setVisible(false);
+    };
     window.addEventListener("beforeinstallprompt", onPrompt);
-    if ((window as any).__deferredInstallPrompt) {
-      setPrompt((window as any).__deferredInstallPrompt);
-      setVisible(true);
-    }
+    window.addEventListener("install-prompt-ready", onReady);
+    window.addEventListener("appinstalled", onInstalled);
+    onReady();
     let timer = 0;
     if (iosDevice) {
       timer = window.setTimeout(() => setVisible(true), 1600);
     }
     return () => {
       window.removeEventListener("beforeinstallprompt", onPrompt);
+      window.removeEventListener("install-prompt-ready", onReady);
+      window.removeEventListener("appinstalled", onInstalled);
       if (timer) window.clearTimeout(timer);
     };
   }, []);
@@ -3163,11 +3182,22 @@ function InstallBanner() {
           onClick={async () => {
             try {
               prompt.prompt();
-              await prompt.userChoice;
+              const choice = await prompt.userChoice;
+              (window as any).__deferredInstallPrompt = null;
+              if (choice?.outcome === "accepted") {
+                try {
+                  localStorage.setItem(INSTALL_DISMISS_KEY, "installed");
+                } catch {
+                  // ignore
+                }
+                setPrompt(null);
+                setVisible(false);
+              } else {
+                setPrompt(null);
+              }
             } catch {
               // ignore
             }
-            setVisible(false);
           }}
           className="shrink-0 rounded-full bg-[#0f3345] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#16465c] dark:bg-[#8fdce6] dark:text-[#06222b]"
         >
@@ -3179,7 +3209,7 @@ function InstallBanner() {
         onClick={dismiss}
         className="shrink-0 rounded-full px-2 py-1 text-[11px] font-semibold text-neutral-500 hover:text-neutral-800 dark:text-neutral-400 dark:hover:text-white"
       >
-        Not now
+        Dismiss
       </button>
     </div>
   );
@@ -4248,19 +4278,26 @@ function ShareDialog({ open, sourceId, initial, onClose, notify, onSaved }: { op
   );
 }
 
-function InviteDialog({ referralId, demo, onClose, notify, onInvited }: { referralId: string; demo: boolean; onClose: () => void; notify: (message: string) => void; onInvited?: () => void }) {
-  useLockBodyScroll(true);
+function InviteDialog({ open, referralId, demo, onClose, notify, onInvited }: { open: boolean; referralId: string; demo: boolean; onClose: () => void; notify: (message: string) => void; onInvited?: () => void }) {
   const [target, setTarget] = useState("");
   const [error, setError] = useState("");
   const [result, setResult] = useState<{ code: string; emailSent?: boolean; inviteUrl: string; staffNumber?: string | null; delivery?: string } | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const openedRef = useRef(false);
 
   useEffect(() => {
-    const handler = (event: KeyboardEvent) => event.key === "Escape" && onClose();
-    window.addEventListener("keydown", handler);
-    window.setTimeout(() => inputRef.current?.focus(), 60);
-    return () => window.removeEventListener("keydown", handler);
-  }, [onClose]);
+    if (!open) {
+      openedRef.current = false;
+      return;
+    }
+    if (openedRef.current) return;
+    openedRef.current = true;
+    setTarget("");
+    setError("");
+    setResult(null);
+    const timer = window.setTimeout(() => inputRef.current?.focus(), 60);
+    return () => window.clearTimeout(timer);
+  }, [open]);
 
   const copy = async (text: string, message: string) => {
     try {
@@ -4299,9 +4336,14 @@ function InviteDialog({ referralId, demo, onClose, notify, onInvited }: { referr
     : "";
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/45 p-4 pt-[max(1rem,env(safe-area-inset-top))] backdrop-blur-md sm:items-center sm:p-6" onClick={onClose}>
-      <div className="w-full max-w-md" onClick={(event) => event.stopPropagation()}>
-        <GlassCard material="tinted" className="flex w-full flex-col gap-3 bg-white p-6 text-neutral-900 dark:bg-neutral-900 dark:text-white">
+    <CenterMorphModal open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
+      <CenterMorphModalContent
+        ariaLabel="Invite a friend"
+        showCloseButton={false}
+        align="top"
+        className="max-w-md! border-transparent! bg-transparent! shadow-none! backdrop-blur-none! dark:border-transparent! dark:bg-transparent!"
+      >
+        <GlassCard material="tinted" className="flex w-full flex-col gap-3 overflow-hidden rounded-[30px] bg-white p-6 text-neutral-900 dark:bg-neutral-900 dark:text-white">
           <div className="flex items-start justify-between gap-3">
             <div>
               <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-neutral-500 dark:text-neutral-400">Referral invitation</p>
@@ -4345,8 +4387,8 @@ function InviteDialog({ referralId, demo, onClose, notify, onInvited }: { referr
           )}
           <p className="text-[11px] leading-relaxed text-neutral-500 dark:text-neutral-400">The invitation link and code are shown once. If email delivery is not configured or fails, copy the link and share it privately.</p>
         </GlassCard>
-      </div>
-    </div>
+      </CenterMorphModalContent>
+    </CenterMorphModal>
   );
 }
 
@@ -4914,17 +4956,7 @@ function HeaderControls({ user, account, demo }: { user: User; account: Settings
       return new Set();
     }
   });
-  const bellRef = useRef<HTMLDivElement | null>(null);
   const visibleNotifications = notifications.filter((item) => !dismissedNotifications.has(item.id));
-
-  useEffect(() => {
-    if (!open) return;
-    const handler = (event: MouseEvent) => {
-      if (bellRef.current && !bellRef.current.contains(event.target as Node)) setOpen(false);
-    };
-    document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
-  }, [open]);
 
   const loadNotifications = useCallback(() => {
     if (demo || !user) return;
@@ -5077,7 +5109,7 @@ function HeaderControls({ user, account, demo }: { user: User; account: Settings
       <button type="button" onClick={toggleTheme} aria-label="Toggle day or night" className={TOP_ICON_BUTTON}>
         {theme === "dark" ? SUN_ICON : MOON_ICON}
       </button>
-      <div className="relative" ref={bellRef}>
+      <div className="relative">
         <button
           type="button"
           onClick={() => setOpen((value) => !value)}
@@ -5091,9 +5123,16 @@ function HeaderControls({ user, account, demo }: { user: User; account: Settings
             </span>
           )}
         </button>
-        {open && (
-          <div className="fixed inset-x-2 top-16 z-50 mx-auto max-w-3xl sm:top-20">
-            <GlassCard tint={0.32} className="flex flex-col gap-2 p-3">
+        <CenterMorphModal open={open} onOpenChange={setOpen}>
+          <CenterMorphModalContent
+            ariaLabel="Notifications"
+            showCloseButton={false}
+            align="top"
+            topOffsetClassName="pb-4 pt-16 sm:pb-6 sm:pt-20"
+            backdropClassName="bg-black/15! backdrop-blur-sm!"
+            className="max-w-3xl! border-transparent! bg-transparent! shadow-none! backdrop-blur-none! dark:border-transparent! dark:bg-transparent!"
+          >
+            <GlassCard tint={0.32} className="flex w-full max-w-3xl flex-col gap-2 rounded-[30px] p-3">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-600 dark:text-neutral-300">Notifications</span>
                 {visibleNotifications.length > 0 && (
@@ -5166,8 +5205,8 @@ function HeaderControls({ user, account, demo }: { user: User; account: Settings
                   ))}
               </div>
             </GlassCard>
-          </div>
-        )}
+          </CenterMorphModalContent>
+        </CenterMorphModal>
       </div>
       {account?.referralId && (
         <button type="button" onClick={() => setInviteOpen(true)} className={INVITE_BUTTON} aria-label="Invite friends">
@@ -5197,9 +5236,7 @@ function HeaderControls({ user, account, demo }: { user: User; account: Settings
           <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M10 17l5-5-5-5M15 12H3M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" /></svg>
         </button>
       )}
-      {inviteOpen && (
-        <InviteDialog referralId={account?.referralId || ""} demo={demo} onClose={() => setInviteOpen(false)} notify={notify} onInvited={loadNotifications} />
-      )}
+      <InviteDialog open={inviteOpen} referralId={account?.referralId || ""} demo={demo} onClose={() => setInviteOpen(false)} notify={notify} onInvited={loadNotifications} />
     </div>
   );
 }
@@ -7172,6 +7209,78 @@ function App() {
       document.removeEventListener("visibilitychange", refresh);
     };
   }, [reloadSession]);
+
+  useEffect(() => {
+    if (demo || APP_BUILD_ID === "dev") return;
+    let disposed = false;
+    let busy = false;
+    const checkForUpdate = async () => {
+      if (disposed || busy) return;
+      busy = true;
+      try {
+        const response = await fetch(`/version.json?t=${Date.now()}`, {
+          cache: "no-store",
+          credentials: "same-origin"
+        });
+        if (!response.ok) return;
+        const data = await response.json().catch(() => null);
+        const latest = String(data?.version || "");
+        if (!latest) return;
+        if (latest === APP_BUILD_ID) {
+          try {
+            for (let index = sessionStorage.length - 1; index >= 0; index -= 1) {
+              const key = sessionStorage.key(index);
+              if (key?.startsWith("crewsouk_update_")) sessionStorage.removeItem(key);
+            }
+          } catch {
+            // ignore
+          }
+          return;
+        }
+        const reloadKey = `crewsouk_update_${latest}`;
+        try {
+          if (sessionStorage.getItem(reloadKey)) return;
+          sessionStorage.setItem(reloadKey, "1");
+        } catch {
+          // ignore
+        }
+        window.location.reload();
+      } catch {
+        // offline or transient error; try again on the next return
+      } finally {
+        busy = false;
+      }
+    };
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void checkForUpdate();
+    };
+    const onFocus = () => void checkForUpdate();
+    const onPageShow = () => void checkForUpdate();
+    window.addEventListener("focus", onFocus);
+    window.addEventListener("pageshow", onPageShow);
+    document.addEventListener("visibilitychange", onVisible);
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      const active = document.activeElement as HTMLElement | null;
+      const typing = Boolean(
+        active &&
+          (active.tagName === "INPUT" ||
+            active.tagName === "TEXTAREA" ||
+            active.tagName === "SELECT" ||
+            active.isContentEditable)
+      );
+      if (typing || document.querySelector('[role="dialog"]')) return;
+      void checkForUpdate();
+    }, 5 * 60_000);
+    void checkForUpdate();
+    return () => {
+      disposed = true;
+      window.clearInterval(timer);
+      window.removeEventListener("focus", onFocus);
+      window.removeEventListener("pageshow", onPageShow);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [demo]);
 
   useEffect(() => {
     if (demo || loading || !session?.user?.pushPromptPending) return;

@@ -1,5 +1,4 @@
 const DISMISS_KEY = "installBannerDismissedAt";
-const DISMISS_DAYS = 14;
 
 function isStandalone() {
   return (
@@ -13,8 +12,11 @@ function isIos() {
 }
 
 function wasDismissed() {
-  const value = Number(localStorage.getItem(DISMISS_KEY) || 0);
-  return value && Date.now() - value < DISMISS_DAYS * 86_400_000;
+  try {
+    return Boolean(localStorage.getItem(DISMISS_KEY));
+  } catch {
+    return false;
+  }
 }
 
 export function initInstallBanner() {
@@ -59,19 +61,35 @@ export function initInstallBanner() {
     installButton.disabled = true;
     try {
       prompt.prompt();
-      await prompt.userChoice;
+      const choice = await prompt.userChoice;
       window.__deferredInstallPrompt = null;
-      hide();
+      if (choice?.outcome === "accepted") {
+        try {
+          localStorage.setItem(DISMISS_KEY, "installed");
+        } catch {
+          // ignore
+        }
+        hide();
+      }
     } finally {
       installButton.disabled = false;
     }
   });
   dismissButton.addEventListener("click", () => {
-    localStorage.setItem(DISMISS_KEY, String(Date.now()));
+    try {
+      localStorage.setItem(DISMISS_KEY, String(Date.now()));
+    } catch {
+      // ignore
+    }
     hide();
   });
   window.addEventListener("appinstalled", () => {
     window.__deferredInstallPrompt = null;
+    try {
+      localStorage.setItem(DISMISS_KEY, "installed");
+    } catch {
+      // ignore
+    }
     hide();
   });
 }
