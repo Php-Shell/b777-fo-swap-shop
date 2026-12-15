@@ -2577,12 +2577,10 @@ app.get("/api/admin/review", requireAdmin, (req, res) => {
        LEFT JOIN staff_ids s ON s.id = o.staff_id_id
        JOIN sources src ON src.id = o.source_id
        WHERE o.status IN ('pending', 'needs_review') AND src.archived_at IS NULL
-         AND (o.intent = 'offered' OR (o.intent = 'unclear' AND o.duty_id IS NOT NULL))
          AND (d.id IS NULL OR d.removed = 0)
-         AND (d.start_date IS NULL OR d.start_date >= ?)
        ORDER BY o.created_at DESC LIMIT 100`
     )
-    .all(minDutyDate);
+    .all();
   const items = offers.map((offer) => reviewOffer(db, offer));
   const sources = db
     .prepare(
@@ -2596,7 +2594,6 @@ app.get("/api/admin/review", requireAdmin, (req, res) => {
            NOT EXISTS (
              SELECT 1 FROM offers o
              WHERE o.source_id = s.id AND o.status IN ('pending', 'needs_review')
-               AND (o.intent = 'offered' OR (o.intent = 'unclear' AND o.duty_id IS NOT NULL))
            )
            OR EXISTS (
              SELECT 1 FROM duties d
@@ -2607,20 +2604,9 @@ app.get("/api/admin/review", requireAdmin, (req, res) => {
                )
            )
          )
-         AND NOT (
-           EXISTS (
-             SELECT 1 FROM duties d
-             WHERE d.source_id = s.id AND d.removed = 0 AND d.start_date IS NOT NULL
-           )
-           AND NOT EXISTS (
-             SELECT 1 FROM duties d
-             WHERE d.source_id = s.id AND d.removed = 0
-               AND d.start_date IS NOT NULL AND d.start_date >= ?
-           )
-         )
        ORDER BY s.created_at DESC LIMIT 60`
     )
-    .all(minDutyDate);
+    .all();
   const seenSourceKeys = new Set();
   const dedupedSources = [];
   for (const source of sources.sort(

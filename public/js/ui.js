@@ -105,6 +105,8 @@ const ERROR_MESSAGES = {
   confirm_year_before_publishing: "The year was inferred. Confirm it before publishing.",
   resolve_staff_id_conflict_first: "Resolve the conflicting staff IDs before publishing.",
   offer_not_awaiting_review: "This offer is no longer awaiting review.",
+  duty_too_soon_for_market: "This duty starts too soon to publish on the Market. Fix the dates first.",
+  duty_offer_active: "This leg is live on the Market. Withdraw its offer first.",
   capacity: "Upload a smaller file.",
   file_too_large: "The image is larger than the configured limit.",
   invalid_file_signature: "The file signature is not a supported JPEG, PNG, or WebP image.",
