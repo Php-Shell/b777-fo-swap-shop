@@ -129,6 +129,24 @@ test("a spurious digit between the 5/8 marker and flight number resolves by rout
   assert.equal(deadhead.flightNumber, "231");
 });
 
+test("5/8 + 9 + 2-4 digit flight numbers always resolve to the suffix", () => {
+  const index = indexOf([route("657", "DXB", "FRA"), route("65", "DXB", "FRA"), route("931", "DXB", "FRA")]);
+  const augmenting = classifyTripKind(index, "59657", ["FRA"]);
+  assert.equal(augmenting.kind, "augmenting");
+  assert.equal(augmenting.flightNumber, "657");
+  assert.equal(augmenting.verified, true);
+  const shortFlight = classifyTripKind(index, "5965", ["FRA"]);
+  assert.equal(shortFlight.kind, "augmenting");
+  assert.equal(shortFlight.flightNumber, "65");
+  const deadheading = classifyTripKind(index, "89931", ["FRA"]);
+  assert.equal(deadheading.kind, "deadheading");
+  assert.equal(deadheading.flightNumber, "931");
+  const heuristic = classifyTripKind(indexOf([]), "59657", ["FRA"]);
+  assert.equal(heuristic.kind, "augmenting");
+  assert.equal(heuristic.flightNumber, "657");
+  assert.equal(heuristic.heuristic, true);
+});
+
 test("destination + weekday returns every operating flight for MLE", () => {
   insertRoute({ flightNumber: "652", depIata: "DXB", arrIata: "MLE", depTime: "02:40", days: ["mon", "tue", "wed"] });
   insertRoute({ flightNumber: "654", depIata: "DXB", arrIata: "MLE", depTime: "10:15", days: ["tue", "thu"] });

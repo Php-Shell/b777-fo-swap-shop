@@ -1398,25 +1398,23 @@ function serializeMarketOffer(
           confidence: "exact"
         }
       : null;
-  if (tripKind.flightNumber) {
-    if (tripKind.route) {
-      flightCandidates = [
-        {
-          flightNumber: tripKind.flightNumber,
-          depIata: tripKind.route.dep_iata,
-          arrIata: tripKind.route.arr_iata,
-          depTime: tripKind.route.dep_time,
-          arrTime: tripKind.route.arr_time,
-          depTimeUtc: tripKind.route.dep_time_utc,
-          arrTimeUtc: tripKind.route.arr_time_utc,
-          durationMinutes: tripKind.route.duration,
-          days: safeJson(tripKind.route.days_json, []),
-          aircraft: tripKind.route.aircraft_icao
-        }
-      ];
-      if (!tripKind.ambiguous && flightCandidates.length === 1) {
-        departure = exactDeparture(flightCandidates[0]);
+  if (tripKind.flightNumber && tripKind.route) {
+    flightCandidates = [
+      {
+        flightNumber: tripKind.flightNumber,
+        depIata: tripKind.route.dep_iata,
+        arrIata: tripKind.route.arr_iata,
+        depTime: tripKind.route.dep_time,
+        arrTime: tripKind.route.arr_time,
+        depTimeUtc: tripKind.route.dep_time_utc,
+        arrTimeUtc: tripKind.route.arr_time_utc,
+        durationMinutes: tripKind.route.duration,
+        days: safeJson(tripKind.route.days_json, []),
+        aircraft: tripKind.route.aircraft_icao
       }
+    ];
+    if (!tripKind.ambiguous && flightCandidates.length === 1) {
+      departure = exactDeparture(flightCandidates[0]);
     }
   } else {
     const inferred = findFlightCandidates(db, {
@@ -1432,10 +1430,12 @@ function serializeMarketOffer(
       : inferred.routeCandidates || [];
     if (candidates.length) {
       flightInferred = true;
-      flightDisplay = candidates
-        .map((candidate) => candidate.flightNumber)
-        .filter(Boolean)
-        .join(" or ");
+      flightDisplay = tripKind.flightNumber
+        ? tripKind.flightNumber
+        : candidates
+            .map((candidate) => candidate.flightNumber)
+            .filter(Boolean)
+            .join(" or ");
       flightCandidates = candidates.map((candidate) => ({
         flightNumber: candidate.flightNumber,
         depIata: candidate.depIata,

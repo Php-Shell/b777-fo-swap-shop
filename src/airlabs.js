@@ -522,12 +522,14 @@ function tripCandidates(trip) {
   if (/^\d{1,6}$/.test(trip)) {
     candidates.push({ flight: trip, kind: "standard", basis: "full" });
   }
+  if (/^[58]9\d{2,4}$/.test(trip)) {
+    // Strong pattern: 5/8 + 9 + flight number (2-4 digits), e.g. 59657 → 657
+    // (augmenting) and 89931 → 931 (deadheading).
+    candidates.push({ flight: trip.slice(2), kind: TRIP_PREFIX[trip[0]], basis: "prefix-9" });
+  }
   if (/^[58]\d{3,5}$/.test(trip)) {
     candidates.push({ flight: trip.slice(1), kind: TRIP_PREFIX[trip[0]], basis: "prefix" });
     if (trip.length >= 5) {
-      // Some augmenting/deadheading trip numbers carry an extra digit after
-      // the marker (e.g. 5 + 9 + 209). The route lookup below decides which
-      // candidate is the real flight.
       candidates.push({ flight: trip.slice(2), kind: TRIP_PREFIX[trip[0]], basis: "prefix-extra" });
     }
   }
@@ -549,6 +551,28 @@ export function classifyTripKind(routeIndex, tripNumber, routeCodes) {
         }
       }
     }
+  }
+  const nineCandidate = candidates.find((candidate) => candidate.basis === "prefix-9");
+  if (nineCandidate) {
+    const nineMatch = matched.find((match) => match.basis === "prefix-9");
+    if (nineMatch) {
+      return {
+        kind: nineMatch.kind,
+        flightNumber: nineMatch.flight,
+        verified: true,
+        ambiguous: false,
+        matched: [nineMatch],
+        departure: nineMatch.dep,
+        route: nineMatch.route
+      };
+    }
+    return {
+      kind: nineCandidate.kind,
+      flightNumber: nineCandidate.flight,
+      verified: false,
+      heuristic: true,
+      matched: []
+    };
   }
   const fullMatch = matched.find((match) => match.basis === "full");
   const prefixMatches = matched.filter((match) => match.basis !== "full");
@@ -587,7 +611,11 @@ export function classifyTripKind(routeIndex, tripNumber, routeCodes) {
     };
   }
   if (/^[58]\d{3,5}$/.test(trip)) {
-    const flight = trip.length >= 5 ? trip.slice(2) : trip.slice(1);
+    const flight = /^[58]9\d{2,4}$/.test(trip)
+      ? trip.slice(2)
+      : trip.length >= 5
+        ? trip.slice(2)
+        : trip.slice(1);
     return {
       kind: TRIP_PREFIX[trip[0]],
       flightNumber: flight,

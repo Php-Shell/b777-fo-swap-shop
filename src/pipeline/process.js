@@ -1329,9 +1329,13 @@ function attachDutyFlightTimes(duties = []) {
       Array.isArray(duty.routeCodes) && duty.routeCodes.length
         ? duty.routeCodes[duty.routeCodes.length - 1]
         : null;
-    const numbers = [number];
-    if (/^[58]\d{3,4}$/.test(number)) numbers.push(number.slice(1));
-    if (/^[58]\d{4}$/.test(number)) numbers.push(number.slice(2));
+    const numbers = /^[58]9\d{2,4}$/.test(number)
+      ? [number.slice(2), number]
+      : [number];
+    if (!/^[58]9\d{2,4}$/.test(number)) {
+      if (/^[58]\d{3,4}$/.test(number)) numbers.push(number.slice(1));
+      if (/^[58]\d{4}$/.test(number)) numbers.push(number.slice(2));
+    }
     const flightDate = flightDateForDuty({
       startDate: duty.startDate,
       endDate: duty.endDate,
