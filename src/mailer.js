@@ -331,15 +331,21 @@ export function isResendConfigured() {
   return Boolean(config.resendApiKey);
 }
 
-function billingPriceLine() {
-  const eur = (config.billingPriceEurCents / 100).toFixed(2).replace(/\.00$/, "");
-  const aed = (config.billingPriceAedCents / 100).toFixed(2).replace(/\.00$/, "");
-  return `€${eur} / month · AED ${aed} / month`;
+function formatAed(cents) {
+  return `AED ${(Number(cents || 0) / 100).toFixed(2).replace(/\.00$/, "")}`;
+}
+
+function trialPricing() {
+  return {
+    monthly: formatAed(config.billingPriceMonthlyAedCents),
+    yearly: formatAed(config.billingPriceYearlyAedCents)
+  };
 }
 
 export function buildTrialEndedEmailText({ staffNumber, lockedCount = 0 }) {
   const base = String(config.appPublicUrl || "https://crewsouk.app").replace(/\/+$/, "");
   const link = `${base}/#membership`;
+  const pricing = trialPricing();
   const count = Number(lockedCount) > 0
     ? `${lockedCount} open swap${Number(lockedCount) === 1 ? "" : "s"} are waiting in the Market.`
     : "The Market is still moving.";
@@ -350,7 +356,8 @@ export function buildTrialEndedEmailText({ staffNumber, lockedCount = 0 }) {
     count,
     "",
     "Keep your seat at the table:",
-    billingPriceLine(),
+    `Yearly membership — ${pricing.yearly} / year · 4 months free (best value)`,
+    `Monthly membership — ${pricing.monthly} / month`,
     "Cancel anytime. Secure checkout by Polar. Taxes included.",
     "",
     "Activate your membership:",
@@ -359,9 +366,9 @@ export function buildTrialEndedEmailText({ staffNumber, lockedCount = 0 }) {
     staffNumber ? `This email was sent for staff number ${staffNumber}.` : "",
     "CrewSouk is an informational swap market. It never approves a swap and does not assess legality, rest, qualification, or airline approval.",
     "",
-    "Terms: " + link.replace(/#membership$/, "/terms.html"),
-    "Privacy: " + link.replace(/#membership$/, "/privacy.html"),
-    "Refunds: " + link.replace(/#membership$/, "/refund.html")
+    "Terms: " + `${base}/terms.html`,
+    "Privacy: " + `${base}/privacy.html`,
+    "Refunds: " + `${base}/refund.html`
   ].filter(Boolean).join("\n");
 }
 
@@ -369,8 +376,7 @@ export function buildTrialEndedEmailHtml({ staffNumber, lockedCount = 0 }) {
   const base = String(config.appPublicUrl || "https://crewsouk.app").replace(/\/+$/, "");
   const link = `${base}/#membership`;
   const logo = `${base}/brand/crewsouk-logo-transparent.png`;
-  const eur = (config.billingPriceEurCents / 100).toFixed(2).replace(/\.00$/, "");
-  const aed = (config.billingPriceAedCents / 100).toFixed(2).replace(/\.00$/, "");
+  const pricing = trialPricing();
   const countLine = Number(lockedCount) > 0
     ? `${Number(lockedCount)} open swap${Number(lockedCount) === 1 ? "" : "s"} are waiting in the Market.`
     : "The Market is still moving.";
@@ -383,7 +389,7 @@ export function buildTrialEndedEmailHtml({ staffNumber, lockedCount = 0 }) {
     <title>Your CrewSouk trial has ended</title>
   </head>
   <body style="margin:0;padding:0;background:#071d22;color:#f7f2e8;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
-    <div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;">Your week inside CrewSouk is complete. Keep your access for €1.49/month.</div>
+    <div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;">Your week inside CrewSouk is complete. Keep your access for ${pricing.yearly}/year with 4 months free.</div>
     <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background:#071d22;padding:32px 16px;">
       <tr>
         <td align="center">
@@ -417,8 +423,16 @@ export function buildTrialEndedEmailHtml({ staffNumber, lockedCount = 0 }) {
             <tr>
               <td style="padding:24px 32px 0;">
                 <p style="margin:0;font-size:12px;letter-spacing:0.12em;text-transform:uppercase;color:#9fb5b8;font-weight:700;">Membership</p>
-                <p style="margin:6px 0 0;font-family:Georgia,'Times New Roman',serif;font-size:38px;line-height:1;color:#f7f2e8;">€${eur}<span style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:14px;color:#9fb5b8;"> / month</span></p>
-                <p style="margin:8px 0 0;font-size:13px;color:#9fb5b8;">or AED ${aed} / month · cancel anytime</p>
+                <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin-top:10px;background:#0f353a;border:1px solid #c8a45c80;border-radius:16px;">
+                  <tr>
+                    <td style="padding:16px 18px;">
+                      <span style="display:inline-block;background:#c8a45c;color:#071d22;font-size:11px;font-weight:800;letter-spacing:0.08em;text-transform:uppercase;padding:5px 10px;border-radius:999px;">4 months free</span>
+                      <p style="margin:10px 0 0;font-family:Georgia,'Times New Roman',serif;font-size:36px;line-height:1;color:#f7f2e8;">${pricing.yearly}<span style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:14px;color:#9fb5b8;"> / year</span></p>
+                      <p style="margin:8px 0 0;font-size:13px;color:#c9d7d9;">Yearly is the best value — 4 months free vs monthly.</p>
+                      <p style="margin:10px 0 0;font-size:12px;color:#9fb5b8;">Prefer monthly? ${pricing.monthly} / month · cancel anytime.</p>
+                    </td>
+                  </tr>
+                </table>
               </td>
             </tr>
             <tr>
@@ -492,8 +506,8 @@ export async function sendRosterShareEmail({ to, fromName, subject, text, html }
 
 export async function sendTrialEndedEmail({ to, staffNumber, lockedCount = 0 }) {
   if (!to) return { sent: false, reason: "missing_recipient" };
-  const eur = (config.billingPriceEurCents / 100).toFixed(2).replace(/\.00$/, "");
-  const subject = `Your CrewSouk trial ends today — keep your seat for €${eur}/month`;
+  const pricing = trialPricing();
+  const subject = `Your CrewSouk trial ends today — keep your seat for ${pricing.yearly}/year (4 months free)`;
   const text = buildTrialEndedEmailText({ staffNumber, lockedCount });
   const html = buildTrialEndedEmailHtml({ staffNumber, lockedCount });
   if (isResendConfigured()) {

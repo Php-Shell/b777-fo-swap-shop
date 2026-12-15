@@ -2454,7 +2454,7 @@ function FilterDropdown({ label, value, options, onChange, align = "start" }: { 
   );
 }
 
-function MarketView({ demo, isAdmin, onOpenRoster, initialFreeze, pendingAdminOfferId, onPendingAdminOfferHandled }: { demo: boolean; isAdmin?: boolean; onOpenRoster?: () => void; initialFreeze?: { active?: boolean; startAt?: string } | null; pendingAdminOfferId?: number | null; onPendingAdminOfferHandled?: () => void }) {
+function MarketView({ demo, isAdmin, onOpenRoster, onOpenMembership, initialFreeze, pendingAdminOfferId, onPendingAdminOfferHandled }: { demo: boolean; isAdmin?: boolean; onOpenRoster?: () => void; onOpenMembership?: () => void; initialFreeze?: { active?: boolean; startAt?: string } | null; pendingAdminOfferId?: number | null; onPendingAdminOfferHandled?: () => void }) {
   const notify = useContext(ToastContext);
   const [offers, setOffers] = useState<Offer[]>(() => (demo ? DEMO_OFFERS : []));
   const [loading, setLoading] = useState(!demo);
@@ -2728,15 +2728,13 @@ function MarketView({ demo, isAdmin, onOpenRoster, initialFreeze, pendingAdminOf
         </div>
       )}
       {locked && (
-        <GlassCard className="flex flex-wrap items-center justify-between gap-3 p-4">
+        <GlassCard className="flex w-full flex-wrap items-center justify-between gap-3 rounded-full px-5 py-4 sm:px-6">
           <div>
             <div className="text-sm font-semibold">Membership needed to see every swap</div>
             <div className="text-sm opacity-70">{lockedCount} open swaps are waiting. Your trial has ended.</div>
             <div className="text-[11px] font-semibold text-[#8a6a1f] dark:text-[#e7c77c]">AED 9.99 / month or AED 79.99 / year · 4 months free</div>
           </div>
-          <a href="/#settings">
-            <GlassButton>Activate membership</GlassButton>
-          </a>
+          <GlassButton onClick={onOpenMembership}>Activate membership</GlassButton>
         </GlassCard>
       )}
       {savedSearch && (
@@ -5015,7 +5013,7 @@ function AdminEmbed({ view }: { view: "review" | "airlabs" }) {
   );
 }
 
-function HeaderControls({ user, account, demo }: { user: User; account: SettingsAccount | null; demo: boolean }) {
+function HeaderControls({ user, account, demo, onOpenMembership }: { user: User; account: SettingsAccount | null; demo: boolean; onOpenMembership?: () => void }) {
   const notify = useContext(ToastContext);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [theme, setTheme] = useState<string>(() => (document.documentElement.dataset.theme === "dark" ? "dark" : "light"));
@@ -5176,7 +5174,13 @@ function HeaderControls({ user, account, demo }: { user: User; account: Settings
     }
     setNotifications((prev) => prev.map((entry) => (entry.id === item.id ? { ...entry, read_at: new Date().toISOString() } : entry)));
     setUnread((value) => Math.max(0, value - 1));
-    if (item.link) window.location.href = item.link;
+    const link = String(item.link || "");
+    if (link === "#membership" || link === "/#membership" || /#membership$/.test(link)) {
+      setOpen(false);
+      onOpenMembership?.();
+      return;
+    }
+    if (link) window.location.href = link;
   };
 
   return (
@@ -5989,7 +5993,7 @@ function CanceledNotice({ onClose, onRejoin }: { onClose: () => void; onRejoin: 
   );
 }
 
-function SettingsView({ demo, session }: { demo: boolean; session: Session | null }) {
+function SettingsView({ demo, session, openBillingSignal = 0, onOpenBillingSignalHandled }: { demo: boolean; session: Session | null; openBillingSignal?: number; onOpenBillingSignalHandled?: () => void }) {
   const notify = useContext(ToastContext);
   const [loading, setLoading] = useState(!demo);
   const [account, setAccount] = useState<SettingsAccount | null>(demo ? DEMO_SETTINGS_ACCOUNT : session?.account || null);
@@ -6135,6 +6139,11 @@ function SettingsView({ demo, session }: { demo: boolean; session: Session | nul
   };
 
   const openBilling = () => setBillingOpen(true);
+  useEffect(() => {
+    if (!openBillingSignal) return;
+    setBillingOpen(true);
+    onOpenBillingSignalHandled?.();
+  }, [openBillingSignal, onOpenBillingSignalHandled]);
   useEffect(() => {
     if (!canceledNotice) return;
     const url = new URL(window.location.href);
@@ -7232,18 +7241,28 @@ function App() {
   });
   const [toasts, setToasts] = useState<{ id: number; message: string }[]>([]);
   const [pendingAdminOfferId, setPendingAdminOfferId] = useState<number | null>(null);
+  const [membershipOpenSignal, setMembershipOpenSignal] = useState(0);
   const [pushPromptOpen, setPushPromptOpen] = useState(false);
   const [pushPromptBusy, setPushPromptBusy] = useState(false);
   const pushPromptCheckedRef = useRef<string | null>(null);
+  const openMembershipAd = useCallback(() => {
+    setTab("settings");
+    history.replaceState(null, "", "#settings");
+    setMembershipOpenSignal((value) => value + 1);
+  }, []);
   useEffect(() => {
     const onHash = () => {
       const hash = location.hash.replace("#", "");
-      const normalized = hash === "membership" ? "settings" : hash;
-      if (["market", "roster", "chains", "settings", "review", "airlabs"].includes(normalized)) setTab(normalized);
+      if (hash === "membership") {
+        openMembershipAd();
+        return;
+      }
+      if (["market", "roster", "chains", "settings", "review", "airlabs"].includes(hash)) setTab(hash);
     };
     window.addEventListener("hashchange", onHash);
+    if (location.hash.replace("#", "") === "membership") openMembershipAd();
     return () => window.removeEventListener("hashchange", onHash);
-  }, []);
+  }, [openMembershipAd]);
 
   useEffect(() => {
     const onOpenOffer = (event: Event) => {
@@ -7483,7 +7502,7 @@ function App() {
                 <div>Souk</div>
               </div>
             </div>
-            <HeaderControls user={user as User} account={account} demo={demo} />
+            <HeaderControls user={user as User} account={account} demo={demo} onOpenMembership={openMembershipAd} />
           </header>
 
           <div className="-mx-2 flex justify-center sm:mx-0">
@@ -7510,6 +7529,7 @@ function App() {
               demo={demo}
               isAdmin={isAdmin}
               initialFreeze={session?.freeze ?? null}
+              onOpenMembership={openMembershipAd}
               pendingAdminOfferId={pendingAdminOfferId}
               onPendingAdminOfferHandled={() => setPendingAdminOfferId(null)}
               onOpenRoster={() => { setTab("roster"); history.replaceState(null, "", "#roster"); }}
@@ -7519,7 +7539,12 @@ function App() {
           ) : activeTab === "chains" ? (
             <ChainsView />
           ) : activeTab === "settings" ? (
-            <SettingsView demo={demo} session={session} />
+            <SettingsView
+              demo={demo}
+              session={session}
+              openBillingSignal={membershipOpenSignal}
+              onOpenBillingSignalHandled={() => setMembershipOpenSignal(0)}
+            />
           ) : null}
 
           {isAdmin && activeTab === "review" && <AdminEmbed view="review" />}

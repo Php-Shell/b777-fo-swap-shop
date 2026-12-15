@@ -446,11 +446,14 @@ async function billingLoop() {
               const countLine = offerCount > 0
                 ? `${offerCount} open swap${offerCount === 1 ? "" : "s"} are waiting in the Market.`
                 : "The Market is still moving.";
+              const aed = (cents) => `AED ${(Number(cents || 0) / 100).toFixed(2).replace(/\.00$/, "")}`;
+              const yearly = aed(config.billingPriceYearlyAedCents);
+              const monthly = aed(config.billingPriceMonthlyAedCents);
               createNotification(db, {
                 userId: row.id,
                 kind: "billing",
                 title: "Your CrewSouk trial has ended",
-                body: `${countLine} Keep your seat for €1.49/month (AED 5.99). Tap Activate membership to continue.`,
+                body: `${countLine} Yearly is ${yearly}/year (4 months free) or ${monthly}/month. Tap Activate membership to continue.`,
                 link: "/#membership",
                 dedupeKey: `billing-trial-ended:${row.id}`,
                 mirror: false,
