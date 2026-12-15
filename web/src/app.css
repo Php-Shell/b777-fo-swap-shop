@@ -1041,3 +1041,8 @@ html[data-theme="dark"] .market-loading-card {
   clip-path: none !important;
   will-change: auto !important;
 }
+
+/* Force a quick full compositor repaint right after an overlay closes. */
+html.modal-close-repaint body {
+  transform: translateZ(0);
+}

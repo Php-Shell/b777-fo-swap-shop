@@ -87,7 +87,7 @@ export function GlassCard({ children, solid = false, material = 'clear', tint, b
   if (solid) {
     return (
       <div
-        className={`${corners} relative border border-black/10 bg-white text-neutral-900 shadow-[0_28px_76px_-38px_rgba(10,40,54,0.65)] dark:border-white/10 dark:bg-neutral-900 dark:text-white ${className}`}
+        className={`${corners} relative border border-black/10 bg-white text-neutral-900 dark:border-white/10 dark:bg-neutral-900 dark:text-white ${className}`}
         style={style}
         {...rest}
       >

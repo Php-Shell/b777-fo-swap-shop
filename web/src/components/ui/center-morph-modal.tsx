@@ -1,6 +1,5 @@
 "use client";
 
-import { motion, useReducedMotion } from "framer-motion";
 import {
   cloneElement,
   createContext,
@@ -17,7 +16,6 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
-import { EASE_OUT } from "./center-morph-modal-utils/ease";
 import { cn } from "../../lib/utils";
 
 type CenterMorphModalContextValue = {
@@ -169,13 +167,7 @@ const FOCUSABLE_SELECTOR = [
   '[tabindex]:not([tabindex="-1"])',
 ].join(",");
 
-// Transform/opacity only: clip-path + backdrop-filter layers can leave GPU
-// ghost frames on Safari/iOS after a scrollable modal is closed.
-const CENTER_UNFOLD_EASE = [0.16, 1, 0.3, 1] as const;
-const CENTER_UNFOLD_TRANSITION = {
-  duration: 0.42,
-  ease: CENTER_UNFOLD_EASE,
-} as const;
+
 
 function getFocusableElements(root: HTMLElement | null) {
   if (!root) return [];
@@ -197,11 +189,24 @@ export function CenterMorphModalContent({
   topOffsetClassName,
 }: CenterMorphModalContentProps) {
   const context = useCenterMorphModalContext("CenterMorphModalContent");
-  const reduce = useReducedMotion() ?? false;
   const [mounted, setMounted] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => setMounted(true), []);
+
+  useEffect(() => {
+    if (context.open || !mounted) return;
+    const root = document.documentElement;
+    root.classList.add("modal-close-repaint");
+    const frame = requestAnimationFrame(() => {
+      void root.offsetHeight;
+      requestAnimationFrame(() => root.classList.remove("modal-close-repaint"));
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      root.classList.remove("modal-close-repaint");
+    };
+  }, [context.open, mounted]);
 
   useEffect(() => {
     if (!context.open) return;
@@ -282,7 +287,7 @@ export function CenterMorphModalContent({
             align === "top" ? "py-0" : "py-8"
           )}
         >
-          <motion.div
+          <div
             ref={panelRef}
             id={context.contentId}
             role="dialog"
@@ -290,15 +295,8 @@ export function CenterMorphModalContent({
             aria-label={ariaLabel}
             aria-describedby={ariaDescribedBy}
             tabIndex={-1}
-            initial={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.72 }}
-            animate={{ opacity: 1, scale: 1 }}
-            transition={
-              reduce
-                ? { duration: 0.14, ease: EASE_OUT }
-                : CENTER_UNFOLD_TRANSITION
-            }
             className={cn(
-              "pointer-events-auto relative w-full max-w-[26rem] origin-center overflow-hidden rounded-[30px] border border-black/10 bg-white text-neutral-900 dark:border-white/10 dark:bg-neutral-900 dark:text-white",
+              "pointer-events-auto relative w-full max-w-[26rem] overflow-hidden rounded-[30px] border border-black/10 bg-white text-neutral-900 dark:border-white/10 dark:bg-neutral-900 dark:text-white",
               className,
             )}
           >
@@ -309,7 +307,7 @@ export function CenterMorphModalContent({
                 type="button"
                 aria-label={closeButtonLabel}
                 onClick={() => context.setOpen(false)}
-                className="absolute right-4 top-4 inline-flex h-8 w-8 items-center justify-center rounded-full bg-black/[0.05] text-neutral-500 transition-colors hover:bg-black/[0.08] hover:text-neutral-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2f8fa1] dark:bg-white/10 dark:text-neutral-300 dark:hover:bg-white/15 dark:hover:text-white"
+                className="absolute right-4 top-4 inline-flex h-8 w-8 items-center justify-center rounded-full bg-black/[0.05] text-neutral-500 hover:bg-black/[0.08] hover:text-neutral-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2f8fa1] dark:bg-white/10 dark:text-neutral-300 dark:hover:bg-white/15 dark:hover:text-white"
               >
                 <svg
                   viewBox="0 0 24 24"
@@ -325,7 +323,7 @@ export function CenterMorphModalContent({
                 </svg>
               </button>
             ) : null}
-          </motion.div>
+          </div>
         </div>
       </div>
     </>,
