@@ -6,7 +6,7 @@ import {
   routeTouchesUnitedStates
 } from "./continents.js";
 import { freezeStatus } from "./freeze.js";
-import { isFreighterEvidence } from "./freighters.js";
+import { isFreighterDuty } from "./freighters.js";
 import { classifyTripKind, loadRouteIndex } from "./airlabs.js";
 import { minimumVisibleDutyDate } from "./marketTime.js";
 import { maskStaffId } from "./pipeline/staffIds.js";
@@ -956,7 +956,7 @@ export function buildChains(
   const mine = myRows
     .map((row) => {
       const routeCodes = fullRouteCodes(row.route_codes_json, row.evidence_json);
-      const freighter = isFreighterEvidence(row.evidence_json);
+      const freighter = isFreighterDuty(row.evidence_json, routeCodes, row.route);
       const numeric = (String(row.duty_code || "").match(/^(\d{1,6})/) || [])[1] || "";
       const tripKind = classifyTripKind(routeIndex, numeric, routeCodes);
       const rowDuty = {
@@ -1057,7 +1057,7 @@ export function buildChains(
   const beforeMinimum = usableRows.length - candidateRows.length;
   const marketOffers = candidateRows.map((row) => {
       const routeCodes = fullRouteCodes(row.route_codes_json, row.evidence_json);
-      const freighter = isFreighterEvidence(row.evidence_json);
+      const freighter = isFreighterDuty(row.evidence_json, routeCodes, row.route);
       const numeric = (String(row.duty_code || "").match(/^(\d{1,6})/) || [])[1] || "";
       const tripKind = classifyTripKind(routeIndex, numeric, routeCodes);
       const wants = {

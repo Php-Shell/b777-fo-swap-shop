@@ -27,6 +27,9 @@ const CATEGORY_OPTIONS = [
   { value: "office", label: "Office" },
   { value: "sim", label: "SIM" },
   { value: "sby", label: "SBY" },
+  { value: "rest", label: "Rest" },
+  { value: "rsv", label: "Reserve" },
+  { value: "avbl", label: "Available" },
   { value: "other", label: "Other duty" },
   { value: "unknown", label: "Unknown" }
 ];
@@ -197,6 +200,341 @@ function parseDateField(value) {
   };
 }
 
+function reviewShiftIso(iso, days) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(iso || ""))) return "";
+  const date = new Date(`${iso}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+function reviewIsoDates(startIso, endIso) {
+  const out = [];
+  if (
+    !/^\d{4}-\d{2}-\d{2}$/.test(String(startIso || "")) ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(String(endIso || "")) ||
+    startIso > endIso
+  ) {
+    return out;
+  }
+  let cursor = startIso;
+  for (let index = 0; index < 60 && cursor <= endIso; index += 1) {
+    out.push(cursor);
+    cursor = reviewShiftIso(cursor, 1);
+  }
+  return out;
+}
+
+function reviewDayDiff(fromIso, toIso) {
+  return Math.round(
+    (Date.parse(`${toIso}T00:00:00Z`) - Date.parse(`${fromIso}T00:00:00Z`)) / 86_400_000
+  );
+}
+
+function reviewEvidenceLayers(evidence) {
+  const layers = [];
+  let parsed = evidence;
+  if (typeof parsed === "string") {
+    try {
+      parsed = JSON.parse(parsed || "{}");
+    } catch {
+      parsed = {};
+    }
+  }
+  if (parsed && typeof parsed === "object") {
+    layers.push(parsed);
+    if (parsed.evidence && typeof parsed.evidence === "object") {
+      layers.push(parsed.evidence);
+      if (parsed.evidence.evidence && typeof parsed.evidence.evidence === "object") {
+        layers.push(parsed.evidence.evidence);
+      }
+    }
+  }
+  return layers;
+}
+
+function reviewLeadState(duty) {
+  const start = /^\d{4}-\d{2}-\d{2}$/.test(String(duty?.startDate || ""))
+    ? String(duty.startDate)
+    : "";
+  const end = /^\d{4}-\d{2}-\d{2}$/.test(String(duty?.endDate || ""))
+    ? String(duty.endDate)
+    : start;
+  const empty = { flightStart: start, flightEnd: end || start, before: [], after: [] };
+  if (!start) return empty;
+  const layers = reviewEvidenceLayers(duty?.evidence);
+  const explicitFlightStart =
+    /^\d{4}-\d{2}-\d{2}$/.test(String(duty?.flightDate || "")) && duty.flightDate >= start
+      ? String(duty.flightDate)
+      : layers
+          .map((layer) => String(layer.flightStartDate || ""))
+          .find((value) => /^\d{4}-\d{2}-\d{2}$/.test(value) && value >= start) || start;
+  const flightStart = end && explicitFlightStart > end ? start : explicitFlightStart;
+  const beforeMap = new Map();
+  const afterMap = new Map();
+  for (const layer of layers) {
+    for (const [key, kind] of [
+      ["restDayBefore", "rest"],
+      ["standby", "sby"]
+    ]) {
+      const marker = layer[key];
+      if (!marker) continue;
+      for (const date of reviewIsoDates(marker.startDate, marker.endDate || marker.startDate)) {
+        if (date < flightStart) beforeMap.set(date, kind);
+      }
+    }
+    for (const [key, kind] of [
+      ["restDayAfter", "rest"],
+      ["standbyAfter", "sby"]
+    ]) {
+      const marker = layer[key];
+      if (!marker) continue;
+      for (const date of reviewIsoDates(marker.startDate, marker.endDate || marker.startDate)) {
+        if (date > flightStart) afterMap.set(date, kind);
+      }
+    }
+  }
+  const before = [...beforeMap.entries()]
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([, kind]) => kind);
+  const beforeGap = start < flightStart ? reviewDayDiff(start, flightStart) : 0;
+  while (before.length < beforeGap) before.unshift("rest");
+  if (before.length > beforeGap) before.splice(0, before.length - beforeGap);
+
+  const afterEntries = [...afterMap.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+  const flightEnd = afterEntries.length
+    ? reviewShiftIso(afterEntries[0][0], -1)
+    : end && end >= flightStart
+      ? end
+      : flightStart;
+  const after = afterEntries.map(([, kind]) => kind);
+  const afterGap = flightEnd < end ? reviewDayDiff(flightEnd, end) : 0;
+  while (after.length < afterGap) after.push("rest");
+  if (after.length > afterGap) after.splice(afterGap);
+  return { flightStart, flightEnd, before, after };
+}
+
+function reviewBuildEvidence(baseEvidence, flightStart, flightEnd, before, after) {
+  let next = {};
+  try {
+    next = JSON.parse(JSON.stringify(baseEvidence || {}));
+  } catch {
+    next = {};
+  }
+  const visibleStart = reviewShiftIso(flightStart, -before.length);
+  const beforeRest = before
+    .map((kind, index) => (kind === "rest" ? reviewShiftIso(visibleStart, index) : ""))
+    .filter(Boolean);
+  const beforeSby = before
+    .map((kind, index) => (kind === "sby" ? reviewShiftIso(visibleStart, index) : ""))
+    .filter(Boolean);
+  const afterRest = after
+    .map((kind, index) => (kind === "rest" ? reviewShiftIso(flightEnd, index + 1) : ""))
+    .filter(Boolean);
+  const afterSby = after
+    .map((kind, index) => (kind === "sby" ? reviewShiftIso(flightEnd, index + 1) : ""))
+    .filter(Boolean);
+  const apply = (layer) => {
+    if (!layer || typeof layer !== "object") return;
+    delete layer.manualDates;
+    delete layer.restDayBefore;
+    delete layer.restDayAfter;
+    delete layer.standby;
+    delete layer.standbyAfter;
+    layer.flightStartDate = flightStart;
+    layer.flightEndDate = flightEnd;
+    if (beforeRest.length) {
+      layer.restDayBefore = {
+        startDate: beforeRest[0],
+        endDate: beforeRest[beforeRest.length - 1]
+      };
+    }
+    if (beforeSby.length) {
+      layer.standby = {
+        startDate: beforeSby[0],
+        endDate: beforeSby[beforeSby.length - 1],
+        times: [],
+        rawText: "SBY lead-in"
+      };
+    }
+    if (afterRest.length) {
+      layer.restDayAfter = {
+        startDate: afterRest[0],
+        endDate: afterRest[afterRest.length - 1]
+      };
+    }
+    if (afterSby.length) {
+      layer.standbyAfter = {
+        startDate: afterSby[0],
+        endDate: afterSby[afterSby.length - 1]
+      };
+    }
+  };
+  apply(next);
+  if (next.evidence && typeof next.evidence === "object") apply(next.evidence);
+  if (next.evidence?.evidence && typeof next.evidence.evidence === "object") {
+    apply(next.evidence.evidence);
+  }
+  return next;
+}
+
+function createReviewLeadEditor(duty, startInput, endInput) {
+  const baseEvidence = duty?.evidence && typeof duty.evidence === "object" ? duty.evidence : {};
+  const initial = reviewLeadState(duty);
+  let flightStart = initial.flightStart;
+  let flightEnd = initial.flightEnd;
+  let before = initial.before.slice();
+  let after = initial.after.slice();
+  let applying = false;
+  const node = el("div", { class: "lead-days-editor" });
+  const visibleStart = () => reviewShiftIso(flightStart, -before.length);
+  const visibleEnd = () => reviewShiftIso(flightEnd, after.length);
+
+  function syncFromInputs() {
+    if (applying) return;
+    const s = parseDateField(startInput.value).iso;
+    const e = parseDateField(endInput.value).iso;
+    if (s) flightStart = reviewShiftIso(s, before.length);
+    if (e) flightEnd = reviewShiftIso(e, -after.length);
+  }
+
+  function applyInputs() {
+    applying = true;
+    const s = visibleStart();
+    const e = visibleEnd();
+    if (s) startInput.value = formatDateField(s);
+    if (e) endInput.value = formatDateField(e);
+    startInput.dispatchEvent(new Event("input", { bubbles: true }));
+    endInput.dispatchEvent(new Event("input", { bubbles: true }));
+    applying = false;
+  }
+
+  function onDateChange() {
+    syncFromInputs();
+    render();
+  }
+  startInput.addEventListener("change", onDateChange);
+  endInput.addEventListener("change", onDateChange);
+
+  function changeMarker(side, action, index, kind) {
+    syncFromInputs();
+    if (!flightStart || !flightEnd) {
+      toast("Set the trip dates first.", "error");
+      return;
+    }
+    if (action === "add") {
+      if (side === "before") before = [kind, ...before];
+      else after = [...after, kind];
+    } else {
+      const list = side === "before" ? before : after;
+      list.splice(index, 1);
+      if (side === "before") before = list;
+      else after = list;
+    }
+    applyInputs();
+    render();
+  }
+
+  function render() {
+    clear(node);
+    const startText = visibleStart() ? formatDateField(visibleStart()) : "—";
+    const endText = visibleEnd() ? formatDateField(visibleEnd()) : "—";
+    const flightText = flightStart ? formatDateField(flightStart) : "—";
+    node.appendChild(
+      el(
+        "div",
+        { class: "lead-days-head" },
+        el("strong", { text: "Rest / SBY days" }),
+        el("span", {
+          class: "fine-print",
+          text: `Trip ${startText} → ${endText} · flight ${flightText}`
+        })
+      )
+    );
+    const grid = el("div", { class: "lead-days-grid" });
+    for (const side of ["before", "after"]) {
+      const markers = side === "before" ? before : after;
+      const column = el("div", { class: "lead-days-column" });
+      column.appendChild(
+        el(
+          "div",
+          { class: "lead-days-column-head" },
+          el("span", { text: side === "before" ? "Before flight" : "After flight" }),
+          el("span", {
+            class: "fine-print",
+            text: markers.length ? `${markers.length} day${markers.length === 1 ? "" : "s"}` : "None"
+          })
+        )
+      );
+      const chips = el("div", { class: "lead-days-chips" });
+      markers.forEach((kind, index) => {
+        const iso =
+          side === "before"
+            ? reviewShiftIso(flightStart, -(markers.length - index))
+            : reviewShiftIso(flightEnd, index + 1);
+        const label = `${kind === "rest" ? "REST" : "SBY"}${iso ? ` · ${formatDateField(iso)}` : ""}`;
+        chips.appendChild(
+          el(
+            "span",
+            { class: "lead-day-chip" },
+            label,
+            el("button", {
+              type: "button",
+              class: "lead-day-remove",
+              text: "×",
+              attrs: { "aria-label": `Remove ${label}` },
+              onclick: () => changeMarker(side, "remove", index, kind)
+            })
+          )
+        );
+      });
+      if (!markers.length) {
+        chips.appendChild(
+          el("span", {
+            class: "fine-print",
+            text: side === "before" ? "No lead-in days" : "No lead-out days"
+          })
+        );
+      }
+      column.appendChild(chips);
+      column.appendChild(
+        el(
+          "div",
+          { class: "action-row" },
+          el("button", {
+            type: "button",
+            class: "button ghost small",
+            text: `+ Rest ${side}`,
+            onclick: () => changeMarker(side, "add", -1, "rest")
+          }),
+          el("button", {
+            type: "button",
+            class: "button ghost small",
+            text: `+ SBY ${side}`,
+            onclick: () => changeMarker(side, "add", -1, "sby")
+          })
+        )
+      );
+      grid.appendChild(column);
+    }
+    node.appendChild(grid);
+    node.appendChild(
+      el("p", {
+        class: "fine-print",
+        text: "Lead-in and lead-out days extend the trip dates while flight number and times use the first flight day."
+      })
+    );
+  }
+
+  render();
+  return {
+    node,
+    getEvidence() {
+      syncFromInputs();
+      return reviewBuildEvidence(baseEvidence, flightStart, flightEnd, before, after);
+    }
+  };
+}
+
 function reviewOfferCard(offer) {
   const card = el("article", {
     class: "review-card",
@@ -311,6 +649,8 @@ function reviewOfferCard(offer) {
     el("label", {}, "Category", category)
   );
   form.appendChild(fieldGrid);
+  const leadEditor = createReviewLeadEditor(offer.duty, start, end);
+  form.appendChild(leadEditor.node);
   if (offer.duty.uncertain || offer.duty.yearInferred || !offer.duty.startDate) {
     form.appendChild(
       el("p", {
@@ -408,7 +748,8 @@ function reviewOfferCard(offer) {
               category,
               staffInput,
               wantedInput,
-              conditionsInput
+              conditionsInput,
+              lead: leadEditor
             });
             await approveOffer(offer.offerId);
           } catch (error) {
@@ -441,22 +782,28 @@ function reviewOfferCard(offer) {
       "Reject"
     )
   );
-  const mergeButton = el("button", { class: "button ghost small", type: "button" }, "Merge");
-  mergeButton.addEventListener("click", async () => {
-    const target = window.prompt("Target offer ID to merge this offer into");
-    if (!target) return;
-    try {
-      await api.post(`/api/admin/offers/${offer.offerId}/merge`, { targetOfferId: Number(target) });
-      toast("Offer merged.");
-      refreshReview();
-    } catch (error) {
-      toast(errorText(error), "error");
-    }
-  });
-  buttons.appendChild(mergeButton);
-  const splitButton = el("button", { class: "button ghost small", type: "button" }, "Split source duties");
-  splitButton.addEventListener("click", () => splitSource(offer.source.id));
-  buttons.appendChild(splitButton);
+  buttons.appendChild(
+    el(
+      "button",
+      {
+        class: "button secondary small",
+        type: "button",
+        onclick: () => addLeg(offer.sourceId || offer.source?.id)
+      },
+      "+ Add leg"
+    )
+  );
+  buttons.appendChild(
+    el(
+      "button",
+      {
+        class: "button danger small",
+        type: "button",
+        onclick: () => deleteDuty(offer.duty?.id)
+      },
+      "Delete leg"
+    )
+  );
   if (offer.alternative) {
     buttons.appendChild(
       el(
@@ -493,7 +840,8 @@ function reviewOfferCard(offer) {
         category,
         staffInput,
         wantedInput,
-        conditionsInput
+        conditionsInput,
+        lead: leadEditor
       });
       reviewDirty = false;
       toast("Offer fields and staff number saved.");
@@ -509,8 +857,8 @@ function reviewOfferCard(offer) {
   if (offer.duties?.length > 1) {
     fields.appendChild(
       el("p", {
-        class: "warning-line",
-        text: `${offer.duties.length} parsed duties exist in this source. Use "Split source duties" to make them individually reviewable and correct any unknown labels.`
+        class: "fine-print",
+        text: `${offer.duties.length} legs were read from this screenshot. Use "+ Add leg" or "Delete leg" to fix the legs directly.`
       })
     );
   }
@@ -574,7 +922,7 @@ function reviewSourceCard(source) {
   const fields = el("div", { class: "review-fields" });
   fields.appendChild(
     el("h4", {
-      text: source.duties?.length ? "No offer was created." : "No duty fields were read."
+      text: source.duties?.length ? "Legs from this screenshot" : "No duty fields were read."
     })
   );
   if (source.caption) fields.appendChild(el("div", { class: "caption-box", text: source.caption }));
@@ -587,58 +935,14 @@ function reviewSourceCard(source) {
     el("p", {
       class: "fine-print",
       text: source.duties?.length
-        ? "Select a duty below and promote it, or split all parsed duties into separate review offers."
-        : "Create an editable offer and fill the fields from the image and message."
+        ? "Tap Edit leg to change any field, add rest/SBY days, approve, or delete it. Use + Add leg for anything missed."
+        : "Add a leg and fill in the fields from the image and message."
     })
   );
-  if (!source.duties?.length) {
-    fields.appendChild(
-      el(
-        "button",
-        {
-          class: "button secondary small",
-          type: "button",
-          onclick: async () => {
-            try {
-              const result = await api.post(`/api/admin/sources/${source.sourceId}/create-offer`, {});
-              reviewDirty = false;
-              toast("Editable offer created. Fill in the fields from the image and message.");
-              await refreshReview();
-              const card = document.querySelector(`.review-card[data-source-id="${source.sourceId}"]`);
-              if (card) card.scrollIntoView({ behavior: "smooth", block: "start" });
-              void result;
-            } catch (error) {
-              toast(errorText(error), "error");
-            }
-          }
-        },
-        "Create editable offer"
-      )
-    );
-  }
   if (source.duties?.length) {
     const list = el("div", { class: "stack" });
     for (const duty of source.duties) {
       const hasOffer = Boolean(duty.offerId);
-      const action = hasOffer
-        ? el(
-            "button",
-            {
-              class: "button ghost small",
-              type: "button",
-              onclick: () => openExistingOffer(duty.offerId, duty.offerStatus)
-            },
-            duty.offerStatus === "active" ? "Edit live offer" : "Open offer"
-          )
-        : el(
-            "button",
-            {
-              class: "button secondary small",
-              type: "button",
-              onclick: () => promoteDuty(source.sourceId, duty.id)
-            },
-            "Promote this duty"
-          );
       const item = el(
         "div",
         { class: "duty-row" },
@@ -649,24 +953,45 @@ function reviewSourceCard(source) {
           el("span", { class: "route", text: duty.route || "" })
         ),
         el("div", { text: formatDateRange(duty.startDate, duty.endDate) }),
-        hasOffer ? badge(duty.offerStatus === "active" ? "Already live" : "Already in review", "neutral") : null,
-        action
+        hasOffer ? badge(duty.offerStatus === "active" ? "Live" : "In review", "neutral") : null,
+        el(
+          "div",
+          { class: "action-row" },
+          el(
+            "button",
+            {
+              class: "button secondary small",
+              type: "button",
+              onclick: () => editSourceDuty(source.sourceId, duty)
+            },
+            "Edit leg"
+          ),
+          el(
+            "button",
+            {
+              class: "button danger small",
+              type: "button",
+              onclick: () => deleteDuty(duty.id)
+            },
+            "Delete leg"
+          )
+        )
       );
       list.appendChild(item);
     }
     fields.appendChild(list);
-    fields.appendChild(
-      el(
-        "button",
-        {
-          class: "button primary small",
-          type: "button",
-          onclick: () => splitSource(source.sourceId)
-        },
-        "Split all parsed duties"
-      )
-    );
   }
+  fields.appendChild(
+    el(
+      "button",
+      {
+        class: "button primary small",
+        type: "button",
+        onclick: () => addLeg(source.sourceId)
+      },
+      "+ Add leg"
+    )
+  );
   fields.appendChild(
     el(
       "div",
@@ -729,7 +1054,7 @@ async function persistReviewEdits(offer, fields) {
   const endDate = parseDateField(fields.end.value);
   if (startDate.error) throw new Error(startDate.error);
   if (endDate.error) throw new Error(endDate.error);
-  await api.put(`/api/admin/offers/${offer.offerId}`, {
+  const body = {
     start_date: startDate.iso,
     end_date: endDate.iso,
     duty_code: fields.code.value.trim(),
@@ -738,7 +1063,11 @@ async function persistReviewEdits(offer, fields) {
     staffId: fields.staffInput.value.trim(),
     wantedText: fields.wantedInput.value,
     conditionsText: fields.conditionsInput.value
-  });
+  };
+  if (fields.lead?.getEvidence) {
+    body.evidence_json = JSON.stringify(fields.lead.getEvidence());
+  }
+  await api.put(`/api/admin/offers/${offer.offerId}`, body);
 }
 
 async function approveOffer(offerId) {
@@ -777,6 +1106,72 @@ async function deleteSource(sourceId) {
   } catch (error) {
     toast(errorText(error), "error");
   }
+}
+
+async function addLeg(sourceId) {
+  if (!sourceId) {
+    toast("Source ID is missing; refresh the review queue and try again.", "error");
+    return;
+  }
+  try {
+    const result = await api.post(`/api/admin/sources/${sourceId}/create-offer`, {});
+    reviewDirty = false;
+    toast("Leg added. Fill in the fields from the screenshot.");
+    await refreshReview();
+    if (result?.offerId) {
+      window.setTimeout(() => {
+        if (!flashReviewOffer(result.offerId)) {
+          const card = document.querySelector(`.review-card[data-source-id="${sourceId}"]`);
+          if (card) card.scrollIntoView({ behavior: "smooth", block: "start" });
+        }
+      }, 140);
+    }
+  } catch (error) {
+    toast(errorText(error), "error");
+  }
+}
+
+async function deleteDuty(dutyId) {
+  if (!dutyId) {
+    toast("This leg has no duty ID.", "error");
+    return;
+  }
+  try {
+    await api.del(`/api/admin/duties/${dutyId}`);
+    reviewDirty = false;
+    toast("Leg deleted.");
+    await refreshReview();
+  } catch (error) {
+    if (error.code === "duty_offer_active") {
+      toast("This leg is live on the Market. Withdraw its offer first.", "error");
+      return;
+    }
+    toast(errorText(error), "error");
+  }
+}
+
+async function editSourceDuty(sourceId, duty) {
+  if (duty.offerId) {
+    if (duty.offerStatus === "active") {
+      try {
+        window.parent?.postMessage(
+          { type: "cs-open-offer", offerId: duty.offerId },
+          location.origin
+        );
+      } catch {
+        // ignore
+      }
+      toast(`Opening offer #${duty.offerId} for editing.`);
+      return;
+    }
+    reviewDirty = false;
+    if (!flashReviewOffer(duty.offerId)) {
+      await refreshReview();
+      window.setTimeout(() => flashReviewOffer(duty.offerId), 120);
+    }
+    return;
+  }
+  await promoteDuty(sourceId, duty.id);
 }
 
 async function splitSource(sourceId) {
@@ -821,18 +1216,16 @@ function flashReviewOffer(offerId) {
 
 function openExistingOffer(offerId, offerStatus) {
   if (offerStatus === "active") {
-    toast(`Offer #${offerId} is live. Opening it for editing.`);
-    window.dispatchEvent(new CustomEvent("crewsouk:navigate", { detail: { view: "market" } }));
-    window.setTimeout(() => {
-      window.dispatchEvent(new CustomEvent("crewsouk:open-offer", { detail: { offerId } }));
-    }, 400);
+    try {
+      window.parent?.postMessage({ type: "cs-open-offer", offerId }, location.origin);
+    } catch {
+      // ignore
+    }
+    toast(`Opening offer #${offerId} for editing.`);
     return;
   }
-  if (flashReviewOffer(offerId)) {
-    toast(`This duty is already in offer #${offerId}. Edit that offer instead.`);
-    return;
-  }
-  toast(`This duty is already in offer #${offerId}. Refreshing review.`);
+  if (flashReviewOffer(offerId)) return;
+  toast(`Refreshing to offer #${offerId}.`);
   refreshReview().then(() => {
     window.setTimeout(() => flashReviewOffer(offerId), 150);
   });
@@ -840,10 +1233,13 @@ function openExistingOffer(offerId, offerStatus) {
 
 async function promoteDuty(sourceId, dutyId) {
   try {
-    await api.post(`/api/admin/sources/${sourceId}/promote`, { dutyId });
+    const result = await api.post(`/api/admin/sources/${sourceId}/promote`, { dutyId });
     reviewDirty = false;
-    toast("Duty promoted to a review offer.");
-    refreshReview();
+    toast("Leg ready to edit.");
+    await refreshReview();
+    if (result?.offerId) {
+      window.setTimeout(() => flashReviewOffer(result.offerId), 140);
+    }
   } catch (error) {
     if (error.code === "duty_already_has_offer" && error.payload?.offerId) {
       openExistingOffer(error.payload.offerId, error.payload.offerStatus);

@@ -86,7 +86,7 @@ import {
 import { deleteMediaFile, safeMediaPath, validateAndStoreImage } from "./media.js";
 import { maskStaffId } from "./pipeline/staffIds.js";
 import { fullRouteCodes } from "./pipeline/routes.js";
-import { isFreighterEvidence } from "./freighters.js";
+import { isFreighterDuty } from "./freighters.js";
 import { evaluateOfferForUser } from "./pipeline/matching.js";
 import { replayDemoEvents } from "./adapters/demo.js";
 import { buildDutyEditFields, parseStaffIdInput } from "./validation.js";
@@ -131,6 +131,7 @@ import {
   startOfDubaiDay
 } from "./marketTime.js";
 import { continentForRoute, continentsForRoute } from "./continents.js";
+import { dutyShapeInfo, tripShapeLabel } from "./dutyShape.js";
 import { layoverCitiesForCodes } from "./layoverLinks.js";
 import { detectMutualMatches, mutualMatchesForOffer } from "./mutualMatches.js";
 import {
@@ -1372,11 +1373,14 @@ function serializeMarketOffer(
   const routeCodes = fullRouteCodes(row.route_codes_json, row.evidence_json);
   const index = routeIndex || loadRouteIndex(db);
   const numericDutyCode = (String(row.duty_code || "").match(/^(\d{1,6})/) || [])[1] || "";
-  const flightStartDate = flightDateForDuty({
-    startDate: row.start_date,
-    endDate: row.end_date || row.start_date,
-    evidence_json: row.evidence_json
-  });
+  const shape = dutyShapeInfo(row);
+  const flightStartDate =
+    shape.flightStartDate ||
+    flightDateForDuty({
+      startDate: row.start_date,
+      endDate: row.end_date || row.start_date,
+      evidence_json: row.evidence_json
+    });
   const tripKind = classifyTripKind(index, numericDutyCode, routeCodes);
   let flightDisplay = tripKind.flightNumber || null;
   let flightInferred = false;
@@ -1487,7 +1491,7 @@ function serializeMarketOffer(
       : null,
     route: row.route,
     routeCodes,
-    freighter: isFreighterEvidence(row.evidence_json),
+    freighter: isFreighterDuty(row.evidence_json, routeCodes, row.route),
     layoverCities: layoverCitiesForCodes(routeCodes, row.route),
     layoverDownloadUrl: "https://layoverloop.app/download",
     mutualMatches: mutualMatchesForOffer(db, row.offer_id),
@@ -1497,6 +1501,11 @@ function serializeMarketOffer(
     startDate: row.start_date,
     endDate: row.end_date,
     flightStartDate,
+    flightEndDate: shape.flightEndDate || row.end_date,
+    leadIn: shape.leadIn,
+    leadOut: shape.leadOut,
+    tripShape: shape.tripShape,
+    tripShapeLabel: tripShapeLabel(shape.tripShape),
     datePrecision: row.date_precision,
     yearInferred: Boolean(row.year_inferred),
     times: safeJson(row.times_json, []),
@@ -2569,6 +2578,7 @@ app.get("/api/admin/review", requireAdmin, (req, res) => {
        JOIN sources src ON src.id = o.source_id
        WHERE o.status IN ('pending', 'needs_review') AND src.archived_at IS NULL
          AND (o.intent = 'offered' OR (o.intent = 'unclear' AND o.duty_id IS NOT NULL))
+         AND (d.id IS NULL OR d.removed = 0)
          AND (d.start_date IS NULL OR d.start_date >= ?)
        ORDER BY o.created_at DESC LIMIT 100`
     )
@@ -2580,12 +2590,22 @@ app.get("/api/admin/review", requireAdmin, (req, res) => {
        WHERE s.source_kind = 'market' AND s.archived_at IS NULL AND s.status IN ('needs_review', 'error')
          AND NOT EXISTS (
            SELECT 1 FROM offers o
-           WHERE o.source_id = s.id AND o.status IN ('pending', 'needs_review')
-             AND (o.intent = 'offered' OR (o.intent = 'unclear' AND o.duty_id IS NOT NULL))
-         )
-         AND NOT EXISTS (
-           SELECT 1 FROM offers o
            WHERE o.source_id = s.id AND o.status = 'active'
+         )
+         AND (
+           NOT EXISTS (
+             SELECT 1 FROM offers o
+             WHERE o.source_id = s.id AND o.status IN ('pending', 'needs_review')
+               AND (o.intent = 'offered' OR (o.intent = 'unclear' AND o.duty_id IS NOT NULL))
+           )
+           OR EXISTS (
+             SELECT 1 FROM duties d
+             WHERE d.source_id = s.id AND d.kind = 'offer_duty' AND d.removed = 0
+               AND NOT EXISTS (
+                 SELECT 1 FROM offers o
+                 WHERE o.duty_id = d.id AND o.status IN ('pending', 'needs_review', 'active')
+               )
+           )
          )
          AND NOT (
            EXISTS (
@@ -2836,13 +2856,14 @@ function reviewOffer(db, offer) {
   const offersByDuty = offersByDutyForSource(db, offer.source_id);
   const duties = db
     .prepare(
-      `SELECT id, category, duty_code, route, start_date, end_date, date_precision,
+      `SELECT id, category, duty_code, route, route_codes_json, start_date, end_date, date_precision,
               year_inferred, times_json, confidence, uncertain, evidence_json, bbox_json, selected
-       FROM duties WHERE source_id = ? AND kind = 'offer_duty' ORDER BY id`
+       FROM duties WHERE source_id = ? AND kind = 'offer_duty' AND removed = 0 ORDER BY id`
     )
     .all(offer.source_id)
     .map((duty) => {
       const existing = offersByDuty.get(duty.id);
+      const evidence = safeJson(duty.evidence_json, {});
       return {
         id: duty.id,
         category: duty.category,
@@ -2851,12 +2872,17 @@ function reviewOffer(db, offer) {
         route: duty.route,
         startDate: duty.start_date,
         endDate: duty.end_date,
+        flightDate: flightDateForDuty({
+          startDate: duty.start_date,
+          endDate: duty.end_date || duty.start_date,
+          evidence
+        }),
         datePrecision: duty.date_precision,
         yearInferred: Boolean(duty.year_inferred),
         times: safeJson(duty.times_json, []),
         confidence: duty.confidence,
         uncertain: Boolean(duty.uncertain),
-        evidence: safeJson(duty.evidence_json, {}),
+        evidence,
         selected: Boolean(duty.selected),
         offerId: existing?.id || null,
         offerStatus: existing?.status || null
@@ -2897,6 +2923,11 @@ function reviewOffer(db, offer) {
       route: offer.route,
       startDate: offer.start_date,
       endDate: offer.end_date,
+      flightDate: flightDateForDuty({
+        startDate: offer.start_date,
+        endDate: offer.end_date || offer.start_date,
+        evidence: safeJson(offer.evidence_json, {})
+      }),
       datePrecision: offer.date_precision,
       yearInferred: Boolean(offer.year_inferred),
       times: safeJson(offer.times_json, []),
@@ -2960,11 +2991,12 @@ function reviewSource(db, source) {
     .prepare(
       `SELECT id, category, duty_code, route, start_date, end_date, date_precision,
               times_json, confidence, uncertain, evidence_json, bbox_json
-       FROM duties WHERE source_id = ? AND kind = 'offer_duty' ORDER BY id`
+       FROM duties WHERE source_id = ? AND kind = 'offer_duty' AND removed = 0 ORDER BY id`
     )
     .all(source.id)
     .map((duty) => {
       const existing = offersByDuty.get(duty.id);
+      const evidence = safeJson(duty.evidence_json, {});
       return {
         id: duty.id,
         category: duty.category,
@@ -2973,11 +3005,16 @@ function reviewSource(db, source) {
         route: duty.route,
         startDate: duty.start_date,
         endDate: duty.end_date,
+        flightDate: flightDateForDuty({
+          startDate: duty.start_date,
+          endDate: duty.end_date || duty.start_date,
+          evidence
+        }),
         datePrecision: duty.date_precision,
         times: safeJson(duty.times_json, []),
         confidence: duty.confidence,
         uncertain: Boolean(duty.uncertain),
-        evidence: safeJson(duty.evidence_json, {}),
+        evidence,
         bbox: safeJson(duty.bbox_json, null),
         offerId: existing?.id || null,
         offerStatus: existing?.status || null
@@ -3006,6 +3043,22 @@ app.put("/api/admin/duties/:id", requireAdmin, (req, res, next) => {
     if (!duty) return res.status(404).json({ error: "duty_not_found" });
     if (duty.kind !== "offer_duty") return res.status(403).json({ error: "personal_roster_owner_only" });
     const fields = buildDutyEditFields(req.body || {});
+    if (req.body && Object.hasOwn(req.body, "evidence_json")) {
+      const raw = req.body.evidence_json;
+      try {
+        const parsed =
+          typeof raw === "string"
+            ? raw.trim()
+              ? JSON.parse(raw)
+              : {}
+            : raw && typeof raw === "object"
+              ? raw
+              : {};
+        fields.evidence_json = JSON.stringify(parsed || {});
+      } catch {
+        return res.status(400).json({ error: "invalid_evidence" });
+      }
+    }
     if (!Object.keys(fields).length) return res.status(400).json({ error: "no_editable_fields" });
     setDutyOverrides(duty.id, fields, req.user.id);
     publishEvent("duty_corrected", "duty", duty.id, {});
@@ -3013,6 +3066,34 @@ app.put("/api/admin/duties/:id", requireAdmin, (req, res, next) => {
   } catch (error) {
     next(error);
   }
+});
+
+app.delete("/api/admin/duties/:id", requireAdmin, (req, res) => {
+  const db = getDb();
+  const duty = db
+    .prepare("SELECT * FROM duties WHERE id = ? AND kind = 'offer_duty'")
+    .get(Number(req.params.id));
+  if (!duty) return res.status(404).json({ error: "duty_not_found" });
+  const active = db
+    .prepare("SELECT id FROM offers WHERE duty_id = ? AND status = 'active' LIMIT 1")
+    .get(duty.id);
+  if (active) return res.status(409).json({ error: "duty_offer_active" });
+  const timestamp = nowIso();
+  db.transaction(() => {
+    db.prepare(
+      "UPDATE offers SET status = 'withdrawn', withdrawn_at = ?, updated_at = ? WHERE duty_id = ? AND status IN ('pending', 'needs_review')"
+    ).run(timestamp, timestamp, duty.id);
+    db.prepare("UPDATE duties SET removed = 1, selected = 0, updated_at = ? WHERE id = ?").run(
+      timestamp,
+      duty.id
+    );
+    refreshSourceReviewStatus(db, duty.source_id);
+    db.prepare(
+      "INSERT INTO audit_log (actor_user_id, action, entity_type, entity_id, meta_json, created_at) VALUES (?, 'duty_deleted', 'duty', ?, ?, ?)"
+    ).run(req.user.id, duty.id, JSON.stringify({ sourceId: duty.source_id }), timestamp);
+  })();
+  publishEvent("duty_deleted", "duty", duty.id, { sourceId: duty.source_id });
+  res.json({ ok: true });
 });
 
 app.get("/api/admin/offers/:id", requireAdmin, (req, res) => {

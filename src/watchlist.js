@@ -7,7 +7,7 @@ import { sendTelegramMessageTo } from "./telegram.js";
 import { createNotification } from "./notifications.js";
 import { canReceiveMarketAlerts } from "./billing.js";
 import { classifyTripKind, loadRouteIndex } from "./airlabs.js";
-import { isFreighterEvidence } from "./freighters.js";
+import { isFreighterDuty } from "./freighters.js";
 
 const DATE_KEY = /^\d{4}-\d{2}-\d{2}$/;
 const ROUTE = /^[A-Z0-9][A-Z0-9 -]{1,15}$/;
@@ -211,7 +211,12 @@ export async function notifyWatchMatches(db, sourceId, now = new Date()) {
     }
     const numeric = (String(offer.duty_code || "").match(/^(\d{1,6})/) || [])[1] || "";
     const tripKind = classifyTripKind(routeIndex, numeric, routeCodes).kind;
-    const normalized = { ...offer, routeCodes, tripKind, freighter: isFreighterEvidence(offer.evidence_json) };
+    const normalized = {
+      ...offer,
+      routeCodes,
+      tripKind,
+      freighter: isFreighterDuty(offer.evidence_json, routeCodes, offer.route)
+    };
     for (const watch of watches) {
       if (!watchMatchesOffer(watch, normalized)) continue;
       const key = `${watch.user_id}:${offer.id}`;

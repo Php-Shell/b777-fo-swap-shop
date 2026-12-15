@@ -31,7 +31,7 @@ test("a single-destination trip repeats the destination and hides the base retur
     [],
     {}
   );
-  assert.deepEqual(incomingCodes(preview), ["SYD", "SYD", "SYD", "SYD", "SYD"]);
+  assert.deepEqual(incomingCodes(preview), ["REST", "SYD", "SYD", "SYD", "SYD"]);
 });
 
 test("ORD trip repeats ORD instead of showing DXB on the return day", () => {

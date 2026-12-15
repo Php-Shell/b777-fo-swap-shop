@@ -50,7 +50,15 @@ type CalendarDay = {
   incomingCodes?: string[];
   roster?: { category?: string; label?: string; codes?: string[] };
 };
-type CalendarPreview = { days?: CalendarDay[]; startDate?: string; endDate?: string } | null;
+type CalendarPreview = {
+  days?: CalendarDay[];
+  startDate?: string;
+  endDate?: string;
+  incomingShape?: string;
+  outgoingShape?: string;
+  incomingShapeLabel?: string;
+  outgoingShapeLabel?: string;
+} | null;
 type Match = {
   dateFit?: boolean;
   dateFitStatus?: string;
@@ -72,6 +80,11 @@ type Offer = {
   startDate?: string | null;
   endDate?: string | null;
   flightStartDate?: string | null;
+  flightEndDate?: string | null;
+  leadIn?: string | null;
+  leadOut?: string | null;
+  tripShape?: string | null;
+  tripShapeLabel?: string | null;
   continent?: string | null;
   continents?: string[];
   category?: string | null;
@@ -506,6 +519,20 @@ function formatRange(start?: string | null, end?: string | null) {
   return `${a} – ${b}`;
 }
 
+function tripShapeText(shape?: string | null) {
+  const value = String(shape || "flight");
+  return value
+    .split("+")
+    .map((part) => {
+      if (part === "sby") return "SBY";
+      if (part === "rest") return "Rest";
+      if (part === "flight") return "flight";
+      return part;
+    })
+    .join(" + ")
+    .replace(/^./, (character) => character.toUpperCase());
+}
+
 function parseDmy(value: string): { iso: string | null; error: string | null } {
   const trimmed = String(value || "").trim();
   if (!trimmed) return { iso: null, error: null };
@@ -782,13 +809,15 @@ function MatchFactors({ factors }: { factors: NonNullable<Match>["factors"] }) {
 
 function ComparePreview({ preview, compact = false }: { preview: CalendarPreview; compact?: boolean }) {
   if (!preview?.days?.length) return null;
+  const incomingLabel = preview.incomingShapeLabel || tripShapeText(preview.incomingShape || "flight");
+  const outgoingLabel = preview.outgoingShapeLabel || tripShapeText(preview.outgoingShape || "flight");
   return (
     <div className={`overflow-hidden rounded-xl border border-white/40 bg-white/20 dark:border-white/10 dark:bg-white/[0.04] ${compact ? "p-2" : "p-3"}`}>
       <div className="mb-2 flex items-baseline justify-between gap-2">
         <strong className="text-xs font-bold text-neutral-800 dark:text-neutral-100">Compare</strong>
         {!compact && <span className="text-[10px] text-neutral-500 dark:text-neutral-400">One day either side</span>}
       </div>
-      <div className="grid gap-1" style={{ gridTemplateColumns: `minmax(3.2rem,auto) repeat(${preview.days.length}, minmax(0,1fr))` }}>
+      <div className="grid gap-1" style={{ gridTemplateColumns: `minmax(4.1rem,auto) repeat(${preview.days.length}, minmax(0,1fr))` }}>
         <div />
         {preview.days.map((day) => (
           <div
@@ -802,7 +831,10 @@ function ComparePreview({ preview, compact = false }: { preview: CalendarPreview
             <span>{day.date.slice(5, 7)}</span>
           </div>
         ))}
-        <div className="flex items-center pr-1 text-[9px] font-bold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">Duty</div>
+        <div className="flex flex-col justify-center pr-1 text-[9px] font-bold uppercase leading-tight tracking-wide text-neutral-500 dark:text-neutral-400">
+          <span>Other</span>
+          <span className="text-[8px] font-semibold normal-case tracking-normal opacity-80">{incomingLabel}</span>
+        </div>
         {preview.days.map((day) => (
           <div
             key={`offer-${day.date}`}
@@ -815,7 +847,10 @@ function ComparePreview({ preview, compact = false }: { preview: CalendarPreview
             {(day.incomingCodes || []).join(" ") || (day.incoming ? "Duty" : "")}
           </div>
         ))}
-        <div className="flex items-center pr-1 text-[9px] font-bold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">Roster</div>
+        <div className="flex flex-col justify-center pr-1 text-[9px] font-bold uppercase leading-tight tracking-wide text-neutral-500 dark:text-neutral-400">
+          <span>Yours</span>
+          <span className="text-[8px] font-semibold normal-case tracking-normal opacity-80">{outgoingLabel}</span>
+        </div>
         {preview.days.map((day) => {
           const category = day.roster?.category || "free";
           const tone =
@@ -1088,6 +1123,16 @@ function OfferCard({ offer, onOpen, isAdmin, onEdit, onScreenshot }: { offer: Of
         <div className="flex flex-wrap items-baseline gap-2">
           <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">Dates</span>
           <span className="text-sm font-semibold tabular-nums">{date}</span>
+          {offer.tripShape && offer.tripShape !== "flight" && (
+            <span className="rounded-full border border-[#c8a45c]/40 bg-[#c8a45c]/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#7a5a14] dark:border-[#c8a45c]/30 dark:text-[#e7c77c]">
+              {offer.tripShapeLabel || tripShapeText(offer.tripShape)}
+            </span>
+          )}
+          {offer.flightStartDate && offer.startDate && offer.flightStartDate !== offer.startDate && (
+            <span className="text-[10px] font-semibold text-neutral-500 dark:text-neutral-400">
+              Flight {formatRange(offer.flightStartDate, offer.flightEndDate || offer.flightStartDate)}
+            </span>
+          )}
           {departure && (
             <span className="border-l border-black/10 pl-2 text-base font-bold tabular-nums dark:border-white/10" title="Local departure time">
               STD: {departure} L
@@ -1390,6 +1435,7 @@ function OfferDetailModal({ open, offerId, demo, onClose, onOpen, isAdmin, onEdi
         className="max-w-2xl! border-transparent! bg-transparent! shadow-none! backdrop-blur-none! dark:border-transparent! dark:bg-transparent!"
       >
         <GlassCard
+          solid
           material="tinted"
           className="relative flex max-h-[86vh] w-full flex-col gap-4 overflow-x-hidden overflow-y-auto rounded-[30px] bg-white p-6 text-neutral-900 shadow-[0_40px_90px_-40px_rgba(10,40,54,0.7)] dark:bg-neutral-900 dark:text-white"
         >
@@ -1404,27 +1450,36 @@ function OfferDetailModal({ open, offerId, demo, onClose, onOpen, isAdmin, onEdi
                 {offer?.isYours && <Badge kind="fit">Yours</Badge>}
                 {offer?.continent && <Badge kind="neutral">{offer.continent}</Badge>}
               </div>
-              {offer && <div className="mt-1 text-sm font-semibold tabular-nums text-neutral-700 dark:text-neutral-200">{formatRange(offer.startDate, offer.endDate)}</div>}
+              {offer && (
+                <div className="mt-1 flex flex-wrap items-center gap-2 text-sm font-semibold tabular-nums text-neutral-700 dark:text-neutral-200">
+                  <span>{formatRange(offer.startDate, offer.endDate)}</span>
+                  {offer.tripShape && offer.tripShape !== "flight" && (
+                    <span className="rounded-full border border-[#c8a45c]/40 bg-[#c8a45c]/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#7a5a14] dark:border-[#c8a45c]/30 dark:text-[#e7c77c]">
+                      {offer.tripShapeLabel || tripShapeText(offer.tripShape)}
+                    </span>
+                  )}
+                </div>
+              )}
               {offer?.flightStartDate && offer.startDate && offer.flightStartDate !== offer.startDate && (
                 <div className="mt-0.5 text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
-                  Flight date {formatRange(offer.flightStartDate, offer.flightStartDate)} · trip starts {formatRange(offer.startDate, offer.startDate)} with lead-in days.
+                  Flight date {formatRange(offer.flightStartDate, offer.flightEndDate || offer.flightStartDate)} · trip starts {formatRange(offer.startDate, offer.startDate)} with lead-in days.
                 </div>
               )}
             </div>
             <div className="flex flex-wrap items-center justify-end gap-2">
               {isAdmin && onScreenshot && (
-                <GlassButton size="sm" onClick={() => onScreenshot(offerId)}>
+                <DialogButton onClick={() => onScreenshot(offerId)}>
                   View screenshot
-                </GlassButton>
+                </DialogButton>
               )}
               {isAdmin && onEdit && (
-                <GlassButton size="sm" onClick={() => onEdit(offerId)}>
+                <DialogButton onClick={() => onEdit(offerId)}>
                   Edit offer
-                </GlassButton>
+                </DialogButton>
               )}
-              <GlassButton size="sm" onClick={onClose}>
+              <DialogButton onClick={onClose}>
                 Close
-              </GlassButton>
+              </DialogButton>
             </div>
           </div>
 
@@ -1447,7 +1502,9 @@ function OfferDetailModal({ open, offerId, demo, onClose, onOpen, isAdmin, onEdi
                     <div className="mt-2 flex flex-wrap items-center gap-3">
                       <div className="flex min-w-0 flex-1 flex-col gap-2">
                         {times.map((candidate, index) => {
-                          const dayRows = candidate.days?.length ? candidate.days : [formatRange(offer!.startDate, offer!.endDate)];
+                          const dayRows = candidate.days?.length
+                            ? candidate.days
+                            : [formatRange(offer!.flightStartDate || offer!.startDate, offer!.flightEndDate || offer!.endDate)];
                           return (
                             <div key={index} className="flex flex-col gap-1.5 rounded-xl border border-black/10 bg-white/60 p-2.5 dark:border-white/10 dark:bg-white/[0.04]">
                               <div className="text-xs font-bold text-neutral-900 dark:text-white">
@@ -1855,13 +1912,13 @@ function AdminOfferEditorModal({ offerId, onClose, onSaved }: { offerId: number;
   return (
     <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/45 backdrop-blur-md sm:items-center sm:p-6" onClick={onClose}>
       <div className="max-h-[92vh] w-full max-w-2xl overflow-x-hidden overflow-y-auto" onClick={(event) => event.stopPropagation()}>
-        <GlassCard material="tinted" className="relative flex w-full flex-col gap-4 bg-white p-6 text-neutral-900 shadow-[0_40px_90px_-40px_rgba(10,40,54,0.7)] dark:bg-neutral-900 dark:text-white">
+        <GlassCard solid material="tinted" className="relative flex w-full flex-col gap-4 bg-white p-6 text-neutral-900 shadow-[0_40px_90px_-40px_rgba(10,40,54,0.7)] dark:bg-neutral-900 dark:text-white">
           <div className="flex items-start justify-between gap-4">
             <div>
               <div className="text-[10px] font-bold uppercase tracking-[0.18em] text-amber-700 dark:text-amber-300">Admin · Market offer #{offerId}</div>
               <div className="text-2xl font-bold tracking-tight">Edit offer</div>
             </div>
-            <GlassButton size="sm" onClick={onClose}>Close</GlassButton>
+            <DialogButton onClick={onClose}>Close</DialogButton>
           </div>
           {loading && <div className="text-sm text-neutral-600 dark:text-neutral-300">Loading offer…</div>}
           {!loading && loadError && <div className="text-sm text-red-600 dark:text-red-300">{loadError}</div>}
@@ -2083,15 +2140,15 @@ function AdminOfferSourceModal({ offerId, onClose, onEdit }: { offerId: number; 
   return (
     <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/45 backdrop-blur-md sm:items-center sm:p-6" onClick={onClose}>
       <div className="max-h-[92vh] w-full max-w-2xl overflow-x-hidden overflow-y-auto" onClick={(event) => event.stopPropagation()}>
-        <GlassCard material="tinted" className="relative flex w-full flex-col gap-4 bg-white p-6 text-neutral-900 shadow-[0_40px_90px_-40px_rgba(10,40,54,0.7)] dark:bg-neutral-900 dark:text-white">
+        <GlassCard solid material="tinted" className="relative flex w-full flex-col gap-4 bg-white p-6 text-neutral-900 shadow-[0_40px_90px_-40px_rgba(10,40,54,0.7)] dark:bg-neutral-900 dark:text-white">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <div className="text-[10px] font-bold uppercase tracking-[0.18em] text-amber-700 dark:text-amber-300">Admin · Screenshot review</div>
               <div className="text-2xl font-bold tracking-tight">Source review</div>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              {onEdit && <GlassButton size="sm" onClick={() => onEdit(offerId)}>Edit offer</GlassButton>}
-              <GlassButton size="sm" onClick={onClose}>Close</GlassButton>
+              {onEdit && <DialogButton onClick={() => onEdit(offerId)}>Edit offer</DialogButton>}
+              <DialogButton onClick={onClose}>Close</DialogButton>
             </div>
           </div>
           {loading && <div className="text-sm text-neutral-600 dark:text-neutral-300">Loading source image…</div>}
@@ -2298,7 +2355,7 @@ function DateInput({ value, onChange, label }: { value: string; onChange: (value
           showCloseButton={false}
           className="max-w-xl! border-transparent! bg-transparent! shadow-none! backdrop-blur-none! dark:border-transparent! dark:bg-transparent!"
         >
-          <GlassCard material="tinted" className="flex w-full flex-col gap-3 overflow-hidden rounded-[30px] bg-white p-5 text-neutral-900 dark:bg-neutral-900 dark:text-white">
+          <GlassCard solid material="tinted" className="flex w-full flex-col gap-3 overflow-hidden rounded-[30px] bg-white p-5 text-neutral-900 dark:bg-neutral-900 dark:text-white">
             <div className="flex items-center justify-between">
               <div className="text-lg font-bold tracking-tight">Choose a date</div>
               <button type="button" onClick={closeWithPending} aria-label="Close date picker" className="grid size-8 place-items-center rounded-full border border-black/10 bg-white/80 text-neutral-600 hover:bg-white dark:border-white/15 dark:bg-white/10 dark:text-neutral-200">×</button>
@@ -2397,7 +2454,7 @@ function FilterDropdown({ label, value, options, onChange, align = "start" }: { 
   );
 }
 
-function MarketView({ demo, isAdmin, onOpenRoster, initialFreeze }: { demo: boolean; isAdmin?: boolean; onOpenRoster?: () => void; initialFreeze?: { active?: boolean; startAt?: string } | null }) {
+function MarketView({ demo, isAdmin, onOpenRoster, initialFreeze, pendingAdminOfferId, onPendingAdminOfferHandled }: { demo: boolean; isAdmin?: boolean; onOpenRoster?: () => void; initialFreeze?: { active?: boolean; startAt?: string } | null; pendingAdminOfferId?: number | null; onPendingAdminOfferHandled?: () => void }) {
   const notify = useContext(ToastContext);
   const [offers, setOffers] = useState<Offer[]>(() => (demo ? DEMO_OFFERS : []));
   const [loading, setLoading] = useState(!demo);
@@ -2406,6 +2463,13 @@ function MarketView({ demo, isAdmin, onOpenRoster, initialFreeze }: { demo: bool
   const [screenshotOfferId, setScreenshotOfferId] = useState<number | null>(null);
   const [filters, setFilters] = useState<Filters>(DEFAULT_FILTERS);
   const [renderedCount, setRenderedCount] = useState(0);
+
+  useEffect(() => {
+    if (pendingAdminOfferId == null || !isAdmin) return;
+    setDetailId(null);
+    setEditOfferId(pendingAdminOfferId);
+    onPendingAdminOfferHandled?.();
+  }, [pendingAdminOfferId, isAdmin, onPendingAdminOfferHandled]);
   const [freeze, setFreeze] = useState<Freeze>(() => initialFreeze ?? (new URLSearchParams(location.search).has("freeze") ? { active: true, startAt: new Date().toISOString() } : null));
   const [locked, setLocked] = useState(false);
   const [lockedCount, setLockedCount] = useState(0);
@@ -3000,7 +3064,7 @@ function BiometricSignupModal({ label, onDone }: { label: string; onDone: (added
 
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/45 p-4 backdrop-blur-md">
-      <GlassCard material="tinted" className="flex w-full max-w-sm flex-col items-center gap-3 bg-white p-6 text-center text-neutral-900 dark:bg-neutral-900 dark:text-white">
+      <GlassCard solid material="tinted" className="flex w-full max-w-sm flex-col items-center gap-3 bg-white p-6 text-center text-neutral-900 dark:bg-neutral-900 dark:text-white">
         <div className={`grid size-14 place-items-center rounded-full ${added ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-300" : "bg-[#2f8fa1]/12 text-[#2f8fa1] dark:bg-white/10 dark:text-[#8fd4de]"}`}>
           {added
             ? <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="m5 12 5 5L20 7" /></svg>
@@ -3027,7 +3091,7 @@ function BiometricSignupModal({ label, onDone }: { label: string; onDone: (added
 function ResetSuccessModal({ onContinue }: { onContinue: () => void }) {
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/45 p-4 backdrop-blur-md" onClick={onContinue}>
-      <GlassCard material="tinted" className="flex w-full max-w-sm flex-col items-center gap-3 bg-white p-6 text-center text-neutral-900 dark:bg-neutral-900 dark:text-white" >
+      <GlassCard solid material="tinted" className="flex w-full max-w-sm flex-col items-center gap-3 bg-white p-6 text-center text-neutral-900 dark:bg-neutral-900 dark:text-white" >
         <div className="grid size-16 place-items-center rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-300">
           <svg viewBox="0 0 64 64" width="52" height="52" fill="none"><circle cx="32" cy="32" r="28" stroke="currentColor" strokeWidth="3" opacity="0.18" /><path d="M19 33.5 28.5 43 46 22" stroke="currentColor" strokeWidth="4.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
         </div>
@@ -3043,7 +3107,7 @@ function FirstLoginNotificationsModal({ onEnable, onSkip, busy }: { onEnable: ()
   useLockBodyScroll(true);
   return (
     <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/45 p-4 backdrop-blur-md">
-      <GlassCard material="tinted" className="flex w-full max-w-sm flex-col items-center gap-3 bg-white p-6 text-center text-neutral-900 dark:bg-neutral-900 dark:text-white">
+      <GlassCard solid material="tinted" className="flex w-full max-w-sm flex-col items-center gap-3 bg-white p-6 text-center text-neutral-900 dark:bg-neutral-900 dark:text-white">
         <div className="grid size-14 place-items-center rounded-full bg-[#2f8fa1]/12 text-[#2f8fa1] dark:bg-white/10 dark:text-[#8fd4de]">
           <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8" /><path d="M10.3 21a2 2 0 0 0 3.4 0" /></svg>
         </div>
@@ -4007,7 +4071,7 @@ function DutyDialog({ initial, create, roster, nextDuty, onClose, onSaved, notif
   return (
     <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/45 backdrop-blur-md sm:items-center sm:p-6" onClick={onClose}>
       <div className="w-full max-w-2xl" onClick={(event) => event.stopPropagation()}>
-        <GlassCard material="tinted" className="flex w-full flex-col gap-4 bg-white p-6 text-neutral-900 dark:bg-neutral-900 dark:text-white">
+        <GlassCard solid material="tinted" className="flex w-full flex-col gap-4 bg-white p-6 text-neutral-900 dark:bg-neutral-900 dark:text-white">
           <div className="flex items-start justify-between gap-4">
             <div>
               <div className="text-[10px] font-bold uppercase tracking-[0.18em] opacity-60">Calendar trip</div>
@@ -4206,7 +4270,7 @@ function ShareDialog({ open, sourceId, initial, onClose, notify, onSaved }: { op
         showCloseButton={false}
         className="max-w-xl! border-transparent! bg-transparent! shadow-none! backdrop-blur-none! dark:border-transparent! dark:bg-transparent!"
       >
-        <GlassCard material="tinted" className="flex w-full flex-col gap-4 overflow-hidden rounded-[30px] bg-white p-6 text-neutral-900 dark:bg-neutral-900 dark:text-white">
+        <GlassCard solid material="tinted" className="flex w-full flex-col gap-4 overflow-hidden rounded-[30px] bg-white p-6 text-neutral-900 dark:bg-neutral-900 dark:text-white">
           <div className="flex items-start justify-between gap-4">
             <div>
               <div className="text-[10px] font-bold uppercase tracking-[0.18em] opacity-60">Share</div>
@@ -4347,7 +4411,7 @@ function InviteDialog({ open, referralId, demo, onClose, notify, onInvited }: { 
         align="top"
         className="max-w-md! border-transparent! bg-transparent! shadow-none! backdrop-blur-none! dark:border-transparent! dark:bg-transparent!"
       >
-        <GlassCard material="tinted" className="flex w-full flex-col gap-3 overflow-hidden rounded-[30px] bg-white p-6 text-neutral-900 dark:bg-neutral-900 dark:text-white">
+        <GlassCard solid material="tinted" className="flex w-full flex-col gap-3 overflow-hidden rounded-[30px] bg-white p-6 text-neutral-900 dark:bg-neutral-900 dark:text-white">
           <div className="flex items-start justify-between gap-3">
             <div>
               <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-neutral-500 dark:text-neutral-400">Referral invitation</p>
@@ -4887,7 +4951,7 @@ function RosterView({ demo }: { demo: boolean }) {
             showCloseButton={false}
             className="max-w-3xl! border-transparent! bg-transparent! shadow-none! backdrop-blur-none! dark:border-transparent! dark:bg-transparent!"
           >
-            <GlassCard material="tinted" className="flex w-full flex-col gap-3 overflow-hidden rounded-[30px] bg-white p-6 text-neutral-900 dark:bg-neutral-900 dark:text-white">
+            <GlassCard solid material="tinted" className="flex w-full flex-col gap-3 overflow-hidden rounded-[30px] bg-white p-6 text-neutral-900 dark:bg-neutral-900 dark:text-white">
               <div className="flex items-center justify-between gap-3">
                 <div className="text-lg font-bold tracking-tight">Roster image</div>
                 <DialogButton onClick={() => setImageOpen(false)}>Close</DialogButton>
@@ -4928,6 +4992,13 @@ function AdminEmbed({ view }: { view: "review" | "airlabs" }) {
       if (event.origin !== location.origin) return;
       if (event.data?.type === "cs-admin-session-expired") {
         window.dispatchEvent(new Event("session-expired"));
+      }
+      if (event.data?.type === "cs-open-offer") {
+        window.dispatchEvent(
+          new CustomEvent("crewsouk-admin-open-offer", {
+            detail: { offerId: Number(event.data.offerId) }
+          })
+        );
       }
     };
     window.addEventListener("message", onMessage);
@@ -5136,7 +5207,7 @@ function HeaderControls({ user, account, demo }: { user: User; account: Settings
             backdropClassName="bg-black/15! backdrop-blur-sm!"
             className="max-w-3xl! border-transparent! bg-transparent! shadow-none! backdrop-blur-none! dark:border-transparent! dark:bg-transparent!"
           >
-            <GlassCard tint={0.32} className="flex w-full max-w-3xl flex-col gap-2 rounded-[30px] p-3">
+            <GlassCard solid tint={0.32} className="flex w-full max-w-3xl flex-col gap-2 rounded-[30px] bg-white/95 p-3 dark:bg-neutral-900/95">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-600 dark:text-neutral-300">Notifications</span>
                 {visibleNotifications.length > 0 && (
@@ -5715,7 +5786,7 @@ function BillingModal({ open, billing, demo, onClose, onBilling, onManage, notif
         className="max-w-4xl! border-transparent! bg-transparent! shadow-none! backdrop-blur-none! dark:border-transparent! dark:bg-transparent!"
       >
         <div ref={modalRef} className="w-full">
-        <GlassCard material="tinted" className="relative max-h-[86vh] w-full overflow-y-auto rounded-[30px] bg-white p-0 text-neutral-900 dark:bg-neutral-900 dark:text-white">
+        <GlassCard solid material="tinted" className="relative max-h-[86vh] w-full overflow-y-auto rounded-[30px] bg-white p-0 text-neutral-900 dark:bg-neutral-900 dark:text-white">
           <button type="button" onClick={onClose} aria-label="Close membership" className="absolute right-3 top-3 z-10 grid size-9 place-items-center rounded-full border border-black/10 bg-white/80 text-neutral-500 shadow-sm backdrop-blur transition hover:text-neutral-900 dark:border-white/15 dark:bg-white/10 dark:text-neutral-300 dark:hover:text-white">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round"><path d="m6 6 12 12M18 6 6 18" /></svg>
           </button>
@@ -5837,7 +5908,7 @@ function CancelMembershipModal({ billing, demo, onClose, notify }: { billing: Bi
   return (
     <div className="fixed inset-0 z-[70] flex items-center justify-center overflow-y-auto bg-black/60 p-3 backdrop-blur-md sm:p-6" onClick={onClose}>
       <div className="my-auto w-full max-w-4xl" onClick={(event) => event.stopPropagation()}>
-        <GlassCard material="tinted" className="relative max-h-[90vh] w-full overflow-y-auto rounded-3xl bg-white p-0 text-neutral-900 dark:bg-neutral-900 dark:text-white">
+        <GlassCard solid material="tinted" className="relative max-h-[90vh] w-full overflow-y-auto rounded-3xl bg-white p-0 text-neutral-900 dark:bg-neutral-900 dark:text-white">
           <button type="button" onClick={onClose} aria-label="Close" className="absolute right-3 top-3 z-10 grid size-9 place-items-center rounded-full border border-black/10 bg-white/80 text-neutral-500 shadow-sm backdrop-blur transition hover:text-neutral-900 dark:border-white/15 dark:bg-white/10 dark:text-neutral-300 dark:hover:text-white">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round"><path d="m6 6 12 12M18 6 6 18" /></svg>
           </button>
@@ -5899,7 +5970,7 @@ function CanceledNotice({ onClose, onRejoin }: { onClose: () => void; onRejoin: 
   return (
     <div className="fixed inset-0 z-[75] flex items-center justify-center bg-black/60 p-4 backdrop-blur-md" onClick={onClose}>
       <div className="w-full max-w-md" onClick={(event) => event.stopPropagation()}>
-        <GlassCard material="tinted" className="bg-white p-7 text-center text-neutral-900 dark:bg-neutral-900 dark:text-white">
+        <GlassCard solid material="tinted" className="bg-white p-7 text-center text-neutral-900 dark:bg-neutral-900 dark:text-white">
           <div className="mx-auto grid size-16 place-items-center rounded-full bg-[#c8a45c]/15 text-[#8a6a1f] dark:text-[#e7c77c]">
             <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8Z" /></svg>
           </div>
@@ -7160,6 +7231,7 @@ function App() {
     return ["roster", "chains", "settings", "review", "airlabs"].includes(normalized) ? normalized : "market";
   });
   const [toasts, setToasts] = useState<{ id: number; message: string }[]>([]);
+  const [pendingAdminOfferId, setPendingAdminOfferId] = useState<number | null>(null);
   const [pushPromptOpen, setPushPromptOpen] = useState(false);
   const [pushPromptBusy, setPushPromptBusy] = useState(false);
   const pushPromptCheckedRef = useRef<string | null>(null);
@@ -7171,6 +7243,18 @@ function App() {
     };
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+
+  useEffect(() => {
+    const onOpenOffer = (event: Event) => {
+      const offerId = Number((event as CustomEvent).detail?.offerId);
+      if (!Number.isFinite(offerId) || offerId <= 0) return;
+      setTab("market");
+      history.replaceState(null, "", "#market");
+      setPendingAdminOfferId(offerId);
+    };
+    window.addEventListener("crewsouk-admin-open-offer", onOpenOffer);
+    return () => window.removeEventListener("crewsouk-admin-open-offer", onOpenOffer);
   }, []);
   const notify = useCallback((message: string) => {
     setToasts((prev) => [...prev.slice(-2), { id: Date.now() + Math.random(), message }]);
@@ -7422,7 +7506,14 @@ function App() {
           {loading && !demo ? (
             <GlassCard className="p-6 text-sm text-neutral-700 dark:text-neutral-300">Loading…</GlassCard>
           ) : activeTab === "market" ? (
-            <MarketView demo={demo} isAdmin={isAdmin} initialFreeze={session?.freeze ?? null} onOpenRoster={() => { setTab("roster"); history.replaceState(null, "", "#roster"); }} />
+            <MarketView
+              demo={demo}
+              isAdmin={isAdmin}
+              initialFreeze={session?.freeze ?? null}
+              pendingAdminOfferId={pendingAdminOfferId}
+              onPendingAdminOfferHandled={() => setPendingAdminOfferId(null)}
+              onOpenRoster={() => { setTab("roster"); history.replaceState(null, "", "#roster"); }}
+            />
           ) : activeTab === "roster" ? (
             <RosterView demo={demo} />
           ) : activeTab === "chains" ? (

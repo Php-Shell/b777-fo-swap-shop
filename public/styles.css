@@ -12657,3 +12657,90 @@ html[data-theme="dark"] .chain-pending-block > summary {
   background: #f05d62;
   transform: scale(1.06);
 }
+
+/* Review queue: rest/SBY lead-in and lead-out editor */
+.lead-days-editor {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  padding: 0.7rem;
+  display: grid;
+  gap: 0.55rem;
+}
+
+.lead-days-head,
+.lead-days-column-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.lead-days-head strong {
+  font-size: 0.78rem;
+  color: var(--ink);
+}
+
+.lead-days-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.6rem;
+}
+
+.lead-days-column {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  padding: 0.55rem;
+  display: grid;
+  gap: 0.45rem;
+}
+
+.lead-days-column-head > span:first-child {
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.lead-days-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  min-height: 1.6rem;
+  align-items: center;
+}
+
+.lead-day-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  border: 1px solid #c8a45c80;
+  border-radius: 9999px;
+  background: #c8a45c1a;
+  padding: 0.15rem 0.5rem;
+  font-size: 0.66rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.lead-day-remove {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.8rem;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 0.1rem;
+}
+
+.lead-day-remove:hover {
+  color: #b91c1c;
+}
+
+@media (max-width: 640px) {
+  .lead-days-grid {
+    grid-template-columns: 1fr;
+  }
+}

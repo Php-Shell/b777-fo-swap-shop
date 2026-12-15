@@ -29,6 +29,8 @@ export type GlassCardProps = {
   live?: boolean
   /** Fine-tuning of the glass: tint colour, a rim line, frost mix, bend, light and shadow. Merged over the card's own. */
   optics?: GlassOptics
+  /** Render an opaque solid card without the WebGL glass layer (used for overlays/modals to avoid glass artefacts). */
+  solid?: boolean
   className?: string
 } & Omit<HTMLAttributes<HTMLDivElement>, 'children' | 'className'>
 
@@ -78,10 +80,21 @@ const fallback: Record<GlassMaterial, string> = {
   tinted: '',
 }
 
-export function GlassCard({ children, material = 'clear', tint, blur = BLUR, live = false, optics, className = '', style, ...rest }: GlassCardProps) {
+export function GlassCard({ children, solid = false, material = 'clear', tint, blur = BLUR, live = false, optics, className = '', style, ...rest }: GlassCardProps) {
   // Rounded unless you bring your own corners: any `rounded-*` class replaces the default
   // (the stylesheet's order, not the class order, would otherwise decide which one wins).
   const corners = /(^|\s)!?rounded-/.test(className) ? '' : 'rounded-[28px]'
+  if (solid) {
+    return (
+      <div
+        className={`${corners} relative border border-black/10 bg-white text-neutral-900 shadow-[0_28px_76px_-38px_rgba(10,40,54,0.65)] dark:border-white/10 dark:bg-neutral-900 dark:text-white ${className}`}
+        style={style}
+        {...rest}
+      >
+        {children}
+      </div>
+    )
+  }
   const look = {
     '--glass-card-tint': `${Math.min(1, Math.max(0, tint ?? TINT)) * 100}%`,
     '--glass-card-tint-dark': `${Math.min(1, Math.max(0, tint ?? DARK.tint)) * 100}%`,

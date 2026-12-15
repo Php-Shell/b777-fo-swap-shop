@@ -1,6 +1,7 @@
 import { addDays, dayDiff, formatDate, isValidDate } from "./dates.js";
 import { continentForRoute } from "../continents.js";
 import { isFreighterEvidence } from "../freighters.js";
+import { dutyDayLeadKind, dutyShapeInfo, tripShapeLabel } from "../dutyShape.js";
 import { currentRosterMonth } from "../rosterMonth.js";
 
 const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -124,34 +125,45 @@ export function buildCalendarPreview(incoming, knownDuties, outgoing) {
   const to = isoShift(incoming.end_date, 1);
   if (!from || !to) return null;
   const incomingDates = eachIsoDate(incoming.start_date, incoming.end_date);
+  const outgoingDates = eachIsoDate(outgoing.start_date, outgoing.end_date);
+  const incomingInfo = dutyShapeInfo(incoming);
+  const outgoingInfo = dutyShapeInfo(outgoing);
+  const leadCodes = (kind) => [kind === "sby" ? "SBY" : "REST"];
   const days = [];
   let cursor = from;
   for (let index = 0; index < 45; index += 1) {
     const iso = cursor;
     if (!iso) break;
     const incomingDay = iso >= incoming.start_date && iso <= incoming.end_date;
+    const incomingLeadKind = incomingDay ? dutyDayLeadKind(incomingInfo, iso) : "flight";
     const incomingCodes = incomingDay
-      ? dutyCodesForDate(
-          incoming,
-          iso,
-          incomingDates.indexOf(iso),
-          incomingDates.length
-        )
+      ? incomingLeadKind !== "flight"
+        ? leadCodes(incomingLeadKind)
+        : dutyCodesForDate(
+            incoming,
+            iso,
+            incomingDates.indexOf(iso),
+            incomingDates.length
+          )
       : [];
     const outgoingDay = Boolean(
       outgoing.start_date && outgoing.end_date && iso >= outgoing.start_date && iso <= outgoing.end_date
     );
     let roster = { category: "free", label: "Free", codes: [] };
     if (outgoingDay) {
+      const outgoingLeadKind = dutyDayLeadKind(outgoingInfo, iso);
       roster = {
         category: "outgoing",
         label: "Swap",
-        codes: dutyCodesForDate(
-          outgoing,
-          iso,
-          eachIsoDate(outgoing.start_date, outgoing.end_date).indexOf(iso),
-          eachIsoDate(outgoing.start_date, outgoing.end_date).length
-        )
+        codes:
+          outgoingLeadKind !== "flight"
+            ? leadCodes(outgoingLeadKind)
+            : dutyCodesForDate(
+                outgoing,
+                iso,
+                outgoingDates.indexOf(iso),
+                outgoingDates.length
+              )
       };
     } else {
       const covering = knownDuties.filter(
@@ -165,15 +177,20 @@ export function buildCalendarPreview(incoming, knownDuties, outgoing) {
       const rosterDuty = nonOff || unknown || off || null;
       if (rosterDuty) {
         const rosterDates = eachIsoDate(rosterDuty.start_date, rosterDuty.end_date);
+        const rosterInfo = dutyShapeInfo(rosterDuty);
+        const rosterLeadKind = dutyDayLeadKind(rosterInfo, iso);
         roster = {
           category: nonOff ? nonOff.category : rosterDuty.category === "unknown" ? "unknown" : "off",
           label: rosterCellLabel(rosterDuty),
-          codes: dutyCodesForDate(
-            rosterDuty,
-            iso,
-            rosterDates.indexOf(iso),
-            rosterDates.length
-          )
+          codes:
+            rosterLeadKind !== "flight"
+              ? leadCodes(rosterLeadKind)
+              : dutyCodesForDate(
+                  rosterDuty,
+                  iso,
+                  rosterDates.indexOf(iso),
+                  rosterDates.length
+                )
         };
       }
     }
@@ -181,7 +198,17 @@ export function buildCalendarPreview(incoming, knownDuties, outgoing) {
     if (iso === to) break;
     cursor = isoShift(iso, 1);
   }
-  return { days, startDate: from, endDate: to };
+  return {
+    days,
+    startDate: from,
+    endDate: to,
+    incomingShape: incomingInfo.tripShape,
+    outgoingShape: outgoingInfo.tripShape,
+    incomingShapeLabel: tripShapeLabel(incomingInfo.tripShape),
+    outgoingShapeLabel: tripShapeLabel(outgoingInfo.tripShape),
+    incomingLeadIn: incomingInfo.leadIn,
+    outgoingLeadIn: outgoingInfo.leadIn
+  };
 }
 
 function displayDate(iso) {
