@@ -62,13 +62,15 @@ export function CenterMorphModal({
   const [internalOpen, setInternalOpen] = useState(defaultOpen);
   const controlled = controlledOpen !== undefined;
   const open = controlled ? controlledOpen : internalOpen;
+  const onOpenChangeRef = useRef(onOpenChange);
+  onOpenChangeRef.current = onOpenChange;
 
   const setOpen = useCallback(
     (next: boolean) => {
       if (!controlled) setInternalOpen(next);
-      onOpenChange?.(next);
+      onOpenChangeRef.current?.(next);
     },
-    [controlled, onOpenChange],
+    [controlled],
   );
 
   const value = useMemo<CenterMorphModalContextValue>(
