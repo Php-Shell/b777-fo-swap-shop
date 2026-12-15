@@ -2577,6 +2577,11 @@ app.get("/api/admin/review", requireAdmin, (req, res) => {
        LEFT JOIN staff_ids s ON s.id = o.staff_id_id
        JOIN sources src ON src.id = o.source_id
        WHERE o.status IN ('pending', 'needs_review') AND src.archived_at IS NULL
+         AND src.status <> 'deleted'
+         AND (
+           o.intent IN ('offered', 'discussion')
+           OR (o.intent = 'unclear' AND o.duty_id IS NOT NULL)
+         )
          AND (d.id IS NULL OR d.removed = 0)
        ORDER BY o.created_at DESC LIMIT 100`
     )
