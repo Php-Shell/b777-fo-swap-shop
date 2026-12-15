@@ -644,6 +644,8 @@ function matchesCriteria(offer, criteria, range) {
   }
   if (criteria.tripType === "freighter") {
     if (!offer.freighter) return false;
+  } else if (criteria.tripType === "freighter") {
+    if (!offer.freighter) return false;
   } else if (criteria.tripType && (offer.tripKind || "unknown") !== criteria.tripType) return false;
   if (criteria.status === "expiring" && !startsWithin72Hours(offer)) return false;
   if (criteria.match && offer.match?.verdict !== criteria.match) return false;

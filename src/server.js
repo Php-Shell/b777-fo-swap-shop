@@ -2566,10 +2566,11 @@ app.get("/api/admin/queue-status", requireAdmin, (req, res) => {
 
 app.get("/api/admin/review", requireAdmin, (req, res) => {
   const db = getDb();
+  const routeIndex = loadRouteIndex(db);
   const minDutyDate = minimumVisibleDutyDate();
   const offers = db
     .prepare(
-      `SELECT o.*, d.id AS duty_row_id, d.category, d.duty_code, d.route,
+      `SELECT o.*, d.id AS duty_row_id, d.category, d.duty_code, d.route, d.route_codes_json,
               d.start_date, d.end_date, d.date_precision, d.year_inferred, d.times_json,
               d.confidence AS duty_confidence, d.uncertain, d.evidence_json, d.bbox_json,
               s.id AS staff_row_id, s.normalized_value AS staff_number, s.status AS staff_status
@@ -2586,7 +2587,7 @@ app.get("/api/admin/review", requireAdmin, (req, res) => {
        ORDER BY o.created_at DESC LIMIT 100`
     )
     .all();
-  const items = offers.map((offer) => reviewOffer(db, offer));
+  const items = offers.map((offer) => reviewOffer(db, offer, routeIndex));
   const sources = db
     .prepare(
        `SELECT s.* FROM sources s
@@ -2625,7 +2626,7 @@ app.get("/api/admin/review", requireAdmin, (req, res) => {
     seenSourceKeys.add(key);
     dedupedSources.push(source);
   }
-  const sourceItems = dedupedSources.map((source) => reviewSource(db, source));
+  const sourceItems = dedupedSources.map((source) => reviewSource(db, source, routeIndex));
   const undo = db
     .prepare("SELECT id, action, created_at FROM undo_actions WHERE undone_at IS NULL ORDER BY id DESC LIMIT 1")
     .get();
@@ -2832,7 +2833,8 @@ function offersByDutyForSource(db, sourceId) {
   return map;
 }
 
-function reviewOffer(db, offer) {
+function reviewOffer(db, offer, routeIndex = null) {
+  const index = routeIndex || loadRouteIndex(db);
   const source = db.prepare("SELECT * FROM sources WHERE id = ?").get(offer.source_id);
   const parse = db
     .prepare("SELECT * FROM parses WHERE source_id = ? ORDER BY id DESC LIMIT 1")
@@ -2855,12 +2857,19 @@ function reviewOffer(db, offer) {
     .map((duty) => {
       const existing = offersByDuty.get(duty.id);
       const evidence = safeJson(duty.evidence_json, {});
+      const routeCodes = fullRouteCodes(duty.route_codes_json, duty.evidence_json);
+      const numeric = (String(duty.duty_code || "").match(/^(\d{1,6})/) || [])[1] || "";
+      const kind = classifyTripKind(index, numeric, routeCodes);
       return {
         id: duty.id,
         category: duty.category,
         dutyCode: duty.duty_code,
+        flightNumber: kind.flightNumber || null,
+        tripKind: kind.kind,
+        freighter: isFreighterDuty(duty.evidence_json, routeCodes, duty.route),
         safetyPilot: isSafetyPilotDutyCode(duty.duty_code),
         route: duty.route,
+        routeCodes,
         startDate: duty.start_date,
         endDate: duty.end_date,
         flightDate: flightDateForDuty({
@@ -2906,27 +2915,37 @@ function reviewOffer(db, offer) {
       "alternative_duty_needs_selection"
     ),
     revisionOfOfferId: offer.revision_of_offer_id,
-    duty: {
-      id: offer.duty_row_id,
-      category: offer.category,
-      dutyCode: offer.duty_code,
-      safetyPilot: isSafetyPilotDutyCode(offer.duty_code),
-      route: offer.route,
-      startDate: offer.start_date,
-      endDate: offer.end_date,
-      flightDate: flightDateForDuty({
+    duty: (() => {
+      const routeCodes = fullRouteCodes(offer.route_codes_json, offer.evidence_json);
+      const numeric = (String(offer.duty_code || "").match(/^(\d{1,6})/) || [])[1] || "";
+      const kind = classifyTripKind(index, numeric, routeCodes);
+      const evidence = safeJson(offer.evidence_json, {});
+      return {
+        id: offer.duty_row_id,
+        category: offer.category,
+        dutyCode: offer.duty_code,
+        flightNumber: kind.flightNumber || null,
+        tripKind: kind.kind,
+        freighter: isFreighterDuty(offer.evidence_json, routeCodes, offer.route),
+        safetyPilot: isSafetyPilotDutyCode(offer.duty_code),
+        route: offer.route,
+        routeCodes,
         startDate: offer.start_date,
-        endDate: offer.end_date || offer.start_date,
-        evidence: safeJson(offer.evidence_json, {})
-      }),
-      datePrecision: offer.date_precision,
-      yearInferred: Boolean(offer.year_inferred),
-      times: safeJson(offer.times_json, []),
-      confidence: offer.duty_confidence,
-      uncertain: Boolean(offer.uncertain),
-      evidence: safeJson(offer.evidence_json, {}),
-      bbox: safeJson(offer.bbox_json, null)
-    },
+        endDate: offer.end_date,
+        flightDate: flightDateForDuty({
+          startDate: offer.start_date,
+          endDate: offer.end_date || offer.start_date,
+          evidence
+        }),
+        datePrecision: offer.date_precision,
+        yearInferred: Boolean(offer.year_inferred),
+        times: safeJson(offer.times_json, []),
+        confidence: offer.duty_confidence,
+        uncertain: Boolean(offer.uncertain),
+        evidence,
+        bbox: safeJson(offer.bbox_json, null)
+      };
+    })(),
     staff:
       offer.staff_row_id
         ? {
@@ -2954,7 +2973,8 @@ function reviewOffer(db, offer) {
   };
 }
 
-function reviewSource(db, source) {
+function reviewSource(db, source, routeIndex = null) {
+  const index = routeIndex || loadRouteIndex(db);
   const parse = db
     .prepare("SELECT * FROM parses WHERE source_id = ? ORDER BY id DESC LIMIT 1")
     .get(source.id);
@@ -2980,7 +3000,7 @@ function reviewSource(db, source) {
   const offersByDuty = offersByDutyForSource(db, source.id);
   const duties = db
     .prepare(
-      `SELECT id, category, duty_code, route, start_date, end_date, date_precision,
+      `SELECT id, category, duty_code, route, route_codes_json, start_date, end_date, date_precision,
               times_json, confidence, uncertain, evidence_json, bbox_json
        FROM duties WHERE source_id = ? AND kind = 'offer_duty' AND removed = 0 ORDER BY id`
     )
@@ -2988,10 +3008,16 @@ function reviewSource(db, source) {
     .map((duty) => {
       const existing = offersByDuty.get(duty.id);
       const evidence = safeJson(duty.evidence_json, {});
+      const routeCodes = fullRouteCodes(duty.route_codes_json, duty.evidence_json);
+      const numeric = (String(duty.duty_code || "").match(/^(\d{1,6})/) || [])[1] || "";
+      const kind = classifyTripKind(index, numeric, routeCodes);
       return {
         id: duty.id,
         category: duty.category,
         dutyCode: duty.duty_code,
+        flightNumber: kind.flightNumber || null,
+        tripKind: kind.kind,
+        freighter: isFreighterDuty(duty.evidence_json, routeCodes, duty.route),
         safetyPilot: isSafetyPilotDutyCode(duty.duty_code),
         route: duty.route,
         startDate: duty.start_date,
@@ -3220,7 +3246,10 @@ function updateOfferFromBody(req, res, next) {
       req.body && Object.hasOwn(req.body, "conditionsText")
         ? String(req.body.conditionsText || "").slice(0, 1200)
         : offer.conditions_text;
-    const compensation = detectCompensation(`${wantedText} ${conditionsText}`).offered;
+    const compensation =
+      req.body && Object.hasOwn(req.body, "compensation")
+        ? Boolean(req.body.compensation)
+        : detectCompensation(`${wantedText} ${conditionsText}`).offered;
     let wantedContext = {};
     if (duty.start_date) {
       wantedContext = {
@@ -3662,6 +3691,8 @@ app.post("/api/admin/sources/:id/create-offer", requireAdmin, (req, res) => {
   const timestamp = nowIso();
   const groupId = crypto.randomUUID();
   const stableKey = `manual-${crypto.randomUUID()}`;
+  const compensationOffered = detectCompensation(source.caption).offered;
+  const manualConditions = compensationOffered ? "Compensation offered" : "";
   let offerId;
   db.transaction(() => {
     db.prepare("INSERT INTO offer_groups (id, source_id, intent, created_at) VALUES (?, ?, 'offered', ?)").run(
@@ -3688,10 +3719,10 @@ app.post("/api/admin/sources/:id/create-offer", requireAdmin, (req, res) => {
           (source_id, owner_user_id, parse_id, duty_id, offer_group_id, sender_key, sender_label,
            intent, status, attribution_status, attribution_evidence_json,
            offered_dates_json, wanted_dates_json, wanted_routes_json, wanted_text,
-           conditions_text, confidence, auto_publish_blocked_reason,
+           conditions_text, compensation_flag, confidence, auto_publish_blocked_reason,
            expires_at, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, 'unclear', 'needs_review', ?, '{}',
-           '[]', '[]', '[]', '', '', 0.1, 'manual_fields_required', ?, ?, ?)`
+           '[]', '[]', '[]', '', ?, ?, 0.1, 'manual_fields_required', ?, ?, ?)`
       )
       .run(
         source.id,
@@ -3702,6 +3733,8 @@ app.post("/api/admin/sources/:id/create-offer", requireAdmin, (req, res) => {
         source.sender_key,
         source.sender_label,
         source.adapter === "manual" ? "provisional" : "confirmed",
+        manualConditions,
+        compensationOffered ? 1 : 0,
         new Date(Date.now() + config.offerExpiryDays * 86_400_000).toISOString(),
         timestamp,
         timestamp

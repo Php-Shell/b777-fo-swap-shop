@@ -587,7 +587,7 @@ export function classifyTripKind(routeIndex, tripNumber, routeCodes) {
     };
   }
   if (/^[58]\d{3,5}$/.test(trip)) {
-    const flight = trip.length >= 5 && trip[1] === "9" ? trip.slice(2) : trip.slice(1);
+    const flight = trip.length >= 5 ? trip.slice(2) : trip.slice(1);
     return {
       kind: TRIP_PREFIX[trip[0]],
       flightNumber: flight,

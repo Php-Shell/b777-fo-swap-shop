@@ -571,7 +571,10 @@ function reviewOfferCard(offer) {
       offer.staff ? badge(`Staff ${offer.staff.value}`, "neutral") : badge("No staff ID", "possible"),
       offer.attributionStatus === "conflicting" ? badge("Attribution conflict", "conflict") : null,
       offer.compensation ? badge("💰 Compensation offered", "compensation") : null,
-      offer.duty?.safetyPilot ? badge("Safety pilot", "possible") : null
+      offer.duty?.safetyPilot ? badge("Safety pilot (-A)", "possible") : null,
+      offer.duty?.freighter ? badge("Freighter (DWC)", "neutral") : null,
+      offer.duty?.tripKind === "augmenting" ? badge("Augmenting", "possible") : null,
+      offer.duty?.tripKind === "deadheading" ? badge("Deadheading", "possible") : null
     )
   );
   grid.appendChild(visual);
@@ -674,6 +677,11 @@ function reviewOfferCard(offer) {
     placeholder: "Exactly six digits",
     attrs: { "aria-label": "Staff ID" }
   });
+  const compensationInput = el("input", {
+    type: "checkbox",
+    checked: Boolean(offer.compensation),
+    attrs: { "aria-label": "Compensation offered" }
+  });
   form.appendChild(
     el(
       "div",
@@ -685,6 +693,14 @@ function reviewOfferCard(offer) {
         "Attribution",
         el("input", { type: "text", value: offer.attributionStatus, disabled: true })
       )
+    )
+  );
+  form.appendChild(
+    el(
+      "label",
+      { class: "checkline" },
+      compensationInput,
+      el("span", { text: "Compensation offered (flight or SIM)" })
     )
   );
   const wantedInput = el("textarea", {
@@ -747,6 +763,7 @@ function reviewOfferCard(offer) {
               route,
               category,
               staffInput,
+              compensationInput,
               wantedInput,
               conditionsInput,
               lead: leadEditor
@@ -839,6 +856,7 @@ function reviewOfferCard(offer) {
         route,
         category,
         staffInput,
+        compensationInput,
         wantedInput,
         conditionsInput,
         lead: leadEditor
@@ -954,6 +972,10 @@ function reviewSourceCard(source) {
         ),
         el("div", { text: formatDateRange(duty.startDate, duty.endDate) }),
         hasOffer ? badge(duty.offerStatus === "active" ? "Live" : "In review", "neutral") : null,
+        duty.freighter ? badge("Freighter (DWC)", "neutral") : null,
+        duty.tripKind === "augmenting" ? badge("Augmenting", "possible") : null,
+        duty.tripKind === "deadheading" ? badge("Deadheading", "possible") : null,
+        duty.safetyPilot ? badge("Safety pilot (-A)", "possible") : null,
         el(
           "div",
           { class: "action-row" },
@@ -983,13 +1005,28 @@ function reviewSourceCard(source) {
   }
   fields.appendChild(
     el(
-      "button",
-      {
-        class: "button primary small",
-        type: "button",
-        onclick: () => addLeg(source.sourceId)
-      },
-      "+ Add leg"
+      "div",
+      { class: "action-row" },
+      el(
+        "button",
+        {
+          class: "button primary small",
+          type: "button",
+          onclick: () => addLeg(source.sourceId)
+        },
+        "+ Add leg"
+      ),
+      source.duties?.length > 1
+        ? el(
+            "button",
+            {
+              class: "button primary small",
+              type: "button",
+              onclick: () => approveAllSourceDuties(source.sourceId, source.duties || [])
+            },
+            "Approve all legs"
+          )
+        : null
     )
   );
   fields.appendChild(
@@ -1064,6 +1101,9 @@ async function persistReviewEdits(offer, fields) {
     wantedText: fields.wantedInput.value,
     conditionsText: fields.conditionsInput.value
   };
+  if (fields.compensationInput) {
+    body.compensation = Boolean(fields.compensationInput.checked);
+  }
   if (fields.lead?.getEvidence) {
     body.evidence_json = JSON.stringify(fields.lead.getEvidence());
   }
@@ -1106,6 +1146,36 @@ async function deleteSource(sourceId) {
   } catch (error) {
     toast(errorText(error), "error");
   }
+}
+
+async function approveAllSourceDuties(sourceId, duties) {
+  if (!sourceId || !duties.length) return;
+  let approved = 0;
+  const failures = [];
+  for (const duty of duties) {
+    if (!duty.id) continue;
+    if (duty.offerStatus === "active") continue;
+    try {
+      let offerId = duty.offerId;
+      if (!offerId || !["pending", "needs_review"].includes(duty.offerStatus)) {
+        const promoted = await api.post(`/api/admin/sources/${sourceId}/promote`, { dutyId: duty.id });
+        offerId = promoted?.offerId;
+      }
+      if (!offerId) throw new Error("missing_offer");
+      await api.post(`/api/admin/offers/${offerId}/approve`, {});
+      approved += 1;
+    } catch (error) {
+      failures.push(`${duty.dutyCode || duty.route || `#${duty.id}`}: ${errorText(error)}`);
+    }
+  }
+  reviewDirty = false;
+  if (approved) {
+    toast(`Approved ${approved} leg${approved === 1 ? "" : "s"}.`);
+    window.dispatchEvent(new CustomEvent("data-changed", { detail: { reason: "offers-approved" } }));
+  }
+  if (failures.length) toast(failures[0], "error");
+  if (!approved && !failures.length) toast("No pending legs to approve.");
+  await refreshReview();
 }
 
 async function addLeg(sourceId) {

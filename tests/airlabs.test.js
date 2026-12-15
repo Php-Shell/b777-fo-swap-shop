@@ -119,6 +119,16 @@ test("without cached routes the trip-number heuristic is unverified", () => {
   assert.equal(result.heuristic, true);
 });
 
+test("a spurious digit between the 5/8 marker and flight number resolves by route", () => {
+  const result = classifyTripKind(indexOf([route("209", "DXB", "FRA")]), "58209", ["FRA"]);
+  assert.equal(result.kind, "augmenting");
+  assert.equal(result.flightNumber, "209");
+  assert.equal(result.verified, true);
+  const deadhead = classifyTripKind(indexOf([route("231", "DXB", "IAD")]), "86231", ["IAD"]);
+  assert.equal(deadhead.kind, "deadheading");
+  assert.equal(deadhead.flightNumber, "231");
+});
+
 test("destination + weekday returns every operating flight for MLE", () => {
   insertRoute({ flightNumber: "652", depIata: "DXB", arrIata: "MLE", depTime: "02:40", days: ["mon", "tue", "wed"] });
   insertRoute({ flightNumber: "654", depIata: "DXB", arrIata: "MLE", depTime: "10:15", days: ["tue", "thu"] });

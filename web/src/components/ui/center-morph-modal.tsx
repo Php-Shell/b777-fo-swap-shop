@@ -170,15 +170,11 @@ const FOCUSABLE_SELECTOR = [
   '[tabindex]:not([tabindex="-1"])',
 ].join(",");
 
-const CENTER_FOLDED_CLIP = "inset(48% 48% 48% 48% round 30px)";
-const CENTER_OPEN_CLIP = "inset(0% 0% 0% 0% round 30px)";
-
-// Complex clip-path strings can snap when a spring resolves its final distance.
-// Keep the radius constant so the whole duration reads as surface unfolding,
-// rather than finishing early and spending its last frames rounding corners.
-const CENTER_UNFOLD_EASE = [0.2, 0, 0.2, 1] as const;
+// Transform/opacity only: clip-path + backdrop-filter layers can leave GPU
+// ghost frames on Safari/iOS after a scrollable modal is closed.
+const CENTER_UNFOLD_EASE = [0.16, 1, 0.3, 1] as const;
 const CENTER_UNFOLD_TRANSITION = {
-  duration: 0.43,
+  duration: 0.42,
   ease: CENTER_UNFOLD_EASE,
 } as const;
 
@@ -277,7 +273,7 @@ export function CenterMorphModalContent({
                 }}
                 onClick={() => context.setOpen(false)}
                 className={cn(
-                  "pointer-events-auto fixed inset-0 z-[100] h-full w-full cursor-default bg-black/35 backdrop-blur-md dark:bg-black/55",
+                  "pointer-events-auto fixed inset-0 z-[100] h-full w-full cursor-default bg-black/45 dark:bg-black/60",
                   backdropClassName,
                 )}
               />
@@ -288,7 +284,7 @@ export function CenterMorphModalContent({
               <div
                 inert={!isPresent}
                 className={cn(
-                  "pointer-events-none fixed z-[100] flex justify-center overflow-y-auto drop-shadow-2xl",
+                  "pointer-events-none fixed z-[100] flex justify-center overflow-y-auto",
                   align === "top"
                     ? cn(
                         "inset-0 items-start px-4 sm:px-6",
@@ -314,24 +310,15 @@ export function CenterMorphModalContent({
                     aria-label={ariaLabel}
                     aria-describedby={ariaDescribedBy}
                     tabIndex={-1}
-                    initial={
-                      reduce
-                        ? { opacity: 0, clipPath: CENTER_OPEN_CLIP }
-                        : { opacity: 1, clipPath: CENTER_FOLDED_CLIP }
-                    }
-                    animate={{
-                      opacity: 1,
-                      clipPath: CENTER_OPEN_CLIP,
-                    }}
+                    initial={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.72 }}
+                    animate={{ opacity: 1, scale: 1 }}
                     exit={
                       reduce
-                        ? {
-                            opacity: 0,
-                            clipPath: CENTER_OPEN_CLIP,
-                          }
+                        ? { opacity: 0, transition: { duration: 0.1, ease: EASE_OUT } }
                         : {
-                            opacity: 1,
-                            clipPath: CENTER_FOLDED_CLIP,
+                            opacity: 0,
+                            scale: 0.92,
+                            transition: { duration: 0.16, ease: EASE_OUT },
                           }
                     }
                     {...gate}
@@ -341,7 +328,7 @@ export function CenterMorphModalContent({
                         : CENTER_UNFOLD_TRANSITION
                     }
                     className={cn(
-                      "pointer-events-auto relative w-full max-w-[26rem] origin-center overflow-hidden rounded-[30px] border border-black/10 bg-white/90 text-neutral-900 shadow-[0_40px_90px_-40px_rgba(10,40,54,0.7)] backdrop-blur-2xl will-change-[clip-path] dark:border-white/10 dark:bg-neutral-900/90 dark:text-white",
+                      "pointer-events-auto relative w-full max-w-[26rem] origin-center overflow-hidden rounded-[30px] border border-black/10 bg-white/95 text-neutral-900 shadow-[0_40px_90px_-40px_rgba(10,40,54,0.7)] dark:border-white/10 dark:bg-neutral-900/95 dark:text-white",
                       className,
                     )}
                   >

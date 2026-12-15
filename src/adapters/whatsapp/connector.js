@@ -831,12 +831,8 @@ async function handleEditedMessage(message, newBody) {
     .prepare("SELECT * FROM sources WHERE adapter = 'whatsapp' AND external_message_id = ?")
     .get(messageId);
   if (!source) return;
-  db.prepare("UPDATE sources SET caption = ?, edited = 1, status = 'needs_review', updated_at = ? WHERE id = ?").run(
+  db.prepare("UPDATE sources SET caption = ?, edited = 1, updated_at = ? WHERE id = ?").run(
     String(newBody || message.body || ""),
-    nowIso(),
-    source.id
-  );
-  db.prepare("UPDATE offers SET status = 'needs_review', auto_publish_blocked_reason = 'source_message_edited', updated_at = ? WHERE source_id = ? AND status IN ('pending', 'active')").run(
     nowIso(),
     source.id
   );

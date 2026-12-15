@@ -1437,10 +1437,9 @@ function OfferDetailModal({ open, offerId, demo, onClose, onOpen, isAdmin, onEdi
         <GlassCard
           solid
           material="tinted"
-          className="relative flex max-h-[86vh] w-full flex-col gap-4 overflow-x-hidden overflow-y-auto rounded-[30px] bg-white p-6 text-neutral-900 shadow-[0_40px_90px_-40px_rgba(10,40,54,0.7)] dark:bg-neutral-900 dark:text-white"
+          className="relative flex max-h-[86vh] w-full flex-col gap-4 overflow-x-hidden overflow-y-auto overscroll-contain rounded-[30px] bg-white p-6 text-neutral-900 shadow-[0_40px_90px_-40px_rgba(10,40,54,0.7)] dark:bg-neutral-900 dark:text-white"
         >
           <span aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-[linear-gradient(90deg,#f5b73c,#2f8fa1,#123c50)]" />
-          <span aria-hidden className="pointer-events-none absolute -right-16 -top-20 size-56 rounded-full bg-amber-300/25 blur-3xl dark:bg-amber-300/10" />
           <div className="relative flex items-start justify-between gap-4">
             <div className="min-w-0">
               <div className="text-[10px] font-bold uppercase tracking-[0.18em] text-amber-700 dark:text-amber-300">Market offer</div>
@@ -1910,7 +1909,7 @@ function AdminOfferEditorModal({ offerId, onClose, onSaved }: { offerId: number;
   };
 
   return (
-    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/45 backdrop-blur-md sm:items-center sm:p-6" onClick={onClose}>
+    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/45 sm:items-center sm:p-6" onClick={onClose}>
       <div className="max-h-[92vh] w-full max-w-2xl overflow-x-hidden overflow-y-auto" onClick={(event) => event.stopPropagation()}>
         <GlassCard solid material="tinted" className="relative flex w-full flex-col gap-4 bg-white p-6 text-neutral-900 shadow-[0_40px_90px_-40px_rgba(10,40,54,0.7)] dark:bg-neutral-900 dark:text-white">
           <div className="flex items-start justify-between gap-4">
@@ -2138,7 +2137,7 @@ function AdminOfferSourceModal({ offerId, onClose, onEdit }: { offerId: number; 
   const rawText = duty.evidence?.rawText || duty.evidence?.evidence?.rawText || "";
 
   return (
-    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/45 backdrop-blur-md sm:items-center sm:p-6" onClick={onClose}>
+    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/45 sm:items-center sm:p-6" onClick={onClose}>
       <div className="max-h-[92vh] w-full max-w-2xl overflow-x-hidden overflow-y-auto" onClick={(event) => event.stopPropagation()}>
         <GlassCard solid material="tinted" className="relative flex w-full flex-col gap-4 bg-white p-6 text-neutral-900 shadow-[0_40px_90px_-40px_rgba(10,40,54,0.7)] dark:bg-neutral-900 dark:text-white">
           <div className="flex flex-wrap items-start justify-between gap-3">
@@ -2450,6 +2449,30 @@ function FilterDropdown({ label, value, options, onChange, align = "start" }: { 
           ))}
         </GlassDropdownMenuContent>
       </GlassDropdownMenu>
+    </div>
+  );
+}
+
+function MarketLoadingCard() {
+  return (
+    <div className="market-loading-card relative overflow-hidden rounded-[28px] border border-black/10 p-8 text-center shadow-[0_28px_70px_-40px_rgba(10,40,54,0.55)] dark:border-white/10">
+      <div className="market-loader" aria-hidden="true">
+        <span className="market-loader-ring market-loader-ring--a" />
+        <span className="market-loader-ring market-loader-ring--b" />
+        <span className="market-loader-ring market-loader-ring--c" />
+        <span className="market-loader-globe" />
+        <span className="market-loader-dot market-loader-dot--gold" />
+        <span className="market-loader-dot market-loader-dot--teal" />
+        <span className="market-loader-dot market-loader-dot--cream" />
+      </div>
+      <p className="text-[10px] font-bold uppercase tracking-[0.26em] text-[#a07c2c] dark:text-[#e7c77c]">CrewSouk Market</p>
+      <h3 className="mt-1 text-2xl font-bold tracking-tight text-neutral-900 dark:text-white">Gathering open swaps</h3>
+      <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-300">Syncing approved duties, timings and roster matches…</p>
+      <div className="market-loader-bars mt-4" aria-hidden="true">
+        <span />
+        <span />
+        <span />
+      </div>
     </div>
   );
 }
@@ -2797,7 +2820,7 @@ function MarketView({ demo, isAdmin, onOpenRoster, onOpenMembership, initialFree
 
       <div className="flex min-h-6 flex-wrap items-center justify-between gap-2 text-sm">
         <span className="font-medium text-neutral-600 dark:text-neutral-300">
-          {loading ? "Loading open offers…" : active ? `${active} · ${ordered.length} offer${ordered.length === 1 ? "" : "s"}` : `${ordered.length} offers`}
+          {loading ? "Preparing the market…" : active ? `${active} · ${ordered.length} offer${ordered.length === 1 ? "" : "s"}` : `${ordered.length} offers`}
         </span>
         <div className="flex items-center gap-3">
           {active && (
@@ -2869,7 +2892,7 @@ function MarketView({ demo, isAdmin, onOpenRoster, onOpenMembership, initialFree
             <div className="col-span-2 grid grid-cols-2 gap-x-6 gap-y-2 rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05] sm:grid-cols-3 md:col-span-4">
               {([
                 ["safetyPilot", "Safety pilot duties"],
-                ["compensation", "Compensation flights"],
+                ["compensation", "Compensation offered (flight or SIM)"],
                 ["freighter", "Freighter (DWC)"],
                 ["augmenting", "Augmenting trips"],
                 ["deadheading", "Deadheading trips"]
@@ -2940,7 +2963,9 @@ function MarketView({ demo, isAdmin, onOpenRoster, onOpenMembership, initialFree
         </div>
       </GlassCard>
 
-      {range.error ? null : shown.length === 0 && !loading ? (
+      {loading ? (
+        <MarketLoadingCard />
+      ) : range.error ? null : shown.length === 0 ? (
         <GlassCard className="p-6 text-sm text-neutral-700 dark:text-neutral-300">{offers.length ? "No offers match these filters." : "No open offers right now."}</GlassCard>
       ) : (
         <>
@@ -3061,7 +3086,7 @@ function BiometricSignupModal({ label, onDone }: { label: string; onDone: (added
   };
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/45 p-4 backdrop-blur-md">
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/45 p-4">
       <GlassCard solid material="tinted" className="flex w-full max-w-sm flex-col items-center gap-3 bg-white p-6 text-center text-neutral-900 dark:bg-neutral-900 dark:text-white">
         <div className={`grid size-14 place-items-center rounded-full ${added ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-300" : "bg-[#2f8fa1]/12 text-[#2f8fa1] dark:bg-white/10 dark:text-[#8fd4de]"}`}>
           {added
@@ -3088,7 +3113,7 @@ function BiometricSignupModal({ label, onDone }: { label: string; onDone: (added
 
 function ResetSuccessModal({ onContinue }: { onContinue: () => void }) {
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/45 p-4 backdrop-blur-md" onClick={onContinue}>
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/45 p-4" onClick={onContinue}>
       <GlassCard solid material="tinted" className="flex w-full max-w-sm flex-col items-center gap-3 bg-white p-6 text-center text-neutral-900 dark:bg-neutral-900 dark:text-white" >
         <div className="grid size-16 place-items-center rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-300">
           <svg viewBox="0 0 64 64" width="52" height="52" fill="none"><circle cx="32" cy="32" r="28" stroke="currentColor" strokeWidth="3" opacity="0.18" /><path d="M19 33.5 28.5 43 46 22" stroke="currentColor" strokeWidth="4.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
@@ -3104,7 +3129,7 @@ function ResetSuccessModal({ onContinue }: { onContinue: () => void }) {
 function FirstLoginNotificationsModal({ onEnable, onSkip, busy }: { onEnable: () => void; onSkip: () => void; busy: boolean }) {
   useLockBodyScroll(true);
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/45 p-4 backdrop-blur-md">
+    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/45 p-4">
       <GlassCard solid material="tinted" className="flex w-full max-w-sm flex-col items-center gap-3 bg-white p-6 text-center text-neutral-900 dark:bg-neutral-900 dark:text-white">
         <div className="grid size-14 place-items-center rounded-full bg-[#2f8fa1]/12 text-[#2f8fa1] dark:bg-white/10 dark:text-[#8fd4de]">
           <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8" /><path d="M10.3 21a2 2 0 0 0 3.4 0" /></svg>
@@ -4067,7 +4092,7 @@ function DutyDialog({ initial, create, roster, nextDuty, onClose, onSaved, notif
   };
 
   return (
-    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/45 backdrop-blur-md sm:items-center sm:p-6" onClick={onClose}>
+    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/45 sm:items-center sm:p-6" onClick={onClose}>
       <div className="w-full max-w-2xl" onClick={(event) => event.stopPropagation()}>
         <GlassCard solid material="tinted" className="flex w-full flex-col gap-4 bg-white p-6 text-neutral-900 dark:bg-neutral-900 dark:text-white">
           <div className="flex items-start justify-between gap-4">
@@ -4300,7 +4325,7 @@ function ShareDialog({ open, sourceId, initial, onClose, notify, onSaved }: { op
                   <>
                     <div className="reveal-control w-36 shrink-0" style={{ animationDelay: "0ms" }}>
                       <select
-                        className="h-11 w-full rounded-full border border-black/10 bg-white/85 px-3 text-sm font-semibold text-neutral-900 shadow-sm outline-none backdrop-blur dark:border-white/15 dark:bg-white/10 dark:text-white"
+                        className="h-11 w-full rounded-full border border-black/10 bg-white/90 px-3 text-sm font-semibold text-neutral-900 shadow-sm outline-none dark:border-white/15 dark:bg-neutral-800 dark:text-white"
                         value={contact.role}
                         onChange={(event) => updateContact(contact.id, { role: event.target.value })}
                       >
@@ -4310,7 +4335,7 @@ function ShareDialog({ open, sourceId, initial, onClose, notify, onSaved }: { op
                     <button
                       type="button"
                       aria-label="Remove contact"
-                      className="reveal-control grid h-11 w-11 shrink-0 place-items-center rounded-full border border-red-300/50 bg-red-400/15 text-red-600 shadow-sm backdrop-blur transition hover:bg-red-400/25 dark:border-red-400/30 dark:bg-red-500/15 dark:text-red-200"
+                      className="reveal-control grid h-11 w-11 shrink-0 place-items-center rounded-full border border-red-300/50 bg-red-400/15 text-red-600 shadow-sm transition hover:bg-red-400/25 dark:border-red-400/30 dark:bg-red-500/15 dark:text-red-200"
                       style={{ animationDelay: "200ms" }}
                       onClick={() => removeContact(contact.id)}
                     >
@@ -5208,7 +5233,7 @@ function HeaderControls({ user, account, demo, onOpenMembership }: { user: User;
             showCloseButton={false}
             align="top"
             topOffsetClassName="pb-4 pt-16 sm:pb-6 sm:pt-20"
-            backdropClassName="bg-black/15! backdrop-blur-sm!"
+            backdropClassName="bg-black/15!"
             className="max-w-3xl! border-transparent! bg-transparent! shadow-none! backdrop-blur-none! dark:border-transparent! dark:bg-transparent!"
           >
             <GlassCard solid tint={0.32} className="flex w-full max-w-3xl flex-col gap-2 rounded-[30px] bg-white/95 p-3 dark:bg-neutral-900/95">
@@ -5791,7 +5816,7 @@ function BillingModal({ open, billing, demo, onClose, onBilling, onManage, notif
       >
         <div ref={modalRef} className="w-full">
         <GlassCard solid material="tinted" className="relative max-h-[86vh] w-full overflow-y-auto rounded-[30px] bg-white p-0 text-neutral-900 dark:bg-neutral-900 dark:text-white">
-          <button type="button" onClick={onClose} aria-label="Close membership" className="absolute right-3 top-3 z-10 grid size-9 place-items-center rounded-full border border-black/10 bg-white/80 text-neutral-500 shadow-sm backdrop-blur transition hover:text-neutral-900 dark:border-white/15 dark:bg-white/10 dark:text-neutral-300 dark:hover:text-white">
+          <button type="button" onClick={onClose} aria-label="Close membership" className="absolute right-3 top-3 z-10 grid size-9 place-items-center rounded-full border border-black/10 bg-white/90 text-neutral-500 shadow-sm transition hover:text-neutral-900 dark:border-white/15 dark:bg-neutral-800 dark:text-neutral-300 dark:hover:text-white">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round"><path d="m6 6 12 12M18 6 6 18" /></svg>
           </button>
           {success ? (
@@ -5910,10 +5935,10 @@ function CancelMembershipModal({ billing, demo, onClose, notify }: { billing: Bi
     }
   };
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center overflow-y-auto bg-black/60 p-3 backdrop-blur-md sm:p-6" onClick={onClose}>
+    <div className="fixed inset-0 z-[70] flex items-center justify-center overflow-y-auto bg-black/60 p-3 sm:p-6" onClick={onClose}>
       <div className="my-auto w-full max-w-4xl" onClick={(event) => event.stopPropagation()}>
         <GlassCard solid material="tinted" className="relative max-h-[90vh] w-full overflow-y-auto rounded-3xl bg-white p-0 text-neutral-900 dark:bg-neutral-900 dark:text-white">
-          <button type="button" onClick={onClose} aria-label="Close" className="absolute right-3 top-3 z-10 grid size-9 place-items-center rounded-full border border-black/10 bg-white/80 text-neutral-500 shadow-sm backdrop-blur transition hover:text-neutral-900 dark:border-white/15 dark:bg-white/10 dark:text-neutral-300 dark:hover:text-white">
+          <button type="button" onClick={onClose} aria-label="Close" className="absolute right-3 top-3 z-10 grid size-9 place-items-center rounded-full border border-black/10 bg-white/90 text-neutral-500 shadow-sm transition hover:text-neutral-900 dark:border-white/15 dark:bg-neutral-800 dark:text-neutral-300 dark:hover:text-white">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round"><path d="m6 6 12 12M18 6 6 18" /></svg>
           </button>
           <div className="grid grid-cols-1 md:grid-cols-2">
@@ -5972,7 +5997,7 @@ function CancelMembershipModal({ billing, demo, onClose, notify }: { billing: Bi
 function CanceledNotice({ onClose, onRejoin }: { onClose: () => void; onRejoin: () => void }) {
   useLockBodyScroll(true);
   return (
-    <div className="fixed inset-0 z-[75] flex items-center justify-center bg-black/60 p-4 backdrop-blur-md" onClick={onClose}>
+    <div className="fixed inset-0 z-[75] flex items-center justify-center bg-black/60 p-4" onClick={onClose}>
       <div className="w-full max-w-md" onClick={(event) => event.stopPropagation()}>
         <GlassCard solid material="tinted" className="bg-white p-7 text-center text-neutral-900 dark:bg-neutral-900 dark:text-white">
           <div className="mx-auto grid size-16 place-items-center rounded-full bg-[#c8a45c]/15 text-[#8a6a1f] dark:text-[#e7c77c]">
@@ -7523,7 +7548,7 @@ function App() {
           {demo && <div className="text-center text-xs font-medium text-neutral-500 dark:text-neutral-400">Design preview — sample data</div>}
 
           {loading && !demo ? (
-            <GlassCard className="p-6 text-sm text-neutral-700 dark:text-neutral-300">Loading…</GlassCard>
+            <MarketLoadingCard />
           ) : activeTab === "market" ? (
             <MarketView
               demo={demo}

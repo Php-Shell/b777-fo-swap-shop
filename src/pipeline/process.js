@@ -218,7 +218,9 @@ async function processImageSource(source, ocrRunner) {
   attachUlorStandbys(parsed);
   attachUlorRestDays(parsed);
   applyFlightIconTypes(parsed, ocrResult.flight_icons || []);
-  if (source.source_kind === "market" && config.trimContextDays) trimContextDuties(parsed);
+  if (source.source_kind === "market" && config.trimContextDays) {
+    trimContextDuties(parsed, { keepSim: detectCompensation(source.caption).offered });
+  }
   if (source.source_kind === "personal" && parsed.layoutType !== "calendar") {
     parsed.warnings = [
       ...(parsed.warnings || []),
@@ -612,7 +614,7 @@ function persistMarketSource(source, parsed, parseId, ocrResult) {
   const staffOnlyCaption = !captionText || /^[\s\p{P}\p{S}]*\d{6}[\s\p{P}\p{S}]*$/u.test(captionText);
   const allFlightDuties =
     parsed.duties.length > 0 &&
-    parsed.duties.length <= 12 &&
+    parsed.duties.length <= 24 &&
     parsed.duties.every(
       (duty) => duty.category === "flight" && duty.startDate && duty.endDate && !duty.uncertain
     );
@@ -625,7 +627,7 @@ function persistMarketSource(source, parsed, parseId, ocrResult) {
     intentResult.evidence = "all_available_roster";
     intentResult.multiOffer = true;
     intentResult.flightsOnly = true;
-    intentResult.maxOffers = 20;
+    intentResult.maxOffers = 24;
   }
   const mentionedDuties = mentionsSingleDuty(source.caption, parsed.duties);
   const mentionedFlight =
@@ -634,7 +636,9 @@ function persistMarketSource(source, parsed, parseId, ocrResult) {
     mentionedDuties[0].startDate &&
     mentionedDuties[0].endDate &&
     !mentionedDuties[0].uncertain;
-  const contextCategories = new Set(["off", "training", "sim", "sby", "office"]);
+  const allowCompensatedSim = detectCompensation(source.caption).offered;
+  const contextCategories = new Set(["off", "training", "sby", "office"]);
+  if (!allowCompensatedSim) contextCategories.add("sim");
   const nonContextDuties = parsed.duties.filter(
     (duty) => !contextCategories.has(duty.category)
   );
@@ -648,12 +652,13 @@ function persistMarketSource(source, parsed, parseId, ocrResult) {
       !duty.uncertain &&
       (duty.confidence || 0) >= 0.7
   );
-  const highConfidenceFlights =
-    confidentFlights.length > 1 && confidentFlights.length === flightDuties.length;
+  // Parse whole-calendar / multi-flight posts without making the admin pick
+  // duties one by one: every flight becomes an offer (confident ones publish,
+  // edge cases drop into review on their own).
+  const highConfidenceFlights = flightDuties.length > 1 && confidentFlights.length >= 1;
   if (
     config.implicitMultiDutyOffer &&
     !intentResult.multiOffer &&
-    !mentionedDuties.length &&
     highConfidenceFlights &&
     intentResult.intent !== "withdrawn" &&
     intentResult.intent !== "discussion"
@@ -667,7 +672,7 @@ function persistMarketSource(source, parsed, parseId, ocrResult) {
     intentResult.evidence = intentResult.evidence || "multi_flight_roster_offer";
     intentResult.multiOffer = true;
     intentResult.flightsOnly = true;
-    intentResult.maxOffers = 12;
+    intentResult.maxOffers = 24;
   }
   if (
     config.implicitStaffAlbumOffer && !staffResult.senderMapped &&
@@ -898,10 +903,8 @@ export function chooseOfferDuties(caption, parsed, intentResult) {
     .map((duty, index) => ({ ...duty, sourceIndex: index }))
     .filter((duty) => !duty.evidence?.baseReturnOnly);
   if (intentResult.flightsOnly) {
-    const flights = withIndex.filter(
-      (duty) => duty.category === "flight" && duty.startDate && duty.endDate
-    );
-    const maxOffers = intentResult.maxOffers || 12;
+    const flights = withIndex.filter((duty) => duty.category === "flight");
+    const maxOffers = intentResult.maxOffers || 24;
     return flights.slice(0, maxOffers).map((duty) => ({
       ...duty,
       needsAlternativeSelection: false
@@ -909,10 +912,11 @@ export function chooseOfferDuties(caption, parsed, intentResult) {
   }
   const mentioned = mentionsSingleDuty(caption, withIndex);
   if (mentioned.length === 1) return mentioned;
+  const allowCompensatedSim = detectCompensation(caption).offered;
   const contextOnly = (category) =>
     category === "off" ||
     category === "training" ||
-    category === "sim" ||
+    (category === "sim" && !allowCompensatedSim) ||
     category === "sby" ||
     category === "office";
   const nonContext = withIndex.filter((duty) => !contextOnly(duty.category));
@@ -924,7 +928,7 @@ export function chooseOfferDuties(caption, parsed, intentResult) {
     (nonContext.length <= (intentResult.multiOffer ? 4 : 3) ||
       nonContext.some(isConfidentFlightDuty))
   ) {
-    const cap = intentResult.multiOffer ? intentResult.maxOffers || 12 : 12;
+    const cap = intentResult.multiOffer ? intentResult.maxOffers || 24 : 12;
     return nonContext.slice(0, cap).map((duty) => ({
       ...duty,
       needsAlternativeSelection:
@@ -1052,7 +1056,13 @@ function createOfferCandidates({
     if (!duty.startDate || !duty.endDate) dutyReasons.push("confirmed_date_range_missing");
     if (duty.uncertain) dutyReasons.push("uncertain_extraction");
     if (duty.category === "unknown") dutyReasons.push("unknown_duty");
-    if (duty.category === "off" || duty.category === "training" || duty.category === "sim") dutyReasons.push("context_duty");
+    if (
+      duty.category === "off" ||
+      duty.category === "training" ||
+      (duty.category === "sim" && !wanted.compensation)
+    ) {
+      dutyReasons.push("context_duty");
+    }
     if (intentResult.intent === "unclear") dutyReasons.push("offer_intent_unclear");
     if (intentResult.intent === "discussion") dutyReasons.push("discussion_not_offer");
     if (staffResult.status === "possible_typo") dutyReasons.push("possible_staff_number_typo");
@@ -1081,7 +1091,7 @@ function createOfferCandidates({
       duty.category !== "unknown" &&
       duty.category !== "off" &&
       duty.category !== "training" &&
-      duty.category !== "sim" &&
+      (duty.category !== "sim" || wanted.compensation) &&
       !duty.uncertain &&
       !dutyReasons.length
     ) {
