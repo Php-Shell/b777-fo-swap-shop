@@ -1,6 +1,6 @@
 "use client";
 
-import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+import { motion, useReducedMotion } from "framer-motion";
 import {
   cloneElement,
   createContext,
@@ -18,7 +18,6 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { EASE_OUT } from "./center-morph-modal-utils/ease";
-import { PresenceGate } from "./center-morph-modal-utils/presence-gate";
 import { cn } from "../../lib/utils";
 
 type CenterMorphModalContextValue = {
@@ -250,133 +249,86 @@ export function CenterMorphModalContent({
     };
   }, [context, dismissible]);
 
-  if (!mounted) return null;
+  if (!mounted || !context.open) return null;
 
   return createPortal(
-    <AnimatePresence>
-      {context.open ? (
-        <PresenceGate exitCount={2}>
-          {({ isPresent, gate }) => (
-            <>
-              <motion.button
-                type="button"
-                aria-label="Dismiss modal"
-                tabIndex={-1}
-                disabled={!dismissible}
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                {...gate}
-                transition={{
-                  duration: reduce ? 0.1 : 0.28,
-                  ease: EASE_OUT,
-                }}
-                onClick={() => context.setOpen(false)}
-                className={cn(
-                  "pointer-events-auto fixed inset-0 z-[100] h-full w-full cursor-default bg-black/45 dark:bg-black/60",
-                  backdropClassName,
-                )}
-              />
-
-              {/* `inset-4` rather than `inset-0 p-4`: same content box, but the
-                  layer stays off the viewport edges. It never takes pointer
-                  events, so it carries `inert` alone. */}
-              <div
-                inert={!isPresent}
-                className={cn(
-                  "pointer-events-none fixed z-[100] flex justify-center overflow-y-auto",
-                  align === "top"
-                    ? cn(
-                        "inset-0 items-start px-4 sm:px-6",
-                        topOffsetClassName ??
-                          "pb-4 pt-[max(1rem,env(safe-area-inset-top))] sm:pb-6"
-                      )
-                    : "inset-4 items-center"
-                )}
-              >
-                {/* Drop-shadow reads the clipped child's alpha, so depth follows the
-                    unfolding silhouette without introducing another panel layer. */}
-                <div
-                  className={cn(
-                    "flex w-full flex-col items-center",
-                    align === "top" ? "py-0" : "py-8"
-                  )}
-                >
-                  <motion.div
-                    ref={panelRef}
-                    id={context.contentId}
-                    role="dialog"
-                    aria-modal="true"
-                    aria-label={ariaLabel}
-                    aria-describedby={ariaDescribedBy}
-                    tabIndex={-1}
-                    initial={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.72 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    exit={
-                      reduce
-                        ? { opacity: 0, transition: { duration: 0.1, ease: EASE_OUT } }
-                        : {
-                            opacity: 0,
-                            scale: 0.92,
-                            transition: { duration: 0.16, ease: EASE_OUT },
-                          }
-                    }
-                    {...gate}
-                    transition={
-                      reduce
-                        ? { duration: 0.14, ease: EASE_OUT }
-                        : CENTER_UNFOLD_TRANSITION
-                    }
-                    className={cn(
-                      "pointer-events-auto relative w-full max-w-[26rem] origin-center overflow-hidden rounded-[30px] border border-black/10 bg-white/95 text-neutral-900 shadow-[0_40px_90px_-40px_rgba(10,40,54,0.7)] dark:border-white/10 dark:bg-neutral-900/95 dark:text-white",
-                      className,
-                    )}
-                  >
-                    {children}
-
-                    {showCloseButton ? (
-                      <motion.button
-                        type="button"
-                        aria-label={closeButtonLabel}
-                        onClick={() => context.setOpen(false)}
-                        initial={
-                          reduce ? { opacity: 0 } : { opacity: 0, scale: 0.8 }
-                        }
-                        animate={{ opacity: 1, scale: 1 }}
-                        exit={{
-                          opacity: 0,
-                          scale: reduce ? 1 : 0.88,
-                          transition: { duration: 0.1, ease: EASE_OUT },
-                        }}
-                        transition={{
-                          delay: reduce ? 0 : 0.16,
-                          duration: reduce ? 0.12 : 0.2,
-                          ease: EASE_OUT,
-                        }}
-                        className="absolute right-4 top-4 inline-flex h-8 w-8 items-center justify-center rounded-full bg-black/[0.05] text-neutral-500 transition-colors hover:bg-black/[0.08] hover:text-neutral-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2f8fa1] dark:bg-white/10 dark:text-neutral-300 dark:hover:bg-white/15 dark:hover:text-white"
-                      >
-                        <svg
-                          viewBox="0 0 24 24"
-                          className="h-4 w-4"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="1.8"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          aria-hidden="true"
-                        >
-                          <path d="M6 6l12 12M18 6 6 18" />
-                        </svg>
-                      </motion.button>
-                    ) : null}
-                  </motion.div>
-                </div>
-              </div>
-            </>
+    <>
+      <button
+        type="button"
+        aria-label="Dismiss modal"
+        tabIndex={-1}
+        disabled={!dismissible}
+        onClick={() => context.setOpen(false)}
+        className={cn(
+          "modal-layer pointer-events-auto fixed inset-0 z-[100] h-full w-full cursor-default border-0 bg-black/45 p-0 dark:bg-black/60",
+          backdropClassName,
+        )}
+      />
+      <div
+        className={cn(
+          "modal-layer pointer-events-none fixed z-[100] flex justify-center overflow-y-auto",
+          align === "top"
+            ? cn(
+                "inset-0 items-start px-4 sm:px-6",
+                topOffsetClassName ??
+                  "pb-4 pt-[max(1rem,env(safe-area-inset-top))] sm:pb-6"
+              )
+            : "inset-4 items-center"
+        )}
+      >
+        <div
+          className={cn(
+            "flex w-full flex-col items-center",
+            align === "top" ? "py-0" : "py-8"
           )}
-        </PresenceGate>
-      ) : null}
-    </AnimatePresence>,
+        >
+          <motion.div
+            ref={panelRef}
+            id={context.contentId}
+            role="dialog"
+            aria-modal="true"
+            aria-label={ariaLabel}
+            aria-describedby={ariaDescribedBy}
+            tabIndex={-1}
+            initial={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.72 }}
+            animate={{ opacity: 1, scale: 1 }}
+            transition={
+              reduce
+                ? { duration: 0.14, ease: EASE_OUT }
+                : CENTER_UNFOLD_TRANSITION
+            }
+            className={cn(
+              "pointer-events-auto relative w-full max-w-[26rem] origin-center overflow-hidden rounded-[30px] border border-black/10 bg-white text-neutral-900 dark:border-white/10 dark:bg-neutral-900 dark:text-white",
+              className,
+            )}
+          >
+            {children}
+
+            {showCloseButton ? (
+              <button
+                type="button"
+                aria-label={closeButtonLabel}
+                onClick={() => context.setOpen(false)}
+                className="absolute right-4 top-4 inline-flex h-8 w-8 items-center justify-center rounded-full bg-black/[0.05] text-neutral-500 transition-colors hover:bg-black/[0.08] hover:text-neutral-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2f8fa1] dark:bg-white/10 dark:text-neutral-300 dark:hover:bg-white/15 dark:hover:text-white"
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  className="h-4 w-4"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M6 6l12 12M18 6 6 18" />
+                </svg>
+              </button>
+            ) : null}
+          </motion.div>
+        </div>
+      </div>
+    </>,
     document.body,
   );
 }

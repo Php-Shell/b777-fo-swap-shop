@@ -1437,7 +1437,7 @@ function OfferDetailModal({ open, offerId, demo, onClose, onOpen, isAdmin, onEdi
         <GlassCard
           solid
           material="tinted"
-          className="relative flex max-h-[86vh] w-full flex-col gap-4 overflow-x-hidden overflow-y-auto overscroll-contain rounded-[30px] bg-white p-6 text-neutral-900 shadow-[0_40px_90px_-40px_rgba(10,40,54,0.7)] dark:bg-neutral-900 dark:text-white"
+          className="relative flex max-h-[86vh] w-full flex-col gap-4 overflow-x-hidden overflow-y-auto overscroll-contain rounded-[30px] bg-white p-6 text-neutral-900 dark:bg-neutral-900 dark:text-white"
         >
           <span aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-[linear-gradient(90deg,#f5b73c,#2f8fa1,#123c50)]" />
           <div className="relative flex items-start justify-between gap-4">
@@ -1909,7 +1909,7 @@ function AdminOfferEditorModal({ offerId, onClose, onSaved }: { offerId: number;
   };
 
   return (
-    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/45 sm:items-center sm:p-6" onClick={onClose}>
+    <div className="modal-layer fixed inset-0 z-40 flex items-end justify-center bg-black/45 sm:items-center sm:p-6" onClick={onClose}>
       <div className="max-h-[92vh] w-full max-w-2xl overflow-x-hidden overflow-y-auto" onClick={(event) => event.stopPropagation()}>
         <GlassCard solid material="tinted" className="relative flex w-full flex-col gap-4 bg-white p-6 text-neutral-900 shadow-[0_40px_90px_-40px_rgba(10,40,54,0.7)] dark:bg-neutral-900 dark:text-white">
           <div className="flex items-start justify-between gap-4">
@@ -2137,7 +2137,7 @@ function AdminOfferSourceModal({ offerId, onClose, onEdit }: { offerId: number; 
   const rawText = duty.evidence?.rawText || duty.evidence?.evidence?.rawText || "";
 
   return (
-    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/45 sm:items-center sm:p-6" onClick={onClose}>
+    <div className="modal-layer fixed inset-0 z-40 flex items-end justify-center bg-black/45 sm:items-center sm:p-6" onClick={onClose}>
       <div className="max-h-[92vh] w-full max-w-2xl overflow-x-hidden overflow-y-auto" onClick={(event) => event.stopPropagation()}>
         <GlassCard solid material="tinted" className="relative flex w-full flex-col gap-4 bg-white p-6 text-neutral-900 shadow-[0_40px_90px_-40px_rgba(10,40,54,0.7)] dark:bg-neutral-900 dark:text-white">
           <div className="flex flex-wrap items-start justify-between gap-3">
@@ -3086,7 +3086,7 @@ function BiometricSignupModal({ label, onDone }: { label: string; onDone: (added
   };
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/45 p-4">
+    <div className="modal-layer fixed inset-0 z-[60] flex items-center justify-center bg-black/45 p-4">
       <GlassCard solid material="tinted" className="flex w-full max-w-sm flex-col items-center gap-3 bg-white p-6 text-center text-neutral-900 dark:bg-neutral-900 dark:text-white">
         <div className={`grid size-14 place-items-center rounded-full ${added ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-300" : "bg-[#2f8fa1]/12 text-[#2f8fa1] dark:bg-white/10 dark:text-[#8fd4de]"}`}>
           {added
@@ -3113,7 +3113,7 @@ function BiometricSignupModal({ label, onDone }: { label: string; onDone: (added
 
 function ResetSuccessModal({ onContinue }: { onContinue: () => void }) {
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/45 p-4" onClick={onContinue}>
+    <div className="modal-layer fixed inset-0 z-[60] flex items-center justify-center bg-black/45 p-4" onClick={onContinue}>
       <GlassCard solid material="tinted" className="flex w-full max-w-sm flex-col items-center gap-3 bg-white p-6 text-center text-neutral-900 dark:bg-neutral-900 dark:text-white" >
         <div className="grid size-16 place-items-center rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-300">
           <svg viewBox="0 0 64 64" width="52" height="52" fill="none"><circle cx="32" cy="32" r="28" stroke="currentColor" strokeWidth="3" opacity="0.18" /><path d="M19 33.5 28.5 43 46 22" stroke="currentColor" strokeWidth="4.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
@@ -3129,7 +3129,7 @@ function ResetSuccessModal({ onContinue }: { onContinue: () => void }) {
 function FirstLoginNotificationsModal({ onEnable, onSkip, busy }: { onEnable: () => void; onSkip: () => void; busy: boolean }) {
   useLockBodyScroll(true);
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/45 p-4">
+    <div className="modal-layer fixed inset-0 z-[70] flex items-center justify-center bg-black/45 p-4">
       <GlassCard solid material="tinted" className="flex w-full max-w-sm flex-col items-center gap-3 bg-white p-6 text-center text-neutral-900 dark:bg-neutral-900 dark:text-white">
         <div className="grid size-14 place-items-center rounded-full bg-[#2f8fa1]/12 text-[#2f8fa1] dark:bg-white/10 dark:text-[#8fd4de]">
           <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8" /><path d="M10.3 21a2 2 0 0 0 3.4 0" /></svg>
@@ -4092,7 +4092,7 @@ function DutyDialog({ initial, create, roster, nextDuty, onClose, onSaved, notif
   };
 
   return (
-    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/45 sm:items-center sm:p-6" onClick={onClose}>
+    <div className="modal-layer fixed inset-0 z-40 flex items-end justify-center bg-black/45 sm:items-center sm:p-6" onClick={onClose}>
       <div className="w-full max-w-2xl" onClick={(event) => event.stopPropagation()}>
         <GlassCard solid material="tinted" className="flex w-full flex-col gap-4 bg-white p-6 text-neutral-900 dark:bg-neutral-900 dark:text-white">
           <div className="flex items-start justify-between gap-4">
@@ -5935,7 +5935,7 @@ function CancelMembershipModal({ billing, demo, onClose, notify }: { billing: Bi
     }
   };
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center overflow-y-auto bg-black/60 p-3 sm:p-6" onClick={onClose}>
+    <div className="modal-layer fixed inset-0 z-[70] flex items-center justify-center overflow-y-auto bg-black/60 p-3 sm:p-6" onClick={onClose}>
       <div className="my-auto w-full max-w-4xl" onClick={(event) => event.stopPropagation()}>
         <GlassCard solid material="tinted" className="relative max-h-[90vh] w-full overflow-y-auto rounded-3xl bg-white p-0 text-neutral-900 dark:bg-neutral-900 dark:text-white">
           <button type="button" onClick={onClose} aria-label="Close" className="absolute right-3 top-3 z-10 grid size-9 place-items-center rounded-full border border-black/10 bg-white/90 text-neutral-500 shadow-sm transition hover:text-neutral-900 dark:border-white/15 dark:bg-neutral-800 dark:text-neutral-300 dark:hover:text-white">
@@ -5997,7 +5997,7 @@ function CancelMembershipModal({ billing, demo, onClose, notify }: { billing: Bi
 function CanceledNotice({ onClose, onRejoin }: { onClose: () => void; onRejoin: () => void }) {
   useLockBodyScroll(true);
   return (
-    <div className="fixed inset-0 z-[75] flex items-center justify-center bg-black/60 p-4" onClick={onClose}>
+    <div className="modal-layer fixed inset-0 z-[75] flex items-center justify-center bg-black/60 p-4" onClick={onClose}>
       <div className="w-full max-w-md" onClick={(event) => event.stopPropagation()}>
         <GlassCard solid material="tinted" className="bg-white p-7 text-center text-neutral-900 dark:bg-neutral-900 dark:text-white">
           <div className="mx-auto grid size-16 place-items-center rounded-full bg-[#c8a45c]/15 text-[#8a6a1f] dark:text-[#e7c77c]">
