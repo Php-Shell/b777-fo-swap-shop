@@ -2600,10 +2600,16 @@ function FilterDropdown({ label, value, options, onChange, align = "start" }: { 
 }
 
 function MarketLoadingCard({ demo = false }: { demo?: boolean }) {
+  const [ready, setReady] = useState(false);
   const [targetCount, setTargetCount] = useState(demo ? DEMO_OFFERS.length : 0);
   const [visibleCount, setVisibleCount] = useState(0);
   const [inView, setInView] = useState(false);
   const cardRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setReady(true), 1000);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   useEffect(() => {
     if (demo) {
@@ -2624,6 +2630,7 @@ function MarketLoadingCard({ demo = false }: { demo?: boolean }) {
   }, [demo]);
 
   useEffect(() => {
+    if (!ready) return;
     const node = cardRef.current;
     if (!node) return;
     if (!("IntersectionObserver" in window)) {
@@ -2641,11 +2648,13 @@ function MarketLoadingCard({ demo = false }: { demo?: boolean }) {
     );
     observer.observe(node);
     return () => observer.disconnect();
-  }, []);
+  }, [ready]);
 
   useEffect(() => {
     if (inView) setVisibleCount(targetCount);
   }, [inView, targetCount]);
+
+  if (!ready) return null;
 
   return (
     <div ref={cardRef} className="market-loading-card relative overflow-hidden rounded-[28px] border border-black/10 p-8 text-center shadow-[0_28px_70px_-40px_rgba(10,40,54,0.55)] dark:border-white/10">
