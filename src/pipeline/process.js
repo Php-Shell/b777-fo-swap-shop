@@ -5,6 +5,7 @@ import { log } from "../logger.js";
 import { publishEvent } from "../sse.js";
 import { runOcrCached } from "../ocr.js";
 import {
+  applyBlankStripRestDays,
   applyFlightIconTypes,
   attachUlorRestDays,
   attachUlorStandbys,
@@ -209,6 +210,7 @@ async function processImageSource(source, ocrRunner) {
     enrichPersonalFlightNumbers(parsed.duties);
     attachDutyFlightTimes(parsed.duties);
     await applyCalendarBarEnds(parsed, source, ocrResult.preview_path || null);
+    applyBlankStripRestDays(parsed);
     pairFlightsWithRestDays(parsed);
   } else {
     extendDutiesWithRestDays(parsed);

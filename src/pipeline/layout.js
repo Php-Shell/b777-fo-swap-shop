@@ -1868,7 +1868,9 @@ function buildCalendarStrip(tokens, context, referenceDate, width, height, capti
         y: cell.bbox.y,
         bottom: cell.bbox.y + cell.bbox.height,
         row: cell.row,
-        col: cell.col
+        col: cell.col,
+        empty: Boolean(cell.empty),
+        text: cell.text || ""
       })),
     restDays: stripRestDays,
     partial: [],
@@ -1956,6 +1958,60 @@ export function extendDutiesWithRestDays(parsed) {
 // A single unclassified day between two non-base flight cells is a rest
 // boundary (e.g. BOM on 22, rest on 23, ISB on 24) even when the rest icon was
 // missed by OCR. Synthesize a rest day so grouping and pairing split it.
+// In the dark calendar strip a truly blank outlined cell before a trip is a
+// rest day (off days carry an XX label/icon and trip continuation cells are
+// covered by the trip bar). Add these after bar ends are known so continuation
+// cells are not mistaken for rest days.
+export function applyBlankStripRestDays(parsed) {
+  if (!parsed || parsed.layoutType !== "calendar" || !parsed.evidence?.calendarStrip) {
+    return parsed;
+  }
+  const cells = Array.isArray(parsed.cells) ? parsed.cells : [];
+  const cellByDate = new Map(cells.filter((cell) => cell?.date).map((cell) => [cell.date, cell]));
+  const flights = (parsed.duties || []).filter(
+    (duty) => duty.category === "flight" && duty.startDate && duty.endDate
+  );
+  if (!flights.length) return parsed;
+  const covered = new Set();
+  for (const flight of flights) {
+    let cursor = flight.startDate;
+    for (let index = 0; index < 60 && cursor && cursor <= flight.endDate; index += 1) {
+      covered.add(cursor);
+      cursor = nextDayIso(cursor);
+    }
+  }
+  const existing = new Set(
+    (parsed.restDays || []).map((rest) => rest?.startDate).filter(Boolean)
+  );
+  for (const flight of flights) {
+    const date = previousDayIso(flight.startDate);
+    if (!date || covered.has(date) || existing.has(date)) continue;
+    const cell = cellByDate.get(date);
+    if (!cell || cell.empty !== true) continue;
+    const parts = String(date).split("-").map(Number);
+    existing.add(date);
+    parsed.restDays = parsed.restDays || [];
+    parsed.restDays.push({
+      startDate: date,
+      endDate: date,
+      dateParts: { year: parts[0], month: parts[1], day: parts[2] },
+      datePrecision: "full",
+      yearInferred: false,
+      confidence: 0.75,
+      explicitRest: true,
+      source: "blank_cell",
+      bbox: {
+        x: cell.x,
+        y: cell.y,
+        width: Math.max(1, cell.right - cell.x),
+        height: Math.max(1, cell.bottom - cell.y)
+      },
+      evidence: { rawText: "REST (blank cell)" }
+    });
+  }
+  return parsed;
+}
+
 function syntheticRestDaysForGaps(allDuties, existingRestDates = new Set()) {
   const flights = (allDuties || []).filter(
     (duty) =>
@@ -2144,7 +2200,9 @@ export function pairFlightsWithRestDays(parsed) {
     const trail = group.trails[group.trails.length - 1];
     const evidence = { ...(duty.evidence || {}) };
     if (lead) {
+      const originalFlightStart = duty.startDate;
       duty.startDate = lead.start;
+      evidence.flightStartDate = evidence.flightStartDate || originalFlightStart;
       evidence.restDayBefore = { startDate: lead.start, endDate: lead.end };
       duty.yearInferred = Boolean(duty.yearInferred || lead.rest?.yearInferred);
     }
