@@ -908,13 +908,27 @@ function setView(view) {
 }
 
 let pollingTimer = null;
+let pollingRefreshBound = false;
 
 function startPolling() {
-  if (pollingTimer) return;
-  pollingTimer = setInterval(() => {
-    if (!currentUser || document.hidden) return;
-    VIEW_LOADERS[currentView]?.();
-  }, 15000);
+  if (!pollingTimer) {
+    pollingTimer = setInterval(() => {
+      if (!currentUser || document.hidden) return;
+      VIEW_LOADERS[currentView]?.();
+    }, 8000);
+  }
+  if (!pollingRefreshBound) {
+    pollingRefreshBound = true;
+    const refreshVisibleView = () => {
+      if (!currentUser || document.hidden) return;
+      scheduleRefresh(0);
+    };
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) refreshVisibleView();
+    });
+    window.addEventListener("focus", refreshVisibleView);
+    window.addEventListener("online", refreshVisibleView);
+  }
 }
 
 function scheduleRefresh(delay = 600) {

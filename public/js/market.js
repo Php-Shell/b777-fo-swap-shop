@@ -49,8 +49,7 @@ import {
 let offers = [];
 let watches = [];
 let expiryTimer = null;
-let marketLiveTimer = null;
-let marketEventSource = null;
+let lastMarketSnapshot = "";
 let initialized = false;
 let editingOfferId = null;
 let filtersBound = false;
@@ -146,64 +145,6 @@ export function initMarket() {
   refreshMarket();
   if (!expiryTimer) {
     expiryTimer = window.setInterval(updateExpiryIndicators, 30_000);
-  }
-  startMarketLiveRefresh();
-}
-
-function startMarketLiveRefresh() {
-  if (!marketLiveTimer) {
-    marketLiveTimer = window.setInterval(() => {
-      if (document.visibilityState === "visible" && !editingOfferId) {
-        void refreshMarket();
-      }
-    }, 8_000);
-  }
-  const refreshIfVisible = () => {
-    if (document.visibilityState === "visible" && !editingOfferId) {
-      void refreshMarket();
-    }
-  };
-  document.addEventListener("visibilitychange", refreshIfVisible);
-  window.addEventListener("focus", refreshIfVisible);
-  window.addEventListener("online", refreshIfVisible);
-  window.addEventListener("pageshow", refreshIfVisible);
-  if (!marketEventSource && typeof window.EventSource === "function") {
-    try {
-      marketEventSource = new EventSource("/api/events");
-      marketEventSource.addEventListener("update", (event) => {
-        let data = null;
-        try {
-          data = JSON.parse(event.data);
-        } catch {
-          return;
-        }
-        if (!data || data.type === "notification") return;
-        if (
-          data.type === "outdated_offers_expired" ||
-          [
-            "offer_created",
-            "offer_approved",
-            "offer_active",
-            "offer_updated",
-            "offer_staff_id_corrected",
-            "offer_merged",
-            "offer_repost_merged",
-            "offer_promoted",
-            "offer_merged_on_approval",
-            "offer_created_manually",
-            "late_staff_id_attached",
-            "offer_withdrawn",
-            "offer_expired",
-            "offer_rejected"
-          ].includes(data.type)
-        ) {
-          if (data.type === "offer_created" && data.payload?.status !== "active") return;
-          void refreshMarket();
-        }
-      });
-    } catch {
-      marketEventSource = null;
-    }
   }
 }
 
@@ -554,6 +495,16 @@ export async function refreshMarket(showToast = false) {
     knownOfferIds = nextOfferIds;
     marketLoadedOnce = true;
     marketWasLocked = Boolean(data.locked);
+    const snapshot = JSON.stringify({
+      offers,
+      locked: Boolean(data.locked),
+      teaser: data.teaser || [],
+      lockedCount: data.lockedCount || 0
+    });
+    if (!firstLoad && !freshOffer && snapshot === lastMarketSnapshot && !showToast) {
+      return;
+    }
+    lastMarketSnapshot = snapshot;
     const marketView = document.getElementById("view-market");
     const marketVisible = marketView && !marketView.hidden && !document.hidden;
     if (!firstLoad && !wasLocked && freshOffer && marketVisible && !data.locked) {
@@ -562,7 +513,11 @@ export async function refreshMarket(showToast = false) {
     renderFreezeCard(document.getElementById("freezeBanner"), data.freeze, {
       preview: false
     });
+    const scrollYBefore = window.scrollY;
     render();
+    if (marketVisible && window.scrollY !== scrollYBefore) {
+      window.scrollTo(0, scrollYBefore);
+    }
     if (showToast && !data.locked) {
       toast(`Market refreshed: ${offers.length} open offer${offers.length === 1 ? "" : "s"}.`);
     }
@@ -960,6 +915,8 @@ function appendMarketPage() {
 
 function render() {
   const list = document.getElementById("marketList");
+  if (list) list.style.overflowAnchor = "none";
+  document.documentElement.style.overflowAnchor = "none";
   const summary = document.getElementById("marketSummary");
   const dateError = document.getElementById("marketDateError");
   const marketVisible = !document.getElementById("view-market")?.hidden;
@@ -1112,7 +1069,7 @@ function render() {
     g.fromTo(
       freshCards,
       {
-        y: 10,
+        y: -12,
         opacity: 0,
         scale: 0.992
       },

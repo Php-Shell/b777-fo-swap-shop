@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 
@@ -711,6 +711,31 @@ function matchesCriteria(offer: Offer, criteria: Filters, range: { from: string 
   if (criteria.compensation && !offer.compensation) return false;
   if (criteria.safetyPilot && !offer.safetyPilot) return false;
   return true;
+}
+
+function mergeOfferSnapshot(previous: Offer[], next: Offer[]): Offer[] {
+  const previousById = new Map(previous.map((offer) => [Number(offer.offerId), offer]));
+  const nextIds = new Set(next.map((offer) => Number(offer.offerId)));
+  let changed = previous.length !== next.length;
+  const merged = next.map((offer) => {
+    const old = previousById.get(Number(offer.offerId));
+    if (!old) {
+      changed = true;
+      return offer;
+    }
+    if (JSON.stringify(old) === JSON.stringify(offer)) return old;
+    changed = true;
+    return offer;
+  });
+  if (!changed) {
+    for (const offer of previous) {
+      if (!nextIds.has(Number(offer.offerId))) {
+        changed = true;
+        break;
+      }
+    }
+  }
+  return changed ? merged : previous;
 }
 
 function sortOffers(list: Offer[], sort: string) {
@@ -2751,6 +2776,7 @@ function MarketView({ demo, isAdmin, onOpenRoster, onOpenMembership, scrollToOff
   const [watchFlags, setWatchFlags] = useState({ safetyPilot: false, compensation: false, augmenting: false, deadheading: false, freighter: false });
   const [watchError, setWatchError] = useState("");
   const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const scrollAnchorRef = useRef<{ id: number | null; top: number; y: number } | null>(null);
   const filtersRef = useRef<HTMLDivElement | null>(null);
   const [compactVisible, setCompactVisible] = useState(false);
   const forceCompact = new URLSearchParams(location.search).has("compact");
@@ -2772,6 +2798,42 @@ function MarketView({ demo, isAdmin, onOpenRoster, onOpenMembership, scrollToOff
     }
   });
   const pageSize = useMemo(() => (window.matchMedia("(max-width: 640px)").matches ? 8 : 16), []);
+  const captureScrollAnchor = useCallback(() => {
+    if (window.scrollY <= 8) {
+      scrollAnchorRef.current = null;
+      return;
+    }
+    const cards = document.querySelectorAll<HTMLElement>("[data-offer-id]");
+    for (const card of cards) {
+      const rect = card.getBoundingClientRect();
+      if (rect.bottom > 0 && rect.top < window.innerHeight) {
+        scrollAnchorRef.current = {
+          id: Number(card.dataset.offerId),
+          top: rect.top,
+          y: window.scrollY
+        };
+        return;
+      }
+    }
+    scrollAnchorRef.current = { id: null, top: 0, y: window.scrollY };
+  }, []);
+  const restoreScrollAnchor = useCallback(() => {
+    const anchor = scrollAnchorRef.current;
+    if (!anchor) return;
+    scrollAnchorRef.current = null;
+    if (anchor.id != null) {
+      const card = document.querySelector<HTMLElement>(`[data-offer-id="${anchor.id}"]`);
+      if (card) {
+        const delta = card.getBoundingClientRect().top - anchor.top;
+        if (Math.abs(delta) > 0.5) window.scrollBy(0, delta);
+        return;
+      }
+    }
+    if (Math.abs(window.scrollY - anchor.y) > 0.5) window.scrollTo(0, anchor.y);
+  }, []);
+  useLayoutEffect(() => {
+    restoreScrollAnchor();
+  }, [offers, restoreScrollAnchor]);
 
   useEffect(() => {
     if (demo) return;
@@ -2833,25 +2895,35 @@ function MarketView({ demo, isAdmin, onOpenRoster, onOpenMembership, scrollToOff
         const payload = await api<{ offer: Offer }>(`/api/offers/${offerId}`, { cache: "no-store" });
         const fresh = payload.offer;
         if (!fresh) return;
-        const existed = offersRef.current.some((offer) => Number(offer.offerId) === Number(offerId));
-        setOffers((prev) => {
-          const index = prev.findIndex((offer) => Number(offer.offerId) === Number(offerId));
-          if (index >= 0) {
-            const next = [...prev];
-            next[index] = fresh;
-            return next;
-          }
-          return [fresh, ...prev];
-        });
+        const previous = offersRef.current;
+        const index = previous.findIndex((offer) => Number(offer.offerId) === Number(offerId));
+        const existed = index >= 0;
+        let next: Offer[];
+        if (index >= 0) {
+          if (JSON.stringify(previous[index]) === JSON.stringify(fresh)) return;
+          next = [...previous];
+          next[index] = fresh;
+        } else {
+          next = [fresh, ...previous];
+        }
+        captureScrollAnchor();
+        offersRef.current = next;
+        setOffers(next);
         if (animateNew && !existed) markEnteringOffer(Number(offerId));
       } catch (error) {
         const status = (error as { status?: number })?.status;
         if (status === 404) {
-          setOffers((prev) => prev.filter((offer) => Number(offer.offerId) !== Number(offerId)));
+          const previous = offersRef.current;
+          const next = previous.filter((offer) => Number(offer.offerId) !== Number(offerId));
+          if (next.length !== previous.length) {
+            captureScrollAnchor();
+            offersRef.current = next;
+            setOffers(next);
+          }
         }
       }
     },
-    [demo, markEnteringOffer]
+    [demo, captureScrollAnchor, markEnteringOffer]
   );
 
   const refreshMarket = useCallback(
@@ -2860,22 +2932,28 @@ function MarketView({ demo, isAdmin, onOpenRoster, onOpenMembership, scrollToOff
       try {
         const payload = await api<Market>("/api/market", { cache: "no-store" });
         const nextOffers = payload.offers || [];
-        if (animateNew) {
-          const known = new Set(offersRef.current.map((offer) => Number(offer.offerId)));
-          for (const offer of nextOffers) {
-            if (!known.has(Number(offer.offerId))) markEnteringOffer(Number(offer.offerId));
+        const previous = offersRef.current;
+        const merged = mergeOfferSnapshot(previous, nextOffers);
+        if (merged !== previous) {
+          if (animateNew) {
+            const known = new Set(previous.map((offer) => Number(offer.offerId)));
+            for (const offer of nextOffers) {
+              if (!known.has(Number(offer.offerId))) markEnteringOffer(Number(offer.offerId));
+            }
           }
+          captureScrollAnchor();
+          offersRef.current = merged;
+          setOffers(merged);
         }
-        setOffers(nextOffers);
-        setFreeze(payload.freeze || null);
-        setLocked(Boolean(payload.locked));
-        setLockedCount(payload.lockedCount || 0);
-        setTeaser(payload.teaser || []);
+        setFreeze((prev) => (JSON.stringify(prev) === JSON.stringify(payload.freeze || null) ? prev : payload.freeze || null));
+        setLocked((prev) => (prev === Boolean(payload.locked) ? prev : Boolean(payload.locked)));
+        setLockedCount((prev) => (prev === (payload.lockedCount || 0) ? prev : payload.lockedCount || 0));
+        setTeaser((prev) => (JSON.stringify(prev) === JSON.stringify(payload.teaser || []) ? prev : payload.teaser || []));
       } catch {
         // Keep the current feed on a transient refresh failure.
       }
     },
-    [demo, markEnteringOffer]
+    [demo, captureScrollAnchor, markEnteringOffer]
   );
 
   useEffect(() => {
@@ -2883,7 +2961,12 @@ function MarketView({ demo, isAdmin, onOpenRoster, onOpenMembership, scrollToOff
     let closed = false;
     let connectedOnce = false;
     const removeOffer = (offerId: number) => {
-      setOffers((prev) => prev.filter((offer) => Number(offer.offerId) !== Number(offerId)));
+      const previous = offersRef.current;
+      const next = previous.filter((offer) => Number(offer.offerId) !== Number(offerId));
+      if (next.length === previous.length) return;
+      captureScrollAnchor();
+      offersRef.current = next;
+      setOffers(next);
     };
     const refreshTypes = new Set([
       "offer_created",
@@ -2916,9 +2999,13 @@ function MarketView({ demo, isAdmin, onOpenRoster, onOpenMembership, scrollToOff
       }
       if (!data || data.type === "notification") return;
       if (data.type === "outdated_offers_expired") {
-        setOffers((prev) =>
-          prev.filter((offer) => !offer.expiresAt || Date.parse(offer.expiresAt) > Date.now())
-        );
+        const previous = offersRef.current;
+        const next = previous.filter((offer) => !offer.expiresAt || Date.parse(offer.expiresAt) > Date.now());
+        if (next.length !== previous.length) {
+          captureScrollAnchor();
+          offersRef.current = next;
+          setOffers(next);
+        }
         return;
       }
       const offerId = Number(data.entityId);
@@ -2938,7 +3025,7 @@ function MarketView({ demo, isAdmin, onOpenRoster, onOpenMembership, scrollToOff
       closed = true;
       source.close();
     };
-  }, [demo, syncMarketOffer, refreshMarket]);
+  }, [demo, captureScrollAnchor, syncMarketOffer, refreshMarket]);
 
   useEffect(() => {
     if (demo) return;
@@ -3411,7 +3498,7 @@ function MarketView({ demo, isAdmin, onOpenRoster, onOpenMembership, scrollToOff
         <GlassCard className="p-6 text-sm text-neutral-700 dark:text-neutral-300">{offers.length ? "No offers match these filters." : "No open offers right now."}</GlassCard>
       ) : (
         <>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" style={{ overflowAnchor: "none" }}>
             {shown.map((offer) => (
               <div
                 key={offer.offerId}
