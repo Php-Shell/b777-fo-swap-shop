@@ -1946,25 +1946,17 @@ function AdminOfferEditorModal({ offerId, onClose, onSaved }: { offerId: number;
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="flex flex-col gap-1.5 rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm sm:col-span-2 dark:border-white/10 dark:bg-white/[0.05]">
                   <FieldLabel>Flight dates</FieldLabel>
-                  <div className="flex items-center gap-2">
-                    <DateInput
-                      value={isoToDmy(flightStartIso)}
-                      onChange={(value) => {
-                        const parsed = parseDmy(value);
-                        if (parsed.iso) setFlightStartIso(parsed.iso);
-                      }}
-                      label="Flight start date"
-                    />
-                    <span className="text-neutral-400">→</span>
-                    <DateInput
-                      value={isoToDmy(flightEndIso)}
-                      onChange={(value) => {
-                        const parsed = parseDmy(value);
-                        if (parsed.iso) setFlightEndIso(parsed.iso);
-                      }}
-                      label="Flight end date"
-                    />
-                  </div>
+                  <DateRangeInput
+                    from={isoToDmy(flightStartIso)}
+                    to={isoToDmy(flightEndIso)}
+                    onChange={(fromValue, toValue) => {
+                      const parsedFrom = parseDmy(fromValue);
+                      const parsedTo = parseDmy(toValue);
+                      setFlightStartIso(parsedFrom.iso || "");
+                      setFlightEndIso(parsedTo.iso || parsedFrom.iso || "");
+                    }}
+                    label="Flight dates"
+                  />
                   <p className="text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
                     Market shows {formatRange(visibleStartIso, visibleEndIso) || "—"} · schedule lookup uses flight date {formatRange(flightStartIso, flightStartIso) || "—"}.
                   </p>
@@ -2555,9 +2547,11 @@ function DateRangeInput({ from, to, onChange, label, compact = false }: { from: 
               </button>
               <span className="text-[11px] text-neutral-500 dark:text-neutral-400">
                 {draftFrom && draftTo
-                  ? `${isoToDmy(draftFrom)} → ${isoToDmy(draftTo)}`
+                  ? draftFrom === draftTo
+                    ? isoToDmy(draftFrom)
+                    : `${isoToDmy(draftFrom)} → ${isoToDmy(draftTo)}`
                   : draftFrom
-                    ? `Start ${isoToDmy(draftFrom)} · close for start only`
+                    ? `Start ${isoToDmy(draftFrom)} · tap it again for a single day`
                     : "Tap a start date"}
               </span>
               <button type="button" onClick={closePicker} className="rounded-full border border-[#b8960c]/40 bg-[#f3d488] px-3 py-1.5 text-xs font-bold text-[#3d2c00] hover:bg-[#f7dfa3]">Done</button>
@@ -3252,7 +3246,7 @@ function MarketView({ demo, isAdmin, onOpenRoster, onOpenMembership, scrollToOff
           <div className="overflow-hidden">
             <div className="flex flex-col gap-3 pt-1">
           <form
-            className="grid grid-cols-2 gap-3 md:grid-cols-4"
+            className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-4"
             onSubmit={(event) => {
               event.preventDefault();
               addWatch();
@@ -3262,14 +3256,18 @@ function MarketView({ demo, isAdmin, onOpenRoster, onOpenMembership, scrollToOff
               <FieldLabel>Route</FieldLabel>
               <input className={inputClass} value={watchRoute} onChange={(event) => setWatchRoute(event.target.value.toUpperCase().replace(/[^A-Z -]/g, "").slice(0, 16))} placeholder="e.g. FRA" maxLength={16} autoComplete="off" />
             </label>
-            <label className="flex flex-col gap-1.5 rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
-              <FieldLabel>From</FieldLabel>
-              <DateInput value={watchFrom} onChange={setWatchFrom} label="Watch start date" />
-            </label>
-            <label className="flex flex-col gap-1.5 rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
-              <FieldLabel>To</FieldLabel>
-              <DateInput value={watchTo} onChange={setWatchTo} label="Watch end date" />
-            </label>
+            <div className="flex flex-col gap-1.5 rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05] sm:col-span-1 md:col-span-2">
+              <FieldLabel>Dates</FieldLabel>
+              <DateRangeInput
+                from={watchFrom}
+                to={watchTo}
+                onChange={(fromValue, toValue) => {
+                  setWatchFrom(fromValue);
+                  setWatchTo(toValue);
+                }}
+                label="Watch dates"
+              />
+            </div>
             <div className="flex items-center justify-center rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
               <GlassButton type="submit">Add watch</GlassButton>
             </div>
@@ -4503,11 +4501,15 @@ function DutyDialog({ initial, create, roster, nextDuty, onClose, onSaved, notif
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="flex flex-col gap-1.5 rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm sm:col-span-2 dark:border-white/10 dark:bg-white/[0.05]">
               <FieldLabel>Dates</FieldLabel>
-              <div className="flex items-center gap-2">
-                <DateInput value={start} onChange={setStart} label="Duty start date" />
-                <span className="text-neutral-400">→</span>
-                <DateInput value={end} onChange={setEnd} label="Duty end date" />
-              </div>
+              <DateRangeInput
+                from={start}
+                to={end}
+                onChange={(fromValue, toValue) => {
+                  setStart(fromValue);
+                  setEnd(toValue || fromValue);
+                }}
+                label="Duty dates"
+              />
             </div>
             <label className="flex flex-col gap-1.5 rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
               <FieldLabel>Duty code</FieldLabel>
@@ -7553,28 +7555,20 @@ function ChainsView({ demo }: { demo: boolean }) {
                 </span>
               )}
             </label>
-            <label className="flex flex-col gap-1">
-              <FieldLabel>Target from</FieldLabel>
-              <DateInput
-                value={isoToDmy(from)}
-                onChange={(value) => {
-                  const parsed = parseDmy(value);
-                  setFrom(parsed.iso || "");
+            <div className="flex flex-col gap-1 sm:col-span-2">
+              <FieldLabel>Target dates</FieldLabel>
+              <DateRangeInput
+                from={isoToDmy(from)}
+                to={isoToDmy(to)}
+                onChange={(fromValue, toValue) => {
+                  const parsedFrom = parseDmy(fromValue);
+                  const parsedTo = parseDmy(toValue);
+                  setFrom(parsedFrom.iso || "");
+                  setTo(parsedTo.iso || "");
                 }}
-                label="Target from date"
+                label="Target dates"
               />
-            </label>
-            <label className="flex flex-col gap-1">
-              <FieldLabel>Target to</FieldLabel>
-              <DateInput
-                value={isoToDmy(to)}
-                onChange={(value) => {
-                  const parsed = parseDmy(value);
-                  setTo(parsed.iso || "");
-                }}
-                label="Target to date"
-              />
-            </label>
+            </div>
           </div>
           <div className="mt-3 flex flex-wrap gap-2">
             {[
