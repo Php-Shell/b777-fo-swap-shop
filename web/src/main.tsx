@@ -321,7 +321,7 @@ const DEMO_OFFERS: Offer[] = [
 
 let csrfToken: string | null = null;
 
-async function api<T>(path: string, options: { method?: string; body?: unknown } = {}, retried = false): Promise<T> {
+async function api<T>(path: string, options: { method?: string; body?: unknown; cache?: RequestCache } = {}, retried = false): Promise<T> {
   const method = options.method || "GET";
   const headers: Record<string, string> = { Accept: "application/json" };
   if (options.body !== undefined) headers["Content-Type"] = "application/json";
@@ -330,6 +330,7 @@ async function api<T>(path: string, options: { method?: string; body?: unknown }
     method,
     credentials: "same-origin",
     headers,
+    cache: options.cache,
     body: options.body !== undefined ? JSON.stringify(options.body) : undefined
   });
   const text = await response.text();
@@ -1403,7 +1404,7 @@ function OfferDetailModal({ open, offerId, demo, onClose, onOpen, isAdmin, onEdi
       setLoading(false);
       return;
     }
-    api<{ offer: Offer }>(`/api/offers/${offerId}`)
+    api<{ offer: Offer }>(`/api/offers/${offerId}`, { cache: "no-store" })
       .then((payload) => {
         if (alive) setOffer(payload.offer);
       })
@@ -2775,7 +2776,7 @@ function MarketView({ demo, isAdmin, onOpenRoster, onOpenMembership, scrollToOff
   useEffect(() => {
     if (demo) return;
     let alive = true;
-    api<Market>("/api/market")
+    api<Market>("/api/market", { cache: "no-store" })
       .then((payload) => {
         if (alive) {
           setOffers(payload.offers || []);
@@ -2829,7 +2830,7 @@ function MarketView({ demo, isAdmin, onOpenRoster, onOpenMembership, scrollToOff
     async (offerId: number, animateNew = true) => {
       if (demo) return;
       try {
-        const payload = await api<{ offer: Offer }>(`/api/offers/${offerId}`);
+        const payload = await api<{ offer: Offer }>(`/api/offers/${offerId}`, { cache: "no-store" });
         const fresh = payload.offer;
         if (!fresh) return;
         const existed = offersRef.current.some((offer) => Number(offer.offerId) === Number(offerId));
@@ -2853,9 +2854,34 @@ function MarketView({ demo, isAdmin, onOpenRoster, onOpenMembership, scrollToOff
     [demo, markEnteringOffer]
   );
 
+  const refreshMarket = useCallback(
+    async (animateNew = true) => {
+      if (demo) return;
+      try {
+        const payload = await api<Market>("/api/market", { cache: "no-store" });
+        const nextOffers = payload.offers || [];
+        if (animateNew) {
+          const known = new Set(offersRef.current.map((offer) => Number(offer.offerId)));
+          for (const offer of nextOffers) {
+            if (!known.has(Number(offer.offerId))) markEnteringOffer(Number(offer.offerId));
+          }
+        }
+        setOffers(nextOffers);
+        setFreeze(payload.freeze || null);
+        setLocked(Boolean(payload.locked));
+        setLockedCount(payload.lockedCount || 0);
+        setTeaser(payload.teaser || []);
+      } catch {
+        // Keep the current feed on a transient refresh failure.
+      }
+    },
+    [demo, markEnteringOffer]
+  );
+
   useEffect(() => {
     if (demo) return;
     let closed = false;
+    let connectedOnce = false;
     const removeOffer = (offerId: number) => {
       setOffers((prev) => prev.filter((offer) => Number(offer.offerId) !== Number(offerId)));
     };
@@ -2875,6 +2901,11 @@ function MarketView({ demo, isAdmin, onOpenRoster, onOpenMembership, scrollToOff
     const removeTypes = new Set(["offer_withdrawn", "offer_expired", "offer_rejected"]);
     const enteringTypes = new Set(["offer_created", "offer_approved", "offer_active"]);
     const source = new EventSource("/api/events");
+    source.addEventListener("open", () => {
+      if (closed) return;
+      if (connectedOnce) void refreshMarket(true);
+      connectedOnce = true;
+    });
     source.addEventListener("update", (event) => {
       if (closed) return;
       let data: any;
@@ -2907,7 +2938,36 @@ function MarketView({ demo, isAdmin, onOpenRoster, onOpenMembership, scrollToOff
       closed = true;
       source.close();
     };
-  }, [demo, syncMarketOffer]);
+  }, [demo, syncMarketOffer, refreshMarket]);
+
+  useEffect(() => {
+    if (demo) return;
+    let stopped = false;
+    let running = false;
+    const tick = () => {
+      if (stopped || running || document.visibilityState === "hidden") return;
+      running = true;
+      void refreshMarket(true).finally(() => {
+        running = false;
+      });
+    };
+    const timer = window.setInterval(tick, 8000);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") tick();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", tick);
+    window.addEventListener("online", tick);
+    window.addEventListener("pageshow", tick);
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", tick);
+      window.removeEventListener("online", tick);
+      window.removeEventListener("pageshow", tick);
+    };
+  }, [demo, refreshMarket]);
 
   const loadWatches = useCallback(() => {
     if (demo) return;

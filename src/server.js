@@ -582,6 +582,7 @@ app.post("/api/push/test", requireAuth, async (req, res, next) => {
 
 app.get("/api/market/count", (req, res, next) => {
   try {
+    res.set("Cache-Control", "no-store");
     const db = getDb();
     const now = new Date();
     const minDutyDate = minimumVisibleDutyDate(now);
@@ -626,6 +627,7 @@ app.get("/api/market/count", (req, res, next) => {
 
 app.get("/api/market", requireAuth, async (req, res, next) => {
   try {
+  res.set("Cache-Control", "no-store");
   const db = getDb();
   const now = new Date();
   const minDutyDate = minimumVisibleDutyDate(now);
@@ -1593,6 +1595,7 @@ function serializeMarketOffer(
 }
 
 app.get("/api/offers/:id", requireAuth, (req, res) => {
+  res.set("Cache-Control", "no-store");
   const db = getDb();
   const access = getBillingAccess(db, req.user, { startTrial: false });
   if (access.marketLocked) {
