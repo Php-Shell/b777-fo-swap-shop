@@ -1079,3 +1079,28 @@ html.modal-close-repaint body {
     animation: none;
   }
 }
+
+/* Continuous selected range band between the start/end date pills. */
+.date-range-band {
+  background: rgba(47, 143, 161, 0.18);
+}
+
+.date-range-band-start {
+  background: linear-gradient(90deg, transparent 50%, rgba(47, 143, 161, 0.18) 50%);
+}
+
+.date-range-band-end {
+  background: linear-gradient(90deg, rgba(47, 143, 161, 0.18) 50%, transparent 50%);
+}
+
+html[data-theme="dark"] .date-range-band {
+  background: rgba(143, 220, 230, 0.15);
+}
+
+html[data-theme="dark"] .date-range-band-start {
+  background: linear-gradient(90deg, transparent 50%, rgba(143, 220, 230, 0.15) 50%);
+}
+
+html[data-theme="dark"] .date-range-band-end {
+  background: linear-gradient(90deg, rgba(143, 220, 230, 0.15) 50%, transparent 50%);
+}

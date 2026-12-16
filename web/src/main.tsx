@@ -2509,29 +2509,39 @@ function DateRangeInput({ from, to, onChange, label, compact = false }: { from: 
             <div className="grid grid-cols-7 gap-1 text-center text-[10px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
               {["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"].map((day) => <div key={day} className="py-1">{day}</div>)}
             </div>
-            <div className="grid grid-cols-7 gap-1">
+            <div className="grid grid-cols-7 gap-y-1">
               {cells.map((iso, index) => {
                 if (!iso) return <span key={`blank-${index}`} className="h-10" />;
                 const isStart = iso === draftFrom;
                 const isEnd = iso === draftTo && draftTo !== draftFrom;
                 const isSingle = Boolean(draftFrom && draftTo && draftFrom === draftTo && iso === draftFrom);
+                const isEndpoint = isStart || isEnd || isSingle;
                 const inRange = Boolean(draftFrom && draftTo && iso > draftFrom && iso < draftTo);
+                const hasRange = Boolean(draftFrom && draftTo && draftFrom !== draftTo);
                 const isToday = iso === isoToday();
+                const bandClass = inRange
+                  ? "date-range-band"
+                  : hasRange && isStart
+                    ? "date-range-band-start"
+                    : hasRange && isEnd
+                      ? "date-range-band-end"
+                      : "";
                 return (
-                  <button
-                    key={iso}
-                    type="button"
-                    onClick={() => pick(iso)}
-                    className={`grid h-10 place-items-center rounded-full text-sm font-semibold transition ${
-                      isStart || isEnd || isSingle
-                        ? "bg-[#0f3345] text-white dark:bg-[#8fdce6] dark:text-[#06222b]"
-                        : inRange
-                          ? "bg-[#2f8fa1]/20 text-neutral-900 dark:bg-[#8fdce6]/15 dark:text-white"
-                          : "text-neutral-700 hover:bg-black/[0.06] dark:text-neutral-200 dark:hover:bg-white/10"
-                    } ${isToday && !(isStart || isEnd || isSingle) ? "ring-1 ring-[#2f8fa1]/50" : ""}`}
-                  >
-                    {Number(iso.slice(8, 10))}
-                  </button>
+                  <div key={iso} className={`flex h-10 items-center justify-center ${bandClass}`}>
+                    <button
+                      type="button"
+                      onClick={() => pick(iso)}
+                      className={`relative z-10 grid h-9 w-9 place-items-center rounded-full text-sm font-semibold transition ${
+                        isEndpoint
+                          ? "bg-[#0f3345] text-white dark:bg-[#8fdce6] dark:text-[#06222b]"
+                          : inRange
+                            ? "text-neutral-900 dark:text-white"
+                            : "text-neutral-700 hover:bg-black/[0.06] dark:text-neutral-200 dark:hover:bg-white/10"
+                      } ${isToday && !isEndpoint ? "ring-1 ring-[#2f8fa1]/50" : ""}`}
+                    >
+                      {Number(iso.slice(8, 10))}
+                    </button>
+                  </div>
                 );
               })}
             </div>
