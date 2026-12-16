@@ -610,6 +610,17 @@ test("clock and timestamp digits are not mistaken for staff IDs", () => {
   assert.equal(overlayOnly.status, "none");
 });
 
+test("an Updated-at timestamp without a space cannot override the roster month header", () => {
+  const context = extractContext([
+    token("Updated at15 Dec 2026 12:56:12", 47, 551, 446, 29),
+    token("January", 397, 671, 145, 45)
+  ]);
+  assert.equal(context.month, 1);
+  assert.equal(context.year, null);
+  assert.equal(context.monthOnly, true);
+  assert.equal(context.evidence, "January");
+});
+
 test("a missing year is inferred only from document context and the weekday is checked", () => {
   const tokens = [token("DECEMBER 2026", 10, 10), token("THU 17 DEC", 10, 80)];
   const context = extractContext(tokens);

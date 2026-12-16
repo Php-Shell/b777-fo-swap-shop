@@ -1437,8 +1437,23 @@ function inferHeaderlessMonth(
     let publicationBias = 0;
     if (referenceValid) {
       const allEarly = cells.every((cell) => cell.day <= 15);
+      const referenceKey = `${referenceYear}-${String(referenceMonth).padStart(2, "0")}-${String(referenceDay).padStart(2, "0")}`;
+      const routeIndexes = cells
+        .map((cell, index) => ({ cell, index }))
+        .filter(({ cell }) =>
+          Array.isArray(cell.routeCodes) &&
+          cell.routeCodes.some((code) => code && !BASE_AIRPORTS.has(String(code).toUpperCase()))
+        );
       if (referenceDay < 15) {
         if (year === referenceYear && month === referenceMonth) publicationBias += 1;
+      } else if (routeIndexes.length) {
+        const hasFutureRoute = routeIndexes.some(({ index }) => {
+          const date = dates[index];
+          if (!date) return false;
+          const key = `${date.year}-${String(date.month).padStart(2, "0")}-${String(date.day).padStart(2, "0")}`;
+          return key > referenceKey;
+        });
+        if (hasFutureRoute) publicationBias += 2;
       } else if (allEarly) {
         const next = shiftMonth(referenceYear, referenceMonth, 1);
         if (year === next.year && month === next.month) publicationBias += 2;
@@ -1561,15 +1576,6 @@ function buildCalendarStrip(tokens, context, referenceDate, width, height, capti
   const ordered = [...grid.values()].sort((a, b) => a.row - b.row || a.col - b.col);
   if (ordered.length !== dayTokens.length) return null;
   const days = ordered.map((cell) => cell.token.day);
-  const inferred = inferHeaderlessMonth(
-    ordered.map((cell) => ({ ...cell, day: cell.token.day })),
-    context,
-    referenceDate,
-    captionInfo,
-    hasWeekdayGrid
-  );
-  if (!inferred) return null;
-
   const columnLefts =
     columns.length === 1
       ? [0]
@@ -1602,7 +1608,7 @@ function buildCalendarStrip(tokens, context, referenceDate, width, height, capti
     for (const scribble of scribbleBoxes) covered += rectOverlapArea(box, scribble);
     return Math.min(1, covered / area);
   };
-  const cells = ordered.map((cell, index) => {
+  const preCells = ordered.map((cell) => {
     const { row, col, token } = cell;
     const x = columnLefts[col];
     const right = columnRights[col];
@@ -1630,7 +1636,6 @@ function buildCalendarStrip(tokens, context, referenceDate, width, height, capti
       const cy = (box.y || 0) + (box.height || 0) / 2;
       return cx >= x && cx < right && cy >= top && cy <= bottom;
     });
-    const date = inferred.dates[index];
     const bbox = {
       x,
       y: top,
@@ -1638,17 +1643,37 @@ function buildCalendarStrip(tokens, context, referenceDate, width, height, capti
       height: Math.max(1, bottom - top)
     };
     return {
-      row,
-      col,
-      day: token.day,
-      date,
-      dateIso: dateToIso(date),
+      ...cell,
       text,
       routeCodes,
       marks,
       scribbleFraction: scribbleFraction(bbox),
       empty: !routeCodes.length && !marks.length && !others.length,
       bbox
+    };
+  });
+  const inferred = inferHeaderlessMonth(
+    preCells.map((cell) => ({ ...cell, day: cell.token.day })),
+    context,
+    referenceDate,
+    captionInfo,
+    hasWeekdayGrid
+  );
+  if (!inferred) return null;
+  const cells = preCells.map((cell, index) => {
+    const date = inferred.dates[index];
+    return {
+      row: cell.row,
+      col: cell.col,
+      day: cell.token.day,
+      date,
+      dateIso: dateToIso(date),
+      text: cell.text,
+      routeCodes: cell.routeCodes,
+      marks: cell.marks,
+      scribbleFraction: cell.scribbleFraction,
+      empty: cell.empty,
+      bbox: cell.bbox
     };
   });
 

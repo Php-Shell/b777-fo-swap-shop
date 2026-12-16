@@ -337,7 +337,7 @@ export function parseDateText(rawText, context = {}) {
 
 export function extractContext(tokens) {
   const context = { year: null, month: null, calendarSpan: false, evidence: null };
-  const candidates = tokens.filter((token) => !/\bupdated\s+at\b/i.test(token.text));
+  const candidates = tokens.filter((token) => !/updated\s*at/i.test(token.text));
   for (const token of candidates) {
     const text = normalizedText(token.text);
     const monthMatch = text.match(new RegExp(`\\b${MONTH_PATTERN}\\b`, "i"));

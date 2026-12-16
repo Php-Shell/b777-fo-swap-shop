@@ -76,3 +76,26 @@ test("a grid off day marked XX stays off even with a rest-coloured icon mark", (
     false
   );
 });
+
+const strip1520 = JSON.parse(
+  fs.readFileSync(new URL("./fixtures/source1520-ocr.json", import.meta.url), "utf8")
+);
+
+test("headerless strip routes already in the past advance to the next month", () => {
+  const parsed = parseLayout(strip1520, {
+    referenceDate: "2026-12-16T11:10:12.000Z",
+    extendRestDays: true
+  });
+  assert.equal(parsed.layoutType, "calendar");
+  assert.equal(parsed.context.year, 2027);
+  assert.equal(parsed.context.month, 1);
+  assert.deepEqual(
+    parsed.duties
+      .filter((duty) => duty.category === "flight")
+      .map((duty) => ({ route: duty.route, start: duty.startDate })),
+    [
+      { route: "DUB", start: "2027-01-04" },
+      { route: "CAN", start: "2027-01-08" }
+    ]
+  );
+});
