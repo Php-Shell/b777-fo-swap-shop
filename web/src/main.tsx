@@ -1070,6 +1070,7 @@ function CardMeta({ offer }: { offer: Offer }) {
 }
 
 function OfferCard({ offer, onOpen, isAdmin, onEdit, onScreenshot }: { offer: Offer; onOpen: (id: number) => void; isAdmin?: boolean; onEdit?: (id: number) => void; onScreenshot?: (id: number) => void }) {
+  /* Live updates are applied by MarketView without remounting existing cards. */
   const date = formatRange(offer.startDate, offer.endDate);
   const departure = offer.departure?.confidence === "exact" ? offer.departure.time : null;
   const inferredNumbers = offer.dutyCode ? [] : (offer.flightCandidates || []).map((candidate) => candidate.flightNumber).filter(Boolean);
@@ -1719,7 +1720,7 @@ function adminLeadState(
   return { flightStart, flightEnd, before, after };
 }
 
-function AdminOfferEditorModal({ offerId, onClose, onSaved }: { offerId: number; onClose: () => void; onSaved: () => void }) {
+function AdminOfferEditorModal({ offerId, onClose, onSaved }: { offerId: number; onClose: () => void; onSaved: (offerId: number) => void }) {
   const notify = useContext(ToastContext);
   useLockBodyScroll(true);
   const [loading, setLoading] = useState(true);
@@ -1900,7 +1901,7 @@ function AdminOfferEditorModal({ offerId, onClose, onSaved }: { offerId: number;
         }
       });
       notify("Offer saved.");
-      onSaved();
+      onSaved(offerId);
       onClose();
     } catch (err) {
       setError(adminOfferErrorText((err as Error).message));
@@ -2600,6 +2601,9 @@ function FilterDropdown({ label, value, options, onChange, align = "start" }: { 
 
 function MarketLoadingCard({ demo = false }: { demo?: boolean }) {
   const [targetCount, setTargetCount] = useState(demo ? DEMO_OFFERS.length : 0);
+  const [visibleCount, setVisibleCount] = useState(0);
+  const [inView, setInView] = useState(false);
+  const cardRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (demo) {
@@ -2619,8 +2623,32 @@ function MarketLoadingCard({ demo = false }: { demo?: boolean }) {
     };
   }, [demo]);
 
+  useEffect(() => {
+    const node = cardRef.current;
+    if (!node) return;
+    if (!("IntersectionObserver" in window)) {
+      setInView(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setInView(true);
+          observer.disconnect();
+        }
+      },
+      { threshold: 0.3 }
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (inView) setVisibleCount(targetCount);
+  }, [inView, targetCount]);
+
   return (
-    <div className="market-loading-card relative overflow-hidden rounded-[28px] border border-black/10 p-8 text-center shadow-[0_28px_70px_-40px_rgba(10,40,54,0.55)] dark:border-white/10">
+    <div ref={cardRef} className="market-loading-card relative overflow-hidden rounded-[28px] border border-black/10 p-8 text-center shadow-[0_28px_70px_-40px_rgba(10,40,54,0.55)] dark:border-white/10">
       <div className="market-loader" aria-hidden="true">
         <span className="market-loader-ring market-loader-ring--a" />
         <span className="market-loader-ring market-loader-ring--b" />
@@ -2634,7 +2662,7 @@ function MarketLoadingCard({ demo = false }: { demo?: boolean }) {
       <h3 className="mt-1 flex flex-wrap items-center justify-center gap-x-2 text-2xl font-bold tracking-tight text-neutral-900 dark:text-white">
         <span>Gathering</span>
         <span className="inline-flex items-center text-[#2f8fa1] dark:text-[#8fdce6]">
-          <SlidingNumber value={targetCount} minDigits={Math.max(1, String(targetCount).length)} />
+          <SlidingNumber value={visibleCount} minDigits={Math.max(1, String(targetCount).length)} />
         </span>
         <span>open swaps</span>
       </h3>
@@ -2651,8 +2679,11 @@ function MarketLoadingCard({ demo = false }: { demo?: boolean }) {
 function MarketView({ demo, isAdmin, onOpenRoster, onOpenMembership, scrollToOfferId, onScrollToOfferHandled, initialFreeze, pendingAdminOfferId, onPendingAdminOfferHandled }: { demo: boolean; isAdmin?: boolean; onOpenRoster?: () => void; onOpenMembership?: () => void; scrollToOfferId?: number | null; onScrollToOfferHandled?: () => void; initialFreeze?: { active?: boolean; startAt?: string } | null; pendingAdminOfferId?: number | null; onPendingAdminOfferHandled?: () => void }) {
   const notify = useContext(ToastContext);
   const [offers, setOffers] = useState<Offer[]>(() => (demo ? DEMO_OFFERS : []));
+  const offersRef = useRef<Offer[]>(offers);
+  offersRef.current = offers;
   const [loading, setLoading] = useState(!demo);
-  const [marketVersion, setMarketVersion] = useState(0);
+  const [enteringIds, setEnteringIds] = useState<Set<number>>(new Set());
+  const enteringTimers = useRef<Map<number, number>>(new Map());
   const [editOfferId, setEditOfferId] = useState<number | null>(null);
   const [screenshotOfferId, setScreenshotOfferId] = useState<number | null>(null);
   const [filters, setFilters] = useState<Filters>(DEFAULT_FILTERS);
@@ -2732,7 +2763,120 @@ function MarketView({ demo, isAdmin, onOpenRoster, onOpenMembership, scrollToOff
     return () => {
       alive = false;
     };
-  }, [demo, marketVersion]);
+  }, [demo]);
+
+  const markEnteringOffer = useCallback((offerId: number) => {
+    setEnteringIds((prev) => {
+      if (prev.has(offerId)) return prev;
+      const next = new Set(prev);
+      next.add(offerId);
+      return next;
+    });
+    const existingTimer = enteringTimers.current.get(offerId);
+    if (existingTimer) window.clearTimeout(existingTimer);
+    const timer = window.setTimeout(() => {
+      setEnteringIds((prev) => {
+        if (!prev.has(offerId)) return prev;
+        const next = new Set(prev);
+        next.delete(offerId);
+        return next;
+      });
+      enteringTimers.current.delete(offerId);
+    }, 1600);
+    enteringTimers.current.set(offerId, timer);
+  }, []);
+
+  useEffect(
+    () => () => {
+      for (const timer of enteringTimers.current.values()) window.clearTimeout(timer);
+      enteringTimers.current.clear();
+    },
+    []
+  );
+
+  const syncMarketOffer = useCallback(
+    async (offerId: number, animateNew = true) => {
+      if (demo) return;
+      try {
+        const payload = await api<{ offer: Offer }>(`/api/offers/${offerId}`);
+        const fresh = payload.offer;
+        if (!fresh) return;
+        const existed = offersRef.current.some((offer) => Number(offer.offerId) === Number(offerId));
+        setOffers((prev) => {
+          const index = prev.findIndex((offer) => Number(offer.offerId) === Number(offerId));
+          if (index >= 0) {
+            const next = [...prev];
+            next[index] = fresh;
+            return next;
+          }
+          return [fresh, ...prev];
+        });
+        if (animateNew && !existed) markEnteringOffer(Number(offerId));
+      } catch (error) {
+        const status = (error as { status?: number })?.status;
+        if (status === 404) {
+          setOffers((prev) => prev.filter((offer) => Number(offer.offerId) !== Number(offerId)));
+        }
+      }
+    },
+    [demo, markEnteringOffer]
+  );
+
+  useEffect(() => {
+    if (demo) return;
+    let closed = false;
+    const removeOffer = (offerId: number) => {
+      setOffers((prev) => prev.filter((offer) => Number(offer.offerId) !== Number(offerId)));
+    };
+    const refreshTypes = new Set([
+      "offer_created",
+      "offer_approved",
+      "offer_active",
+      "offer_updated",
+      "offer_staff_id_corrected",
+      "offer_merged",
+      "offer_repost_merged",
+      "offer_promoted",
+      "offer_merged_on_approval",
+      "offer_created_manually",
+      "late_staff_id_attached"
+    ]);
+    const removeTypes = new Set(["offer_withdrawn", "offer_expired", "offer_rejected"]);
+    const enteringTypes = new Set(["offer_created", "offer_approved", "offer_active"]);
+    const source = new EventSource("/api/events");
+    source.addEventListener("update", (event) => {
+      if (closed) return;
+      let data: any;
+      try {
+        data = JSON.parse((event as MessageEvent).data);
+      } catch {
+        return;
+      }
+      if (!data || data.type === "notification") return;
+      if (data.type === "outdated_offers_expired") {
+        setOffers((prev) =>
+          prev.filter((offer) => !offer.expiresAt || Date.parse(offer.expiresAt) > Date.now())
+        );
+        return;
+      }
+      const offerId = Number(data.entityId);
+      if (!Number.isFinite(offerId)) return;
+      if (removeTypes.has(data.type)) {
+        removeOffer(offerId);
+        return;
+      }
+      if (refreshTypes.has(data.type)) {
+        if (data.type === "offer_created" && data.payload?.status !== "active") return;
+        void syncMarketOffer(offerId, enteringTypes.has(data.type));
+        const mergedId = Number(data.payload?.mergedOfferId);
+        if (Number.isFinite(mergedId) && mergedId > 0) removeOffer(mergedId);
+      }
+    });
+    return () => {
+      closed = true;
+      source.close();
+    };
+  }, [demo, syncMarketOffer]);
 
   const loadWatches = useCallback(() => {
     if (demo) return;
@@ -3174,14 +3318,18 @@ function MarketView({ demo, isAdmin, onOpenRoster, onOpenMembership, scrollToOff
         <>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {shown.map((offer) => (
-              <OfferCard
+              <div
                 key={offer.offerId}
-                offer={offer}
-                onOpen={(id) => setDetailId(id)}
-                isAdmin={isAdmin}
-                onEdit={(id) => { setDetailId(null); setEditOfferId(id); }}
-                onScreenshot={(id) => { setDetailId(null); setScreenshotOfferId(id); }}
-              />
+                className={enteringIds.has(Number(offer.offerId)) ? "offer-card-enter" : undefined}
+              >
+                <OfferCard
+                  offer={offer}
+                  onOpen={(id) => setDetailId(id)}
+                  isAdmin={isAdmin}
+                  onEdit={(id) => { setDetailId(null); setEditOfferId(id); }}
+                  onScreenshot={(id) => { setDetailId(null); setScreenshotOfferId(id); }}
+                />
+              </div>
             ))}
           </div>
           <div ref={sentinelRef} />
@@ -3207,7 +3355,7 @@ function MarketView({ demo, isAdmin, onOpenRoster, onOpenMembership, scrollToOff
         <AdminOfferEditorModal
           offerId={editOfferId}
           onClose={() => setEditOfferId(null)}
-          onSaved={() => setMarketVersion((version) => version + 1)}
+          onSaved={(savedId) => { void syncMarketOffer(savedId, false); }}
         />
       )}
       {screenshotOfferId && (
