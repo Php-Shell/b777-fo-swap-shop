@@ -145,6 +145,23 @@ export function dutyShapeInfo(duty) {
   };
 }
 
+export function dutyTripBounds(duty, info = dutyShapeInfo(duty)) {
+  const dates = [];
+  const push = (value) => {
+    const text = String(value || "");
+    if (DATE_KEY.test(text) && !dates.includes(text)) dates.push(text);
+  };
+  push(duty?.start_date || duty?.startDate);
+  push(duty?.end_date || duty?.endDate);
+  push(info?.flightStartDate);
+  push(info?.flightEndDate);
+  for (const date of info?.markerMap?.before?.keys?.() || []) push(date);
+  for (const date of info?.markerMap?.after?.keys?.() || []) push(date);
+  if (!dates.length) return { start: null, end: null };
+  dates.sort();
+  return { start: dates[0], end: dates[dates.length - 1] };
+}
+
 export function dutyDayLeadKind(info, iso) {
   if (!info || !iso) return "flight";
   if (info.markerMap?.before?.has(iso)) {

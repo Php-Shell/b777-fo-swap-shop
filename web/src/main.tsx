@@ -812,6 +812,16 @@ function ComparePreview({ preview, compact = false }: { preview: CalendarPreview
   if (!preview?.days?.length) return null;
   const incomingLabel = preview.incomingShapeLabel || tripShapeText(preview.incomingShape || "flight");
   const outgoingLabel = preview.outgoingShapeLabel || tripShapeText(preview.outgoingShape || "flight");
+  const restTone = "border-[#6b5b95]/50 bg-[#6b5b95]/20 text-[#3b2f60] dark:border-[#b9a7e6]/40 dark:bg-[#6b5b95]/30 dark:text-[#ece5ff]";
+  const sbyTone = "border-cyan-500/45 bg-cyan-400/20 text-cyan-900 dark:border-cyan-300/40 dark:bg-cyan-400/15 dark:text-cyan-100";
+  const headerTone = (kind?: string | null, incoming?: boolean) =>
+    kind === "rest"
+      ? "bg-[#6b5b95]/20 text-[#3b2f60] dark:bg-[#6b5b95]/30 dark:text-[#ece5ff]"
+      : kind === "sby"
+        ? "bg-cyan-400/20 text-cyan-900 dark:bg-cyan-400/15 dark:text-cyan-100"
+        : incoming
+          ? "bg-emerald-500/15 text-emerald-800 dark:text-emerald-200"
+          : "bg-black/[0.04] text-neutral-600 dark:bg-white/5 dark:text-neutral-300";
   return (
     <div className={`overflow-hidden rounded-xl border border-white/40 bg-white/20 dark:border-white/10 dark:bg-white/[0.04] ${compact ? "p-2" : "p-3"}`}>
       <div className="mb-2 flex items-baseline justify-between gap-2">
@@ -823,9 +833,7 @@ function ComparePreview({ preview, compact = false }: { preview: CalendarPreview
         {preview.days.map((day) => (
           <div
             key={`head-${day.date}`}
-            className={`flex flex-col items-center rounded-md px-1 py-1 text-[10px] ${
-              day.incoming ? "bg-emerald-500/15 text-emerald-800 dark:text-emerald-200" : "bg-black/[0.04] text-neutral-600 dark:bg-white/5 dark:text-neutral-300"
-            }`}
+            className={`flex flex-col items-center rounded-md px-1 py-1 text-[10px] ${headerTone(day.incomingKind, day.incoming)}`}
           >
             <span className="font-bold uppercase">{new Date(`${day.date}T00:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", timeZone: "UTC" })}</span>
             <strong className="tabular-nums">{day.date.slice(8, 10)}</strong>
@@ -840,9 +848,13 @@ function ComparePreview({ preview, compact = false }: { preview: CalendarPreview
           <div
             key={`offer-${day.date}`}
             className={`flex min-h-8 items-center justify-center rounded-md border px-1 text-[10px] font-bold ${
-              day.incoming
-                ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-800 dark:text-emerald-200"
-                : "border-dashed border-black/10 text-transparent dark:border-white/10"
+              day.incomingKind === "rest"
+                ? restTone
+                : day.incomingKind === "sby"
+                  ? sbyTone
+                  : day.incoming
+                    ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-800 dark:text-emerald-200"
+                    : "border-dashed border-black/10 text-transparent dark:border-white/10"
             }`}
           >
             {(day.incomingCodes || []).join(" ") || (day.incoming ? "Duty" : "")}
@@ -854,16 +866,21 @@ function ComparePreview({ preview, compact = false }: { preview: CalendarPreview
         </div>
         {preview.days.map((day) => {
           const category = day.roster?.category || "free";
+          const leadKind = day.roster?.leadKind;
           const tone =
-            category === "outgoing"
-              ? "border-amber-500/50 bg-amber-300/45 text-amber-950 shadow-[inset_0_0_0_1px_rgba(245,183,60,0.25)] dark:border-amber-300/40 dark:bg-amber-400/20 dark:text-amber-100"
-              : category === "flight"
-                ? "bg-cyan-500/15 text-cyan-900 dark:text-cyan-100"
-                : category === "off"
-                  ? "bg-neutral-500/10 text-neutral-700 dark:text-neutral-300"
-                  : category === "sim"
-                    ? "bg-amber-400/20 text-amber-900 dark:text-amber-100"
-                    : "border-dashed border-black/10 bg-black/[0.02] text-neutral-500 dark:border-white/10 dark:bg-white/[0.02] dark:text-neutral-400";
+            leadKind === "rest"
+              ? restTone
+              : leadKind === "sby"
+                ? sbyTone
+                : category === "outgoing"
+                  ? "border-amber-500/50 bg-amber-300/45 text-amber-950 shadow-[inset_0_0_0_1px_rgba(245,183,60,0.25)] dark:border-amber-300/40 dark:bg-amber-400/20 dark:text-amber-100"
+                  : category === "flight"
+                    ? "bg-cyan-500/15 text-cyan-900 dark:text-cyan-100"
+                    : category === "off"
+                      ? "bg-neutral-500/10 text-neutral-700 dark:text-neutral-300"
+                      : category === "sim"
+                        ? "bg-amber-400/20 text-amber-900 dark:text-amber-100"
+                        : "border-dashed border-black/10 bg-black/[0.02] text-neutral-500 dark:border-white/10 dark:bg-white/[0.02] dark:text-neutral-400";
           return (
             <div key={`roster-${day.date}`} className={`flex min-h-8 items-center justify-center rounded-md border border-transparent px-1 text-[10px] font-semibold ${tone}`}>
               {((day.roster?.codes || []).join(" ") || day.roster?.label || "Free").slice(0, 10)}

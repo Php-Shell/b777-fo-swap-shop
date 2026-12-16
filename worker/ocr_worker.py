@@ -23,7 +23,7 @@ import cv2
 import numpy as np
 from PIL import Image, ImageOps
 
-OCR_VERSION = "paddleocr-3.3.2+opencv-4.10.0+ppocrv4+flight-icons2+scribbles2"
+OCR_VERSION = "paddleocr-3.3.2+opencv-4.10.0+ppocrv4+flight-icons2+scribbles2+marks3"
 MAX_SIDE = 2800
 MIN_SIDE = 900
 MAX_RETRY_REGIONS = 4
@@ -322,7 +322,7 @@ def detect_color_marks(bgr):
     marks = []
     for contour in contours:
         area = cv2.contourArea(contour)
-        if area < 28 or area > max(600, width * height * 0.004):
+        if area < 28 or area > max(600, width * height * 0.015):
             continue
         x, y, w, h = cv2.boundingRect(contour)
         if h < 5 or w < 5:

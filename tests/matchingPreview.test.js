@@ -86,3 +86,42 @@ test("two-destination trip splits the days between them", () => {
   );
   assert.deepEqual(incomingCodes(preview), ["GRU", "GRU", "GIG", "GIG"]);
 });
+
+test("rest and sby lead-in days appear in the comparison preview with their kind", () => {
+  const preview = buildCalendarPreview(
+    {
+      start_date: "2026-12-30",
+      end_date: "2027-01-01",
+      route_codes_json: '["LIS"]',
+      evidence_json: JSON.stringify({
+        flightStartDate: "2026-12-30",
+        restDayBefore: { startDate: "2026-12-29", endDate: "2026-12-29" }
+      })
+    },
+    [],
+    {}
+  );
+  assert.equal(preview.days[0].date, "2026-12-28");
+  const restDay = preview.days.find((day) => day.date === "2026-12-29");
+  assert.equal(restDay.incoming, true);
+  assert.equal(restDay.incomingKind, "rest");
+  assert.deepEqual(restDay.incomingCodes, ["REST"]);
+  assert.equal(preview.incomingShape, "rest+flight");
+
+  const sbyPreview = buildCalendarPreview(
+    {
+      start_date: "2026-12-30",
+      end_date: "2027-01-01",
+      route_codes_json: '["LIS"]',
+      evidence_json: JSON.stringify({
+        flightStartDate: "2026-12-30",
+        standby: { startDate: "2026-12-29", endDate: "2026-12-29" }
+      })
+    },
+    [],
+    {}
+  );
+  const sbyDay = sbyPreview.days.find((day) => day.date === "2026-12-29");
+  assert.equal(sbyDay.incomingKind, "sby");
+  assert.deepEqual(sbyDay.incomingCodes, ["SBY"]);
+});

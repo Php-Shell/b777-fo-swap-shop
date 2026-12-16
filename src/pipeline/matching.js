@@ -1,7 +1,7 @@
 import { addDays, dayDiff, formatDate, isValidDate } from "./dates.js";
 import { continentForRoute } from "../continents.js";
 import { isFreighterEvidence } from "../freighters.js";
-import { dutyDayLeadKind, dutyShapeInfo, tripShapeLabel } from "../dutyShape.js";
+import { dutyDayLeadKind, dutyShapeInfo, dutyTripBounds, tripShapeLabel } from "../dutyShape.js";
 import { currentRosterMonth } from "../rosterMonth.js";
 
 const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -121,20 +121,22 @@ function rosterCellLabel(duty) {
 }
 
 export function buildCalendarPreview(incoming, knownDuties, outgoing) {
-  const from = isoShift(incoming.start_date, -1);
-  const to = isoShift(incoming.end_date, 1);
-  if (!from || !to) return null;
-  const incomingDates = eachIsoDate(incoming.start_date, incoming.end_date);
-  const outgoingDates = eachIsoDate(outgoing.start_date, outgoing.end_date);
   const incomingInfo = dutyShapeInfo(incoming);
   const outgoingInfo = dutyShapeInfo(outgoing);
+  const incomingBounds = dutyTripBounds(incoming, incomingInfo);
+  const outgoingBounds = dutyTripBounds(outgoing, outgoingInfo);
+  const from = isoShift(incomingBounds.start, -1);
+  const to = isoShift(incomingBounds.end, 1);
+  if (!from || !to) return null;
+  const incomingDates = eachIsoDate(incomingBounds.start, incomingBounds.end);
+  const outgoingDates = eachIsoDate(outgoingBounds.start, outgoingBounds.end);
   const leadCodes = (kind) => [kind === "sby" ? "SBY" : "REST"];
   const days = [];
   let cursor = from;
-  for (let index = 0; index < 45; index += 1) {
+  for (let index = 0; index < 60; index += 1) {
     const iso = cursor;
     if (!iso) break;
-    const incomingDay = iso >= incoming.start_date && iso <= incoming.end_date;
+    const incomingDay = iso >= incomingBounds.start && iso <= incomingBounds.end;
     const incomingLeadKind = incomingDay ? dutyDayLeadKind(incomingInfo, iso) : "flight";
     const incomingCodes = incomingDay
       ? incomingLeadKind !== "flight"
@@ -147,14 +149,18 @@ export function buildCalendarPreview(incoming, knownDuties, outgoing) {
           )
       : [];
     const outgoingDay = Boolean(
-      outgoing.start_date && outgoing.end_date && iso >= outgoing.start_date && iso <= outgoing.end_date
+      outgoingBounds.start &&
+        outgoingBounds.end &&
+        iso >= outgoingBounds.start &&
+        iso <= outgoingBounds.end
     );
-    let roster = { category: "free", label: "Free", codes: [] };
+    let roster = { category: "free", label: "Free", codes: [], leadKind: null };
     if (outgoingDay) {
       const outgoingLeadKind = dutyDayLeadKind(outgoingInfo, iso);
       roster = {
         category: "outgoing",
         label: "Swap",
+        leadKind: outgoingLeadKind !== "flight" ? outgoingLeadKind : null,
         codes:
           outgoingLeadKind !== "flight"
             ? leadCodes(outgoingLeadKind)
@@ -182,6 +188,7 @@ export function buildCalendarPreview(incoming, knownDuties, outgoing) {
         roster = {
           category: nonOff ? nonOff.category : rosterDuty.category === "unknown" ? "unknown" : "off",
           label: rosterCellLabel(rosterDuty),
+          leadKind: rosterLeadKind !== "flight" ? rosterLeadKind : null,
           codes:
             rosterLeadKind !== "flight"
               ? leadCodes(rosterLeadKind)
@@ -194,7 +201,13 @@ export function buildCalendarPreview(incoming, knownDuties, outgoing) {
         };
       }
     }
-    days.push({ date: iso, incoming: incomingDay, incomingCodes, roster });
+    days.push({
+      date: iso,
+      incoming: incomingDay,
+      incomingKind: incomingDay ? incomingLeadKind : null,
+      incomingCodes,
+      roster
+    });
     if (iso === to) break;
     cursor = isoShift(iso, 1);
   }
