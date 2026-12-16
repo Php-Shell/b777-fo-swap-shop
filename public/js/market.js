@@ -50,6 +50,10 @@ let offers = [];
 let watches = [];
 let expiryTimer = null;
 let lastMarketSnapshot = "";
+let marketScrollActive = false;
+let marketScrollIdleTimer = null;
+let pendingMarketRefresh = false;
+let marketScrollGuardBound = false;
 let initialized = false;
 let editingOfferId = null;
 let filtersBound = false;
@@ -140,12 +144,34 @@ export function initMarket() {
   bindCompactFilters();
   initCompactFilterReveal();
   bindOnboardingEvents();
+  bindMarketScrollGuard();
   loadWatchlist();
   renderMarketSkeleton();
   refreshMarket();
   if (!expiryTimer) {
     expiryTimer = window.setInterval(updateExpiryIndicators, 30_000);
   }
+}
+
+function bindMarketScrollGuard() {
+  if (marketScrollGuardBound) return;
+  marketScrollGuardBound = true;
+  window.addEventListener(
+    "scroll",
+    () => {
+      marketScrollActive = true;
+      if (marketScrollIdleTimer) clearTimeout(marketScrollIdleTimer);
+      marketScrollIdleTimer = setTimeout(() => {
+        marketScrollIdleTimer = null;
+        marketScrollActive = false;
+        if (pendingMarketRefresh) {
+          pendingMarketRefresh = false;
+          void refreshMarket();
+        }
+      }, 260);
+    },
+    { passive: true }
+  );
 }
 
 function bindFilterBar() {
@@ -482,10 +508,18 @@ function renderMarketSkeleton() {
 
 export async function refreshMarket(showToast = false) {
   if (editingOfferId) return;
+  if (marketScrollActive && !showToast) {
+    pendingMarketRefresh = true;
+    return;
+  }
   const list = document.getElementById("marketList");
   try {
     const data = await api.get(`/api/market?live=${Date.now()}`);
     if (editingOfferId) return;
+    if (marketScrollActive && !showToast) {
+      pendingMarketRefresh = true;
+      return;
+    }
     setMarketBillingState(data);
     offers = data.offers || [];
     const nextOfferIds = new Set(offers.map((offer) => offer.offerId));

@@ -2741,6 +2741,9 @@ function MarketView({ demo, isAdmin, onOpenRoster, onOpenMembership, scrollToOff
   const [loading, setLoading] = useState(!demo);
   const [enteringIds, setEnteringIds] = useState<Set<number>>(new Set());
   const enteringTimers = useRef<Map<number, number>>(new Map());
+  const scrollActivityRef = useRef(false);
+  const scrollIdleTimerRef = useRef<number | null>(null);
+  const pendingLiveRefreshRef = useRef(false);
   const [editOfferId, setEditOfferId] = useState<number | null>(null);
   const [screenshotOfferId, setScreenshotOfferId] = useState<number | null>(null);
   const [filters, setFilters] = useState<Filters>(DEFAULT_FILTERS);
@@ -2891,8 +2894,16 @@ function MarketView({ demo, isAdmin, onOpenRoster, onOpenMembership, scrollToOff
   const syncMarketOffer = useCallback(
     async (offerId: number, animateNew = true) => {
       if (demo) return;
+      if (scrollActivityRef.current) {
+        pendingLiveRefreshRef.current = true;
+        return;
+      }
       try {
         const payload = await api<{ offer: Offer }>(`/api/offers/${offerId}`, { cache: "no-store" });
+        if (scrollActivityRef.current) {
+          pendingLiveRefreshRef.current = true;
+          return;
+        }
         const fresh = payload.offer;
         if (!fresh) return;
         const previous = offersRef.current;
@@ -2929,8 +2940,16 @@ function MarketView({ demo, isAdmin, onOpenRoster, onOpenMembership, scrollToOff
   const refreshMarket = useCallback(
     async (animateNew = true) => {
       if (demo) return;
+      if (scrollActivityRef.current) {
+        pendingLiveRefreshRef.current = true;
+        return;
+      }
       try {
         const payload = await api<Market>("/api/market", { cache: "no-store" });
+        if (scrollActivityRef.current) {
+          pendingLiveRefreshRef.current = true;
+          return;
+        }
         const nextOffers = payload.offers || [];
         const previous = offersRef.current;
         const merged = mergeOfferSnapshot(previous, nextOffers);
@@ -2955,6 +2974,34 @@ function MarketView({ demo, isAdmin, onOpenRoster, onOpenMembership, scrollToOff
     },
     [demo, captureScrollAnchor, markEnteringOffer]
   );
+
+  useEffect(() => {
+    if (demo) return;
+    const handleScroll = () => {
+      scrollActivityRef.current = true;
+      if (scrollIdleTimerRef.current != null) {
+        window.clearTimeout(scrollIdleTimerRef.current);
+      }
+      scrollIdleTimerRef.current = window.setTimeout(() => {
+        scrollIdleTimerRef.current = null;
+        scrollActivityRef.current = false;
+        if (pendingLiveRefreshRef.current) {
+          pendingLiveRefreshRef.current = false;
+          void refreshMarket(true);
+        }
+      }, 260);
+    };
+    window.addEventListener("scroll", handleScroll, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", handleScroll);
+      if (scrollIdleTimerRef.current != null) {
+        window.clearTimeout(scrollIdleTimerRef.current);
+        scrollIdleTimerRef.current = null;
+      }
+      scrollActivityRef.current = false;
+      pendingLiveRefreshRef.current = false;
+    };
+  }, [demo, refreshMarket]);
 
   useEffect(() => {
     if (demo) return;
@@ -2998,6 +3045,10 @@ function MarketView({ demo, isAdmin, onOpenRoster, onOpenMembership, scrollToOff
         return;
       }
       if (!data || data.type === "notification") return;
+      if (scrollActivityRef.current) {
+        pendingLiveRefreshRef.current = true;
+        return;
+      }
       if (data.type === "outdated_offers_expired") {
         const previous = offersRef.current;
         const next = previous.filter((offer) => !offer.expiresAt || Date.parse(offer.expiresAt) > Date.now());
@@ -3033,6 +3084,10 @@ function MarketView({ demo, isAdmin, onOpenRoster, onOpenMembership, scrollToOff
     let running = false;
     const tick = () => {
       if (stopped || running || document.visibilityState === "hidden") return;
+      if (scrollActivityRef.current) {
+        pendingLiveRefreshRef.current = true;
+        return;
+      }
       running = true;
       void refreshMarket(true).finally(() => {
         running = false;
@@ -3091,17 +3146,28 @@ function MarketView({ demo, isAdmin, onOpenRoster, onOpenMembership, scrollToOff
   const visible = useMemo(() => offers.filter((offer) => matchesCriteria(offer, filters, range)), [offers, filters, range]);
   const ordered = useMemo(() => sortOffers(visible, filters.sort), [visible, filters.sort]);
   useEffect(() => {
+    let frame = 0;
+    let lastCompact = false;
     const update = () => {
+      frame = 0;
       const node = filtersRef.current;
       if (!node) return;
-      setCompactVisible(node.getBoundingClientRect().bottom < 72 && window.scrollY > 80);
+      const next = node.getBoundingClientRect().bottom < 72 && window.scrollY > 80;
+      if (next === lastCompact) return;
+      lastCompact = next;
+      setCompactVisible(next);
+    };
+    const schedule = () => {
+      if (frame) return;
+      frame = window.requestAnimationFrame(update);
     };
     update();
-    window.addEventListener("scroll", update, { passive: true });
-    window.addEventListener("resize", update);
+    window.addEventListener("scroll", schedule, { passive: true });
+    window.addEventListener("resize", schedule);
     return () => {
-      window.removeEventListener("scroll", update);
-      window.removeEventListener("resize", update);
+      if (frame) window.cancelAnimationFrame(frame);
+      window.removeEventListener("scroll", schedule);
+      window.removeEventListener("resize", schedule);
     };
   }, []);
 
