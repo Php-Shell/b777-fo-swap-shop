@@ -1091,7 +1091,7 @@ function OfferCard({ offer, onOpen, isAdmin, onEdit, onScreenshot }: { offer: Of
   );
 
   return (
-    <GlassCard tint={0.56} className="group relative flex w-full flex-col gap-3 overflow-hidden p-5 drop-shadow-[0_18px_22px_rgba(10,40,54,0.22)]">
+    <GlassCard tint={0.56} data-offer-id={offer.offerId} className="group relative flex w-full flex-col gap-3 overflow-hidden p-5 drop-shadow-[0_18px_22px_rgba(10,40,54,0.22)]">
       <span aria-hidden className="pointer-events-none absolute inset-y-0 left-0 w-[3px] bg-[linear-gradient(180deg,#f5b73c,#2f8fa1_55%,#123c50)]" />
       <span aria-hidden className="pointer-events-none absolute inset-0 rounded-[inherit] bg-[radial-gradient(120%_80%_at_100%_0%,rgba(165,121,26,0.14),transparent_46%)] opacity-0 transition-opacity duration-300 group-hover:opacity-100" />
       {offer.isYours && (
@@ -2386,29 +2386,173 @@ function DateInput({ value, onChange, label }: { value: string; onChange: (value
   );
 }
 
+function DateRangeInput({ from, to, onChange, label, compact = false }: { from: string; to: string; onChange: (from: string, to: string) => void; label: string; compact?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [viewMonth, setViewMonth] = useState(() => {
+    const base = parseDmy(from).iso || parseDmy(to).iso || isoToday();
+    return `${base.slice(0, 7)}-01`;
+  });
+  const [draftFrom, setDraftFrom] = useState(() => parseDmy(from).iso || "");
+  const [draftTo, setDraftTo] = useState(() => parseDmy(to).iso || "");
+  const closeTimer = useRef(0);
+
+  useEffect(() => () => window.clearTimeout(closeTimer.current), []);
+
+  const closePicker = () => {
+    window.clearTimeout(closeTimer.current);
+    setOpen(false);
+  };
+
+  const openPicker = () => {
+    const fromIso = parseDmy(from).iso || "";
+    const toIso = parseDmy(to).iso || "";
+    const base = fromIso || toIso || isoToday();
+    setViewMonth(`${base.slice(0, 7)}-01`);
+    setDraftFrom(fromIso);
+    setDraftTo(toIso);
+    setOpen(true);
+  };
+
+  const monthDate = new Date(`${viewMonth}T00:00:00Z`);
+  const year = monthDate.getUTCFullYear();
+  const month = monthDate.getUTCMonth() + 1;
+  const monthLabel = new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric", timeZone: "UTC" }).format(monthDate);
+  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const firstWeekday = (new Date(Date.UTC(year, month - 1, 1)).getUTCDay() + 6) % 7;
+  const cells: Array<string | null> = [
+    ...Array.from({ length: firstWeekday }, () => null),
+    ...Array.from({ length: daysInMonth }, (_, index) => `${year}-${pad(month)}-${pad(index + 1)}`)
+  ];
+  while (cells.length % 7) cells.push(null);
+
+  const shiftMonth = (delta: number) => {
+    const next = new Date(`${viewMonth}T00:00:00Z`);
+    next.setUTCMonth(next.getUTCMonth() + delta);
+    setViewMonth(next.toISOString().slice(0, 10));
+  };
+
+  const pick = (iso: string) => {
+    let nextFrom = draftFrom;
+    let nextTo = draftTo;
+    if (!draftFrom || (draftFrom && draftTo)) {
+      nextFrom = iso;
+      nextTo = "";
+    } else if (iso < draftFrom) {
+      nextFrom = iso;
+      nextTo = draftFrom;
+    } else {
+      nextFrom = draftFrom;
+      nextTo = iso;
+    }
+    setDraftFrom(nextFrom);
+    setDraftTo(nextTo);
+    onChange(isoToDmy(nextFrom), isoToDmy(nextTo));
+    if (nextTo) {
+      window.clearTimeout(closeTimer.current);
+      closeTimer.current = window.setTimeout(closePicker, 180);
+    }
+  };
+
+  const hasDates = Boolean(from || to);
+  const display = from && to ? (from === to ? from : `${from} → ${to}`) : from ? `From ${from}` : to ? `Until ${to}` : "";
+  return (
+    <div className={compact ? "min-w-0" : "relative min-w-0 flex-1"}>
+      <button
+        type="button"
+        onClick={openPicker}
+        aria-label={`Open calendar for ${label}`}
+        className={compact ? `${smallInput} flex w-full items-center justify-between gap-1 text-left` : `${inputClass} flex h-10 w-full items-center justify-between gap-2 text-left`}
+      >
+        <span className={!compact && !hasDates ? "text-neutral-500 dark:text-neutral-400" : ""}>
+          {compact ? (hasDates ? "Dates ✓" : "Dates") : (display || "Any dates")}
+        </span>
+        {!compact && (
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 opacity-60"><rect x="3" y="4" width="18" height="18" rx="2" /><path d="M16 2v4M8 2v4M3 10h18" /></svg>
+        )}
+      </button>
+      <CenterMorphModal open={open} onOpenChange={(next) => { if (!next) closePicker(); }}>
+        <CenterMorphModalContent
+          ariaLabel="Choose a date range"
+          showCloseButton={false}
+          className="max-w-md! border-transparent! bg-transparent! shadow-none! backdrop-blur-none! dark:border-transparent! dark:bg-transparent!"
+        >
+          <GlassCard solid material="tinted" className="flex w-full flex-col gap-3 overflow-hidden rounded-[30px] bg-white p-5 text-neutral-900 dark:bg-neutral-900 dark:text-white">
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-base font-bold tracking-tight">Choose dates</div>
+              <button type="button" onClick={closePicker} aria-label="Close date picker" className="grid size-8 place-items-center rounded-full border border-black/10 bg-white/80 text-neutral-600 hover:bg-white dark:border-white/15 dark:bg-white/10 dark:text-neutral-200">×</button>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <button type="button" onClick={() => shiftMonth(-1)} aria-label="Previous month" className="grid size-9 place-items-center rounded-full border border-black/10 bg-white/80 text-neutral-700 hover:bg-white dark:border-white/15 dark:bg-white/10 dark:text-neutral-100">‹</button>
+              <div className="text-sm font-bold">{monthLabel}</div>
+              <button type="button" onClick={() => shiftMonth(1)} aria-label="Next month" className="grid size-9 place-items-center rounded-full border border-black/10 bg-white/80 text-neutral-700 hover:bg-white dark:border-white/15 dark:bg-white/10 dark:text-neutral-100">›</button>
+            </div>
+            <div className="grid grid-cols-7 gap-1 text-center text-[10px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+              {["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"].map((day) => <div key={day} className="py-1">{day}</div>)}
+            </div>
+            <div className="grid grid-cols-7 gap-1">
+              {cells.map((iso, index) => {
+                if (!iso) return <span key={`blank-${index}`} className="h-10" />;
+                const isStart = iso === draftFrom;
+                const isEnd = iso === draftTo && draftTo !== draftFrom;
+                const isSingle = Boolean(draftFrom && draftTo && draftFrom === draftTo && iso === draftFrom);
+                const inRange = Boolean(draftFrom && draftTo && iso > draftFrom && iso < draftTo);
+                const isToday = iso === isoToday();
+                return (
+                  <button
+                    key={iso}
+                    type="button"
+                    onClick={() => pick(iso)}
+                    className={`grid h-10 place-items-center rounded-full text-sm font-semibold transition ${
+                      isStart || isEnd || isSingle
+                        ? "bg-[#0f3345] text-white dark:bg-[#8fdce6] dark:text-[#06222b]"
+                        : inRange
+                          ? "bg-[#2f8fa1]/20 text-neutral-900 dark:bg-[#8fdce6]/15 dark:text-white"
+                          : "text-neutral-700 hover:bg-black/[0.06] dark:text-neutral-200 dark:hover:bg-white/10"
+                    } ${isToday && !(isStart || isEnd || isSingle) ? "ring-1 ring-[#2f8fa1]/50" : ""}`}
+                  >
+                    {Number(iso.slice(8, 10))}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => { setDraftFrom(""); setDraftTo(""); onChange("", ""); }}
+                className="text-xs font-semibold text-neutral-600 underline underline-offset-4 hover:text-neutral-900 dark:text-neutral-300 dark:hover:text-white"
+              >
+                Clear dates
+              </button>
+              <span className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                {draftFrom && draftTo
+                  ? `${isoToDmy(draftFrom)} → ${isoToDmy(draftTo)}`
+                  : draftFrom
+                    ? `Start ${isoToDmy(draftFrom)} · close for start only`
+                    : "Tap a start date"}
+              </span>
+              <button type="button" onClick={closePicker} className="rounded-full border border-[#b8960c]/40 bg-[#f3d488] px-3 py-1.5 text-xs font-bold text-[#3d2c00] hover:bg-[#f7dfa3]">Done</button>
+            </div>
+          </GlassCard>
+        </CenterMorphModalContent>
+      </CenterMorphModal>
+    </div>
+  );
+}
+
 const smallInput = "w-full rounded-xl border border-black/10 bg-white/80 px-2 py-1.5 text-xs font-semibold text-neutral-900 shadow-sm outline-none dark:border-white/10 dark:bg-white/10 dark:text-white";
 
 function CompactFilters({ filters, set, onMore }: { filters: Filters; set: <K extends keyof Filters>(key: K, value: Filters[K]) => void; onMore: () => void }) {
-  const [datesOpen, setDatesOpen] = useState(false);
   return (
     <div className="sticky top-2 z-30 rounded-2xl border border-black/10 bg-white/80 p-2 shadow-[0_18px_40px_-24px_rgba(10,40,54,0.5)] backdrop-blur-xl dark:border-white/10 dark:bg-neutral-900/70">
       <div className="grid grid-cols-2 gap-2 md:grid-cols-6">
         <input className={smallInput} value={filters.destination} onChange={(event) => set("destination", event.target.value.toUpperCase().replace(/[^A-Z]/g, "").slice(0, 3))} placeholder="DEST" maxLength={3} />
-        <div className="relative">
-          <button type="button" className={smallInput} onClick={() => setDatesOpen((v) => !v)}>
-            {filters.dateFrom || filters.dateTo ? "Dates ✓" : "Dates"}
-          </button>
-          {datesOpen && (
-            <div className="absolute left-0 top-full z-50 mt-1 grid w-64 gap-2 rounded-2xl border border-black/10 bg-white p-3 shadow-2xl dark:border-white/10 dark:bg-neutral-900">
-              <DateInput value={filters.dateFrom} onChange={(value) => set("dateFrom", value)} label="Start date" />
-              <DateInput value={filters.dateTo} onChange={(value) => set("dateTo", value)} label="End date" />
-              <div className="flex justify-between">
-                <button type="button" className="text-xs font-semibold underline underline-offset-2" onClick={() => { set("dateFrom", ""); set("dateTo", ""); }}>Clear</button>
-                <button type="button" className="text-xs font-semibold underline underline-offset-2" onClick={() => setDatesOpen(false)}>Done</button>
-              </div>
-            </div>
-          )}
-        </div>
+        <DateRangeInput
+          compact
+          from={filters.dateFrom}
+          to={filters.dateTo}
+          onChange={(from, to) => { set("dateFrom", from); set("dateTo", to); }}
+          label="Filter dates"
+        />
         <select className={smallInput} value={filters.match} onChange={(event) => set("match", event.target.value)}>
           <option value="">All</option>
           <option value="fit">Perfect match</option>
@@ -2477,7 +2621,7 @@ function MarketLoadingCard() {
   );
 }
 
-function MarketView({ demo, isAdmin, onOpenRoster, onOpenMembership, initialFreeze, pendingAdminOfferId, onPendingAdminOfferHandled }: { demo: boolean; isAdmin?: boolean; onOpenRoster?: () => void; onOpenMembership?: () => void; initialFreeze?: { active?: boolean; startAt?: string } | null; pendingAdminOfferId?: number | null; onPendingAdminOfferHandled?: () => void }) {
+function MarketView({ demo, isAdmin, onOpenRoster, onOpenMembership, scrollToOfferId, onScrollToOfferHandled, initialFreeze, pendingAdminOfferId, onPendingAdminOfferHandled }: { demo: boolean; isAdmin?: boolean; onOpenRoster?: () => void; onOpenMembership?: () => void; scrollToOfferId?: number | null; onScrollToOfferHandled?: () => void; initialFreeze?: { active?: boolean; startAt?: string } | null; pendingAdminOfferId?: number | null; onPendingAdminOfferHandled?: () => void }) {
   const notify = useContext(ToastContext);
   const [offers, setOffers] = useState<Offer[]>(() => (demo ? DEMO_OFFERS : []));
   const [loading, setLoading] = useState(!demo);
@@ -2633,6 +2777,37 @@ function MarketView({ demo, isAdmin, onOpenRoster, onOpenMembership, initialFree
   }, [ordered.length, pageSize]);
 
   const shown = ordered.slice(0, Math.max(renderedCount, pageSize));
+
+  useEffect(() => {
+    if (scrollToOfferId == null || loading) return;
+    const targetId = Number(scrollToOfferId);
+    if (!offers.some((offer) => Number(offer.offerId) === targetId)) {
+      onScrollToOfferHandled?.();
+      return;
+    }
+    if (JSON.stringify(filters) !== JSON.stringify(DEFAULT_FILTERS)) {
+      setFilters(DEFAULT_FILTERS);
+      return;
+    }
+    const index = ordered.findIndex((offer) => Number(offer.offerId) === targetId);
+    if (index < 0) return;
+    if (shown.length <= index) {
+      setRenderedCount((count) => Math.max(count, index + 1, pageSize));
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      const card = document.querySelector<HTMLElement>(`[data-offer-id="${targetId}"]`);
+      if (!card) {
+        setRenderedCount((count) => Math.max(count + 4, index + 1));
+        return;
+      }
+      card.scrollIntoView({ behavior: "smooth", block: "center" });
+      card.classList.add("offer-card-target");
+      window.setTimeout(() => card.classList.remove("offer-card-target"), 2600);
+      onScrollToOfferHandled?.();
+    }, 80);
+    return () => window.clearTimeout(timer);
+  }, [scrollToOfferId, loading, offers, filters, ordered, shown.length, pageSize, onScrollToOfferHandled]);
   const active = useMemo(() => {
     const bits: string[] = [];
     if (filters.destination) bits.push(filters.destination.toUpperCase());
@@ -2785,15 +2960,16 @@ function MarketView({ demo, isAdmin, onOpenRoster, onOpenMembership, initialFree
         <div className={`grid transition-[grid-template-rows] duration-300 ${filtersOpen ? "grid-rows-[1fr]" : "grid-rows-[0fr]"}`}>
           <div className="overflow-hidden">
             <div className="grid grid-cols-2 gap-3 pt-3 md:grid-cols-4">
-          <label className="col-span-2 flex flex-col gap-1.5 rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
-            <FieldLabel info="Use DD/MM/YYYY. Start date alone shows duties starting that day. End date alone shows duties finishing that day. Both dates show duties that start and finish inside the window.">Dates</FieldLabel>
-            <div className="flex items-center gap-2">
-              <DateInput value={filters.dateFrom} onChange={(value) => set("dateFrom", value)} label="Start date in DD/MM/YYYY format" />
-              <span className="text-neutral-400">→</span>
-              <DateInput value={filters.dateTo} onChange={(value) => set("dateTo", value)} label="End date in DD/MM/YYYY format" />
-            </div>
+          <div className="col-span-2 flex flex-col gap-1.5 rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
+            <FieldLabel info="Tap the field to choose a start and end date. Start date alone shows duties starting that day. End date alone shows duties finishing that day. Both dates show duties that start and finish inside the window.">Dates</FieldLabel>
+            <DateRangeInput
+              from={filters.dateFrom}
+              to={filters.dateTo}
+              onChange={(from, to) => { set("dateFrom", from); set("dateTo", to); }}
+              label="Filter dates"
+            />
             {range.error && <span className="text-xs font-medium text-red-600 dark:text-red-300">{range.error}</span>}
-          </label>
+          </div>
           <label className="flex flex-col gap-1.5 rounded-2xl border border-black/10 bg-white/55 p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.05]">
             <FieldLabel info="Matches any airport code in the offer's ordered route. Use a 3-letter code such as FRA.">Destination</FieldLabel>
             <input className={inputClass} value={filters.destination} onChange={(event) => set("destination", event.target.value.toUpperCase().replace(/[^A-Z]/g, "").slice(0, 3))} placeholder="e.g. FRA" maxLength={3} />
@@ -2955,7 +3131,7 @@ function MarketView({ demo, isAdmin, onOpenRoster, onOpenMembership, initialFree
               <li><strong>Open offers:</strong> all active approved offers. <strong>Expiring soon (&lt;72h)</strong> keeps duties that start within the next 72 hours.</li>
               <li><strong>Compensation offered:</strong> found from money emojis, currency amounts, “willing to pay”, payment/cash/paid/incentive/reimburse and similar wording. Treat it as a signal, not an agreement.</li>
               <li><strong>Expires in:</strong> the countdown shows when the offer leaves the Market — 24 hours before the duty starts, using Dubai time.</li>
-              <li><strong>Dates:</strong> typed as DD/MM/YYYY. Start date alone shows duties starting that day; end date alone shows duties finishing that day; both show duties that start and finish inside the window.</li>
+              <li><strong>Dates:</strong> tap the date field to open the calendar and pick a start and end date. Start date alone shows duties starting that day; both dates show duties that start and finish inside the window.</li>
               <li><strong>Continent:</strong> derived from the first non-base airport in the route. Use it to narrow the Market by region.</li>
               <li><strong>Sort:</strong> most recent on group, newly added, nearest duty first, or furthest duty first.</li>
             </ul>
@@ -5038,7 +5214,7 @@ function AdminEmbed({ view }: { view: "review" | "airlabs" }) {
   );
 }
 
-function HeaderControls({ user, account, demo, onOpenMembership }: { user: User; account: SettingsAccount | null; demo: boolean; onOpenMembership?: () => void }) {
+function HeaderControls({ user, account, demo, onOpenMembership, onOpenMatchOffer }: { user: User; account: SettingsAccount | null; demo: boolean; onOpenMembership?: () => void; onOpenMatchOffer?: (offerId: number) => void }) {
   const notify = useContext(ToastContext);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [theme, setTheme] = useState<string>(() => (document.documentElement.dataset.theme === "dark" ? "dark" : "light"));
@@ -5200,6 +5376,12 @@ function HeaderControls({ user, account, demo, onOpenMembership }: { user: User;
     setNotifications((prev) => prev.map((entry) => (entry.id === item.id ? { ...entry, read_at: new Date().toISOString() } : entry)));
     setUnread((value) => Math.max(0, value - 1));
     const link = String(item.link || "");
+    const matchOffer = link.match(/[?&]notifOffer=(\d+)/);
+    if (matchOffer) {
+      setOpen(false);
+      onOpenMatchOffer?.(Number(matchOffer[1]));
+      return;
+    }
     if (link === "#membership" || link === "/#membership" || /#membership$/.test(link)) {
       setOpen(false);
       onOpenMembership?.();
@@ -7266,6 +7448,11 @@ function App() {
   });
   const [toasts, setToasts] = useState<{ id: number; message: string }[]>([]);
   const [pendingAdminOfferId, setPendingAdminOfferId] = useState<number | null>(null);
+  const [marketScrollOfferId, setMarketScrollOfferId] = useState<number | null>(() => {
+    const raw = new URLSearchParams(location.search).get("notifOffer");
+    const id = Number(raw);
+    return Number.isFinite(id) && id > 0 ? id : null;
+  });
   const [membershipOpenSignal, setMembershipOpenSignal] = useState(0);
   const [pushPromptOpen, setPushPromptOpen] = useState(false);
   const [pushPromptBusy, setPushPromptBusy] = useState(false);
@@ -7274,6 +7461,19 @@ function App() {
     setTab("settings");
     history.replaceState(null, "", "#settings");
     setMembershipOpenSignal((value) => value + 1);
+  }, []);
+  const openMatchOffer = useCallback((offerId: number) => {
+    setTab("market");
+    history.replaceState(null, "", "#market");
+    setMarketScrollOfferId(offerId);
+  }, []);
+  const clearMarketScrollOffer = useCallback(() => {
+    setMarketScrollOfferId(null);
+    const url = new URL(location.href);
+    if (url.searchParams.has("notifOffer")) {
+      url.searchParams.delete("notifOffer");
+      history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+    }
   }, []);
   useEffect(() => {
     const onHash = () => {
@@ -7527,7 +7727,7 @@ function App() {
                 <div>Souk</div>
               </div>
             </div>
-            <HeaderControls user={user as User} account={account} demo={demo} onOpenMembership={openMembershipAd} />
+            <HeaderControls user={user as User} account={account} demo={demo} onOpenMembership={openMembershipAd} onOpenMatchOffer={openMatchOffer} />
           </header>
 
           <div className="-mx-2 flex justify-center sm:mx-0">
@@ -7555,6 +7755,8 @@ function App() {
               isAdmin={isAdmin}
               initialFreeze={session?.freeze ?? null}
               onOpenMembership={openMembershipAd}
+              scrollToOfferId={marketScrollOfferId}
+              onScrollToOfferHandled={clearMarketScrollOffer}
               pendingAdminOfferId={pendingAdminOfferId}
               onPendingAdminOfferHandled={() => setPendingAdminOfferId(null)}
               onOpenRoster={() => { setTab("roster"); history.replaceState(null, "", "#roster"); }}

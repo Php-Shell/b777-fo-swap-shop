@@ -161,7 +161,7 @@ export async function notifyNewMatches(db, sourceId, now = new Date()) {
           ? "Expiring swap fits your duty"
           : "New swap fits your duty",
         body: `${summary.route} · ${summary.dates}`,
-        link: "/#market",
+        link: `/?notifOffer=${offer.id}#market`,
         dedupeKey: `match:${user.user_id}:${offer.id}`,
         mirror: false
       });
@@ -351,7 +351,7 @@ export async function notifyMatchesForUser(db, userId, now = new Date()) {
       kind: "match",
       title: "New swap fits your duty",
       body: `${summary.route} · ${summary.dates}`,
-      link: "/#market",
+      link: `/?notifOffer=${offer.id}#market`,
       dedupeKey: `match:${userId}:${offer.id}`,
       mirror: false
     });

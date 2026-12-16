@@ -1046,3 +1046,14 @@ html[data-theme="dark"] .market-loading-card {
 html.modal-close-repaint body {
   transform: translateZ(0);
 }
+
+.offer-card-target {
+  outline: 2px solid #c8a45c;
+  outline-offset: 4px;
+  animation: offer-card-target-pulse 1.2s ease-in-out 2;
+}
+
+@keyframes offer-card-target-pulse {
+  0%, 100% { outline-color: rgba(200, 164, 92, 0.35); }
+  50% { outline-color: #c8a45c; }
+}
