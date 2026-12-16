@@ -588,17 +588,37 @@ app.get("/api/market/count", (req, res, next) => {
     db.prepare(
       "UPDATE offers SET status = 'expired', updated_at = ? WHERE status = 'active' AND expires_at IS NOT NULL AND expires_at < ?"
     ).run(nowIso(), nowIso());
-    const row = db
+    const userId = req.user?.id ?? null;
+    const staffNumber = /^\d{6}$/.test(String(req.user?.staff_number || ""))
+      ? req.user.staff_number
+      : null;
+    const rows = db
       .prepare(
-        `SELECT COUNT(*) AS n
+        `SELECT o.id AS offer_id, o.owner_user_id, o.sender_key, o.created_at, o.updated_at,
+                d.category, d.duty_code, d.route, d.start_date, d.end_date, d.times_json,
+                d.evidence_json,
+                COALESCE((
+                  SELECT MAX(s2.occurred_at)
+                  FROM offer_sources os2 JOIN sources s2 ON s2.id = os2.source_id
+                  WHERE os2.offer_id = o.id
+                ), src.occurred_at) AS source_occurred_at,
+                COALESCE((
+                  SELECT MAX(s2.created_at)
+                  FROM offer_sources os2 JOIN sources s2 ON s2.id = os2.source_id
+                  WHERE os2.offer_id = o.id
+                ), src.created_at) AS source_created_at,
+                s.id AS staff_id, s.normalized_value AS staff_number
          FROM offers o
-         JOIN duties d ON d.id = o.duty_id
+         LEFT JOIN duties d ON d.id = o.duty_id
          JOIN sources src ON src.id = o.source_id
+         LEFT JOIN staff_ids s ON s.id = o.staff_id_id
          WHERE o.status = 'active' AND o.intent = 'offered' AND src.archived_at IS NULL
-           AND d.start_date IS NOT NULL AND d.start_date >= ?`
+           AND d.start_date IS NOT NULL AND (d.start_date >= ? OR o.owner_user_id = ?)
+           AND (s.normalized_value IS NULL OR ? IS NULL OR s.normalized_value <> ? OR o.owner_user_id = ?)
+         ORDER BY o.updated_at DESC, o.id DESC LIMIT 1000`
       )
-      .get(minDutyDate);
-    res.json({ count: Number(row?.n || 0) });
+      .all(minDutyDate, userId, staffNumber, staffNumber, userId);
+    res.json({ count: dedupeMarketRows(rows).length });
   } catch (error) {
     next(error);
   }
@@ -619,7 +639,16 @@ app.get("/api/market", requireAuth, async (req, res, next) => {
               d.start_date, d.end_date, d.date_precision, d.year_inferred, d.times_json,
               d.confidence AS duty_confidence, d.uncertain, d.evidence_json,
               o.compensation_flag, src.caption AS source_caption,
-              src.occurred_at AS source_occurred_at,
+              COALESCE((
+                SELECT MAX(s2.occurred_at)
+                FROM offer_sources os2 JOIN sources s2 ON s2.id = os2.source_id
+                WHERE os2.offer_id = o.id
+              ), src.occurred_at) AS source_occurred_at,
+              COALESCE((
+                SELECT MAX(s2.created_at)
+                FROM offer_sources os2 JOIN sources s2 ON s2.id = os2.source_id
+                WHERE os2.offer_id = o.id
+              ), src.created_at) AS source_created_at,
               s.id AS staff_id, s.normalized_value AS staff_number
        FROM offers o
        LEFT JOIN duties d ON d.id = o.duty_id
@@ -1540,6 +1569,7 @@ function serializeMarketOffer(
     conditionsText: canSeeStaff ? row.conditions_text : redactSixDigit(row.conditions_text),
     posterNote: (canSeeStaff ? String(row.source_caption || "") : redactSixDigit(row.source_caption || "")).slice(0, 400),
     postedAt: row.source_occurred_at || row.created_at || null,
+    addedAt: [row.created_at, row.source_created_at].filter(Boolean).sort().pop() || row.created_at || null,
     compensation: Boolean(row.compensation_flag),
     expiresSoon: isDutyExpiringSoon(row.start_date, now),
     expiresAt:
@@ -1577,7 +1607,16 @@ app.get("/api/offers/:id", requireAuth, (req, res) => {
               d.start_date, d.end_date, d.date_precision, d.year_inferred, d.times_json,
               d.confidence AS duty_confidence, d.uncertain, d.evidence_json,
               o.compensation_flag, src.caption AS source_caption,
-              src.occurred_at AS source_occurred_at,
+              COALESCE((
+                SELECT MAX(s2.occurred_at)
+                FROM offer_sources os2 JOIN sources s2 ON s2.id = os2.source_id
+                WHERE os2.offer_id = o.id
+              ), src.occurred_at) AS source_occurred_at,
+              COALESCE((
+                SELECT MAX(s2.created_at)
+                FROM offer_sources os2 JOIN sources s2 ON s2.id = os2.source_id
+                WHERE os2.offer_id = o.id
+              ), src.created_at) AS source_created_at,
               s.id AS staff_id, s.normalized_value AS staff_number
        FROM offers o LEFT JOIN duties d ON d.id = o.duty_id
        JOIN sources src ON src.id = o.source_id

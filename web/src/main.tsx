@@ -117,6 +117,7 @@ type Offer = {
     durationMinutes?: number;
   }[];
   postedAt?: string | null;
+  addedAt?: string | null;
   freshness?: string | null;
   expiresAt?: string | null;
   attributionStatus?: string | null;
@@ -714,7 +715,7 @@ function matchesCriteria(offer: Offer, criteria: Filters, range: { from: string 
 function sortOffers(list: Offer[], sort: string) {
   const ordered = [...list];
   if (sort === "added") {
-    ordered.sort((a, b) => String(b.freshness || "").localeCompare(String(a.freshness || "")) || b.offerId - a.offerId);
+    ordered.sort((a, b) => String(b.addedAt || b.freshness || "").localeCompare(String(a.addedAt || a.freshness || "")) || b.offerId - a.offerId);
   } else if (sort === "fresh") {
     ordered.sort((a, b) => String(b.postedAt || "").localeCompare(String(a.postedAt || "")) || b.offerId - a.offerId);
   } else if (sort === "date-asc") {
