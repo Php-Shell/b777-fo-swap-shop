@@ -2599,8 +2599,7 @@ function FilterDropdown({ label, value, options, onChange, align = "start" }: { 
 }
 
 function MarketLoadingCard({ demo = false }: { demo?: boolean }) {
-  const [targetCount, setTargetCount] = useState(0);
-  const [displayCount, setDisplayCount] = useState(0);
+  const [targetCount, setTargetCount] = useState(demo ? DEMO_OFFERS.length : 0);
 
   useEffect(() => {
     if (demo) {
@@ -2620,28 +2619,6 @@ function MarketLoadingCard({ demo = false }: { demo?: boolean }) {
     };
   }, [demo]);
 
-  useEffect(() => {
-    if (!targetCount) {
-      setDisplayCount(0);
-      return;
-    }
-    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
-      setDisplayCount(targetCount);
-      return;
-    }
-    const duration = Math.min(1600, 500 + targetCount * 2);
-    const start = performance.now();
-    let frame = 0;
-    const step = (now: number) => {
-      const progress = Math.min(1, (now - start) / duration);
-      const eased = 1 - Math.pow(1 - progress, 3);
-      setDisplayCount(Math.round(targetCount * eased));
-      if (progress < 1) frame = requestAnimationFrame(step);
-    };
-    frame = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(frame);
-  }, [targetCount]);
-
   return (
     <div className="market-loading-card relative overflow-hidden rounded-[28px] border border-black/10 p-8 text-center shadow-[0_28px_70px_-40px_rgba(10,40,54,0.55)] dark:border-white/10">
       <div className="market-loader" aria-hidden="true">
@@ -2654,10 +2631,10 @@ function MarketLoadingCard({ demo = false }: { demo?: boolean }) {
         <span className="market-loader-dot market-loader-dot--cream" />
       </div>
       <p className="text-[10px] font-bold uppercase tracking-[0.26em] text-[#a07c2c] dark:text-[#e7c77c]">CrewSouk Market</p>
-      <h3 className="mt-1 flex flex-wrap items-baseline justify-center gap-x-2 text-2xl font-bold tracking-tight text-neutral-900 dark:text-white">
+      <h3 className="mt-1 flex flex-wrap items-center justify-center gap-x-2 text-2xl font-bold tracking-tight text-neutral-900 dark:text-white">
         <span>Gathering</span>
-        <span className="inline-flex items-baseline text-[#2f8fa1] dark:text-[#8fdce6]">
-          <SlidingNumber value={displayCount} />
+        <span className="inline-flex items-center text-[#2f8fa1] dark:text-[#8fdce6]">
+          <SlidingNumber value={targetCount} minDigits={Math.max(1, String(targetCount).length)} />
         </span>
         <span>open swaps</span>
       </h3>
