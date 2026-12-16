@@ -580,6 +580,30 @@ app.post("/api/push/test", requireAuth, async (req, res, next) => {
   }
 });
 
+app.get("/api/market/count", (req, res, next) => {
+  try {
+    const db = getDb();
+    const now = new Date();
+    const minDutyDate = minimumVisibleDutyDate(now);
+    db.prepare(
+      "UPDATE offers SET status = 'expired', updated_at = ? WHERE status = 'active' AND expires_at IS NOT NULL AND expires_at < ?"
+    ).run(nowIso(), nowIso());
+    const row = db
+      .prepare(
+        `SELECT COUNT(*) AS n
+         FROM offers o
+         JOIN duties d ON d.id = o.duty_id
+         JOIN sources src ON src.id = o.source_id
+         WHERE o.status = 'active' AND o.intent = 'offered' AND src.archived_at IS NULL
+           AND d.start_date IS NOT NULL AND d.start_date >= ?`
+      )
+      .get(minDutyDate);
+    res.json({ count: Number(row?.n || 0) });
+  } catch (error) {
+    next(error);
+  }
+});
+
 app.get("/api/market", requireAuth, async (req, res, next) => {
   try {
   const db = getDb();
