@@ -227,6 +227,8 @@ test("icon colours map off, leave, available, reserve, standby, sim, rest, and f
   assert.equal(iconKindForMark(mark("#3fecfb", 57, 61, 1891)), "sby");
   assert.equal(iconKindForMark(mark("#e7a521", 37, 66, 1282)), "sim");
   assert.equal(iconKindForMark(mark("#6572d0", 122, 123, 11464)), "rest");
+  assert.equal(iconKindForMark(mark("#6e7bd4", 288, 173, 48975.5)), null);
+  assert.equal(iconKindForMark(mark("#6e7bd4", 144, 174, 24528)), null);
   assert.equal(iconKindForMark(mark("#c676e8", 40, 60, 2205)), "us_visa");
   assert.equal(iconKindForMark(mark("#c0332e", 122, 123, 10513)), "flight");
 });
@@ -345,6 +347,31 @@ test("a merged flight spanning a rest is split then paired", () => {
   assert.equal(parsed.duties.length, 2);
   assert.equal(parsed.duties[0].endDate, "2026-12-03");
   assert.equal(parsed.duties[1].startDate, "2026-12-04");
+});
+
+test("a blank-cell rest before the next trip leads that trip instead of trailing the previous one", () => {
+  const previous = tripDuty("2027-01-10", ["DUS"]);
+  previous.endDate = "2027-01-12";
+  const next = tripDuty("2027-01-14", ["DAC"]);
+  const parsed = {
+    duties: [previous, next],
+    restDays: [
+      {
+        startDate: "2027-01-13",
+        endDate: "2027-01-13",
+        explicitRest: true,
+        source: "blank_cell",
+        evidence: { rawText: "REST (blank cell)" }
+      }
+    ]
+  };
+  pairFlightsWithRestDays(parsed);
+  const dac = parsed.duties.find((duty) => duty.route === "DAC");
+  assert.equal(parsed.duties.find((duty) => duty.route === "DUS").endDate, "2027-01-12");
+  assert.equal(dac.startDate, "2027-01-13");
+  assert.equal(dac.endDate, "2027-01-14");
+  assert.equal(dac.evidence.flightStartDate, "2027-01-14");
+  assert.equal(dac.evidence.restDayBefore.startDate, "2027-01-13");
 });
 
 test("alternating rest/flight segments pair from the left", () => {

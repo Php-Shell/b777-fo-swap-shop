@@ -512,14 +512,11 @@ function buildCalendar(lines, tokens, context, referenceDate = null, { extendRes
     const date = cell.date;
     const mark = marks.find((item) => {
       const box = item.box || {};
-      const left = Math.max(cell.x, box.x || 0);
-      const right = Math.min(cell.right, (box.x || 0) + (box.width || 0));
-      const top = Math.max(cell.y, box.y || 0);
-      const bottom = Math.min(cell.bottom, (box.y || 0) + (box.height || 0));
-      const overlapArea = Math.max(0, right - left) * Math.max(0, bottom - top);
-      const markArea = Math.max(1, (box.width || 0) * (box.height || 0));
-      return overlapArea > Math.min(120, markArea * 0.25);
+      const cx = (box.x || 0) + (box.width || 0) / 2;
+      const cy = (box.y || 0) + (box.height || 0) / 2;
+      return cx >= cell.x && cx < cell.right && cy >= cell.y && cy <= cell.bottom;
     });
+    cell.empty = !cellText && !mark;
     if (/^\s*flight\s+[A-Z]{3}\s*$/i.test(cellText)) {
       continue;
     }
@@ -528,11 +525,13 @@ function buildCalendar(lines, tokens, context, referenceDate = null, { extendRes
     if (markKind && (details.category === "unknown" || details.category === "other")) {
       applyIconKind(details, markKind);
     }
+    const restText = REST_TEXT.test(combined);
+    const offWithoutRest = DUTY_LABELS.off.test(combined) && !restText;
     const explicitRest =
       Boolean(date) &&
       !details.dutyCode &&
       !details.route &&
-      (markKind === "rest" || (details.category === "off" && REST_TEXT.test(combined)));
+      (restText || (markKind === "rest" && !offWithoutRest));
     if (explicitRest) {
       restDays.push({
         startDate: dateToIso(date),
@@ -617,7 +616,8 @@ function buildCalendar(lines, tokens, context, referenceDate = null, { extendRes
         y: cell.y,
         bottom: cell.bottom,
         row: cell.row,
-        col: cell.col
+        col: cell.col,
+        empty: Boolean(cell.empty)
       })),
     partial,
     restDays,
@@ -838,6 +838,10 @@ export function iconKindForMark(mark) {
   const box = mark.box || {};
   const boxArea = Math.max(1, (box.width || 0) * (box.height || 0));
   const fill = Number(mark.area || 0) / boxArea;
+  // Trip bars are large solid rectangles; they use the same blue family as the
+  // rest icon but are not status icons. Ignore them here and let bar ends /
+  // route labels handle the trip.
+  if (boxArea >= 12000 && fill >= 0.9) return null;
   if (h >= 95 && h <= 150) return fill >= 0.42 ? "off" : "leave";
   if (h >= 20 && h <= 70) return "sim";
   if (h >= 170 && h <= 198) return "sby";
@@ -1653,7 +1657,9 @@ function buildCalendarStrip(tokens, context, referenceDate, width, height, capti
   for (const cell of cells) {
     if (!cell.dateIso) continue;
     const restMark = cell.marks.some((mark) => iconKindForMark(mark) === "rest");
-    if (!cell.routeCodes.length && (restMark || REST_TEXT.test(cell.text))) {
+    const restText = REST_TEXT.test(cell.text);
+    const offWithoutRest = DUTY_LABELS.off.test(cell.text) && !restText;
+    if (!cell.routeCodes.length && (restText || (restMark && !offWithoutRest))) {
       stripRestDays.push({
         startDate: cell.dateIso,
         endDate: cell.dateIso,
@@ -1963,7 +1969,7 @@ export function extendDutiesWithRestDays(parsed) {
 // covered by the trip bar). Add these after bar ends are known so continuation
 // cells are not mistaken for rest days.
 export function applyBlankStripRestDays(parsed) {
-  if (!parsed || parsed.layoutType !== "calendar" || !parsed.evidence?.calendarStrip) {
+  if (!parsed || parsed.layoutType !== "calendar") {
     return parsed;
   }
   const cells = Array.isArray(parsed.cells) ? parsed.cells : [];
@@ -2161,9 +2167,15 @@ export function pairFlightsWithRestDays(parsed) {
             after &&
             after.type === "flight" &&
             after.duty.departsBetweenMidnightAnd8 === true;
-          if (nextDepartsEarly) {
-            // The strip after the rest departs between midnight and 08:00, so
-            // the rest day belongs to it (lead-in) rather than this flight.
+          const blankCellLead =
+            next.rest?.source === "blank_cell" &&
+            after &&
+            after.type === "flight" &&
+            previousDayIso(after.start) === next.start;
+          if (nextDepartsEarly || blankCellLead) {
+            // The strip after the rest departs between midnight and 08:00, or
+            // the rest is a blank cell immediately before the next trip, so it
+            // belongs to that trip as a lead-in rather than this flight.
             groups.push({ flight: token, leads: [], trails: [] });
             i += 1;
           } else {
