@@ -4650,9 +4650,19 @@ function refreshSourceReviewStatus(db, sourceId) {
   const remaining = db
     .prepare("SELECT COUNT(*) AS n FROM offers WHERE source_id = ? AND status = 'needs_review'")
     .get(sourceId).n;
-  if (!remaining) {
+  const unofferedDuties = db
+    .prepare(
+      `SELECT COUNT(*) AS n FROM duties d
+       WHERE d.source_id = ? AND d.kind = 'offer_duty' AND d.removed = 0
+         AND NOT EXISTS (
+           SELECT 1 FROM offers o
+           WHERE o.duty_id = d.id AND o.status IN ('active', 'pending', 'needs_review')
+         )`
+    )
+    .get(sourceId).n;
+  if (!remaining && !unofferedDuties) {
     const source = db.prepare("SELECT status FROM sources WHERE id = ?").get(sourceId);
-    if (source && source.status === "needs_review") {
+    if (source && (source.status === "needs_review" || source.status === "error")) {
       db.prepare("UPDATE sources SET status = 'parsed', updated_at = ? WHERE id = ?").run(nowIso(), sourceId);
     }
   }

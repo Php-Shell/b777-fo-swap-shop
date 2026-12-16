@@ -1334,6 +1334,27 @@ test("ordinary emojis are not compensation", () => {
   );
   assert.equal(detectCompensation("Compensation offered").offered, true);
   assert.equal(detectCompensation("💰💰").offered, true);
+  assert.equal(detectCompensation("Please pay attention to the report").offered, false);
+});
+
+test("compensation covers willing to pay and common payment expressions", () => {
+  for (const sample of [
+    "Willing to pay for this swap",
+    "Happy to pay extra",
+    "I will pay 500 AED",
+    "Payment offered",
+    "Paid swap available",
+    "Cash for the right duty",
+    "Comp offered",
+    "Reimburse your cost",
+    "Expenses covered",
+    "Cash incentive for the trip",
+    "Will compensate the difference",
+    "500 USD on top",
+    "$$ for the swap"
+  ]) {
+    assert.equal(detectCompensation(sample).offered, true, sample);
+  }
 });
 
 test("an off day splits two flight duties into separate trips", () => {

@@ -168,9 +168,34 @@ export function mentionsSingleDuty(caption, duties) {
   return best.length === 1 ? best : [];
 }
 
+const COMPENSATION_PATTERN = new RegExp(
+  [
+    "[💰💵💶💷💸🤑💲🪙]",
+    "[$€£¥₹₽₩]",
+    "\\bcompensat(?:e|ed|es|ion|ions|ing|ory)\\b",
+    "\\bcomp\\b",
+    "\\b(?:willing|happy|glad|ready|prepared|open)\\s+(?:to\\s+)?(?:pay|compensate)\\b",
+    "\\b(?:will|would|can|could|may|might)\\s+(?:to\\s+)?pay\\b",
+    "\\b(?:will|would|can|could|happy|willing)\\s+(?:to\\s+)?compensate\\b",
+    "\\b(?:i|we)(?:'ll|'d|\\s+will|\\s+would|\\s+can|\\s+am|\\s+are)?\\s+(?:happy\\s+|willing\\s+)?(?:to\\s+)?pay\\b",
+    "\\bpay(?:ing|s)?\\b",
+    "\\bpaid\\b",
+    "\\bpayment(?:s)?\\b",
+    "\\bpayout(?:s)?\\b",
+    "\\bprepay(?:ment)?\\b",
+    "\\b(?:cash|money|monetary|remuneration|incentive(?:s)?|bonus(?:es)?|reward(?:s)?|gratuity|stipend|allowance|reimburse(?:d|ment|s)?)\\b",
+    "\\b(?:tips?)\\b(?=\\s*(?:in\\s+cash|cash|aed|usd|\\d))",
+    "\\b(?:cover|covering|covers)\\s+(?:the\\s+)?(?:cost|costs|expense|expenses)\\b",
+    "\\bexpenses?\\s+covered\\b",
+    "\\b(?:aed|usd|eur|gbp|dhs?|dirhams?|dollars?|euros?|pounds?|bucks?)\\s*[\\d,]+",
+    "\\b[\\d,]+\\s*(?:aed|usd|eur|gbp|dhs?|dirhams?|dollars?|euros?|pounds?|bucks?)\\b"
+  ].join("|"),
+  "giu"
+);
+
 export function detectCompensation(text) {
-  const value = String(text || "");
-  const matched = value.match(/[💰💵💶💷💸🤑]|compensat(?:e|ed|es|ion|ing|ory)?/giu) || [];
+  const value = String(text || "").replace(/\bpay(?:ing)?\s+attention\b/gi, " ");
+  const matched = value.match(COMPENSATION_PATTERN) || [];
   return {
     offered: matched.length > 0,
     terms: [...new Set(matched.map((item) => item.toLowerCase()))]
